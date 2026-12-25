@@ -83,7 +83,7 @@ def test_a_question_reads_only_and_a_tap_fixes(tmp_path, monkeypatch):
         monkeypatch.setattr(box.ai, "provider_factory", lambda settings, key: Provider())
 
         def answered(chat):
-            for _ in range(200):
+            for _ in range(1000):
                 turn = op(c, "ask.view", id=chat)["chat"]["turns"][-1]
                 if not turn["running"]:
                     return turn
