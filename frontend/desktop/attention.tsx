@@ -2,11 +2,11 @@
 import { Info, TriangleAlert } from "lucide-preact";
 import { useState } from "preact/hooks";
 import { call } from "../src/api";
-import { loadAttention, useDevices } from "../src/store";
+import { loadAttention } from "../src/store";
 import type { AttentionItem, AttentionTarget } from "../src/types";
 import { goHome, goMachine, openPage } from "./nav";
 import { errText, toneClass } from "./pieces";
-import { removeMachine } from "./remove-machine";
+import { removeMachine, useGone } from "../src/remove-machine";
 import "./attention.css";
 
 const RANK: Record<string, number> = { critical: 0, warning: 1, info: 2 };
@@ -45,8 +45,7 @@ function AttentionRow({ item, onChanged }: { item: AttentionItem; onChanged?: ()
   const [error, setError] = useState("");
   const soft = toneClass(item.tone);
   // A machine deleted in Proxmox has nothing left to open: it can only be removed here too.
-  const { devices } = useDevices();
-  const gone = item.id.endsWith(":gone") && item.target.kind === "device" ? devices.find((d) => d.id === (item.target as { id: string }).id) : undefined;
+  const gone = useGone(item);
 
   async function later() {
     setBusy(true);

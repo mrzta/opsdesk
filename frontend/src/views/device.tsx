@@ -20,6 +20,7 @@ import { terminalHref, terminalTarget } from "./terminal";
 import { leaveTerminalMark } from "./terminal/mark";
 import { stateText } from "./state";
 import { PageHead } from "../page-head";
+import { GoneNotice } from "../remove-machine";
 import { Skeleton } from "../ui";
 import { usePveHosts } from "./proxmox/data";
 import { ask } from "../modal";
@@ -245,6 +246,7 @@ export function DeviceView({ id, tab = "" }: { id: string; tab?: string }) {
           </>
         )}
       />
+      <GoneNotice device={d} onRemoved={() => navigate("/devices")} />
       {pcFacts && <p class="muted pc-header-meta">{pcFacts}</p>}
       {isPc && windowsInfo.restart_pending && <p class="warn-text pc-restart-note" role="status">Windows is waiting for a restart.</p>}
       {isPc && d.state.key === "not_connected" && (

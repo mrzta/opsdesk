@@ -5,7 +5,7 @@
 ### Machines deleted in Proxmox
 
 - OpsDesk notices when a machine was deleted in Proxmox, also outside OpsDesk, and says so on Home, under Updates and on the machine's page. It only said "Check failed" before.
-- A Remove button is right there: it takes the machine off the managed list and deletes its VPN profile, after typing its name.
+- A Remove button is right there, on the website, in the Windows app and in the Android app: it takes the machine off the managed list and deletes its VPN profile, after typing its name.
 
 ### Deleting a machine in Proxmox
 

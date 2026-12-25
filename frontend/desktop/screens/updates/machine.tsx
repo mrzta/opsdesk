@@ -7,7 +7,7 @@ import { clock, type PolicyRow } from "../../../src/views/updates/common";
 import type { CvesItem, CvesResult } from "../../../src/views/updates/cves";
 import { kindWord, waitSince, type OvServer } from "../../../src/views/updates/overview-types";
 import { goMachine, openPage } from "../../nav";
-import { removeMachine } from "../../remove-machine";
+import { removeMachine } from "../../../src/remove-machine";
 import { cancelRestart, checkAgain, freeSpace, installLinux, installWindows, restartAt, restartNow, updateStacks } from "./actions";
 import { Choices } from "./choices";
 import { Explain } from "./explain";

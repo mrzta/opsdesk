@@ -2,6 +2,7 @@
 // Everything comes from the one overview read, so opening a row needs no second request.
 import { useEffect, useState } from "preact/hooks";
 import { read } from "../../api";
+import { removeMachine } from "../../remove-machine";
 import { useHostJobs } from "../../device-store";
 import { ago, bytes } from "../../format";
 import type { Device } from "../../types";
@@ -87,7 +88,7 @@ function LinuxBody({
     : !server.checked
     ? "Updates not checked yet."
     : server.gone
-      ? `${server.name} was deleted in Proxmox. ${server.gone} Remove it on its own page.`
+      ? `${server.name} was deleted in Proxmox. ${server.gone}`
     : !server.ok
       ? `The last check failed: ${server.error || "reason unknown"}`
       : server.offline
@@ -174,14 +175,17 @@ function LinuxBody({
         <span class="uo-status-dot" aria-hidden="true" />
         <strong>{statusText}</strong>
         <div class="uo-status-actions">
-          {server.restart.required && (
+          {!server.gone && server.restart.required && (
             <button type="button" class="bt go" disabled={wait} onClick={() => setRestartOpen(true)}>Restart</button>
           )}
-          {sec.length > 0 && (
+          {!server.gone && sec.length > 0 && (
             <button type="button" class={server.restart.required ? "bt" : "bt go"} disabled={wait} onClick={() => void preview("security")}>Install security updates</button>
           )}
-          {pkgs.length > 0 && (
+          {!server.gone && pkgs.length > 0 && (
             <button type="button" class={server.restart.required || sec.length ? "bt" : "bt go"} disabled={wait} onClick={() => void preview("all")}>Install all</button>
+          )}
+          {server.gone && device && (
+            <button type="button" class="bt go" onClick={() => void removeMachine(device)}>Remove from OpsDesk…</button>
           )}
           {!server.restart.required && !pkgs.length && (
             <button type="button" class="bt" disabled={run.busy} onClick={() => void run.run(() => op("patching.refresh", { host_id: hostId }), "Checked again.")}>{server.ok ? "Check again" : "Try again"}</button>

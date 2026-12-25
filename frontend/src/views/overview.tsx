@@ -22,6 +22,7 @@ import { Carousel } from "./dash/carousel";
 import { ServerSheet, Tanks } from "./dash/servers";
 import { StreamHero } from "./stream";
 import { failText, copyText } from "../crash";
+import { FixButton } from "../remove-machine";
 
 const SEV_ORDER: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };
 const SEV_LABEL: Record<Severity, string> = { critical: "Critical", warning: "Warning", info: "Info" };
@@ -389,7 +390,7 @@ export function OverviewView({ traffic = true }: { traffic?: boolean }) {
                 {first.since ? ` · ${ago(first.since)}` : ""}. OpsDesk keeps checking and clears this by itself once it is fixed.
               </small>
               <div class="acts">
-                <a class="bt go" href={first.target.url}>{firstUpdates ? "Review and install" : `Open ${first.subject}`}</a>
+                <FixButton item={first} label={firstUpdates ? "Review and install" : `Open ${first.subject}`} main />
                 {first.dismissible && (
                   <button type="button" class="bt" disabled={busyId === first.id} onClick={() => void toggleDismiss(first.id, true)}>
                     Dismiss
@@ -430,7 +431,7 @@ export function OverviewView({ traffic = true }: { traffic?: boolean }) {
                       Dismiss
                     </button>
                   )}
-                  <a class="bt" href={item.target.url}>Open</a>
+                  <FixButton item={item} label="Open" />
                 </li>
               ))}
             </ul>
