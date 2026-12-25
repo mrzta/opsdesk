@@ -20,5 +20,9 @@
     "@preact/preset-vite": "2.10.6",
     "typescript": "7.1.2",
     "vite": "8.4.5"
+  },
+  "overrides": {
+    "@xmldom/xmldom": "0.8.15",
+    "node-html-parser": "9.0.23"
   }
 }

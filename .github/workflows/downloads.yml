@@ -53,6 +53,48 @@ jobs:
             gh release list --limit 100 --json tagName --jq '.[].tagName' | grep "^$kind-v" | sort -Vr | tail -n +4 \
               | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
           done
+  windows-app: # OpsDesk for Windows, the app from the Microsoft Store, as one file to install
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.sha }}
+      FROM: https://git.dev-ops.uk/api/packages/zeshan/generic/opsdesk-windows
+    steps:
+      - name: Newest version
+        run: |
+          set -euo pipefail
+          code=$(curl -sSL --retry 3 -o version -w '%{http_code}' "$FROM/latest/VERSION")
+          if [ "$code" = 404 ]; then echo "nothing there yet"; exit 0; fi
+          v=$(tr -d '\r\n' < version)
+          if [ "$code" != 200 ] || ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "no usable answer ($code)"; exit 1; fi
+          kind=opsdesk-windows
+          tag="$kind-v$v"
+          draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$draft" = false ]; then echo "$tag is already here"; exit 0; fi
+          if [ "$draft" = true ]; then gh release delete "$tag" --yes; fi # a half-finished try
+          mkdir new
+          for name in "OpsDesk-v$v-win-x64-setup.exe" SHA256SUMS.txt; do
+            curl -fsSL --retry 3 -o "new/$name" "$FROM/$v/$name"
+          done
+          curl -fsSL --retry 3 -o whatsnew.md "$FROM/$v/NOTES.md"
+          (cd new && grep -q "  OpsDesk-v$v-win-x64-setup.exe$" SHA256SUMS.txt && sha256sum --strict -c SHA256SUMS.txt)
+          {
+            echo "OpsDesk for Windows: run your Linux servers from your PC. This is the app from the Microsoft Store, as one file to install."
+            echo "It is not the VPN app; that one is called OpsDesk VPN for Windows."
+            echo
+            echo "Download **OpsDesk-v$v-win-x64-setup.exe** and run it. It needs Windows 11 24H2 or newer. Windows may warn that the publisher"
+            echo "is unknown: the [Microsoft Store](https://apps.microsoft.com/detail/9P026GMPM0LW) version is signed by Microsoft."
+            echo
+            cat whatsnew.md
+          } > notes.md
+          gh release create "$tag" new/* --title "OpsDesk for Windows $v" --notes-file notes.md --target "$SHA" --latest=false
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | grep "^$kind-v" | sort -Vr | tail -n +4 \
+            | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
   image:
     if: ${{ !github.event.repository.fork && vars.RELEASE_HERE != 'yes' }}
     runs-on: ubuntu-latest
