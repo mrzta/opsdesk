@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Removing a machine
+
+- Messages about a machine go away on Home as soon as it is removed. They could stay for up to 30 seconds.
+
 ### Machines deleted in Proxmox
 
 - OpsDesk notices when a machine was deleted in Proxmox, also outside OpsDesk, and says so on Home, under Updates and on the machine's page. It only said "Check failed" before.

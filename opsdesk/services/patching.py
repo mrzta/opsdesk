@@ -1180,6 +1180,9 @@ class PatchingService:
         )
         if is_own_host(host):  # "local" is back in every list
             self.rematch_cves()
+        from opsdesk.core.insights import forget_cached_report
+
+        forget_cached_report()  # or Home keeps telling about it for a while
 
     # ---------------------------------------------------------- collection
     def _overlay_stack_policy(self, payload, host):

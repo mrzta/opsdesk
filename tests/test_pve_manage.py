@@ -111,7 +111,7 @@ def test_manager_reads_do_demo_and_this_server_guards(svc, app_mod, tmp_path, mo
     import time as real_time
     from types import SimpleNamespace
 
-    from opsdesk.core import CoreError, OpContext, execute
+    from opsdesk.core import CoreError, OpContext, execute, insights
     from opsdesk.core import jobs as core_jobs
     from opsdesk.core import proxmox as cp
     from opsdesk.errors import HelperError
@@ -332,7 +332,9 @@ def test_manager_reads_do_demo_and_this_server_guards(svc, app_mod, tmp_path, mo
     assert delete_too("worker")["state"] == "failed"
     assert svc.store.host_by_address(vpn["ip"]) and not helper_calls
     job_states[:] = [{"state": "done", "lines": [], "detail": "Deleted worker (102)"}]
+    insights.cached(insights.CACHE_KEY + ":old", lambda: "a report that still names it", ttl=60)
     done = delete_too("worker")
+    assert insights.CACHE_KEY + ":old" not in insights._cache
     assert done["state"] == "done" and "removed from OpsDesk too" in done["detail"]
     assert ("remove", vpn["name"]) in helper_calls and not svc.store.host_by_address(vpn["ip"])
 
