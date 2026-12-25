@@ -41,7 +41,7 @@ def file_lock(path, wait=True):
 
 class SharedLock:
     """A lock on a state file that the web server and the background jobs both change. One thread may
-    take it again while it holds it."""
+    take it again while it holds it. `path` may be a function, for a path that is known only later."""
 
     def __init__(self, path):
         self.path = path
@@ -53,7 +53,7 @@ class SharedLock:
         self._thread.acquire()
         if not self._depth:
             try:
-                held = file_lock(self.path)
+                held = file_lock(self.path() if callable(self.path) else self.path)
                 held.__enter__()
             except BaseException:
                 self._thread.release()

@@ -1,6 +1,6 @@
 // Making a stack or changing one: the file first, then what the server found in it and the risks to accept.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { call } from "../../../src/api";
+import { call, read } from "../../../src/api";
 import { errText } from "../../pieces";
 import { CheckStep } from "./check";
 import { TwoFactor, UpNote } from "./risks";
@@ -42,6 +42,7 @@ export function StackForm({
   const [result, setResult] = useState<Up | null>(null);
   // The first try wrote the stack but it did not start: from here on it is a change of that stack.
   const [made, setMade] = useState(false);
+  const [madeEnvKeys, setMadeEnvKeys] = useState<string[]>([]);
   const exists = !!change || made;
   const composePicker = useRef<HTMLInputElement>(null);
   const envPicker = useRef<HTMLInputElement>(null);
@@ -62,10 +63,11 @@ export function StackForm({
   const ready = nameOk && !!compose.trim() && sizeOk && !checking;
   // A change sends a whole env file only when one was pasted; otherwise the server keeps its own (null)
   // and takes the single values typed or picked here.
-  const envSent: string | null = newEnv ? env : change ? null : "";
+  const envSent: string | null = newEnv ? env : exists ? null : "";
+  const envKeys = change?.envKeys ?? madeEnvKeys;
   const single = newEnv
     ? { env_set: {}, env_unset: [], vault_refs: {} }
-    : changes(compose, change?.envKeys ?? [], values, unset);
+    : changes(compose, envKeys, values, unset);
 
   async function pickFile(e: Event, into: "compose" | "env") {
     const input = e.currentTarget as HTMLInputElement;
@@ -111,6 +113,14 @@ export function StackForm({
         // A change never starts a stack that is not running; this one is still waiting for its first start.
         const s = await call<Up>("docker.stack_start", { host_id: host.host_id, name, accepted_risks: accepted });
         r = { ...s, vault_note: r.vault_note };
+      }
+      if (!change && !r.started) {
+        try {
+          const d = await read<StackDetail>("docker.stack", { host_id: host.host_id, name });
+          setMadeEnvKeys(d.env_keys);
+        } catch {
+          // The save still worked: the next check can keep using the empty key list if the detail is unavailable.
+        }
       }
       setResult(r);
       if (!change && !r.started) setMade(true);
@@ -269,7 +279,7 @@ export function StackForm({
               <Settings
                 server={host.name}
                 compose={compose}
-                envKeys={change?.envKeys ?? []}
+                envKeys={envKeys}
                 linked={change?.linked ?? {}}
                 values={values}
                 unset={unset}

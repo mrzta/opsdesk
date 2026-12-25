@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Bug hunt, part 3: signing in and stacks
+
+- Windows app: a PC can finish joining the VPN, and keeps its connection to OpsDesk, when OpsDesk has its own web address.
+- Signing in: cancelling the setup of two-factor sign-in can no longer switch it off when it was confirmed at the same moment, and an app with a valid connection is not held up by failed tries from the same address.
+- Creating a connected app says that the limit is reached before it uses up your code.
+- Self-healing: "Try it now" that fails no longer reports that all is fine again, and a stack you stopped yourself stays stopped after you change its file.
+- Stacks: Restart leaves setup containers that have finished alone, and editing a stack that did not start keeps its settings.
+- Docker Hub: cleaning up old tags removes every tag it says it removes. A registry page with more than 30 repositories says that it shows the first 30.
+- Service checks: changing a paused check no longer reports it as down.
+
 ### Bug hunt, part 2: all of OpsDesk
 
 - Selecting hundreds of files or DNS records and deleting, moving or changing them works. It was refused as too large.

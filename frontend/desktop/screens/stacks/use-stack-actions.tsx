@@ -97,16 +97,23 @@ export function useStackActions(hostId: string, onChanged: () => void) {
     clear();
     try {
       const detail = await read<{
-        containers: { name: string; state: string; own?: boolean }[];
+        containers: { name: string; state: string; status: string; own?: boolean }[];
       }>("docker.stack", { host_id: hostId, name });
-      const containers = detail.containers.filter((container) => !container.own);
-      if (!containers.length) {
-        setNote({ name, text: "There are no containers to restart." });
-        return;
-      }
-      const own = containers.find((container) => container.own);
+      const own = detail.containers.find((container) => container.own);
       if (own) {
         setError({ name, text: `Not restarted: ${own.name} is OpsDesk itself.` });
+        return;
+      }
+      const containers = detail.containers.filter((container) =>
+        !container.own &&
+        (container.state === "running" ||
+          container.state === "restarting" ||
+          container.state === "unhealthy" ||
+          container.state === "crashed" ||
+          (container.state === "exited" && /Exited \([1-9][0-9]*\)/.test(container.status))),
+      );
+      if (!containers.length) {
+        setNote({ name, text: "There are no containers to restart." });
         return;
       }
       for (const container of containers) {

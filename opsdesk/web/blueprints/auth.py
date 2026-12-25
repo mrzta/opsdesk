@@ -111,6 +111,7 @@ def require_login():
             c.limiter.record_fail(key)
             log_action("app_token", result="failed")
             return jsonify(error="invalid or expired token"), 401
+        c.limiter.reset(key)
         g.app_token = info
         if request.path.startswith("/api/agent/"):
             from opsdesk.web.manage_access import manage_device
@@ -262,7 +263,7 @@ def first_run():
     if pw != (request.form.get("confirm") or ""):
         return again("The passwords don't match.")
     try:
-        c.accounts.set_password(user, pw)
+        c.accounts.create_account(user, pw)
     except ValueError as e:
         return again(str(e).capitalize() + ".")
     with contextlib.suppress(OSError):

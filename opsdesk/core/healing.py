@@ -275,11 +275,15 @@ def try_now(ctx: OpContext, inp: RuleInput) -> DoneResult:
             status=404,
         )
     kind = "heal:" + rule["id"]
+    since = int(rule.get("since") or 0)
+    if rule["kind"] == "service":
+        outage = svc.checks.store.open_outage(rule["target"])
+        since = int((outage or {}).get("started") or 0)
 
     def work(_c: Any) -> str:
-        done = svc.fix(rule, 0, "was asked to by hand", say=lambda text: jobs.tell(kind, text))
+        done = svc.fix(rule, since, "was asked to by hand", say=lambda text: jobs.tell(kind, text))
         if not done["ok"]:
-            raise RuntimeError(done["text"])
+            raise CoreError("fix_failed", done["text"], status=400)
         return str(done["text"])
 
     jobs.start(ctx.container, kind, "Trying the fix for %s" % svc.subject(rule), work)

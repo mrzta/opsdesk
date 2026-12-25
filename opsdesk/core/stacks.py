@@ -64,8 +64,9 @@ def _stack(
 def _record(
     ctx: OpContext, host: dict[str, Any], action: str, name: str, got: dict[str, Any], stopped: bool
 ) -> None:
-    for c in got.get("containers") or []:
-        ctx.container.healing.container_stopped(str(host["id"]), str(c.get("name") or ""), stopped)
+    if stopped or got.get("started") is not False:
+        for c in got.get("containers") or []:
+            ctx.container.healing.container_stopped(str(host["id"]), str(c.get("name") or ""), stopped)
     result = "did not start" if got.get("started") is False and got.get("reason") else "ok"
     ctx.log_action(action, name=name, result=result, host=host["name"])
 

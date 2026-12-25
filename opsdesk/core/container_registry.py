@@ -183,6 +183,7 @@ class RegistryConnResult:
     can_update: bool
     shared_deletes: bool
     totals: dict[str, Any]
+    truncated: bool
 
 
 @operation(
@@ -205,7 +206,7 @@ def registry_conn(ctx: OpContext, inp: RegistryConnInput) -> RegistryConnResult:
         error = str(e)
     totals: dict[str, Any] = {"repos": len(repos), "tags": 0, "size": 0}
     rows = []
-    for r in repos[:30]:
+    for r in repos[:30]:  # each one is a question to the registry
         row = dict(r)
         try:
             row["tags"] = _tags_with_shared(c.tags(row["name"]))
@@ -223,6 +224,7 @@ def registry_conn(ctx: OpContext, inp: RegistryConnInput) -> RegistryConnResult:
         can_update=bool(c.can_update),
         shared_deletes=conn.get("kind") != "hub",
         totals=totals,
+        truncated=len(repos) > 30,
     )
 
 
@@ -508,7 +510,7 @@ def registry_cleanup(ctx: OpContext, inp: RegistryCleanupInput) -> RegistryClean
         doomed = plan_retention(c.tags(repo), keep_n)
         seen = set()
         for t in doomed:
-            if t.get("digest") and t["digest"] in seen:
+            if conn.get("kind") != "hub" and t.get("digest") and t["digest"] in seen:
                 done_n += 1
                 continue
             c.delete_tag(repo, t["name"], force=True)

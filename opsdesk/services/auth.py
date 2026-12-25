@@ -209,6 +209,17 @@ class AccountStore:
                     data[key] = admin[key]
             self._write(data)
 
+    def create_account(self, user, password):
+        """Create the first account once, under the account lock."""
+        if not USERNAME_RE.match(user):
+            raise ValueError("invalid username")
+        if len(password) < MIN_PASSWORD:
+            raise ValueError("password must be at least %d characters" % MIN_PASSWORD)
+        with self._lock:
+            if self.load() is not None:
+                raise ValueError("The account has already been created.")
+            self._write({"user": user, "hash": self.hasher.hash(password)})
+
     def _scheme_file(self):
         return os.path.join(os.path.dirname(self.path), "scheme.json")
 
@@ -255,6 +266,8 @@ class AccountStore:
             admin = self.load()
             if not admin:
                 raise ValueError("no admin account")
+            if admin.get("totp"):
+                raise ValueError("two-factor sign-in is already on")
             secret = new_totp_secret()
             admin["totp_pending"] = {"secret": secret, "at": now}
             self._write(admin)
@@ -274,6 +287,8 @@ class AccountStore:
             admin = self.load()
             secret = self.pending_totp(now)
             if not admin or not secret:
+                return None
+            if admin.get("totp"):
                 return None
             step = totp_match(secret, code, now)
             if step is None:
@@ -306,6 +321,19 @@ class AccountStore:
             had = bool(admin.pop("totp", None))
             admin.pop("totp_pending", None)
             self._write(admin)
+            return had
+
+    def cancel_pending_totp(self):
+        """Cancel only a pending setup, atomically and never an active two-factor setup."""
+        with self._lock:
+            admin = self.load()
+            if not admin:
+                return False
+            if admin.get("totp"):
+                return None
+            had = bool(admin.pop("totp_pending", None))
+            if had:
+                self._write(admin)
             return had
 
     def check_second_factor(self, code, now):

@@ -472,6 +472,16 @@ def test_service_checks_forms_outages_and_uptime(helper_mod, tmp_path, monkeypat
     )
 
     svc = sc.ServiceChecksService.__new__(sc.ServiceChecksService)
+    store.set_paused("svc-1", True, now=now + 780)
+    svc.store = store
+    before = store.open_outage("svc-1")
+    with monkeypatch.context() as m:
+        m.setattr(svc, "try_form", lambda form: (sc.parse_form(form), down))
+        m.setattr(svc, "_now", lambda when=None: now + 780 if when is None else when)
+        svc.save({"kind": "web", "address": "http://changed.int:8080", "name": "Photos"}, "svc-1")
+    assert store.open_outage("svc-1") == before
+    assert store.latest("svc-1")["state"] == "up"
+
     page = {"https": {"status": 0, "detail": "certificate problem"}, "http": {"ok": True, "status": 308}}
     signin = {"ok": False, "status": 401}
     monkeypatch.setattr(svc, "fetch_result", lambda c: signin if c["insecure"] else page[c["kind"]])

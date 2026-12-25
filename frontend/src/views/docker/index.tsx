@@ -55,6 +55,7 @@ type RegistryConnView = {
   can_update: boolean;
   shared_deletes: boolean;
   totals: { repos: number; tags: number; size: number };
+  truncated: boolean;
 };
 type RepoInfo = { name: string; private: boolean; pulls: number; updated: string; description: string };
 type RegistryRepoView = {
@@ -243,6 +244,10 @@ function RegistryConn({ cid }: { cid: string }) {
             </div>
 
             <Status error={act.error} note={act.note} />
+
+            {data.truncated && (
+              <p class="muted">Showing the first 30 of {data.totals.repos} repositories. Images and storage count only those.</p>
+            )}
 
             {!data.error && data.repos.length === 0 && (
               <p class="muted">

@@ -81,6 +81,13 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
     assert post_checked > 8 and fake.calls == []
     assert authed.post("/logout", data={"csrf": "é€"}).status_code == 400
     assert authed.post("/logout", data={}, headers={"X-CSRF-Token": "é€"}).status_code == 400
+    assert (
+        authed.open(
+            "/api/v1/ops/security.end_all_sessions",
+            method="HEAD",
+        ).status_code
+        == 405
+    )
 
     # The interface answers with and without a trailing slash; / redirects there. A computer gets the
     # Windows app's screens, a phone its own layout, and no cache mixes the two up.
@@ -216,6 +223,12 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
         assert not (state / "setup-token").exists()
         assert signed_in(c)
         assert c.get("/setup").status_code == 302
+        try:
+            AccountStore(str(state / "admin.json")).create_account("other", "another password")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("first-run account creation must reject an existing account")
 
     # Canonical address rules, derived zone cert & redirects
     assert canonical.redirect_target("192.168.0.131:8090", "/clients", "x=1", CANON) == CANON + "/clients?x=1"
@@ -262,11 +275,25 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
         == ""
     )
 
-    def get_ip(c, path, host="192.168.0.131:8090"):
-        return c.get(path, environ_overrides={"HTTP_HOST": host}, base_url="https://%s" % host)
+    def get_ip(c, path, host="192.168.0.131:8090", headers=None):
+        return c.get(
+            path,
+            headers=headers,
+            environ_overrides={"HTTP_HOST": host},
+            base_url="https://%s" % host,
+        )
 
     _cache.clear()
     assert get_ip(authed, "/api/health").status_code == 200
+    assert (
+        get_ip(
+            authed,
+            "/api/v1/ops/app.status",
+            host="10.77.0.1:8090",
+            headers={"Authorization": "Bearer bad-token"},
+        ).status_code
+        != 308
+    )
     orig_cfg = app_mod.container.config
     try:
         app_mod.container.config = replace(orig_cfg, canonical_url=CANON)

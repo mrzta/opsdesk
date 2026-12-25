@@ -113,6 +113,8 @@ class InviteStore:
             try:
                 with os.fdopen(fd, "w") as f:
                     f.write(json.dumps({"version": 1, "invites": records}, indent=1, sort_keys=True) + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
                 os.chmod(tmp, 0o600)
                 os.replace(tmp, path)
             except BaseException:

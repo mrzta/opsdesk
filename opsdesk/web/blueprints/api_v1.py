@@ -156,7 +156,7 @@ def _run(op_id: str, data: dict[str, Any], from_query: bool):
         return _fail("not_found", "No such operation.", 404)
     if not exposed(spec):
         return _fail("not_found", "No such operation.", 404)
-    if request.method == "GET" and spec.mode != "read":
+    if request.method in ("GET", "HEAD") and spec.mode != "read":
         return _fail("method_not_allowed", "This operation changes something: use POST.", 405)
     try:
         inp = build_input(spec, data, from_query)

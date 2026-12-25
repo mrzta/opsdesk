@@ -199,11 +199,9 @@ class ServiceChecksService:
         """Add a check, or change one, and run it at once. What it answers is no reason to refuse it."""
         check, result = self.try_form(form)
         now = self._now(now)
-        old = self.store.get(service_id) if service_id else None
         check = {"id": service_id or "svc-" + secrets.token_hex(4), "created": now, **check}
-        same = old and all(old[k] == check[k] for k in ("kind", "target", "port"))
         row = self.store.save({**check, "external": bool(result.get("outside"))})
-        if not (row["paused"] and same):
+        if not row["paused"]:
             self.store.record_result(check["id"], result, now=now)
         return row
 

@@ -166,7 +166,17 @@ def install(app):
         """Bare-IP visits go to the one canonical host (308 keeps method, path and
         query); /api/health and named hosts are exempt, and with no valid zone
         certificate there is no canonical address to redirect to."""
-        if request.path == "/api/health" or request.path.startswith(("/enrol/", "/join/", "/pc/")):
+        has_bearer, _ = extract_bearer_token(request.headers.get("Authorization", ""))
+        app_device_path = has_bearer and (
+            request.path.startswith("/api/agent/")
+            or request.path == "/api/stream"
+            or request.path in ["/api/v1/ops/" + op for op in ("app.status", "app.set_exit", "logs.send")]
+        )
+        if (
+            request.path == "/api/health"
+            or request.path.startswith(("/enrol/", "/join/", "/pc/"))
+            or app_device_path
+        ):
             return  # devices onboarding fetch by VPN IP (the certificate key is pinned instead)
         target = canonicalmod.redirect_target(
             request.host,

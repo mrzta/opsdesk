@@ -207,6 +207,7 @@ def test_settings_writes_through_api_and_end_sessions(tmp_path):
             "codes"
         ]
         assert len(codes) == 8
+        assert post("security.cancel_2fa").status_code == 400
         assert post("security.new_recovery_codes", {"password": PASSWORD}).status_code == 403  # and a code
         new_codes = _result(post("security.new_recovery_codes", {"password": PASSWORD, "code": codes[0]}))[
             "codes"

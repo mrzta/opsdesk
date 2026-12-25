@@ -1,16 +1,13 @@
 """Client metadata: what the WireGuard files do not record, kept in the app's own state directory
 (clients.json), never in the WireGuard files. Today: the tunnel type a client was made with."""
 
-import json
 import logging
-import os
-import threading
 from collections.abc import Callable
 from typing import Any
 
 from opsdesk.errors import HelperError
 from opsdesk.formatting import abs_time
-from opsdesk.jsonstate import read_json
+from opsdesk.jsonstate import SharedLock, read_json, write_json
 from opsdesk.ports import Clock
 
 TUNNELS = ("full", "split")
@@ -124,7 +121,7 @@ class ClientMeta:
         self.clock = clock
         self.read_conf = read_conf
         self.server_info = server_info
-        self._lock = threading.Lock()
+        self._lock = SharedLock(lambda: path() + ".lock")
         self._backfill_failed: set[str] = set()  # unreadable profiles: not retried every poll
 
     def _read_doc(self):
@@ -140,12 +137,8 @@ class ClientMeta:
     def _write_doc(self, doc):
         doc["version"] = 1
         path = self._path()
-        tmp = path + ".tmp"
         try:
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w") as f:
-                json.dump(doc, f, indent=1, sort_keys=True)
-            os.replace(tmp, path)
+            write_json(path, doc, indent=1, sort_keys=True)
         except OSError as e:
             log.warning("cannot write %s: %s", path, e)
             raise

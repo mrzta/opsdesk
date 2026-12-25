@@ -236,7 +236,10 @@ def start_2fa(ctx: OpContext, inp: Start2faInput) -> Start2faResult:
     if c.accounts.totp_enabled():
         raise CoreError("already_enabled", "Two-factor sign-in is already on.", status=400)
     _check_password(ctx, inp.password)
-    secret = c.accounts.begin_totp(c.clock.time())
+    try:
+        secret = c.accounts.begin_totp(c.clock.time())
+    except ValueError as e:
+        raise CoreError("already_enabled", "Two-factor sign-in is already on.", status=400) from e
     admin = c.accounts.load() or {}
     uri = totp_uri(
         secret, admin.get("user", "admin"), "OpsDesk VPN (%s)" % (c.config.server_name or "server")
@@ -306,10 +309,9 @@ class Cancel2faResult:
 )
 def cancel_2fa(ctx: OpContext, _inp: Cancel2faInput) -> Cancel2faResult:
     c = ctx.container
-    if c.accounts.totp_enabled():
+    had = c.accounts.cancel_pending_totp()
+    if had is None:
         raise CoreError("already_enabled", "Two-factor sign-in is already on.", status=400)
-    had = bool(c.accounts.pending_totp(c.clock.time()))
-    c.accounts.disable_totp()
     return Cancel2faResult(cancelled=had)
 
 
@@ -494,6 +496,10 @@ def app_tokens_create(ctx: OpContext, inp: AppTokenCreateInput) -> AppTokenCreat
             "Turn on two-factor sign-in before creating a manage token.",
             status=400,
         )
+    try:
+        c.app_tokens.ensure_room()
+    except ValueError as e:
+        raise CoreError("limit_reached", str(e), status=400) from e
     _check_password(ctx, inp.password)
     _check_second_factor_if_on(ctx, inp.code)
     try:

@@ -233,6 +233,14 @@ class AppTokenStore:
     def full(self) -> bool:
         return len(self.listing()) >= MAX_TOKENS
 
+    def ensure_room(self) -> None:
+        """Refuse before password or 2FA work when no live token slot remains."""
+        with self._lock:
+            now = int(self._clock.time())
+            rows = [r for r in self._read() if int(r.get("expires") or 0) > now]
+            if len(rows) >= MAX_TOKENS:
+                raise ValueError("At most %d connected apps are allowed. Revoke one first." % MAX_TOKENS)
+
     def revoke_device(self, device: str, name: str = "", keep: str = "") -> int:
         """Revoke the device's tokens (only those called `name`, if given), but not `keep`."""
         with self._lock:

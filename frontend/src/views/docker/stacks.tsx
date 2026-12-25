@@ -160,7 +160,7 @@ export function StackPage({ host, name }: { host: string; name: string }) {
                 {s.updates === "auto" ? "Turn auto off" : "Turn auto on"}
               </button>
             )}
-            {s && s.updates !== "self" && (
+            {s && s.updates !== "self" && !s.locked && (
               <Confirm label="Update now" title={`Update ${s.name} on ${s.host_name}?`} confirmLabel="Update now" busy={act.busy} secondary onConfirm={async () => void (await act.run(() => op("patching.stacks_run", { host_id: s.host_id, targets: [s.path] }), (r) => stackRunNote(r, s.name)))}>
                 Pulls the newest images and restarts the stack. If it is not healthy afterwards, the old images are put back.
               </Confirm>

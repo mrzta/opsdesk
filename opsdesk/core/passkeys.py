@@ -73,6 +73,8 @@ def login_options(c: Container) -> tuple[str, dict[str, Any]] | None:
     party = passkey_party(c)
     if party is None or c.accounts.load() is None:
         return None
+    if not c.accounts.passkeys(party[0]):
+        return None
     key, challenge = c.passkey_challenges.new("login")
     return key, _request_options(challenge, party[0], [])
 
