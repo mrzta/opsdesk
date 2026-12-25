@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install OpsDesk VPN in Docker, or update it. Run as root on the server:
-#   curl -fsSL https://git.dev-ops.uk/zeshan/pivpn-ui/raw/branch/main/docker/install.sh | sudo sh
+#   curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk/main/docker/install.sh | sudo sh
 # A WireGuard server from an earlier host install of OpsDesk moves into the container, once:
 # same keys, devices, addresses and port, and connected devices stay connected. Nothing is
 # deleted; the old host service is only turned off, and turned on again if the container does
@@ -8,9 +8,9 @@
 # A new server gets its own network and published ports (compose.yaml). A server that is moved in
 # stays in the host's network (compose.host.yaml), so everything on its VPN address keeps answering.
 set -eu
-RAW=${OPSDESK_RAW:-https://git.dev-ops.uk/zeshan/pivpn-ui/raw/branch/main}
+RAW=${OPSDESK_RAW:-https://raw.githubusercontent.com/mrzta/opsdesk/main}
 DIR=${OPSDESK_DIR:-/opt/opsdesk}
-IMAGE=${OPSDESK_IMAGE:-ztariq129/opsdesk:latest}
+IMAGE=${OPSDESK_IMAGE:-ghcr.io/mrzta/opsdesk:latest}
 OLD_STATE=/var/lib/opsdesk-vpn
 UNITS="opsdesk-vpn.service opsdesk-vpn-dns.service opsdesk-vpn-firewall.service opsdesk-vpn-history.timer
   opsdesk-vpn-patch.timer opsdesk-vpn-cert-renew.timer opsdesk-vpn-dns-lists.timer"

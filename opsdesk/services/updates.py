@@ -1,4 +1,4 @@
-"""Release discovery for OpsDesk itself: the newest image on Docker Hub (or a Gitea feed the owner
+"""Release discovery for OpsDesk itself: the newest image on GitHub or Docker Hub (or a Gitea feed the owner
 entered) and the cached check result.
 Updates are applied by pulling the Docker image, never from inside the app.
 No Flask; the network is handed in so tests can replace it."""
@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 # Where new versions come from until the owner enters a Gitea feed of their own. No account is needed.
-IMAGE = os.environ.get("OPSDESK_VPN_IMAGE") or "ztariq129/opsdesk"
+IMAGE = os.environ.get("OPSDESK_VPN_IMAGE") or "ghcr.io/mrzta/opsdesk"
 # Where the Windows app's releases are (https://server/owner/name), set when the image is built.
 APP_FEED = os.environ.get("OPSDESK_VPN_APP_FEED") or ""
 UPDATE_COMMAND = "docker compose pull && docker compose up -d"
@@ -44,6 +44,13 @@ def opsdesk_release_tag(tag):
     """The Windows apps' tags live in the same Gitea feed but are not Docker releases."""
     tag = str(tag or "")
     return bool(tag) and not tag.startswith(("desktop-v", "app-v"))
+
+
+def releases_url(server, repo, limit):
+    """Where a server lists its releases. GitHub and Gitea answer with the same fields."""
+    if server == "https://github.com":
+        return "https://api.github.com/repos/%s/releases?per_page=%d" % (repo, limit)
+    return "%s/api/v1/repos/%s/releases?limit=%d" % (server, repo, limit)
 
 
 def http_get_json(url, cfg, timeout=15):
@@ -87,13 +94,15 @@ def http_get_json(url, cfg, timeout=15):
 
 
 def hub_version(image=IMAGE, timeout=15):
-    """The version label of an image's `latest` on Docker Hub, read without an account or a download."""
+    """The version label of an image's `latest` on GitHub or Docker Hub: no account, no download."""
+    hub = not image.startswith("ghcr.io/")
+    image = image.removeprefix("ghcr.io/").split(":")[0]
     if not re.fullmatch(r"[a-z0-9_-]{1,60}/[a-z0-9._-]{1,120}", image):
-        raise ValueError("not a Docker Hub image: %r" % image[:80])
+        raise ValueError("not an image on GitHub or Docker Hub: %r" % image[:80])
 
     def get(url, token="", accept="application/json"):
         req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": USER_AGENT})  # noqa: S310
-        if token:  # not passed on when Docker Hub redirects to its file store
+        if token:  # not passed on when the registry redirects to its file store
             req.add_unredirected_header("Authorization", "Bearer " + token)
         with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 - fixed https hosts
             return json.loads(r.read(2_000_000).decode("utf-8", "replace"))
@@ -102,10 +111,13 @@ def hub_version(image=IMAGE, timeout=15):
     kinds = ", ".join(
         (oci + "index.v1+json", oci + "manifest.v1+json", docker + "list.v2+json", docker + "v2+json")
     )
-    token = get("https://auth.docker.io/token?service=registry.docker.io&scope=repository:%s:pull" % image)[
-        "token"
-    ]
-    base = "https://registry-1.docker.io/v2/%s/" % image
+    door, base = (
+        ("https://auth.docker.io/token?service=registry.docker.io&", "https://registry-1.docker.io")
+        if hub
+        else ("https://ghcr.io/token?", "https://ghcr.io")
+    )
+    token = get(door + "scope=repository:%s:pull" % image)["token"]
+    base += "/v2/%s/" % image
     manifest = get(base + "manifests/latest", token, kinds)
     if manifest.get("manifests"):
         amd = [m for m in manifest["manifests"] if (m.get("platform") or {}).get("architecture") == "amd64"]
@@ -196,7 +208,7 @@ class UpdateService:
         elif not cfg["server_url"] or not cfg["repo"]:
             return [release_view({"tag_name": "v" + self.fetch_hub()})]
         else:
-            url = "%s/api/v1/repos/%s/releases?limit=100" % (cfg["server_url"], cfg["repo"])
+            url = releases_url(cfg["server_url"], cfg["repo"], 100)
             all_rows = [release_view(r) for r in self.fetch_json(url, cfg)]
             # OpsDesk's own versions are plain tags since 2026-12-23; only the Windows app has release pages.
             known = {r["tag"] for r in all_rows}
@@ -257,9 +269,7 @@ class UpdateService:
         if self._config().backend == "fake" or now - int(last.get("tray_ts") or 0) < max_age:
             return last.get("tray"), ""
         try:
-            rows = self.fetch_json(
-                "%s/api/v1/repos/%s/releases?limit=30" % (cfg["server_url"], cfg["repo"]), cfg
-            )
+            rows = self.fetch_json(releases_url(cfg["server_url"], cfg["repo"], 30), cfg)
             tray = self.desktop_tray(cfg, [release_view(r) for r in rows])
         except Exception as e:  # noqa: BLE001 - offline is a reported state, not a crash
             degraded(log, "the newest Windows app from %s" % cfg["server_url"], e)
@@ -325,7 +335,7 @@ class UpdateService:
         try:
             all_releases = self.fetch_releases(cfg, include_desktop=True)
         except Exception as e:  # noqa: BLE001 - offline is a reported state, not a crash
-            source = cfg["server_url"] or "Docker Hub"
+            source = cfg["server_url"] or IMAGE.split("/")[0]
             degraded(log, "update check against %s" % source, e)
             return self._failed(cfg, prev, now, "Could not read the newest version from %s: %s" % (source, e))
         usable = [
@@ -357,7 +367,7 @@ class UpdateService:
         }
         if cfg["server_url"]:
             result["tray"], result["tray_ts"] = self.desktop_tray(cfg, all_releases), now
-        else:  # Docker Hub knows nothing of the app: refresh_app does
+        else:  # the image says nothing of the app: refresh_app does
             result.update({k: prev[k] for k in ("tray", "tray_ts") if k in prev})
         cfg["last_check"] = result
         self.save_settings(cfg)

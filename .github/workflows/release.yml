@@ -1,0 +1,245 @@
+# Builds the server image, the Windows app and the Android app on GitHub's own machines for every version.
+# It publishes only when the repository variable RELEASE_HERE is "yes" and the keys are in the environment "release"
+# (Settings, Environments): DESKTOP_SIGN_KEY, ANDROID_KEYSTORE (base64), ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD and,
+# for Docker Hub, DOCKERHUB_TOKEN. Until then it only proves that everything builds. Only the jobs that sign see a key.
+name: release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+env:
+  GO_VERSION: "1.27.5"
+jobs:
+  plan:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      desktop: ${{ steps.plan.outputs.desktop }}
+      android: ${{ steps.plan.outputs.android }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: What is new
+        id: plan
+        env:
+          ALL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          v=$(cat .github/version)
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          changed() { # app, folders: is its code different from its newest release here?
+            app=$1; shift
+            last=$(git tag -l "$app-v*" | sort -V | tail -1)
+            if [ "$last" = "$app-v$v" ]; then echo no; return; fi
+            if [ "$ALL" = true ] || [ -z "$last" ] || ! git diff --quiet "$last" HEAD -- "$@"; then echo yes; else echo no; fi
+          }
+          echo "desktop=$(changed desktop desktop frontend/desktop frontend/src LICENSE)" >> "$GITHUB_OUTPUT"
+          echo "android=$(changed android android frontend/desktop frontend/src)" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+      - name: Checks
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends wireguard-tools dnsmasq-base shellcheck >/dev/null
+          python3 -m pip install -q --break-system-packages uv==0.13.15
+          sudo -H env "PATH=$PATH" sh scripts/ci.sh
+
+  image:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ vars.RELEASE_HERE == 'yes' && 'release' || '' }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build and scan
+        run: |
+          set -euo pipefail
+          docker pull -q cgr.dev/chainguard/wolfi-base:latest
+          base=$(docker image inspect --format '{{index .RepoDigests 0}}' cgr.dev/chainguard/wolfi-base:latest | sed 's/.*@//')
+          BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker build -q --build-arg VERSION="$VERSION" --build-arg BASE_DIGEST="$base" \
+            --build-arg APP_FEED="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$IMAGE:latest" .
+          sh packaging/scan-image.sh "$IMAGE:latest"
+          sh packaging/trivy-scan.sh "$IMAGE:latest"
+      - name: Publish
+        if: vars.RELEASE_HERE == 'yes'
+        env:
+          TOKEN: ${{ github.token }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          HUB_USER: ${{ vars.DOCKERHUB_USER || 'ztariq129' }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push -q "$IMAGE:latest"
+          if [ -n "$HUB_TOKEN" ]; then
+            echo "$HUB_TOKEN" | docker login -u "$HUB_USER" --password-stdin
+            docker tag "$IMAGE:latest" "$HUB_USER/opsdesk:latest"
+            docker push -q "$HUB_USER/opsdesk:latest"
+          fi
+
+  screens:
+    needs: plan
+    if: needs.plan.outputs.desktop == 'yes' || needs.plan.outputs.android == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build the screens both apps show
+        run: |
+          cd frontend
+          npm ci --no-audit --no-fund
+          npx tsc --noEmit
+          npm run build:desktop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screens
+          path: desktop/internal/desk/page/dist
+          retention-days: 1
+
+  windows:
+    needs: [plan, screens]
+    if: needs.plan.outputs.desktop == 'yes'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: screens
+          path: desktop/internal/desk/page/dist
+      - name: Build the installer
+        shell: powershell
+        env:
+          TAG: desktop-v${{ needs.plan.outputs.version }}
+        run: .\desktop\windows-build.ps1 $env:TAG "$env:RUNNER_TEMP\tools"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: desktop/*-x64.msi
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    needs: [plan, screens]
+    if: needs.plan.outputs.android == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: ${{ vars.RELEASE_HERE == 'yes' && 'release' || '' }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/download-artifact@v8
+        with:
+          name: screens
+          path: desktop/internal/desk/page/dist
+      - name: Tests and lint
+        run: cd android && ./gradlew --no-daemon "-Popsdesk.version=$VERSION" :app:testDebugUnitTest :app:lintRelease
+      - name: Build
+        env:
+          STORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          HERE: ${{ vars.RELEASE_HERE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keys="$RUNNER_TEMP/signing"
+          mkdir "$keys"
+          trap 'rm -rf "$keys"' EXIT
+          export OPSDESK_ANDROID_SIGNING="$keys/signing.properties"
+          if [ "$HERE" = yes ]; then
+            if [ -z "$STORE" ]; then echo "ANDROID_KEYSTORE is missing: not published unsigned" >&2; exit 1; fi
+            echo "$STORE" | base64 -d > "$keys/store"
+            printf 'storeFile=store\nkeyAlias=%s\nstorePassword=%s\n' "$ALIAS" "$PASSWORD" > "$OPSDESK_ANDROID_SIGNING"
+          fi
+          cd android
+          ./gradlew --no-daemon "-Popsdesk.version=$VERSION" :app:assembleRelease
+          cd app/build/outputs/apk/release
+          apk=$(find . -name '*.apk' | head -1)
+          unzip -l "$apk" | grep -q 'assets/desktop/index.html'
+          if [ "$HERE" = yes ]; then
+            "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)" verify --min-sdk-version 26 "$apk"
+          fi
+          mkdir "$GITHUB_WORKSPACE/out"
+          mv "$apk" "$GITHUB_WORKSPACE/out/OpsDesk-VPN-$VERSION.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: out/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [plan, image, windows, android]
+    if: ${{ !cancelled() && vars.RELEASE_HERE == 'yes' && needs.image.result == 'success' && !contains(needs.*.result, 'failure') && (needs.windows.result == 'success' || needs.android.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: built
+      - name: Sign the Windows app
+        if: needs.windows.result == 'success'
+        env:
+          DESKTOP_SIGN_KEY: ${{ secrets.DESKTOP_SIGN_KEY }}
+        run: |
+          msi=$(ls "$PWD"/built/windows/*-x64.msi)
+          cd desktop && go run ./cmd/sign "$VERSION" "$msi" "$msi.sig"
+      - name: Releases
+        run: |
+          set -euo pipefail
+          for app in android windows; do # Windows last: it is the one shown first
+            if [ ! -d "built/$app" ]; then continue; fi
+            kind=$app; title=Android; latest=false
+            if [ "$app" = windows ]; then kind=desktop; title=Windows; latest=true; fi
+            (cd "built/$app" && find . -name '*.msi' -o -name '*.apk' | sed 's#^./##' | xargs sha256sum -- > SHA256SUMS)
+            gh release create "$kind-v$VERSION" "built/$app"/* --title "OpsDesk VPN for $title $VERSION" --target "$GITHUB_SHA" \
+              --latest="$latest" --notes "What is new: https://github.com/$GH_REPO/blob/main/CHANGELOG.md. To check the download, compare its SHA-256 with SHA256SUMS."
+            gh release list --limit 100 --json tagName --jq '.[].tagName' | grep "^$kind-v" | sort -Vr | tail -n +4 \
+              | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
+          done

@@ -1,9 +1,11 @@
 Copyright (c) 2026 Zeshan Tariq, OpsDesk. All rights reserved.
 
 You may install and use OpsDesk VPN, for yourself or your organisation, free of charge.
+The source code is open for anyone to read.
 
 You may not:
 
+- copy the source code, or parts of it, into other work, or publish it somewhere else;
 - rename it, or remove or change its name, logo or this notice;
 - present it as your own work;
 - change it and pass it on, or sell it, without written permission from the copyright holder.

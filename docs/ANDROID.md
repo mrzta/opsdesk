@@ -345,7 +345,7 @@ messages through the bridge (up to three individual, one "N things need you" abo
 
 ## Updates
 
-`Updater` (`Updater.kt`) looks at `BuildConfig.RELEASE_SERVER` (`https://git.dev-ops.uk`) and
+`Updater` (`Updater.kt`) looks at `BuildConfig.RELEASE_SERVER` (`https://github.com`) and
 `BuildConfig.RELEASE_REPO` (`zeshan/pivpn-ui`), set by `opsdesk.releaseServer` and
 `opsdesk.releaseRepo` in `android/gradle.properties`:
 
@@ -429,7 +429,7 @@ Release by hand (there is no Android release workflow):
 5. Try it on a phone first: existing phones update themselves within a day (the background job runs
    twice a day; older Android needs the app open when the install prompt appears).
 
-The updater points at `https://git.dev-ops.uk/zeshan/pivpn-ui`; change `opsdesk.releaseServer` and
+The updater points at `https://github.com/mrzta/opsdesk`; change `opsdesk.releaseServer` and
 `opsdesk.releaseRepo` in `gradle.properties` before building if the repository moves.
 
 ## Test plan by hand, on a real phone

@@ -19,7 +19,7 @@ name: opsdesk
 
 services:
   opsdesk:
-    image: ztariq129/opsdesk:latest
+    image: ghcr.io/mrzta/opsdesk:latest
     container_name: opsdesk
     hostname: opsdesk
     restart: unless-stopped
@@ -164,7 +164,7 @@ name: opsdesk
 
 services:
   opsdesk:
-    image: ${OPSDESK_IMAGE:-ztariq129/opsdesk:latest}
+    image: ${OPSDESK_IMAGE:-ghcr.io/mrzta/opsdesk:latest}
     container_name: opsdesk
     restart: unless-stopped
     stop_grace_period: 30s

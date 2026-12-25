@@ -9,7 +9,7 @@ name: opsdesk
 
 services:
   opsdesk:
-    image: ${OPSDESK_IMAGE:-ztariq129/opsdesk:latest}
+    image: ${OPSDESK_IMAGE:-ghcr.io/mrzta/opsdesk:latest}
     container_name: opsdesk
     hostname: opsdesk
     restart: unless-stopped

@@ -1,4 +1,4 @@
-# Keeps GitHub in step with what our own runners publish. It builds nothing and holds no secrets of its own.
+# Until GitHub releases by itself (release.yml): keeps it in step with what our own runners publish. It builds nothing and holds no secrets of its own.
 #   Releases: the newest Windows and Android app, checked against their SHA256SUMS. The last three of each stay.
 #   Packages: the server image from Docker Hub, byte for byte the same.
 name: downloads
@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "17 * * * *"
+    - cron: "7,17,27,37,47,57 * * * *"
   workflow_dispatch:
 permissions: {}
 concurrency:
@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apps:
-    if: ${{ !github.event.repository.fork }}
+    if: ${{ !github.event.repository.fork && vars.RELEASE_HERE != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -51,7 +51,7 @@ jobs:
               | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
           done
   image:
-    if: ${{ !github.event.repository.fork }}
+    if: ${{ !github.event.repository.fork && vars.RELEASE_HERE != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -127,12 +127,12 @@ def test_update_settings_token_is_sealed_and_token_stripped_on_redirect(tmp_path
     )
     assert offered == {"version": "1.3.0", "url": "https://x.invalid/desktop-v1.3.0/"}
 
-    # Without a source of their own, owners hear about the newest image on Docker Hub; a feed saved by an
+    # Without a source of their own, owners hear about the newest image on GitHub; a feed saved by an
     # older version is not a choice of theirs, so it is not used.
     svc.save_settings({"server_url": "https://old.invalid", "repo": "o/r"})
     hub = _service(sub, hub=lambda: "1.7.0").check(force=True)
     assert hub["update_available"] and hub["latest"]["version"] == "1.7.0" and not hub["error"]
-    assert "Docker Hub" in _service(sub, hub=lambda: 1 / 0).check(force=True)["error"]
+    assert "ghcr.io" in _service(sub, hub=lambda: 1 / 0).check(force=True)["error"]
 
     # Without a feed of the owner's own, the app's versions come from the feed the image was built with.
     # They are kept for an hour, survive OpsDesk's own check, and a server that is away keeps the last answer.
@@ -146,11 +146,11 @@ def test_update_settings_token_is_sealed_and_token_stripped_on_redirect(tmp_path
 
     away = _service(sub, fetch=lambda url, cfg: 1 / 0, hub=lambda: "1.8.0")
     assert away.refresh_app(0)[1] and not asked
-    monkeypatch.setattr("opsdesk.services.updates.APP_FEED", "https://git.invalid/o/r")
+    monkeypatch.setattr("opsdesk.services.updates.APP_FEED", "https://github.com/o/r")
     app = _service(sub, fetch=feed, hub=lambda: "1.8.0")
     want = ({"version": "1.3.0", "url": "https://x.invalid/a/"}, "")
     assert app.refresh_app(3600) == app.refresh_app(3600) == want
-    assert asked == [("https://git.invalid/api/v1/repos/o/r/releases?limit=30", "")]
+    assert asked == [("https://api.github.com/repos/o/r/releases?per_page=30", "")]
     assert app.check(force=True)["tray"] == want[0] == away.refresh_app(0)[0] and away.refresh_app(0)[1]
 
     publish_mod = runpy.run_path(str(ROOT / "packaging" / "publish.py"))

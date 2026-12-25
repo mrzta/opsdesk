@@ -52,7 +52,7 @@ class Updater(private val context: Context, private val store: SessionStore) {
             if (!now && age in 0 until CHECK_MS) return@withLock state.value.release
             if (now) state.update { it.copy(checking = true, error = null) }
             try {
-                val found = newest(String(get("$SERVER/api/v1/repos/$REPO/releases?limit=50", FEED_MAX)), BuildConfig.VERSION_NAME)
+                val found = newest(String(get(LIST, FEED_MAX)), BuildConfig.VERSION_NAME)
                 val checked = System.currentTimeMillis()
                 store.updateChecked = checked
                 if (found != null && found.version != store.updateFound) context.app.log.info("update", "Version ${found.version} is available")
@@ -171,6 +171,12 @@ class Updater(private val context: Context, private val store: SessionStore) {
         const val TAG = "android-v"
         private const val SERVER = BuildConfig.RELEASE_SERVER
         private const val REPO = BuildConfig.RELEASE_REPO
+        private val LIST = // GitHub and Gitea answer with the same fields
+            if (SERVER == "https://github.com") {
+                "https://api.github.com/repos/$REPO/releases?per_page=50"
+            } else {
+                "$SERVER/api/v1/repos/$REPO/releases?limit=50"
+            }
         private const val CHECK_MS = 6 * 3600_000L
         private const val FEED_MAX = 4 * 1024 * 1024
         private const val APK_MAX = 100 * 1024 * 1024

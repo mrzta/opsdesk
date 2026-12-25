@@ -6,6 +6,8 @@
 
 - The front page of the source now shows what OpsDesk VPN is, with pictures. Example data no longer uses the names and addresses of a real network.
 - OpsDesk VPN is on GitHub: github.com/mrzta/opsdesk, with the apps under Releases, the server image under Packages and a demo that opens in the browser.
+- Every new version now goes to GitHub by itself, and the server, the Windows app and the Android app look for updates there.
+- The licence says it plainly: the source is open to read, but not to copy.
 
 ### The website
 

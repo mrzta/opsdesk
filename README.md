@@ -72,7 +72,7 @@ Docker and Compose on a 64-bit Linux server (amd64) are all you need. Follow
 and move an existing host install in:
 
 ```sh
-curl -fsSL https://git.dev-ops.uk/zeshan/pivpn-ui/raw/branch/main/docker/install.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk/main/docker/install.sh | sudo sh
 ```
 
 A new server gets its own network and published ports (`compose.yaml`, needs `HOST_IP` in
@@ -91,8 +91,8 @@ Then open the link it prints:
 The TLS certificate is self-signed (ECDSA P-256), so browsers warn on the first visit. If your
 domain is on Cloudflare, get a trusted one in Settings.
 
-The image is `ztariq129/opsdesk:latest` on Docker Hub. The same image is on GitHub: set
-`OPSDESK_IMAGE=ghcr.io/mrzta/opsdesk:latest` in `.env` to use that one.
+The image is `ghcr.io/mrzta/opsdesk:latest`. The same image is on Docker Hub: set
+`OPSDESK_IMAGE=ztariq129/opsdesk:latest` in `.env` to use that one.
 
 ## Update
 
@@ -251,6 +251,6 @@ with seeded peers. It never runs sudo or touches WireGuard, refuses to start on 
 server, is not shipped in the image, and every page shows a "Demo data" banner.
 
 Every version is built and published by our own runners after `scripts/ci.sh` passes: the image to Docker Hub
-(`ztariq129/opsdesk:latest`), the Windows and Android apps to the release page.
+(`ghcr.io/mrzta/opsdesk:latest`), the Windows and Android apps to the release page.
 
-Source and help: https://git.dev-ops.uk/zeshan/pivpn-ui
+Source and help: https://github.com/mrzta/opsdesk

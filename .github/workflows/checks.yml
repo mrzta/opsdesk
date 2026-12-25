@@ -1,8 +1,6 @@
 # The checks on GitHub: the same script as before every release. It publishes nothing and has no secrets.
 name: checks
 on:
-  push:
-    branches: [main]
   pull_request:
 permissions:
   contents: read

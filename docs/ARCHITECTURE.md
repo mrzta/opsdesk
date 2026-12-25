@@ -878,7 +878,8 @@ made before 2.17 that carry `state/flow-history.db` still restore; that file is 
   (`uk`, next to Gitea): build the image, scan it for secrets (`packaging/scan-image.sh`) and for fixable HIGH/CRITICAL vulnerabilities (`packaging/trivy-scan.sh`, exceptions in `.trivyignore`), push
   `ztariq129/opsdesk:latest`, update the Docker Hub overview from `docker/README.md`, and create
   the version tag (`packaging/publish.py`) the app checks; only the Windows and Android apps get release pages. CI is deliberately
-  build-and-push only; `scripts/ci.sh` (ruff, format, mypy, pytest in parallel, lock check,
+  build-and-push only; every release then goes to GitHub, where the apps look for updates, and `packaging/github/workflows/release.yml`
+  builds the image and both apps there too; `scripts/ci.sh` (ruff, format, mypy, pytest in parallel, lock check,
   frontend build, shellcheck) is the local check list. A failing build stops it; nothing is
   released.
 - **Version**: one number for the server and the Windows app. `packaging/next-version.py` works it out from the
