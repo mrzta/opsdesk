@@ -24,6 +24,7 @@ from typing import Any
 
 from opsdesk import alerts as alertmod
 from opsdesk import secretbox
+from opsdesk.backup_agent import FORBIDDEN_ROOTS
 from opsdesk.db import migrate
 from opsdesk.errors import HelperError
 from opsdesk.formatting import human_bytes
@@ -354,7 +355,7 @@ def _clean_path(raw: str, *, for_place: bool = False) -> str:
     parts = [p for p in path.split("/") if p]
     if ".." in parts:
         raise BackupError("bad_path", "The folder path must not contain '..'.", status=400)
-    norm = posixpath.normpath(path)
+    norm = posixpath.normpath("/" + path.lstrip("/"))  # normpath keeps a leading //
     if not norm.startswith("/"):
         raise BackupError("bad_path", "Enter a full folder path starting with /.", status=400)
     if for_place and norm in BAD_PLACE_ROOTS:
@@ -364,6 +365,25 @@ def _clean_path(raw: str, *, for_place: bool = False) -> str:
             status=400,
         )
     return norm
+
+
+def _clean_folder(raw: str) -> str:
+    """A folder to copy from or restore into: refused here for what the servers' side refuses too."""
+    path = _clean_path(raw)
+    if path == "/":
+        raise BackupError(
+            "bad_path",
+            "The whole server (/) cannot be chosen as one folder. "
+            "Choose folders inside it, such as /etc or /home.",
+            status=400,
+        )
+    if any(path == bad or path.startswith(bad + "/") for bad in FORBIDDEN_ROOTS):
+        raise BackupError(
+            "bad_path",
+            "%s only exists while the server runs, so it cannot be used here. Choose another folder." % path,
+            status=400,
+        )
+    return path
 
 
 def _is_inside(path: str, parents: list[str]) -> bool:
@@ -893,7 +913,7 @@ class BackupPlansService:
             host_id = str(source_host["id"])
             if not raw_paths:
                 raise BackupError("bad_path", "Add at least one folder to back up.", status=400)
-            paths = [_clean_path(p) for p in raw_paths]
+            paths = [_clean_folder(p) for p in raw_paths]
             stack = ""
             self._check_same_disk(source_host, paths, place_host, place["path"])
         else:
@@ -921,7 +941,7 @@ class BackupPlansService:
             stack_dir = str(found.get("dir") or "")
             stack_files = [str(f) for f in found.get("files") or []]
             if raw_paths:
-                paths = [_clean_path(p) for p in raw_paths]
+                paths = [_clean_folder(p) for p in raw_paths]
             else:
                 paths = [
                     _clean_path(str(p["path"]))
@@ -1083,12 +1103,18 @@ class BackupPlansService:
             raise BackupError("not_found", "The backup place for this plan is missing.", status=404)
         key = self.reveal_key()
         place_host = self._linux_host(place["host_id"])
-        got = self._call(
-            place_host,
-            "copies",
-            {"path": self._plan_dir(place, plan_id), "password": key},
-            timeout=120,
-        )
+        try:
+            got = self._call(
+                place_host,
+                "copies",
+                {"path": self._plan_dir(place, plan_id), "password": key},
+                timeout=120,
+            )
+        except BackupError:
+            # Before the first copy there is nothing to read yet: the run itself sets the place up.
+            if plan["last_ok"] or plan["copies"] or plan["last_copy"]:
+                raise
+            return {"copies": [], "used": 0}
         rows = [
             {
                 "id": str(c.get("id") or ""),
@@ -1198,7 +1224,7 @@ class BackupPlansService:
         else:
             target_host = self._linux_host(host_id or plan["host_id"])
             clean_target = (
-                _clean_path(target)
+                _clean_folder(target)
                 if str(target or "").strip()
                 else self._default_restore_target(target_host, str(plan["name"]))
             )

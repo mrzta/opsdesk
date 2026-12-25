@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Backups
+
+- Choosing the whole server (/) as a folder is refused at once, with what to choose instead. It could be saved before, and then every backup failed.
+- A new backup without copies says "No copies yet" instead of showing an error about missing tools.
+
 ### The phone's home page
 
 - The home page of the Android app is now just the Overview. The Live traffic page, the traffic drawing and "Play the day" are gone there; the website and the Windows app keep them.

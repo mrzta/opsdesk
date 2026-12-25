@@ -196,6 +196,8 @@ esac
     # Encrypted backup plans: key gate, same-disk guard, retry-once alert, stop flag and unprotected stacks.
     agent = (Path(__file__).resolve().parent.parent / "opsdesk" / "backup_agent.py").read_text()
     ast.parse(agent, feature_version=(3, 9))  # it runs with the python3 of the managed servers
+    from opsdesk.services.backup_plans import BackupError
+
     bp = c.backup_plans
     monkeypatch.setattr(bp, "clock", Clock)
     bk_host = c.patching.store.add_remote_host("bkbox", "10.8.0.20", "root", "sha", "ed25519", "p-default")
@@ -329,6 +331,10 @@ esac
         stop=True,
         place_id=pl_other,
     )
+    # A folder the server would refuse later is refused when saving.
+    for bad in ("/", "/proc/1", "//"):
+        refused = {"name": "All", "kind": "folders", "host_id": bk_host["id"], "place_id": pl_other}
+        assert "hoose" in op(authed, "backup_plans.save", 400, paths=[bad], **refused)
     # First plan saves before the key is saved, but cannot run until key_saved.
     plan_id = op(
         authed,
@@ -344,6 +350,17 @@ esac
     key_text = op(authed, "backup_plans.key")["key"]
     assert len(key_text.split("-")) == 8 and all(ch not in key_text for ch in "0O1Il")
     op(authed, "backup_plans.key_saved")
+    # Before the first copy a place without the tools simply has no copies yet.
+    with monkeypatch.context() as first:
+
+        def bare(*_a, **_k):
+            raise BackupError("agent_error", "Backup tools are not installed on this server yet.", status=502)
+
+        first.setattr(bp, "_call", bare)
+        assert op(authed, "backup_plans.copies", id=plan_id)["copies"] == []
+        bp.store.update_plan(plan_id, last_ok=now[0])
+        assert "not installed" in op(authed, "backup_plans.copies", 502, id=plan_id)
+        bp.store.update_plan(plan_id, last_ok=0)
     # Unprotected hides covered and OpsDesk's own stacks.
     assert [
         u["stack"] for u in op(authed, "backup_plans.view")["unprotected"] if u["host_id"] == bk_host["id"]

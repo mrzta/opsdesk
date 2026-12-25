@@ -158,6 +158,10 @@ export function PlanForm({
       setErr("Folder paths must start with /.");
       return;
     }
+    if (/^\/+$/.test(cleaned)) {
+      setErr("The whole server (/) cannot be chosen as one folder. Choose folders inside it, such as /etc or /home.");
+      return;
+    }
     setErr("");
     setPaths((prev) => (prev.includes(cleaned) ? prev : [...prev, cleaned]));
     setNewPath("");

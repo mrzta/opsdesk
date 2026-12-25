@@ -60,11 +60,17 @@ function FolderPicker({ device, initial, close }: { device: Device; initial: str
     setTyped(next);
   }
 
+  const whole = /^\/+$/.test(typed.trim());
+
   function submit(e: Event) {
     e.preventDefault();
     const cleaned = typed.trim();
     if (!cleaned.startsWith("/")) {
       setErr("Enter a full path starting with /.");
+      return;
+    }
+    if (whole) {
+      setErr("Choose a folder inside /, not the whole server.");
       return;
     }
     close(cleaned);
@@ -124,7 +130,7 @@ function FolderPicker({ device, initial, close }: { device: Device; initial: str
       )}
       <div class="bk-actions">
         <button type="button" class="bt" onClick={() => close()}>Cancel</button>
-        <button type="submit" class="btn">Use this folder</button>
+        <button type="submit" class="btn" disabled={whole}>Use this folder</button>
       </div>
     </form>
   );

@@ -330,9 +330,9 @@ def _norm_abs_path(raw: Any, label: str = "path") -> str:
         raise AgentError(f"Invalid {label}.")
     if not raw.startswith("/"):
         raise AgentError(f"The {label} must be an absolute path.")
-    norm = posixpath.normpath(raw)
+    norm = posixpath.normpath("/" + raw.lstrip("/"))  # normpath keeps a leading //
     if norm == "/":
-        raise AgentError(f"The {label} cannot be /.")
+        raise AgentError(f"The {label} cannot be the whole server (/). Choose a folder inside it.")
     for bad in FORBIDDEN_ROOTS:
         if norm == bad or norm.startswith(bad + "/"):
             raise AgentError(f"The {label} cannot be inside {bad}.")
