@@ -346,10 +346,10 @@ messages through the bridge (up to three individual, one "N things need you" abo
 ## Updates
 
 `Updater` (`Updater.kt`) looks at `BuildConfig.RELEASE_SERVER` (`https://github.com`) and
-`BuildConfig.RELEASE_REPO` (`zeshan/pivpn-ui`), set by `opsdesk.releaseServer` and
+`BuildConfig.RELEASE_REPO` (`mrzta/opsdesk`), set by `opsdesk.releaseServer` and
 `opsdesk.releaseRepo` in `android/gradle.properties`:
 
-- `GET <server>/api/v1/repos/<repo>/releases?limit=50` over HTTPS with Android's system trust (no app
+- `GET https://api.github.com/repos/<repo>/releases?per_page=50` (a Gitea server: `<server>/api/v1/repos/<repo>/releases?limit=50`) over HTTPS with Android's system trust (no app
   token, no server pin). Only tags starting `android-v` with a three-part numeric version, not draft
   and not pre-release, with assets named exactly `OpsDesk-VPN-<version>.apk` and `SHA256SUMS`, are
   considered. The newest version higher than `BuildConfig.VERSION_NAME` wins; a lower or equal one is

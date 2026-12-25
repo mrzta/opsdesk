@@ -5,6 +5,9 @@ name: downloads
 on:
   push:
     branches: [main]
+  workflow_run: # some minutes after a new version: by then our own runners have published the apps
+    workflows: [release]
+    types: [completed]
   schedule:
     - cron: "7,17,27,37,47,57 * * * *"
   workflow_dispatch:
