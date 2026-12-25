@@ -111,7 +111,7 @@ function Moved({ to }: { to: string }) {
     const join = (url: string, more: string) => (more ? url + (url.includes("?") ? "&" : "?") + more : url);
     const url = join(BASE + to, location.search.slice(1));
     // #policy was the old server page's policy form: the row opens with it unfolded.
-    history.replaceState(null, "", location.hash === "#policy" ? join(url, "manage=1") : url + location.hash);
+    history.replaceState(history.state, "", location.hash === "#policy" ? join(url, "manage=1") : url + location.hash);
     dispatchEvent(new PopStateEvent("popstate"));
   }, [to]);
   return null;

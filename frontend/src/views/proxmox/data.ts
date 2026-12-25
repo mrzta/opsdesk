@@ -293,7 +293,7 @@ export function guestPath(hostId: string, kind: string, vmid: number, tab = "", 
 
 /** Move the selection in the address without adding a step to Back for every row passed. */
 export function show(path: string) {
-  history.replaceState(null, "", BASE + path);
+  history.replaceState(history.state, "", BASE + path);
   dispatchEvent(new PopStateEvent("popstate"));
 }
 

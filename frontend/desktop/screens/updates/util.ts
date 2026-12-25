@@ -46,7 +46,7 @@ export function show(path: string) {
     if (path === "/updates" && inMachine) return closeItem(path);
     if (path !== "/updates" && !inMachine) return openItem(path, "/updates");
   }
-  history.replaceState(null, "", BASE + path);
+  history.replaceState(history.state, "", BASE + path);
   dispatchEvent(new PopStateEvent("popstate"));
 }
 

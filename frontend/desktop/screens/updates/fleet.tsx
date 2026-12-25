@@ -97,7 +97,7 @@ function Job({ job }: { job: NonNullable<Rollout["job"]> }) {
   const now = () =>
     question({
       title: "Skip the wait and update the rest now?",
-      lead: "This also ignores their update windows.",
+      lead: "This also ignores their update windows and any pause on updates.",
       button: "Update now",
       run: async () => {
         await call("patching.update_all_main_now", {});

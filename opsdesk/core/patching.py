@@ -1435,7 +1435,9 @@ def rollout_plan_data(container: Container, mode: str, reboot: bool) -> dict[str
     updates = b.candidates(mode)
     reboots = b.reboot_candidates() if reboot else []
     out = patch_order.plan(container.patching, updates, reboots)
-    out.update(mode=mode, reboot=reboot, count=len(updates), reboot_count=len(reboots))
+    by_hand = out.get("by_hand") or []
+    asked = sum(h["id"] not in by_hand for h in reboots)
+    out.update(mode=mode, reboot=reboot, count=len(updates), reboot_count=asked)
     return out
 
 

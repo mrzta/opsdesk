@@ -109,7 +109,7 @@ export function TerminalPage() {
       const s = await call<{ id: string; name: string }>("terminal.open", input);
       const q = new URLSearchParams({ s: s.id });
       if (guestId) q.set("guest", String(guestId));
-      history.replaceState(null, "", `${BASE}/terminal?${q}`); // a reload returns to it, not to a second shell
+      history.replaceState(history.state, "", `${BASE}/terminal?${q}`); // a reload returns to it, not to a second shell
       setGuest(guestId);
       setEnded(false);
       setNow({ ...s, host_id: hostId, started: Date.now() / 1000 });
@@ -148,10 +148,10 @@ export function TerminalPage() {
     setErr("");
     setEnded(false);
     setNow(s);
-    history.replaceState(null, "", `${BASE}/terminal?s=${s.id}`);
+    history.replaceState(history.state, "", `${BASE}/terminal?s=${s.id}`);
   }
   function openHost(hostId: string) {
-    history.replaceState(null, "", `${BASE}/terminal`); // start() puts the new session in the address
+    history.replaceState(history.state, "", `${BASE}/terminal`); // start() puts the new session in the address
     void start(hostId);
   }
 

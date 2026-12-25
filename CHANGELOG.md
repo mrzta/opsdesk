@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Bug hunt, part 1: the vault and restarts
+
+- Passwords: when another device changed the vault, OpsDesk says so again and offers "Merge & save". It said that the server was not answering.
+- Passwords: "Merge & save" never turns "Move to Recycle Bin" into a permanent delete, and emptying the Recycle Bin only removes what you saw.
+- Passwords: changes you discard stay discarded, a password cannot be saved into a deleted folder, and a second change no longer replaces one that waits to be merged.
+- Passwords: a custom field with a name that is taken is refused instead of lost, and OpsDesk asks before you leave the page with unsaved changes.
+- Updates: a weekday restart you cancel stays cancelled that day, and "Restart now" replaces a restart planned for later.
+- Updates: Update all no longer restarts the machine that OpsDesk itself runs on, nor a server whose update failed.
+- Updates: in a rollout with a first group, restarts wait for update pauses and each server's update window too. "Start Update all" in an alert installs security updates only, and cannot replace a rollout that is under way.
+- When GitHub does not answer, OpsDesk waits ten minutes before it asks again. A version that did not reach GitHub is sent again.
+- Close on the Add page goes to the right place after using Back.
+
 ### Getting ready for GitHub
 
 - The front page of the source now shows what OpsDesk VPN is, with pictures. Example data no longer uses the names and addresses of a real network.

@@ -134,6 +134,8 @@ class PatchBatch:
             cur = self.state()
             if cur and cur.get("status") == "running":
                 raise BatchBusy("An update-all job is already running.")
+            if cur and cur.get("status") in IDLE_STATES:
+                raise BatchBusy("An earlier Update all has not finished. Stop it on Updates first.")
             hosts = self.candidates(mode)
             if not hosts and not reboot:
                 raise ValueError(
@@ -166,6 +168,7 @@ class PatchBatch:
                     for h in hosts
                 ],
                 "reboots": [],
+                "by_hand": rollout["by_hand"],
                 "rank": rank,
                 "waves": waves,
                 "phase": waves[0],
@@ -188,6 +191,22 @@ class PatchBatch:
         for h in st.get("hosts") or []:
             if h.get("step") == "waiting":
                 h.update(step="skipped", detail=why)
+        for r in st.get("reboots") or []:
+            if r.get("step") == "waiting":
+                r.update(step="skipped", detail=why)
+
+    def _windowed(self, st):
+        """True when each server waits for its own window and for update pauses."""
+        return st.get("phase") == "main" and "canary" in st.get("waves", []) and not st.get("main_now")
+
+    def _hold(self, host):
+        """Why this server must wait now, or ''."""
+        freeze = self.svc.freezes.active()
+        if freeze is not None:
+            return "until the pause ends (%s)" % freeze["end"]
+        if not self.svc.in_window_now(host):
+            return "until its update window opens"
+        return ""
 
     def _canaries_healthy(self, st):
         """'' when every canary still looks fine, else what is wrong."""
@@ -202,6 +221,8 @@ class PatchBatch:
             for r in self.svc.store.runs(h["id"], 5):
                 if r["ts"] < st["started"]:
                     break
+                if r["kind"] not in ("os", "stacks", "reboot"):
+                    continue  # a failed Python install, say, is not a failed update
                 checks = r.get("checks") or {}
                 if isinstance(checks, str):
                     try:
@@ -240,19 +261,14 @@ class PatchBatch:
                 return
             st["phase"] = "main"
         nxt = next((h for h in st["hosts"] if h["wave"] == st["phase"] and h["step"] == "waiting"), None)
-        if nxt is not None and not st.get("main_now") and st["phase"] == "main" and "canary" in st["waves"]:
-            freeze = self.svc.freezes.active()
-            if freeze is not None:
-                note = "until the pause ends (%s)" % freeze["end"]
+        if nxt is None:  # every update is done, a restart may still be waiting
+            nxt = next((r for r in st.get("reboots") or [] if r.get("step") == "waiting"), None)
+        if nxt is not None and self._windowed(st):
+            host = self.svc.store.get_host(nxt["id"])
+            note = self._hold(host) if host else ""
+            if note:
                 if st["status"] != "waiting" or nxt.get("detail") != note:
                     nxt["detail"] = note
-                    st["status"] = "waiting"
-                    self._save(st)
-                return
-            host = self.svc.store.get_host(nxt["id"])
-            if host and not self.svc.in_window_now(host):
-                if st["status"] != "waiting" or nxt.get("detail") != "until its update window opens":
-                    nxt["detail"] = "until its update window opens"
                     st["status"] = "waiting"
                     self._save(st)
                 return
@@ -298,8 +314,14 @@ class PatchBatch:
             paused = self._updates(st)
             if paused:
                 return
-            if st["reboot"] and not self._cancel_event.is_set() and self._reboots(st):
-                return  # this server is rebooting: the job ended with it
+            if st["reboot"] and not self._cancel_event.is_set():
+                if phase == "canary":  # a failed canary stops the rollout before any restart
+                    why = self._canaries_healthy(st)
+                    if why:
+                        self._stop_wave(st, why)
+                        return
+                if self._reboots(st):
+                    return  # this server is rebooting, or a restart has to wait
             if self._cancel_event.is_set():
                 self._skip_rest(st, "stopped on request")
                 self._finish(st, "cancelled", st.get("error") or "Stopped on request.")
@@ -335,7 +357,7 @@ class PatchBatch:
         from opsdesk.services.patching import PATCH_ENGINE_PACKAGES, SELF_RESTARTERS
 
         phase = st.get("phase") or "main"
-        windows = phase == "main" and "canary" in st.get("waves", []) and not st.get("main_now")
+        windows = self._windowed(st)
         for i, h in enumerate(st["hosts"]):
             if h.get("wave", "main") != phase or h.get("step") != "waiting":
                 continue
@@ -345,13 +367,9 @@ class PatchBatch:
                         self._set(st, j, "skipped", "stopped on request")
                 return False
             host = self.svc.store.get_host(h["id"])
-            if host and windows and self.svc.freezes.active() is not None:
-                h["detail"] = "until the pause ends"
-                st["status"] = "waiting"
-                self._save(st)
-                return True
-            if host and windows and not self.svc.in_window_now(host):
-                h["detail"] = "until its update window opens"
+            note = self._hold(host) if host and windows else ""
+            if note:
+                h["detail"] = note
                 st["status"] = "waiting"
                 self._save(st)
                 return True
@@ -402,8 +420,8 @@ class PatchBatch:
         return False
 
     def _reboots(self, st):
-        """Reboot this wave's hosts that need it, in rollout order. True when this server
-        itself was rebooted (the job ends with it)."""
+        """Reboot this wave's hosts that need it, in rollout order. True when the job ends
+        here: this server itself was rebooted, or a restart waits for a window or a pause."""
         phase = st.get("phase") or "main"
         wave = {h["id"]: h.get("wave", "main") for h in st["hosts"]}
         rank = st.get("rank") or {}
@@ -413,11 +431,32 @@ class PatchBatch:
             if wave.get(h["id"], "main" if h.get("wave") != "canary" else "canary") == phase
         ]
         todo.sort(key=lambda h: (is_own_host(h), rank.get(h["id"], 10**6), h["name"]))
+        st["reboots"] = [r for r in st["reboots"] if r.get("step") != "waiting"]
+        seen = {r["id"] for r in st["reboots"]}  # never twice, also after waiting
+        failed = {h["id"] for h in st["hosts"] if h.get("step") == "failed"}
+        by_hand = set(st.get("by_hand") or [])
         for host in todo:
             if self._cancel_event.is_set():
                 return False
+            if host["id"] in seen:
+                continue
             entry = {"id": host["id"], "name": host["name"], "step": "rebooting", "detail": ""}
             st["reboots"].append(entry)
+            why = ""
+            if host["id"] in by_hand:
+                why = "restart it by hand: this server runs on it"
+            elif host["id"] in failed:
+                why = "its update failed"
+            if why:
+                entry.update(step="skipped", detail=why)
+                self._save(st)
+                continue
+            note = self._hold(host) if self._windowed(st) else ""
+            if note:
+                entry.update(step="waiting", detail=note)
+                st["status"] = "waiting"
+                self._save(st)
+                return True
             if host.get("kind") == "local":
                 entry.update(step="rebooting", detail="OpsDesk restarts with it; reload in a few minutes")
                 self._finish(st, "done")

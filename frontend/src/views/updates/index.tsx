@@ -53,7 +53,7 @@ function JobPanel({ job, busy, run, note }: { job: NonNullable<Rollout["job"]>; 
           <div class="acts">
             {job.status !== "running" && (
               <Confirm label="Update the rest now" title="Skip the wait and update the rest now?" confirmLabel="Update now" busy={busy} onConfirm={async () => void (await run(() => op("patching.update_all_main_now"), "Started."))}>
-                This also ignores their update windows.
+                This also ignores their update windows and any pause on updates.
               </Confirm>
             )}
             <button type="button" class="bt" disabled={busy} onClick={() => void run(() => op("patching.update_all_cancel"), "Stopping after the current server.")}>Stop</button>

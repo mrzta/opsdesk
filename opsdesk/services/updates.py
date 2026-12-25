@@ -46,9 +46,12 @@ def opsdesk_release_tag(tag):
     return bool(tag) and not tag.startswith(("desktop-v", "app-v"))
 
 
+GITHUB = "https://github.com"
+
+
 def releases_url(server, repo, limit):
     """Where a server lists its releases. GitHub and Gitea answer with the same fields."""
-    if server == "https://github.com":
+    if server == GITHUB:
         return "https://api.github.com/repos/%s/releases?per_page=%d" % (repo, limit)
     return "%s/api/v1/repos/%s/releases?limit=%d" % (server, repo, limit)
 
@@ -180,6 +183,7 @@ class UpdateService:
         self.fetch_json = fetch_json
         self.fetch_hub = fetch_hub
         self.demo_feed = demo_feed
+        self._feed_wait = 0  # after a failure, no new question before this time
 
     # -- settings
     def load_settings(self):
@@ -213,7 +217,7 @@ class UpdateService:
             # OpsDesk's own versions are plain tags since 2026-12-23; only the Windows app has release pages.
             known = {r["tag"] for r in all_rows}
             url = "%s/api/v1/repos/%s/tags?limit=50" % (cfg["server_url"], cfg["repo"])
-            for t in self.fetch_json(url, cfg):
+            for t in [] if cfg["server_url"] == GITHUB else self.fetch_json(url, cfg):
                 name = str(t.get("name") or "")
                 if name not in known and opsdesk_release_tag(name):
                     made = str((t.get("commit") or {}).get("created") or "")
@@ -268,11 +272,14 @@ class UpdateService:
             cfg = {**cfg, "server_url": m[1], "repo": m[2], "token": ""}
         if self._config().backend == "fake" or now - int(last.get("tray_ts") or 0) < max_age:
             return last.get("tray"), ""
+        if now < self._feed_wait:  # GitHub answers 60 questions an hour, for everything at this address
+            return last.get("tray"), "Your server could not read the newest version. Try again later."
         try:
             rows = self.fetch_json(releases_url(cfg["server_url"], cfg["repo"], 30), cfg)
             tray = self.desktop_tray(cfg, [release_view(r) for r in rows])
         except Exception as e:  # noqa: BLE001 - offline is a reported state, not a crash
             degraded(log, "the newest Windows app from %s" % cfg["server_url"], e)
+            self._feed_wait = now + 600
             return last.get("tray"), "Your server could not read the newest version. Try again later."
         if tray and tray != last.get("tray"):
             log.info("newest Windows app: %s", tray["version"])
@@ -284,7 +291,7 @@ class UpdateService:
     def _with_notes(self, cfg, releases):
         """Fill empty bodies from CHANGELOG.md in the release (same host/auth)."""
         for rel in releases[-10:]:  # the newest ones: each is a request of its own
-            if rel["body"] or not cfg["server_url"] or self._config().backend == "fake":
+            if rel["body"] or cfg["server_url"] in ("", GITHUB) or self._config().backend == "fake":
                 continue
             try:  # notes are best-effort
                 data = self.fetch_json(

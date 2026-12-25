@@ -379,7 +379,7 @@ def _run(ctx: OpContext, action: str, params: dict[str, Any], now: int) -> str:
         from opsdesk.core import patching as core_patching
 
         started = core_patching.update_all(
-            ctx, core_patching.PatchUpdateAllInput(mode="all", reboot=False, actor="alert-link")
+            ctx, core_patching.PatchUpdateAllInput(mode="security", reboot=False, actor="alert-link")
         )
         return "Updating %d host(s) in the background; follow it on the Patching page." % started.host_count
 

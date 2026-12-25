@@ -46,6 +46,7 @@ import {
   safeHttpUrl,
   saveEntryToDb,
   saveVaultDb,
+  STANDARD_FIELDS,
   totpCode,
   type EntryDraft,
 } from "./crypto";
@@ -69,6 +70,7 @@ import { PageHead } from "../../page-head";
 import { EntryList, EntryView, Folders, FolderSelect, folderPath, leafName, More, withSubfolders, type MenuLine } from "./browse";
 import type { KdfInfo, VaultEntry, VaultEntryHistoryItem, VaultGroup, VaultSlot, VaultSnapshot } from "./types";
 import { failText } from "../../crash";
+import { guardLeave } from "../../router";
 import "./vault.css";
 import "./phone-vault.css";
 
@@ -122,6 +124,9 @@ export function VaultView() {
   const lastSavedBytesRef = useRef<ArrayBuffer | null>(null);
   const deadlineRef = useRef<number>(0);
   const openedModTimeRef = useRef<string>("");
+  // What the form shows now: an entry id, "new:<n>" or "". A save that ends later leaves another form alone.
+  const formRef = useRef("");
+  const newFormsRef = useRef(0);
   const pendingMutationRef = useRef<((working: Kdbx) => unknown) | null>(null);
   const pendingEntrySaveRef = useRef<{ isEntrySave: boolean; draft?: EntryDraft; wasInBin?: boolean } | null>(null);
   const savingRef = useRef(false);
@@ -165,6 +170,7 @@ export function VaultView() {
   const [newGroupName, setNewGroupName] = useState("");
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [newCfName, setNewCfName] = useState("");
+  const [cfErr, setCfErr] = useState("");
   const [binSelected, setBinSelected] = useState<Set<string>>(new Set());
   const [confirmEmptyBin, setConfirmEmptyBin] = useState(false);
   const [pwChangedElsewhere, setPwChangedElsewhere] = useState(false);
@@ -204,6 +210,7 @@ export function VaultView() {
     lastSavedBytesRef.current = null;
     deadlineRef.current = 0;
     openedModTimeRef.current = "";
+    formRef.current = "";
     pendingMutationRef.current = null;
     pendingEntrySaveRef.current = null;
     setSnap(null);
@@ -229,6 +236,7 @@ export function VaultView() {
     setQuery("");
     setTagInput("");
     setNewCfName("");
+    setCfErr("");
     setNewGroupName("");
     setCopiedField("");
     setClipTimer(0);
@@ -243,6 +251,15 @@ export function VaultView() {
     };
     window.addEventListener("beforeunload", onUnload);
     return () => window.removeEventListener("beforeunload", onUnload);
+  }, [dirty]);
+
+  // The same before another page of OpsDesk is opened, or Back: the open vault goes with this page.
+  useEffect(() => {
+    if (!dirty) return;
+    return guardLeave(() => {
+      const ask = savingRef.current ? "A save is still running and will finish. Leave this page now?" : "You have unsaved changes. Leave this page and discard them?";
+      return confirmAction("Leave Passwords", ask, "Leave", true);
+    });
   }, [dirty]);
 
   // Wall-clock deadline auto-lock (works reliably even after sleep / background tab throttling)
@@ -315,6 +332,8 @@ export function VaultView() {
   // Fill the form from an entry, remembering which version of it the edits start from.
   const showEntry = (e: VaultEntry) => {
     openedModTimeRef.current = e.updatedAt;
+    formRef.current = e.id;
+    setCfErr("");
     setTagInput(e.tags.filter((t) => t.toLowerCase() !== "favorite").join(", "));
     setDraft({
       id: e.id,
@@ -339,6 +358,7 @@ export function VaultView() {
   const closeEntry = () => {
     setEditing(false);
     openedModTimeRef.current = "";
+    formRef.current = "";
     setEntryId("");
     setDraft(null);
     setDirty(false);
@@ -347,7 +367,7 @@ export function VaultView() {
   // After our own change is stored: the open form starts from the new version, unless another device had
   // already changed the entry (`before` is what the change was applied to). Saving then asks which to keep.
   const followOwnChange = (before: VaultSnapshot | null, after: VaultSnapshot, id: string | undefined) => {
-    if (id && sameVersion(entryIn(before, id)?.updatedAt, openedModTimeRef.current)) {
+    if (id && formRef.current === id && sameVersion(entryIn(before, id)?.updatedAt, openedModTimeRef.current)) {
       openedModTimeRef.current = entryIn(after, id)?.updatedAt ?? openedModTimeRef.current;
     }
   };
@@ -370,6 +390,27 @@ export function VaultView() {
   };
   const notSaved = (vault: string, why: string) => setActionErr(`"${vault}" was locked while saving, and the change was not saved. ${why}`);
 
+  /** A change still waiting after "Changed elsewhere" is not replaced by another one: it would be lost.
+   * Saving the same entry again is the same change. */
+  const stillWaiting = (next?: { draft?: EntryDraft }): string => {
+    if (!pendingMutationRef.current) return "";
+    const waiting = pendingEntrySaveRef.current?.draft;
+    if (waiting && next?.draft && (waiting.id ?? "") === (next.draft.id ?? "")) return "";
+    const why = entryConflict ? "First choose which version to keep." : "Press Merge & save first. An earlier change is still waiting.";
+    setActionErr(why);
+    return why;
+  };
+
+  /** The person threw their edits away: a save of them that is still waiting goes too. */
+  const dropEdits = () => {
+    if (!pendingEntrySaveRef.current) return;
+    pendingMutationRef.current = null;
+    pendingEntrySaveRef.current = null;
+    setConflictMsg("");
+    setEntryConflict(null);
+    setActionErr("");
+  };
+
   // Atomic mutation helper: works on a clone of the last saved DB so failed uploads NEVER corrupt in-memory state.
   // On 409 Conflict, keeps the pending mutation so "Merge & save" replays the exact action onto the remote DB.
   const mutateAndSave = useCallback(
@@ -383,6 +424,8 @@ export function VaultView() {
         throw new Error("Vault is locked.");
       }
       if (savingRef.current) throw new Error("A save is already in progress.");
+      const waiting = stillWaiting(entryMeta);
+      if (waiting) throw new Error(waiting);
       const done = startSave();
       const session = lockedRef.current;
       const name = selectedSlot.name;
@@ -433,7 +476,7 @@ export function VaultView() {
         done();
       }
     },
-    [selectedSlot, etag, loadSlots, snap, draft?.id],
+    [selectedSlot, etag, loadSlots, snap, draft?.id, entryConflict],
   );
 
   // Merge ONLY the pending mutation onto the latest remote .kdbx on 409 Conflict.
@@ -448,6 +491,7 @@ export function VaultView() {
     const locked = () => session !== lockedRef.current;
     const name = selectedSlot.name;
     const opened = openedModTimeRef.current; // a lock forgets it while this save is still running
+    const form = formRef.current;
     // The form is only refilled when it still shows the entry that is being saved.
     const same = Boolean(meta?.draft && draft && (meta.draft.id ?? "") === (draft.id ?? ""));
     if (meta?.draft && draft && same && dirty) {
@@ -464,7 +508,6 @@ export function VaultView() {
       const { data: remoteData, etag: remoteTag } = await fetchVaultBlob(selectedSlot.id);
       if (!remoteData) {
         if (locked()) return choice === "remote" ? undefined : notSaved(name, "The vault file no longer exists.");
-        setConflictMsg("");
         setActionErr("The remote vault file no longer exists.");
         return;
       }
@@ -533,8 +576,9 @@ export function VaultView() {
         const remoteEntry = meta?.draft?.id
           ? remoteSnap.entries.find((e) => e.id === meta.draft!.id)
           : undefined;
-        if (same && remoteEntry) showEntry(remoteEntry);
-        else if (same) closeEntry();
+        const still = same && formRef.current === form;
+        if (still && remoteEntry) showEntry(remoteEntry);
+        else if (still) closeEntry();
         setConflictMsg("");
         setEntryConflict(null);
         setSaveNotice("Kept the other version");
@@ -545,7 +589,17 @@ export function VaultView() {
 
       let result: unknown = undefined;
       if (pending) {
-        result = await pending(remoteDb);
+        try {
+          result = await pending(remoteDb);
+        } catch (e) {
+          // Refused on the newer file. An entry's text stays in the form to be saved again; anything else is
+          // dropped, so that it does not block the next change. Merge & save then only catches up.
+          if (!meta?.isEntrySave && !locked()) {
+            pendingMutationRef.current = null;
+            pendingEntrySaveRef.current = null;
+          }
+          throw e;
+        }
       }
       const mergedBytes = await saveVaultDb(remoteDb);
       const saved = await putVaultBlob(selectedSlot.id, mergedBytes, { ifMatch: remoteTag });
@@ -561,11 +615,14 @@ export function VaultView() {
       setEtag(saved.etag);
       setSnap(newSnap);
       setKdfInfo(inspectKdf(remoteDb));
-      if (meta?.isEntrySave && meta.draft) {
+      if (formRef.current !== form) {
+        // Another entry was opened while this was saving: its form is left alone.
+      } else if (meta?.isEntrySave && meta.draft) {
         const savedId = typeof result === "string" ? result : meta.draft.id ?? "";
         const fresh = newSnap.entries.find((e) => e.id === savedId);
         if (same) {
           if (savedId) {
+            formRef.current = savedId;
             setEntryId(savedId);
             setDraft({ ...meta.draft, id: savedId });
           }
@@ -723,6 +780,7 @@ export function VaultView() {
 
   const selectEntry = (e: VaultEntry) => {
     const show = () => {
+      dropEdits();
       setEntryId(e.id);
       showEntry(e);
     };
@@ -739,8 +797,11 @@ export function VaultView() {
         groupFilter !== "all" && groupFilter !== "favorites" && groupFilter !== "expiring" && groupFilter !== "recycle"
           ? groupFilter
           : snap.groups.find((g) => g.id !== snap.rootGroupId && !g.inRecycleBin)?.id ?? snap.rootGroupId;
+      dropEdits();
       setEntryId("new");
       openedModTimeRef.current = "";
+      formRef.current = `new:${++newFormsRef.current}`;
+      setCfErr("");
       setTagInput("");
       setDraft(EMPTY_DRAFT(defaultGid));
       setDirty(false);
@@ -765,13 +826,17 @@ export function VaultView() {
     const meta = { isEntrySave: true, draft: toSave, wasInBin };
     // A merge can bring in a newer version of this entry while it is being edited: ask before replacing it.
     if (current && !sameVersion(current.updatedAt, openedModTimeRef.current)) {
+      if (stillWaiting(meta)) return;
       pendingMutationRef.current = mutate;
       pendingEntrySaveRef.current = meta;
       setEntryConflict({ title: current.title, remoteUser: current.username });
       return;
     }
+    const form = formRef.current;
     try {
       const id = await mutateAndSave(mutate, meta);
+      if (formRef.current !== form) return; // another entry was opened meanwhile
+      formRef.current = id;
       if (!draft.id) openedModTimeRef.current = entryIn(extractSnapshot(dbRef.current!), id)?.updatedAt ?? "";
       setEntryId(id);
       setDraft({ ...toSave, id });
@@ -931,8 +996,11 @@ export function VaultView() {
   };
 
   const onEmptyRecycleBin = async () => {
+    if (!snap) return;
+    // Exactly what is on screen now, also if this is replayed later on a newer file.
+    const seen = new Set([...binEntries, ...snap.groups.filter((g) => g.inRecycleBin && !g.isRecycleBin)].map((x) => x.id));
     try {
-      const count = await mutateAndSave((working) => emptyRecycleBinInDb(working));
+      const count = await mutateAndSave((working) => emptyRecycleBinInDb(working, seen));
       setConfirmEmptyBin(false);
       setBinSelected(new Set());
       if (groupFilter === "recycle") closeEntry();
@@ -969,6 +1037,7 @@ export function VaultView() {
   const listName = { all: "All passwords", favorites: "Favourites", expiring: "Expiring soon", recycle: "Recycle Bin" }[groupFilter] ?? (folder ? leafName(folder) : "All passwords");
   const stopEditing = () => {
     const back = () => {
+      dropEdits();
       if (activeEntry) showEntry(activeEntry);
       else closeEntry();
     };
@@ -978,9 +1047,13 @@ export function VaultView() {
     });
   };
   const leaveEntry = () => {
-    if (!dirty) return closeEntry();
+    const leave = () => {
+      dropEdits();
+      closeEntry();
+    };
+    if (!dirty) return leave();
     void confirmAction("Discard changes", "Discard unsaved changes to this entry?", "Discard", true).then((yes) => {
-      if (yes) closeEntry();
+      if (yes) leave();
     });
   };
   const binWord = activeEntry?.inRecycleBin || !snap?.recycleBinEnabled ? "Delete forever" : "Move to Recycle Bin";
@@ -1520,7 +1593,10 @@ export function VaultView() {
                       type="text"
                       placeholder="New field name"
                       value={newCfName}
-                      onInput={(e) => setNewCfName((e.currentTarget as HTMLInputElement).value)}
+                      onInput={(e) => {
+                        setNewCfName((e.currentTarget as HTMLInputElement).value);
+                        setCfErr("");
+                      }}
                     />
                     <button
                       type="button"
@@ -1528,6 +1604,8 @@ export function VaultView() {
                       onClick={() => {
                         const name = newCfName.trim();
                         if (!name) return;
+                        if (STANDARD_FIELDS.has(name)) return setCfErr(`"${name}" is already used by OpsDesk. Choose another name.`);
+                        if (draft.customFields.some((c) => c.name.trim() === name)) return setCfErr(`There is already a field called "${name}".`);
                         updateDraft({
                           ...draft,
                           customFields: [...draft.customFields, { name, value: "", protected: true }],
@@ -1538,6 +1616,7 @@ export function VaultView() {
                       <Plus size={13} /> Add field
                     </button>
                   </div>
+                  {cfErr && <div class="vault-error" role="alert">{cfErr}</div>}
                 </div>
 
                 {draft.id && (
@@ -1692,7 +1771,11 @@ export function VaultView() {
             await mutateAndSave((working) => createGroupInDb(working, name, editingGroup.id));
           }}
           onDelete={async () => {
-            const res = await mutateAndSave((working) => deleteGroupInDb(working, editingGroup.id));
+            const permanent = !snap.recycleBinEnabled || editingGroup.inRecycleBin;
+            const inside = new Set([editingGroup.id]); // groups come parent first; binned ones count too
+            for (const g of snap.groups) if (g.parentId && inside.has(g.parentId)) inside.add(g.id);
+            const seen = new Set([...inside, ...snap.entries.filter((e) => inside.has(e.groupId)).map((e) => e.id)]);
+            const res = await mutateAndSave((working) => deleteGroupInDb(working, editingGroup.id, permanent, seen));
             if (groupFilter === editingGroup.id) setGroupFilter("all");
             setSaveNotice(
               res.binned

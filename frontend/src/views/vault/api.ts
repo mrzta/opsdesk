@@ -65,9 +65,10 @@ async function refusedBody(r: Response, j: unknown): Promise<ApiFailure> {
   return j ? refusal(r.status, j, r.headers.get("X-Request-Id"), true) : refused(r, true);
 }
 
-export class VaultConflictError extends Error {
+/** An ApiFailure, or fetchRaw would take it for a server that did not answer. */
+export class VaultConflictError extends ApiFailure {
   constructor(msg: string) {
-    super(msg);
+    super(409, { code: "conflict", message: msg }, true);
     this.name = "VaultConflictError";
   }
 }

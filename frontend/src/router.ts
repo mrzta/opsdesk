@@ -10,23 +10,57 @@ export function currentPath(): string {
   return p || "/";
 }
 
-let steps = 0; // pages opened since the app was loaded
+// Each history entry carries how many pages of the app lie before it, so Back and Forward keep it right.
+const depth = (): number => (history.state as { depth?: number } | null)?.depth ?? 0;
 
 /** The page before this one, or Overview when the app was opened here. */
 export function goBack() {
-  if (steps > 0) {
-    steps -= 1;
-    history.back();
-  } else navigate("/");
+  if (depth() > 0) history.back();
+  else navigate("/");
 }
+
+// A page with typed text that is not saved yet asks before it is left: by a link, a menu or Back.
+type Guard = { path: string; url: string; state: unknown; ask: () => Promise<boolean> };
+let guard: Guard | null = null;
+let asking = false;
+
+/** Ask before the current page is left, until the returned function is called. */
+export function guardLeave(ask: () => Promise<boolean>): () => void {
+  const mine = { path: location.pathname, url: location.pathname + location.search, state: history.state, ask };
+  guard = mine;
+  return () => {
+    if (guard === mine) guard = null;
+  };
+}
+
+// Added before any page listens, so a held-back change of page is not seen by them.
+addEventListener("popstate", (e) => {
+  const held = guard;
+  if (!held || (location.pathname === held.path && !location.hash.startsWith("#/"))) return;
+  e.stopImmediatePropagation();
+  const byBrowser = e.isTrusted; // Back or Forward; otherwise the app has just added the new page itself
+  const to = location.href;
+  const state = history.state;
+  if (byBrowser) history.pushState(held.state, "", held.url);
+  else history.back();
+  if (asking) return;
+  asking = true;
+  void held.ask().then((leave) => {
+    asking = false;
+    if (!leave) return;
+    if (guard === held) guard = null;
+    if (byBrowser) return history.back();
+    history.pushState(state, "", to);
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+}, true);
 
 /** Go to a page: at once, with a short cross-fade where the browser has one. */
 export function navigate(to: string) {
   if (to.startsWith(LINK + "/")) to = to.slice(LINK.length); // links built as /app/... work too
   const samePage = to.split("?")[0].split("/").slice(0, 3).join("/") === currentPath().split("/").slice(0, 3).join("/");
   const go = () => {
-    history.pushState(null, "", BASE + to);
-    steps += 1;
+    history.pushState({ depth: depth() + 1 }, "", BASE + to);
     dispatchEvent(new PopStateEvent("popstate"));
     if (!samePage) scrollTo(0, 0); // a tab of the same page keeps its place
   };
@@ -87,7 +121,7 @@ export function useSearch(): string {
 export function replaceSearch(params: Record<string, string>) {
   const q = new URLSearchParams(params);
   for (const [k, v] of [...q]) if (!v) q.delete(k);
-  history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : ""));
+  history.replaceState(history.state, "", location.pathname + (q.size ? `?${q}` : ""));
   dispatchEvent(new PopStateEvent("popstate"));
 }
 

@@ -10,6 +10,7 @@ secret_key
 *_pub
 *_psk
 *.conf
+!site/nginx.conf
 clients.txt
 etc/
 wireguard/

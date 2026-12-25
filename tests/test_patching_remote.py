@@ -247,7 +247,8 @@ def test_reboot_now_schedule_window_and_watcher(remote_svc):
     svc.reboot_now(host)
     assert svc.restarting(host["id"])
     pending = svc.store.pending_reboots(host["id"])
-    assert len(pending) >= 2
+    assert [r["action"] for r in pending] == ["now"]  # the planned restart is gone, on the host too
+    assert any(c[0] == "patch-cancel-reboot" for c in fake.calls)
     svc._watch_pending(host)  # still answering from the old boot: not back yet
     assert not any(r["result"] == "ok" and r["kind"] == "reboot" for r in svc.store.runs(host["id"], 10))
     fake.boot_id = "boot-2"

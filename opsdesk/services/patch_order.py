@@ -178,6 +178,14 @@ def plan(svc, update_hosts, reboot_hosts, soak_hours=SOAK_HOURS_DEFAULT, mounts=
         ordered, used, local_after = resolve(everyone, deps)
     except CycleError as e:
         return {"error": str(e), "waves": [], "reboots": [], "soak_hours": soak_hours}
+    # Restarting what this server runs on stops OpsDesk too, also through a VM inside a host.
+    by_hand = set(local_after)
+    look = list(by_hand)
+    while look:
+        for p, reasons in deps.get(look.pop(), {}).items():
+            if p not in by_hand and any(r.startswith(("VM ", "CT ")) for r in reasons):
+                by_hand.add(p)
+                look.append(p)
     upd = {h["id"] for h in update_hosts}
     reb = {h["id"] for h in reboot_hosts}
 
@@ -205,7 +213,7 @@ def plan(svc, update_hosts, reboot_hosts, soak_hours=SOAK_HOURS_DEFAULT, mounts=
         for p, reasons in deps[h["id"]].items():
             if names.get(p) and p in upd | reb and not is_own_host(h):
                 why.extend(r for r in reasons if not r.startswith(SOFT))
-        if h["id"] in local_after:
+        if h["id"] in by_hand:
             why.append(
                 "this server runs on it: rebooting it stops OpsDesk itself, "
                 "so reboot it by hand after this run"
@@ -215,7 +223,7 @@ def plan(svc, update_hosts, reboot_hosts, soak_hours=SOAK_HOURS_DEFAULT, mounts=
             "name": h["name"],
             "wave": "canary" if h.get("wave") == "canary" and not is_own_host(h) else "main",
             "update": h["id"] in upd,
-            "reboot": h["id"] in reb,
+            "reboot": h["id"] in reb and h["id"] not in by_hand,
             "why": why,
             "loses_mounts": loses,
             "stops_guests": sorted(guests),
@@ -229,4 +237,5 @@ def plan(svc, update_hosts, reboot_hosts, soak_hours=SOAK_HOURS_DEFAULT, mounts=
         waves.append({"name": "canary", "hosts": canary})
     if main:
         waves.append({"name": "main", "hosts": main})
-    return {"error": "", "waves": waves, "soak_hours": soak_hours if canary and main else 0}
+    soak = soak_hours if canary and main else 0
+    return {"error": "", "waves": waves, "soak_hours": soak, "by_hand": sorted(by_hand)}

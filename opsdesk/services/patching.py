@@ -1419,6 +1419,14 @@ class PatchingService:
             return
         if self.store.pending_reboots(host["id"]):
             return
+        today = datetime.datetime.fromtimestamp(now, tz).date()
+        if any(  # a person cancelled today's restart: it is not planned again today
+            r["kind"] == "reboot"
+            and r["action"] == "cancel"
+            and datetime.datetime.fromtimestamp(r["ts"], tz).date() == today
+            for r in self.store.runs(host["id"], 200)
+        ):
+            return
         win = policy.get("window") or {}
         start = win.get("start") or "03:00"
         hh, mm = (int(x) for x in start.split(":"))
@@ -2095,6 +2103,7 @@ class PatchingService:
     def reboot_now(self, host, actor=""):
         self._refuse_app(host)
         now = self._now()
+        self._drop_planned_reboots(host)
         if self.backend == "fake":
             self.store.record_run(
                 host["id"],
@@ -2143,6 +2152,24 @@ class PatchingService:
             checks=checks,
         )
         return {"ok": True}
+
+    def _drop_planned_reboots(self, host):
+        """Restart now replaces a planned restart: taken off the host before the new one is sent."""
+        planned = [r for r in self.store.pending_reboots(host["id"]) if r.get("action") == "scheduled"]
+        if not planned:
+            return
+        if self.backend != "fake":
+            if self._is_remote(host):
+                self._remote_op(host, "patch-cancel-reboot", timeout=60)
+            else:
+                self.helper.json("patch-cancel-reboot")
+        for run in planned:
+            self.store.update_run(
+                run["id"],
+                "cancelled",
+                finished=self._now(),
+                summary="Scheduled reboot cancelled: Restart now was used",
+            )
 
     def schedule_reboot(self, host, at_epoch, actor="", any_time=False):
         self._refuse_app(host)

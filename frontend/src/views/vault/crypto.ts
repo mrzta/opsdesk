@@ -240,7 +240,7 @@ function binaryBytes(bin: unknown): Uint8Array | null {
   return null;
 }
 
-const STANDARD_FIELDS = new Set(["Title", "UserName", "Password", "URL", "Notes", "otp", "TOTP", "TimeOtp-Secret-Base32"]);
+export const STANDARD_FIELDS = new Set(["Title", "UserName", "Password", "URL", "Notes", "otp", "TOTP", "TimeOtp-Secret-Base32"]);
 
 type EntryFieldsSnapshot = {
   title: string;
@@ -545,6 +545,10 @@ export function saveEntryToDb(db: kdbxweb.Kdbx, draft: EntryDraft, allowInBin = 
   if (entry && !allowInBin && entry.parentGroup && isGroupInsideBin(db, entry.parentGroup)) {
     throw new Error("This entry was moved to the Recycle Bin on another device. Nothing was saved.");
   }
+  // Never save into a folder that is in the Recycle Bin by now: emptying the bin would take the entry with it.
+  if (isGroupInsideBin(db, targetGroup) && !(entry?.parentGroup && isGroupInsideBin(db, entry.parentGroup))) {
+    throw new Error("That folder was deleted. Choose another folder, then save again.");
+  }
   if (!entry) {
     entry = db.createEntry(targetGroup);
   } else {
@@ -662,11 +666,16 @@ function isGroupInsideBin(db: kdbxweb.Kdbx, group: kdbxweb.KdbxGroup): boolean {
 export function deleteEntryFromDb(db: kdbxweb.Kdbx, id: string, permanent: boolean): "binned" | "deleted" {
   const entry = findEntryById(db, id);
   if (!entry) throw new Error("This entry was already deleted on another device.");
-  const bin = permanent ? null : recycleBinForDelete(db);
-  if (!bin || (entry.parentGroup && isGroupInsideBin(db, entry.parentGroup))) {
+  // What was asked for is fixed when the button is pressed, never decided again on a newer file.
+  const inBin = Boolean(entry.parentGroup && isGroupInsideBin(db, entry.parentGroup));
+  if (permanent) {
+    if (!inBin && recycleBinGroup(db)) throw new Error("This entry is no longer in the Recycle Bin. Nothing was deleted.");
     db.move(entry, undefined);
     return "deleted";
   }
+  if (inBin) return "binned";
+  const bin = recycleBinForDelete(db);
+  if (!bin) throw new Error("The Recycle Bin was switched off on another device. Nothing was deleted.");
   db.move(entry, bin);
   entry.times.lastModTime = new Date();
   return "binned";
@@ -691,19 +700,24 @@ export function restoreEntryFromBinInDb(db: kdbxweb.Kdbx, id: string): string {
   return target.uuid.id === root.uuid.id ? "Root" : target.name || "Folder";
 }
 
-export function emptyRecycleBinInDb(db: kdbxweb.Kdbx): number {
+/** Removes only what the person saw (`seen`: entry and folder ids) and what is still in the bin. */
+export function emptyRecycleBinInDb(db: kdbxweb.Kdbx, seen: ReadonlySet<string>): number {
   const bin = recycleBinGroup(db);
   if (!bin) return 0;
   let removed = 0;
-  const countEntries = (g: kdbxweb.KdbxGroup): number =>
-    g.entries.length + g.groups.reduce((s, sub) => s + countEntries(sub), 0);
-  removed = countEntries(bin);
-  for (const e of [...bin.entries]) {
-    db.move(e, undefined);
-  }
-  for (const sub of [...bin.groups]) {
-    db.move(sub, undefined);
-  }
+  const empty = (g: kdbxweb.KdbxGroup) => {
+    for (const e of [...g.entries]) {
+      if (!seen.has(e.uuid.id)) continue;
+      db.move(e, undefined);
+      removed++;
+    }
+    for (const sub of [...g.groups]) {
+      empty(sub);
+      // A folder that still holds something not seen stays, with it.
+      if (seen.has(sub.uuid.id) && !sub.entries.length && !sub.groups.length) db.move(sub, undefined);
+    }
+  };
+  empty(bin);
   return removed;
 }
 
@@ -752,7 +766,12 @@ export function moveGroupInDb(db: kdbxweb.Kdbx, groupId: string, newParentId: st
   g.times.lastModTime = new Date();
 }
 
-export function deleteGroupInDb(db: kdbxweb.Kdbx, groupId: string): { binned: boolean; entries: number } {
+export function deleteGroupInDb(
+  db: kdbxweb.Kdbx,
+  groupId: string,
+  permanent: boolean,
+  seen: ReadonlySet<string>,
+): { binned: boolean; entries: number } {
   const root = db.getDefaultGroup();
   const bin = recycleBinGroup(db);
   const g = findGroupById(db, groupId);
@@ -763,11 +782,18 @@ export function deleteGroupInDb(db: kdbxweb.Kdbx, groupId: string): { binned: bo
   const countEntries = (node: kdbxweb.KdbxGroup): number =>
     node.entries.length + node.groups.reduce((s, sub) => s + countEntries(sub), 0);
   const entries = countEntries(g);
-  const into = recycleBinForDelete(db);
-  if (!into || isGroupInsideBin(db, g)) {
+  const inBin = isGroupInsideBin(db, g);
+  if (permanent) {
+    const unseen = (node: kdbxweb.KdbxGroup): boolean =>
+      node.entries.some((e) => !seen.has(e.uuid.id)) || node.groups.some((s) => !seen.has(s.uuid.id) || unseen(s));
+    if (!inBin && recycleBinGroup(db)) throw new Error("This folder is no longer in the Recycle Bin. Nothing was deleted.");
+    if (unseen(g)) throw new Error("This folder was changed on another device. Nothing was deleted.");
     db.move(g, undefined);
     return { binned: false, entries };
   }
+  if (inBin) return { binned: true, entries };
+  const into = recycleBinForDelete(db);
+  if (!into) throw new Error("The Recycle Bin was switched off on another device. Nothing was deleted.");
   db.move(g, into);
   g.times.lastModTime = new Date();
   return { binned: true, entries };
