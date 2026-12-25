@@ -626,6 +626,23 @@ def test_manager_reads_do_demo_and_this_server_guards(svc, app_mod, tmp_path, mo
     for edits, remove in own:
         with pytest.raises(ValueError, match="server it runs on"):
             m.config_set(pve, "pve", "qemu", 100, "d" * 40, edits, remove, [])
+    # More memory is fine, also in the form's own notation, but not all that the Proxmox host has.
+    with monkeypatch.context() as mp:
+        sent: list[dict[str, object]] = []
+        mp.setattr(m, "guest_read", lambda *_a: {"values": {"memory": "8192"}})
+        mp.setattr(m, "stats", lambda *_a: {"nodes": [{"node": "pve", "maxmem": 31680 << 20}]})
+        mp.setattr(m, "_quiet", lambda _host, _what, _op, req, *_a: sent.append(req["set"]))
+        for more in ("current=16384", {"current": 16384}, "16384", 29632):
+            m.config_set(pve, "pve", "qemu", 100, "d" * 40, {"memory": more}, [], [])
+        assert len(sent) == 4
+        for bad, why in (
+            ("current=4096", "cannot lower"),
+            ("current=30720", "29632 or less"),
+            ("x", "lower"),
+        ):
+            with pytest.raises(ValueError, match=why):
+                m.config_set(pve, "pve", "qemu", 100, "d" * 40, {"memory": bad}, [], [])
+        assert len(sent) == 4
     for action in ("migrate", "template", "volume_remove"):
         with pytest.raises(ValueError, match="server it runs on"):
             m.action(app_mod.container, pve, "pve", "qemu", 100, action, {}, "vpn")

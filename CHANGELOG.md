@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Proxmox
+
+- The server OpsDesk runs on can be given more memory. Every change was refused as "cannot lower memory", also when it was more.
+- Giving it nearly all the memory of the Proxmox host is refused with the most it can have, because it might not start again.
+
 ### Signing in
 
 - A sign-in screen that was left open for a long time works again. It kept saying "This sign-in page is out of date" until the app was closed; now it renews itself and signs you in at once.

@@ -32,6 +32,20 @@ OWN_GUEST_KEYS = re.compile(r"(?:net|ipconfig|scsi|sata|virtio|ide|mp)[0-9]+|roo
 OWN_GUEST_ACTIONS = ("migrate", "template", "volume_remove", "firewall_rule_change", "firewall_rule_remove")
 
 
+OWN_HOST_SPARE_MB = 2048  # left for Proxmox itself: a guest that leaves less may not start again
+
+
+def memory_mb(value):
+    """The size in a guest's memory setting (8192, "8192", "current=8192" or its parts); 0 when unreadable."""
+    if isinstance(value, dict):
+        value = value.get("current")
+    for part in str(value if value is not None else "").split(","):
+        name, eq, size = part.strip().rpartition("=")
+        if (not eq or name == "current") and size.isdigit():
+            return int(size)
+    return 0
+
+
 class PveRefused(ValueError):
     """The Proxmox host would not do it, with a stable code (and the warnings to accept)."""
 
@@ -165,10 +179,10 @@ class ProxmoxManager:
                 raise ValueError("OpsDesk cannot change disks or network of the server it runs on.")
             if "memory" in changes or "memory" in remove:
                 now = self.guest_read(pve_host, "pve-config", node, kind, vmid)
-                present = str((now.get("values") or {}).get("memory") or "")
-                wanted = str(changes.get("memory") or "")
-                if not (present.isdigit() and wanted.isdigit() and int(wanted) >= int(present)):
-                    raise ValueError("OpsDesk cannot lower memory on the server it runs on.")
+                present = (
+                    memory_mb((now.get("values") or {}).get("memory")) or int(g.get("maxmem") or 0) >> 20
+                )
+                self._own_memory(pve_host, node, present, memory_mb(changes.get("memory")))
         req = {
             "node": node,
             "kind": kind,
@@ -182,6 +196,23 @@ class ProxmoxManager:
         summary = "Changed %s on %s" % (names, g["name"])
         res = self._quiet(pve_host, "config_set", "pve-config-set", req, summary, actor)
         return g, res
+
+    def _own_memory(self, pve_host, node, present, wanted):
+        """More memory is fine for the server OpsDesk runs on, up to what the Proxmox host can spare:
+        if it could not start again, the VPN and OpsDesk would be gone with it."""
+        if not present or wanted < present:
+            raise ValueError("OpsDesk cannot lower memory on the server it runs on.")
+        try:
+            nodes = (self.stats(pve_host) or {}).get("nodes") or []
+        except HelperError:
+            nodes = []  # Proxmox itself still checks the setting
+        total = next((int(n.get("maxmem") or 0) >> 20 for n in nodes if n.get("node") == node), 0)
+        most = total - OWN_HOST_SPARE_MB
+        if total and wanted > max(most, present):
+            raise ValueError(
+                "%s has %d MiB of memory in all and needs some for itself. Choose %d or less, "
+                "or this server may not start again." % (pve_host["name"], total, max(most, present))
+            )
 
     def action(self, container, pve_host, node, kind, vmid, action, params, confirm, actor=""):
         from opsdesk.helper import PVE_LONG_ACTIONS
@@ -249,13 +280,12 @@ class ProxmoxManager:
                 try:
                     detail = self.guest_detail(pve_host, node, kind, vmid) or {}
                     cfg = detail.get("config") or {}
-                    present = int(cfg.get("memory") or 0)
+                    present = memory_mb(cfg.get("memory"))
                 except HelperError, ValueError, TypeError, AttributeError:
                     present = 0
                 if present <= 0:
                     present = int(g.get("maxmem") or 0) >> 20
-                if int(changes.get("memory") or 0) < present:
-                    raise ValueError("OpsDesk cannot lower memory on the server it runs on.")
+                self._own_memory(pve_host, node, present, memory_mb(changes.get("memory")))
         req = {
             "node": node,
             "kind": kind,
