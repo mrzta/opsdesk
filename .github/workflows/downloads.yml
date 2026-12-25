@@ -63,7 +63,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       SHA: ${{ github.sha }}
-      FROM: https://git.dev-ops.uk/api/packages/zeshan/generic/opsdesk-windows
+      FROM: https://opsdesk.tools/files/opsdesk-windows
     steps:
       - name: Newest version
         run: |
@@ -78,10 +78,11 @@ jobs:
           if [ "$draft" = false ]; then echo "$tag is already here"; exit 0; fi
           if [ "$draft" = true ]; then gh release delete "$tag" --yes; fi # a half-finished try
           mkdir new
+          # The number keeps the website's cache out of it.
           for name in "OpsDesk-v$v-win-x64-setup.exe" SHA256SUMS.txt; do
-            curl -fsSL --retry 3 -o "new/$name" "$FROM/$v/$name"
+            curl -fsSL --retry 3 -o "new/$name" "$FROM/$v/$name?$GITHUB_RUN_ID"
           done
-          curl -fsSL --retry 3 -o whatsnew.md "$FROM/$v/NOTES.md"
+          curl -fsSL --retry 3 -o whatsnew.md "$FROM/$v/NOTES.md?$GITHUB_RUN_ID"
           (cd new && grep -q "  OpsDesk-v$v-win-x64-setup.exe$" SHA256SUMS.txt && sha256sum --strict -c SHA256SUMS.txt)
           {
             echo "OpsDesk for Windows: run your Linux servers from your PC. This is the app from the Microsoft Store, as one file to install."
