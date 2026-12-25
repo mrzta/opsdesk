@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Machines deleted in Proxmox
+
+- OpsDesk notices when a machine was deleted in Proxmox, also outside OpsDesk, and says so on Home, under Updates and on the machine's page. It only said "Check failed" before.
+- A Remove button is right there: it takes the machine off the managed list and deletes its VPN profile, after typing its name.
+
+### Deleting a machine in Proxmox
+
+- The delete window has a tick box to remove the machine from OpsDesk and the VPN as well, once Proxmox has deleted it. Without the tick it stays listed, as before.
+
+### Updates
+
+- The top of the page says when a machine could not be checked. It said "Everything is up to date" next to a failed check.
+
 ### Proxmox
 
 - The server OpsDesk runs on can be given more memory. Every change was refused as "cannot lower memory", also when it was more.

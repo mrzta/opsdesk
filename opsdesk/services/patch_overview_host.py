@@ -253,6 +253,7 @@ def build_server(
         "checked": checked,
         "ok": check_ok,
         "error": error,
+        "gone": "" if is_windows else svc.pve.gone(host, snap),
         "stale": bool(checked and age > 2 * 86400),
         "age": age,
         "offline": offline,

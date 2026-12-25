@@ -31,6 +31,7 @@ export function stateOf(s: OvServer): { text: string; tone: "good" | "warn" | "b
   if (s.is_windows && s.windows_sent === false) return { text: "Update the app", tone: "warn" };
   if (s.unresolved_failure) return { text: "Last run failed", tone: "bad" };
   if (!s.checked) return { text: "Not checked", tone: "idle" };
+  if (s.gone) return { text: "Deleted in Proxmox", tone: "bad" };
   if (!s.ok) return { text: "Check failed", tone: "bad" };
   if (s.pending.security) return { text: `${s.pending.security} security`, tone: "bad" };
   if (s.restart.required) return { text: "Restart needed", tone: "warn" };

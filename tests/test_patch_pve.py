@@ -15,6 +15,7 @@ import pytest
 
 from opsdesk.errors import HelperError
 from opsdesk.patching_store import PatchStore
+from opsdesk.services import insights
 from opsdesk.services import patching as pm
 
 FIX = Path(__file__).parent / "fixtures" / "pve"
@@ -781,6 +782,33 @@ def test_mac_match_is_only_a_suggestion_until_confirmed(svc):
     worker = svc.store.get_host(worker_id)
     v = svc.pve.view(worker)
     assert v["link"]["how"] == "mac" and not v["link"]["confirmed"] and not v["will_snapshot"]
+
+    # Deleted in Proxmox, confirmed or not: said once it stops answering, and unsaid when it is back.
+    def told():
+        return svc.pve.gone(worker, svc.latest(worker_id))
+
+    listed = svc.store.inventories()[pve_id]
+    svc.clock_.t += 60
+    svc.store.record_snapshot(
+        worker_id, svc.latest(worker_id)["payload"], ok=False, error="timed out", now=svc.clock_.t
+    )
+    assert told() == ""  # it only does not answer: Proxmox still lists it
+    svc.store.save_inventory(pve_id, listed | {"guests": []}, now=svc.clock_.t)
+    svc.pve.auto_link()
+    assert told() == "Virtual machine 102 is no longer on pve."
+    fact = {"id": worker_id, "name": "worker", "gone": told()}
+    said = insights.check_patching({"patch_hosts": [fact]}, svc.clock_.t)
+    assert [f["title"] for f in said] == ["worker was deleted in Proxmox"]
+    svc.store.save_inventory(pve_id, listed, now=svc.clock_.t)  # restored from a backup
+    svc.pve.auto_link()
+    assert told() == "" and svc.store.guest_link(worker_id)
+    svc.store.save_inventory(pve_id, listed | {"guests": []}, now=svc.clock_.t)
+    svc.store.record_snapshot(worker_id, {}, ok=True, now=svc.clock_.t + 600)  # it runs somewhere else
+    svc.pve.auto_link()
+    assert not svc.store.guest_link(worker_id)
+    svc.store.save_inventory(pve_id, listed, now=svc.clock_.t)
+    svc.collect(worker)
+    svc.pve.auto_link()
     svc.pve.confirm(worker, "%s/pve/qemu/102" % pve_id)
     assert svc.pve.view(worker)["will_snapshot"]
 

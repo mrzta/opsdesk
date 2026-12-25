@@ -306,8 +306,9 @@ class ProxmoxManager:
         self._refresh(pve_host)
         return res
 
-    def start_do(self, container, pve_host, do, req, summary, actor="", op="pve-do"):
-        """Start one detached Proxmox change, then watch its job until done or failed."""
+    def start_do(self, container, pve_host, do, req, summary, actor="", op="pve-do", after=None):
+        """Start one detached Proxmox change, then watch its job until done or failed. `after` runs only
+        once Proxmox has finished it, and returns a sentence for the job."""
         from opsdesk.core import jobs as core_jobs
 
         if not isinstance(req, dict):
@@ -389,7 +390,8 @@ class ProxmoxManager:
                 if state == "done":
                     self._record(pve_host, do, "ok", summary, actor)
                     self._refresh(pve_host)
-                    return detail or summary
+                    said = after() if after else ""
+                    return "%s. %s" % (detail or summary, said) if said else detail or summary
                 msg = DO_GONE if state == "gone" else detail or "The Proxmox task failed; look at its tasks"
                 self._record(pve_host, do, "failed", "%s — %s" % (summary, msg), actor)
                 self._refresh(pve_host)

@@ -21,6 +21,8 @@ SOAK_DAYS_MAX = 30
 SNAP_TIMEOUT = 960
 NOT_OURS = "was not made by OpsDesk"
 
+GONE_GRACE = 120  # seconds: a guest being deleted may still answer just after it left the listing
+
 
 def _upper_macs(values):
     return {str(m).upper() for m in values or [] if m}
@@ -118,7 +120,7 @@ class ProxmoxSnapshots:
                         match, how = (pve_host, g), "name"
                         break
             if match is None:
-                if link:
+                if link and not self._deleted(link, self.store.latest_snapshot(host["id"])):
                     self.store.drop_guest_link(host["id"])
                 continue
             pve_host, g = match
@@ -133,6 +135,35 @@ class ProxmoxSnapshots:
                 False,
                 now=self._now(),
             )
+
+    def _deleted(self, link, snap):
+        """Whether the linked guest has left its Proxmox host's listing, and the machine has not answered
+        since: then it was deleted. The match is kept, so the screens can say so and offer to remove it."""
+        if link["kind"] == "none" or not link["pve_host_id"]:
+            return False
+        pve_host = self.store.get_host(link["pve_host_id"]) or {}
+        inv = self.store.inventories().get(link["pve_host_id"])
+        if not inv or not pve_host or pve_host.get("detached"):
+            return False
+        ids = {(g.get("kind"), int(g.get("vmid") or 0)) for g in inv.get("guests") or []}
+        if (link["kind"], int(link["vmid"])) in ids:
+            return False  # still there, perhaps on another node
+        # An answer from after the listing: it runs somewhere else now.
+        return not (snap and snap.get("ok", True) and int(snap["ts"]) > int(inv.get("ts") or 0) + GONE_GRACE)
+
+    def gone(self, host, snap):
+        """Why a machine that no longer answers is gone for good, in one sentence; empty when it is not."""
+        if not snap or snap.get("ok", True):
+            return ""
+        link = self.store.guest_link(host["id"])
+        if not link or not self._deleted(link, snap):
+            return ""
+        what = "Virtual machine" if link["kind"] == "qemu" else "Container"
+        return "%s %d is no longer on %s." % (
+            what,
+            int(link["vmid"]),
+            (self.store.get_host(link["pve_host_id"]) or {}).get("name") or "its Proxmox host",
+        )
 
     def find_guest(self, link):
         if not link or link.get("kind") == "none":

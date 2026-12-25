@@ -3,6 +3,7 @@ backups, and creating, cloning, restoring, changing, resizing and deleting guest
 Proxmox VE hosts."""
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -273,6 +274,8 @@ class PveDeleteInput:
     vmid: int
     confirm: str
     actor: str = ""
+    # The linked OpsDesk machine to remove as well, by the name the person was shown; empty: it stays.
+    also_remove: str = ""
 
 
 @dataclass(frozen=True)
@@ -722,12 +725,15 @@ def _start_do(
     summary: str,
     guest: str,
     message: str,
+    after: Callable[[], str] | None = None,
 ) -> PveActionResult:
     vmid = int(getattr(inp, "vmid", 0) or 0)
     if getattr(inp, "extra", None):
         req = dict(req, extra=inp.extra, accept=inp.accept)
     try:
-        out = ctx.container.patching.pve_manage.start_do(ctx.container, host, do, req, summary, inp.actor)
+        out = ctx.container.patching.pve_manage.start_do(
+            ctx.container, host, do, req, summary, inp.actor, after=after
+        )
     except PveRefused as e:
         ctx.log_action("pve_" + action, result="error: %s" % e.code, host=host["name"], vmid=vmid)
         raise _refusal(e) from e
@@ -917,6 +923,29 @@ def pve_restore(ctx: OpContext, inp: PveRestoreInput) -> PveActionResult:
     )
 
 
+def _remove_machine(ctx: OpContext, machine: dict[str, Any]) -> str:
+    """Take a deleted guest's machine off the VPN and the managed list. The guest is gone by now, so a
+    problem here is said in the job, not reported as a failed deletion."""
+    from opsdesk.core.clients import RemoveClientInput, remove_client
+
+    patching = ctx.container.patching
+    name = machine["name"]
+    address = str(machine.get("address") or "")
+    try:
+        clients = ctx.container.status.snapshot()["clients"]
+        vpn = next((str(c["name"]) for c in clients if address and str(c.get("ip") or "") == address), "")
+        warnings = remove_client(ctx, RemoveClientInput(name=vpn, confirm=vpn)).warnings if vpn else []
+        left = patching.store.get_host(machine["id"])
+        if left:
+            patching.remove_host(left, left["name"])
+            ctx.log_action("patch_remove_host", result="ok", host=name)
+    except (CoreError, HelperError, ValueError, OSError) as e:
+        why = str(getattr(e, "message", "") or e)
+        ctx.log_action("patch_remove_host", result="error: %s" % why, host=name)
+        return "%s is still in OpsDesk: %s Remove it under Devices." % (name, why.rstrip(".") + ".")
+    return " ".join(["%s was removed from OpsDesk too." % name, *warnings])
+
+
 @operation(
     "proxmox.delete",
     mode="write",
@@ -944,9 +973,24 @@ def pve_delete(ctx: OpContext, inp: PveDeleteInput) -> PveActionResult:
     summary = "Delete %s %s (%d)" % (inp.kind, g["name"], inp.vmid)
     message = "Deleting %s; it shows as running until it is done." % g["name"]
     linked = m.linked_host(host, g)
-    if linked:
+    after = None
+    if inp.also_remove:
+        # What was on screen must still be what is linked: this deletes a VPN profile for good.
+        if not linked or linked.get("name") != inp.also_remove or linked["id"] == host["id"]:
+            raise CoreError(
+                "invalid_input",
+                "%s no longer belongs to this guest. Refresh the page." % inp.also_remove,
+                400,
+            )
+        gone = linked
+        message += " Then %s is removed from OpsDesk and the VPN." % gone["name"]
+
+        def after() -> str:
+            return _remove_machine(ctx, gone)
+
+    elif linked:
         message += " The device %s stays listed in OpsDesk." % linked.get("name")
-    return _start_do(ctx, "delete", inp, host, "delete", req, summary, g["name"], message)
+    return _start_do(ctx, "delete", inp, host, "delete", req, summary, g["name"], message, after)
 
 
 @operation(

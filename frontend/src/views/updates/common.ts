@@ -160,6 +160,7 @@ export function fleetStatus(devices: Device[]): { text: string; tone?: "warn" | 
   if (securityPending) return { text: `${plural(securityPending, "security update")} waiting`, tone: "bad" };
   if (pending) return { text: `${plural(pending, "update")} waiting`, tone: "warn" };
   if (restarts) return { text: `${plural(restarts, "server")} need a restart`, tone: "warn" };
+  if (failed) return { text: `${plural(failed, "machine")} could not be checked, the rest is up to date`, tone: "warn" };
   return { text: "Everything is up to date" };
 }
 

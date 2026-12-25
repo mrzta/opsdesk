@@ -68,6 +68,8 @@ export type OvServer = {
   checked: number;
   ok: boolean;
   error: string;
+  /** Its Proxmox guest was deleted: the sentence that says so. */
+  gone?: string;
   stale: boolean;
   age: number;
   offline: boolean;

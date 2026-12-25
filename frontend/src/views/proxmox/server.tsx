@@ -110,7 +110,7 @@ export function Server({ host, part, data, changed }: { host: PveHost; part: Par
     const hostName = view?.host_name || host.name;
     const ref = {
       hostId, hostName, node: g.node, kind: g.kind, vmid: g.vmid, name: guestName(g), status: g.status,
-      thisServer: g.this_server, blockers: g.blockers || [], backupStorages: view?.backup_storages ?? [], job: g.job,
+      thisServer: g.this_server, blockers: g.blockers || [], backupStorages: view?.backup_storages ?? [], job: g.job, machine: g.host_name,
     };
     setMenu({ ...at, title: guestName(g), items: guestMenuItems(ref, (fn, note) => void simple(fn, note), () => changed(), false, powerBusy) });
   };

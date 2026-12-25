@@ -86,6 +86,8 @@ function LinuxBody({
     ? `Restarting, sent ${ago(server.restart.restarting)}. This page shows when it is back.`
     : !server.checked
     ? "Updates not checked yet."
+    : server.gone
+      ? `${server.name} was deleted in Proxmox. ${server.gone} Remove it on its own page.`
     : !server.ok
       ? `The last check failed: ${server.error || "reason unknown"}`
       : server.offline

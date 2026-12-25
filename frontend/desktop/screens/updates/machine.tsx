@@ -7,6 +7,7 @@ import { clock, type PolicyRow } from "../../../src/views/updates/common";
 import type { CvesItem, CvesResult } from "../../../src/views/updates/cves";
 import { kindWord, waitSince, type OvServer } from "../../../src/views/updates/overview-types";
 import { goMachine, openPage } from "../../nav";
+import { removeMachine } from "../../remove-machine";
 import { cancelRestart, checkAgain, freeSpace, installLinux, installWindows, restartAt, restartNow, updateStacks } from "./actions";
 import { Choices } from "./choices";
 import { Explain } from "./explain";
@@ -47,6 +48,19 @@ function Buttons({ s, device }: { s: OvServer; device?: Device }) {
   if (s.is_windows ? restart : planned) more.push({ label: "Cancel a planned restart", run: () => cancelRestart(s), off: busy });
   more.push({ label: "Past updates and logs", run: () => openPage(`/activity?cat=updates&device=${encodeURIComponent(device?.id ?? `host-${s.host_id}`)}`) });
   if (device) more.push({ label: "Open the machine", run: () => goMachine(device.id) });
+  // Nothing can be installed or restarted on a machine that is gone: only removing it is left.
+  if (s.gone && device) {
+    return (
+      <div class="up-acts">
+        <button type="button" class="dk-btn primary" onClick={() => void removeMachine(device).then((done) => done && openPage("/updates"))}>
+          Remove from OpsDesk…
+        </button>
+        <button type="button" class="dk-btn" disabled={busy} onClick={() => checkAgain(s)}>
+          Check again
+        </button>
+      </div>
+    );
+  }
   return (
     <div class="up-acts">
       {restart && (
@@ -97,6 +111,7 @@ function statusText(s: OvServer): string {
   if (s.is_windows && !s.windows_sent) return "Update the OpsDesk app on this PC to see its Windows updates.";
   if (s.restart.restarting) return `Restarting, sent ${ago(s.restart.restarting)}. This page shows when it is back.`;
   if (!s.checked) return "Updates not checked yet.";
+  if (s.gone) return `${s.name} was deleted in Proxmox. ${s.gone}`;
   if (!s.ok) return `The last check failed: ${s.error || "reason unknown"}`;
   if (s.offline) return "Switched off. The last known state is shown.";
   if (s.restart.required) {

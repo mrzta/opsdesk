@@ -53,6 +53,8 @@ export type GuestRef = {
   hostId: string; hostName: string; node: string; kind: string; vmid: number; name: string;
   status: string; thisServer: boolean; blockers: string[]; backupStorages: string[];
   job: PveGuestSummary["job"]; keepHost?: string;
+  /** The machine in OpsDesk that is this guest, by name. */
+  machine?: string;
 };
 
 // ------------------------------------------------------------------ the tiny store
@@ -370,7 +372,7 @@ export function useHostData(hostId: string, gen: number): HostData {
 export function guestRefOf(hostId: string, hostName: string, node: string, g: PveGuestSummary, status: string, backupStorages: string[], keepHost?: string): GuestRef {
   return {
     hostId, hostName, node, kind: g.kind, vmid: g.vmid, name: guestName(g), status,
-    thisServer: g.this_server, blockers: g.blockers || [], backupStorages, job: g.job, keepHost,
+    thisServer: g.this_server, blockers: g.blockers || [], backupStorages, job: g.job, keepHost, machine: g.host_name,
   };
 }
 

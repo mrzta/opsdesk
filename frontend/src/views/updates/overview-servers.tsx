@@ -107,6 +107,7 @@ function stateOf(s: OvServer): string {
   if (s.restart.restarting) return "Restarting";
   if (!s.supported) return s.unsupported_reason || "No support";
   if (s.is_windows && s.windows_sent === false) return "Update the app";
+  if (s.gone) return "Deleted in Proxmox";
   if (!s.ok && s.checked) return "Check failed";
   if (!s.checked) return "Not checked";
   if (s.restart.required) return "Restart needed";

@@ -2,10 +2,11 @@
 import { Info, TriangleAlert } from "lucide-preact";
 import { useState } from "preact/hooks";
 import { call } from "../src/api";
-import { loadAttention } from "../src/store";
+import { loadAttention, useDevices } from "../src/store";
 import type { AttentionItem, AttentionTarget } from "../src/types";
-import { goMachine, openPage } from "./nav";
+import { goHome, goMachine, openPage } from "./nav";
 import { errText, toneClass } from "./pieces";
+import { removeMachine } from "./remove-machine";
 import "./attention.css";
 
 const RANK: Record<string, number> = { critical: 0, warning: 1, info: 2 };
@@ -43,6 +44,9 @@ function AttentionRow({ item, onChanged }: { item: AttentionItem; onChanged?: ()
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const soft = toneClass(item.tone);
+  // A machine deleted in Proxmox has nothing left to open: it can only be removed here too.
+  const { devices } = useDevices();
+  const gone = item.id.endsWith(":gone") && item.target.kind === "device" ? devices.find((d) => d.id === (item.target as { id: string }).id) : undefined;
 
   async function later() {
     setBusy(true);
@@ -78,9 +82,15 @@ function AttentionRow({ item, onChanged }: { item: AttentionItem; onChanged?: ()
             {busy ? "Saving…" : "Later"}
           </button>
         )}
-        <button type="button" class="dk-btn primary" onClick={() => openTarget(item.target)}>
-          Open
-        </button>
+        {gone ? (
+          <button type="button" class="dk-btn primary" onClick={() => void removeMachine(gone).then((done) => done && goHome())}>
+            Remove…
+          </button>
+        ) : (
+          <button type="button" class="dk-btn primary" onClick={() => openTarget(item.target)}>
+            Open
+          </button>
+        )}
       </div>
     </article>
   );

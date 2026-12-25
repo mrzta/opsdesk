@@ -276,6 +276,17 @@ def check_patching(f, now):
                 )
             )
             continue
+        if h.get("gone"):
+            out.append(
+                finding(
+                    "patch-%s:gone" % hid,
+                    "warning",
+                    "%s was deleted in Proxmox" % name,
+                    h["gone"] + " OpsDesk still lists it: remove it here too.",
+                    {"label": "Open host", "href": href},
+                )
+            )
+            continue
         if not h.get("reachable"):
             out.append(
                 finding(

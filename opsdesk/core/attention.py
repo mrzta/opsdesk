@@ -108,7 +108,7 @@ def _subject_and_target(
         hid = fid.split(":", 1)[0][len("patch-") :]
         dev_id = host_device.get(hid) or ("host-%s" % hid)
         # Unreachable: its page says since when and why. Updates, reboots, stacks: the Updates tab.
-        tab = "" if fid.endswith(":unreachable") else "health" if ":drive" in fid else "updates"
+        tab = "" if fid.endswith((":unreachable", ":gone")) else "health" if ":drive" in fid else "updates"
         return host_name.get(hid) or hid, _device_target(dev_id, tab)
 
     if fid.startswith("client-stale:"):

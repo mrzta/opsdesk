@@ -130,6 +130,7 @@ def _patch_facts(container: Container) -> list[dict[str, Any]]:
                 "reachable": bool(snap and snap.get("ok", True)),
                 "never_checked": snap is None,
                 "error": (snap or {}).get("error") or "",
+                "gone": svc.pve.gone(host, snap),
                 "security": int((payload.get("pending") or {}).get("security") or 0),
                 "restarting": svc.restarting(host["id"]),
                 "reboot_required": bool((payload.get("reboot") or {}).get("required")),

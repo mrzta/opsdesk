@@ -5,7 +5,7 @@ import { call } from "../../api";
 import { ask } from "../../modal";
 import { failText } from "../../crash";
 import type { GuestRef } from "./data";
-import { Field, Status, useSubmit } from "./bits";
+import { Check, Field, Status, useSubmit } from "./bits";
 
 const POWER_WORD: Record<string, string> = {
   start: "Start", shutdown: "Shut down", reboot: "Restart", stop: "Force stop",
@@ -63,6 +63,7 @@ export function openPower(g: GuestRef, action: string, onDone?: () => void) {
 
 function DeleteForm({ g, close, onDone }: { g: GuestRef; close: () => void; onDone?: () => void }) {
   const [typed, setTyped] = useState("");
+  const [also, setAlso] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const stopped = g.status === "stopped";
@@ -96,10 +97,15 @@ function DeleteForm({ g, close, onDone }: { g: GuestRef; close: () => void; onDo
           <Field label={`Type ${g.name} to confirm`}>
             <input value={typed} onInput={(e) => setTyped(e.currentTarget.value)} autoComplete="off" spellcheck={false} placeholder={g.name} />
           </Field>
+          {g.machine && (
+            <Check checked={also} onChange={setAlso}>
+              Also remove {g.machine} from OpsDesk and the VPN. Its VPN profile is deleted for good.
+            </Check>
+          )}
           <Status error={error} note="" />
           <div class="dk-actions">
             <button type="button" class="dk-btn danger" disabled={busy || typed.trim() !== g.name} onClick={() => void run(() => call("proxmox.delete", {
-              host_id: g.hostId, node: g.node, kind: g.kind, vmid: g.vmid, confirm: typed.trim(),
+              host_id: g.hostId, node: g.node, kind: g.kind, vmid: g.vmid, confirm: typed.trim(), also_remove: also ? g.machine : "",
             }))}>{busy ? "Starting…" : "Delete"}</button>
             <button type="button" class="dk-btn" disabled={busy} onClick={close}>Cancel</button>
           </div>

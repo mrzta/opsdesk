@@ -310,6 +310,32 @@ def test_manager_reads_do_demo_and_this_server_guards(svc, app_mod, tmp_path, mo
     done = wait_job(res.kind)
     assert done["state"] == "done" and done["detail"] == "Deleted worker (102)"
 
+    # Ticked, it also leaves OpsDesk and the VPN, but only once Proxmox has really deleted it.
+    vpn = app_mod.container.status.snapshot()["clients"][0]
+    svc.store.db.execute("UPDATE patch_hosts SET address=? WHERE id=?", (vpn["ip"], worker["id"]))
+    helper_calls: list[tuple[str, ...]] = []
+    real_helper = app_mod.container.helper
+
+    def noted_helper(*args, **kw):
+        helper_calls.append(args)
+        return real_helper(*args, **kw)
+
+    monkeypatch.setattr(app_mod.container, "helper", noted_helper)
+
+    def delete_too(name):
+        ask = cp.PveDeleteInput(pve["id"], "pve", "qemu", 102, "worker", also_remove=name)
+        return wait_job(execute("proxmox.delete", ctx, ask).kind)
+
+    with pytest.raises(CoreError, match="no longer belongs"):
+        delete_too("someone-else")
+    job_states[:] = [{"state": "failed", "lines": [], "detail": "TASK ERROR: busy"}]
+    assert delete_too("worker")["state"] == "failed"
+    assert svc.store.host_by_address(vpn["ip"]) and not helper_calls
+    job_states[:] = [{"state": "done", "lines": [], "detail": "Deleted worker (102)"}]
+    done = delete_too("worker")
+    assert done["state"] == "done" and "removed from OpsDesk too" in done["detail"]
+    assert ("remove", vpn["name"]) in helper_calls and not svc.store.host_by_address(vpn["ip"])
+
     # The job slot is claimed before Proxmox is asked: a busy target launches nothing, a failed
     # start frees the slot, and other files on the same host have their own job kind.
     busy_kind = "pve:%s:busy.iso" % pve["id"]
