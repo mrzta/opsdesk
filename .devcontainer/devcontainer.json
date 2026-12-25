@@ -1,0 +1,10 @@
+{
+  "name": "OpsDesk VPN demo",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24-bookworm",
+  "hostRequirements": { "cpus": 2 },
+  "postCreateCommand": "sh .devcontainer/demo.sh setup",
+  "postStartCommand": "sh .devcontainer/demo.sh start",
+  "forwardPorts": [8099],
+  "portsAttributes": { "8099": { "label": "OpsDesk VPN demo", "onAutoForward": "openBrowser" } },
+  "otherPortsAttributes": { "onAutoForward": "ignore" }
+}

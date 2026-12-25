@@ -1,0 +1,4 @@
+.pp-tty { flex: 1; min-height: 0; padding: 8px 6px 6px 12px; }
+.pp-tty > div { height: 100%; overflow: hidden; }
+.pp-ended { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; background: var(--card); overflow-wrap: anywhere; }
+.pp-keyboard { display: none; }

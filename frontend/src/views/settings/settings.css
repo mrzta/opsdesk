@@ -1,0 +1,31 @@
+:root:root:root:root:root:root:root :is(.main) :where(.head, .section-head) {
+  max-width: 100%;
+}
+.settings-parts { list-style: none; margin: 16px 0 0; padding: 0; }
+.settings-part-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px 16px;
+  min-height: 64px;
+  border-top: 1px solid var(--line);
+}
+:root:root:root:root:root:root:root .dest-form { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: 16px 0 20px; }
+:root:root:root:root:root:root:root .dest {
+  min-height: 64px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.settings-part-name { display: grid; gap: 3px; min-width: 0; padding: 12px 0; }
+.settings-part-name strong { font-size: 16px; font-weight: 600; }
+.settings-part-detail { color: var(--soft); font-size: 13px; }
+.settings-state { color: var(--soft); font-size: 13px; }
+
+@media (max-width: 700px) {
+  .settings-part-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 72px; padding: 0 0 12px; gap: 0 16px; }
+  .settings-part-row .pill, .settings-part-row .settings-state { grid-column: 1; justify-self: start; }
+  .settings-part-row .bt { grid-column: 2; grid-row: 1 / span 2; min-height: 44px; }
+}
+
+.healing-page { grid-column: 1 / -1; }

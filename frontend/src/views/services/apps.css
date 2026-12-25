@@ -1,0 +1,173 @@
+:root:root:root:root:root:root:root .apps-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+:root:root:root:root:root:root:root .apps-tools .search {
+  width: min(320px, 100%);
+  margin-left: auto;
+}
+
+/* Docker pages: PageHead first, then one content column; no boxes around sections. */
+.docker-page { min-width: 0; }
+.docker-body, .service-body { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.service-view { min-width: 0; }
+.service-view.service-page { display: block; }
+.service-view.svc-part { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 14px; }
+:root:root:root:root:root:root:root :where(.docker-page, .service-view) .pn {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+:root:root:root:root:root:root:root :where(.docker-page, .service-view) .pn-h,
+:root:root:root:root:root:root:root :where(.docker-page, .service-view) .pb { padding-inline: 0; }
+:root:root:root:root:root:root:root .service-view .section-head { margin-bottom: 0; }
+:root:root:root:root:root:root:root .service-view .svc-line { margin: 0; }
+:root:root:root:root:root:root:root :where(.docker-page, .service-view) .rows > li,
+:root:root:root:root:root:root:root .registry-detail .row { padding-left: 0; padding-right: 0; }
+:root:root:root:root:root:root:root .registry-detail .list {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+}
+:root:root:root:root:root:root:root .docker-page .ph-section small,
+:root:root:root:root:root:root:root .service-view .ph-section small,
+:root:root:root:root:root:root:root .docker-page .ph-section .count { color: var(--soft); font-size: 13px; font-weight: 400; }
+
+:root:root:root:root:root:root:root .service-uptime {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+:root:root:root:root:root:root:root .service-uptime dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+:root:root:root:root:root:root:root .service-uptime dl div { display: grid; gap: 2px; }
+:root:root:root:root:root:root:root .service-uptime dt { color: var(--soft); font-size: 13px; }
+:root:root:root:root:root:root:root .service-uptime dd { margin: 0; font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+:root:root:root:root:root:root:root :where(.docker-sections, .docker-section) {
+  display: block;
+  min-width: 0;
+}
+:root:root:root:root:root:root:root .docker-group {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+:root:root:root:root:root:root:root .docker-section .rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+:root:root:root:root:root:root:root .docker-section .rows > li {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto auto;
+  gap: 12px 16px;
+  align-items: center;
+  min-width: 0;
+  min-height: 64px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+}
+:root:root:root:root:root:root:root .docker-section .rows > li > .two {
+  min-width: 0;
+}
+:root:root:root:root:root:root:root .docker-section .rows strong {
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root:root:root:root:root:root:root .docker-section .rows small {
+  color: var(--soft);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root:root:root:root:root:root:root .docker-section .acts {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+:root:root:root:root:root:root:root .registry-detail {
+  display: block;
+}
+:root:root:root:root:root:root:root .registry-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+:root:root:root:root:root:root:root .registry-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  text-decoration: none;
+}
+:root:root:root:root:root:root:root .registry-row .who {
+  min-width: 0;
+}
+:root:root:root:root:root:root:root .registry-row strong,
+:root:root:root:root:root:root:root .registry-row .sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root:root:root:root:root:root:root .registry-detail .tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+  padding: 14px 0;
+}
+:root:root:root:root:root:root:root .registry-detail .tile {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+@media (max-width: 700px) {
+  :root:root:root:root:root:root:root .apps-tools { align-items: stretch; }
+  :root:root:root:root:root:root:root .apps-tools .bt,
+  :root:root:root:root:root:root:root .apps-tools .search { min-height: 44px; }
+  :root:root:root:root:root:root:root .apps-tools .search { flex-basis: 100%; margin-left: 0; }
+  :root:root:root:root:root:root:root .docker-section .rows > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  :root:root:root:root:root:root:root .docker-section .acts {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+  :root:root:root:root:root:root:root .registry-detail .tiles { grid-template-columns: minmax(0, 1fr); }
+}

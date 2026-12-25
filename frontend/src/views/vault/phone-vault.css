@@ -1,0 +1,94 @@
+/* Phone-only rules for Passwords and the vault picker. Nothing here applies above 600 px. */
+@media (max-width: 600px) {
+  /* Touch targets on the vault page and its own windows; the site's page rules make .btn 34 px and
+     inputs 36 px tall, and this page's windows are inside that page. */
+  :root:root:root:root:root:root:root .vault-page :is(.btn, a.btn, button, summary) {
+    min-height: 44px;
+  }
+  :root:root:root:root:root:root:root .vault-page .btn { min-width: 44px; }
+  :root:root:root:root:root:root:root .vault-page summary { padding-block: 8px; }
+  :root:root:root:root:root:root:root .vault-page :is(
+      input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+      select,
+      textarea
+    ) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  :root:root:root:root:root:root:root .vault-page .vault-textarea { min-height: 96px; }
+  :root:root:root:root:root:root:root .vault-page input[type="file"] {
+    min-height: 48px;
+    font-size: 16px;
+  }
+  :root:root:root:root:root:root:root .vault-page input[type="range"] { min-height: 44px; }
+  :root:root:root:root:root:root:root .vault-page label:has(> input[type="checkbox"]),
+  :root:root:root:root:root:root:root .vault-page .vault-check-inline {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+  }
+
+  /* Long names and notes wrap; the narrow layout already hides the folder column. */
+  :root:root:root:root:root:root:root .vault-page .pw-who > * {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+  :root:root:root:root:root:root:root .vault-page .vault-entry-sub {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+  :root:root:root:root:root:root:root .vault-page .vault-secret-row select {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+  :root:root:root:root:root:root:root .vault-page :is(.vault-backup-row, .vault-row-actions, .pw-entryhead) {
+    min-width: 0;
+  }
+
+  /* Windows inside the page: all buttons share the row; the More menu stays above the app's bottom bar. */
+  :root:root:root:root:root:root:root .vault-page .vault-modal-foot {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  :root:root:root:root:root:root:root .vault-page .vault-modal-foot .btn {
+    flex: 1 1 auto;
+    margin: 0;
+  }
+  :root:root:root:root:root:root:root .vault-page .pw-menu {
+    z-index: 75;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Picking a value from the vault (in the app's dialog, not inside the vault page). */
+  :root:root:root:root:root:root:root .vp .vp-row,
+  :root:root:root:root:root:root:root .vp-list .vp-row {
+    min-height: 44px;
+    align-items: center;
+  }
+  :root:root:root:root:root:root:root .vp .vp-row small {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+  :root:root:root:root:root:root:root .vp :is(input, select) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  :root:root:root:root:root:root:root .vp input[type="file"] {
+    min-height: 48px;
+    font-size: 16px;
+  }
+  :root:root:root:root:root:root:root .vp .vp-list { max-height: 45dvh; }
+  :root:root:root:root:root:root:root button.vp-take {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px !important;
+    padding: 8px 0 !important;
+  }
+}

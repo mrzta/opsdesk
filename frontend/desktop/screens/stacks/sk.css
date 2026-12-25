@@ -1,0 +1,155 @@
+/* The Stacks screen (prefix sk-): servers and stacks left, the chosen stack right, a two-step form. */
+
+/* ---------------------------------------------------------------- frame */
+.dk-page.sk-screen { --sk-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; height: 100%; min-height: 0; min-width: 0; gap: 0; }
+.sk-content { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
+.sk-flash { margin: 0; font-size: 13px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sk-body { flex: 1; grid-template-rows: minmax(0, 1fr); gap: 16px; min-height: 0; min-width: 0; }
+
+/* ---------------------------------------------------------------- slabs (belong in depth.css) */
+.sk-side, .sk-detail { border: 0; border-radius: 0; background: none; box-shadow: none; }
+.sk-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; padding: 0 14px 0 0; border-right: 1px solid var(--line); }
+.sk-detail { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 0; }
+
+/* ---------------------------------------------------------------- the server and its stacks */
+.sk-pick { display: flex; align-items: center; gap: 8px; padding: 2px 0; color: var(--soft); font-size: 13px; min-width: 0; }
+.sk-pick select { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; }
+.sk-sidehead { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 0; color: var(--soft); font-size: 12px; font-weight: 600; min-width: 0; }
+.sk-sidehead span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-pad { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 6px 0; margin: 0; min-width: 0; }
+.sk-list { flex: 1; list-style: none; margin: 0; padding: 0 2px 0 0; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.sk-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 8px 0 0; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-weight: 400; text-align: left; cursor: pointer; min-width: 0; }
+.sk-row.on { background: var(--well3); box-shadow: inset 0 3px 4px var(--cast3), 0 1px 0 var(--hi3); font-weight: 600; }
+.sk-rowname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-rowstate { flex: none; color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- one stack */
+.sk-dhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.sk-state { display: inline-flex; align-items: center; gap: 6px; color: var(--soft); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.sk-acts { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sk-folder { margin: 0; color: var(--soft); font-family: var(--sk-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-section { display: flex; flex-direction: column; gap: 7px; border-top: 1px solid var(--line); padding-top: 10px; min-width: 0; }
+.sk-section .ph-section { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sk-section .ph-section small { color: var(--soft); font-size: 12px; font-weight: 400; }
+.sk-line { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 13px; min-width: 0; }
+.sk-label { color: var(--soft); font-size: 13px; font-weight: 600; flex: none; }
+.sk-mono { font-family: var(--sk-mono); font-size: 12px; overflow-wrap: anywhere; }
+.sk-names, .sk-settings { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.sk-names li, .sk-setting { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.sk-names li:last-child, .sk-setting:last-child { border-bottom: 0; }
+.sk-names .dk-muted { margin-left: auto; }
+.sk-fromvault { align-self: flex-start; }
+.sk-setting label { flex: 0 1 220px; min-width: 120px; }
+.sk-setting input { flex: 1 1 200px; min-width: 0; padding: 6px 9px; border-radius: 8px; }
+.sk-setnote { display: flex; align-items: center; gap: 10px; flex: 0 0 170px; font-size: 12px; }
+.sk-missing { color: var(--warn); font-weight: 600; }
+
+/* ---------------------------------------------------------------- tables */
+.sk-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.sk-table th { text-align: left; padding: 5px 8px; background: var(--page); color: var(--soft); font-size: 12px; font-weight: 600; border-bottom: 1px solid var(--line); }
+.sk-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.sk-table tr:last-child td { border-bottom: 0; }
+.sk-table .dk-dot { display: inline-block; vertical-align: middle; margin: 0 3px 2px 0; }
+.sk-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- file text and output (sunk) */
+.sk-compose, .sk-output {
+  margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--well3); box-shadow: inset 0 3px 5px var(--cast3), 0 1px 0 var(--hi3);
+  font-family: var(--sk-mono); font-size: 12px; line-height: 1.5; color: var(--text);
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto;
+}
+.sk-compose { max-height: 300px; }
+.sk-output { max-height: 180px; }
+
+/* ---------------------------------------------------------------- risks, problems and answers */
+.sk-risklist { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sk-risk { display: flex; align-items: flex-start; gap: 9px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in oklab, var(--warn) 8%, transparent); font-size: 13px; line-height: 1.45; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+.sk-risk:has(input:checked) { background: color-mix(in oklab, var(--warn) 16%, transparent); }
+.sk-risk input { margin: 2px 0 0; flex: none; }
+.sk-block { display: flex; flex-direction: column; gap: 5px; padding: 9px 12px; border: 1px solid color-mix(in oklab, var(--bad) 55%, var(--line)); border-radius: 9px; background: color-mix(in oklab, var(--bad) 10%, transparent); font-size: 13px; line-height: 1.45; }
+.sk-block b { color: var(--bad); }
+.sk-block ul { margin: 0; padding-left: 18px; }
+.sk-accept { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sk-2fa { margin: 0; padding: 9px 12px; border: 1px solid color-mix(in oklab, var(--warn) 45%, var(--line)); border-radius: 9px; background: color-mix(in oklab, var(--warn) 12%, transparent); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.sk-result { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+/* ---------------------------------------------------------------- the row menu (floats; belongs in depth.css) */
+.sk-menu {
+  position: fixed; z-index: 60; min-width: 180px; display: flex; flex-direction: column; gap: 2px; padding: 5px;
+  border: 1px solid var(--line); border-top-color: var(--hi3); border-radius: 12px;
+  background: linear-gradient(var(--tile1), var(--face2) 140px);
+  box-shadow: 0 5px 0 var(--side3), 0 26px 50px -6px var(--cast3), 0 0 0 1px var(--cast3); outline: none;
+}
+.sk-menuhead { padding: 5px 9px 6px; color: var(--soft); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-menuitem { display: flex; align-items: center; width: 100%; min-height: 30px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-weight: 400; text-align: left; cursor: pointer; }
+.sk-menuitem.danger { color: var(--bad); }
+.sk-menuitem:disabled { opacity: .5; cursor: default; }
+
+/* ---------------------------------------------------------------- the two-step form */
+.sk-form { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; }
+.sk-form:focus { outline: none; }
+.sk-formhead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sk-fields { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sk-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sk-fieldhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.sk-fieldhead label, .sk-fieldhead .sk-label { font-size: 13px; font-weight: 600; }
+.sk-fieldhead .dk-btn { margin-left: auto; padding: 5px 10px; font-size: 12px; }
+.sk-code { width: 100%; min-height: 220px; padding: 10px 12px; resize: vertical; font-family: var(--sk-mono); font-size: 12.5px; line-height: 1.5; }
+.sk-code-sm { min-height: 120px; }
+.sk-hint { margin: 0; color: var(--soft); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.sk-hint.bad { color: var(--bad); }
+.sk-hint b { font-weight: 600; }
+.sk-checkline { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; min-width: 0; }
+.sk-checkline input { margin: 3px 0 0; flex: none; }
+
+@media (max-width: 860px) {
+  .sk-side { padding: 0 0 14px; border-right: 0; border-bottom: 1px solid var(--line); }
+}
+
+@media (max-width: 860px) {
+  .sk-body { grid-template-rows: auto minmax(0, 1fr); }
+  .sk-side { max-height: 38vh; }
+}
+
+/* The website shows this screen too (Docker, "made"), so what it needs is not tied to .dk-main. */
+@media (max-width: 600px) {
+  /* The page scrolls as a whole. */
+  .sk-screen { display: flex; flex-direction: column; height: auto; }
+  .sk-side { max-height: none; }
+  .sk-body { display: flex; flex-direction: column; gap: 12px; }
+  .sk-list, .sk-detail, .sk-form { overflow: visible; }
+  /* In the app the list and the chosen stack take turns (apps/phone.ts). */
+  .sk-turns.sk-open > .sk-side,
+  .sk-turns:not(.sk-open) > .sk-detail,
+  :root:root:root:root:root:root:root:root .sk-screen:has(.sk-open) > .ph { display: none; }
+  /* The answer to an action stays in sight. */
+  .sk-flash { position: sticky; top: 0; z-index: 3; padding: 4px 0; background: var(--back); }
+
+  .sk-pick { flex-wrap: wrap; }
+  .sk-pick select { flex: 1 1 160px; }
+  .sk-row { height: auto; min-height: 44px; padding: 4px 8px 4px 0; }
+  .sk-rowname { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+
+  .sk-dhead { align-items: flex-start; }
+  .sk-dhead h2 { flex: 1 1 180px; white-space: normal; overflow: visible; }
+  .sk-acts { margin-left: 0; width: 100%; }
+  .sk-acts > .dk-btn { flex: 1 1 120px; }
+  .sk-folder { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  .sk-setting { gap: 6px; }
+  .sk-setting > :is(label, input, .sk-setnote) { flex: 1 1 100%; }
+
+  .sk-fieldhead > :is(label, .sk-label, .sk-hint) { flex: 1 1 160px; }
+  .sk-fieldhead > .dk-btn { flex: 1 1 140px; margin-left: 0; }
+  .sk-code { min-height: 160px; }
+  .sk-compose, .sk-output { max-height: 42dvh; }
+
+  .sk-menu { min-width: 0; width: max-content; max-width: calc(100vw - 16px); }
+  .sk-menuitem { min-height: 44px; }
+
+  .dk-main:not(.web) :is(.sk-fields, .sk-form) > .dk-actions { position: sticky; bottom: 0; z-index: 2; padding: 8px 0; background: var(--back); box-shadow: 0 12px 0 var(--back); }
+  /* Why saving, starting or stopping failed stays in sight while the stack is read. */
+  .dk-main:not(.web) .sk-form > :is(.dk-err, .sk-2fa),
+  .dk-main:not(.web) .sk-form .sk-result > .dk-err,
+  .dk-main:not(.web) .sk-detail > :is(.sk-2fa, .dk-ok, .dk-err, .sk-result) { position: sticky; top: 0; z-index: 4; padding: 6px 0; background: var(--back); }
+}

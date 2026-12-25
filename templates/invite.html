@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block title %}VPN access{% endblock %}
+{% block body %}
+<h1>VPN access</h1>
+<p class="muted">{{ hostname }}</p>
+{% if message %}
+<p>{{ message }}</p>
+<p class="muted">Nothing else is shown from this link.</p>
+{% elif granted %}
+<p>This is <strong>{{ client }}</strong>'s VPN config for <strong>{{ hostname }}</strong>. Scan it with the WireGuard app: <b>+</b>, then <b>Create from QR code</b>.</p>
+<img class="qr" src="{{ url_for('invites.invite_qr', token=token) }}" alt="QR code for {{ client }}" width="300" height="300">
+<a class="button" href="{{ url_for('invites.invite_download', token=token) }}">Download {{ client }}.conf</a>
+<p class="muted">This link is used up. For ten minutes you can reload this page if the scan failed; after that, ask for a new link.</p>
+{% else %}
+<p>This link gives <strong>{{ client }}</strong> access to the VPN on <strong>{{ hostname }}</strong>. It works once.</p>
+<p>Install the WireGuard app first:
+  <a href="https://apps.apple.com/app/wireguard/id1441195209" rel="noreferrer">iPhone or iPad</a>,
+  <a href="https://play.google.com/store/apps/details?id=com.wireguard.android" rel="noreferrer">Android</a> or
+  <a href="https://www.wireguard.com/install/" rel="noreferrer">computer</a>.</p>
+<form method="post" action="{{ url_for('invites.invite_open', token=token) }}">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <button>Show my VPN config</button>
+</form>
+<p class="muted">The config contains a private key. Only open this link on the device it is for.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,60 @@
+/* One shared hover highlight for every action button, clickable row and tile in the website.
+   Loaded last; pointer hover only, short, and none when motion is reduced. */
+:root:root:root:root:root:root:root :where(.btn, .bt, .tb-btn, .xbtn, .hp, .cats button, .tty-keys button, .install button:not(.btn-link), .push-devices button, .seg button, .seg a, .mseg button, .tab-more, .tb-add, .fm button, .fm-nav-icons button, .fm-tool, .fm-new, .ftree-open, .xmenu summary, .tadd, .tchev, .btn-link, .linkish, .more, .ap-btn, .dk-btn, .dk-link, .tile > button, .icon-pick button, .pop button, .pw-quiet, .pw-icon, .pw-new, .pw-menu button, .dom-open, .find .btn-link, .vault-touch, .vault-danger-btn, .uo-clear, .dom-more, .pw-open, .drawer-x, .fm-empty-upload, .sec-ai-undo):not(:disabled):not([aria-disabled="true"]):not(.off) {
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+}
+:root:root:root:root:root:root:root :where(
+  .row:not(.static), .att-row, .find, .menu a, .more-sheet a, .pn tr[data-go], .vs button,
+  .tile, .app, .opt, .tank, .hm-t > :is(a, button), .fm-row, .xrow, .trow > a, .place-row,
+  .dom-row, .uo-fact, .uo-srv-row, .pick-list > button, .vault-entry-row, .pw-folder, .pw-list li,
+  .switch-row, .upd-row, .row-link, .app-more, .sec-row-main, .stackrow, .places a, .xcrumb a,
+  .xmenu-list a, .xmenu-list button, .pw-menu button, .dk-menuitem, .px-row, .px-twisty,
+  .cve-table tbody tr, .uo-table tbody tr, .vp-row, .scheme-tile
+) {
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+@media (hover: hover) {
+  :root:root:root:root:root:root:root :where(.btn, .bt, .tb-btn, .xbtn, .hp, .cats button, .tty-keys button, .install button:not(.btn-link), .push-devices button, .seg button, .mseg button, .tab-more, .tb-add, .fm button, .fm-nav-icons button, .fm-tool, .fm-new, .ftree-open, .xmenu summary, .tadd, .tchev, .btn-link, .linkish, .more, .ap-btn, .dk-btn, .dk-link, .tile > button, .icon-pick button, .pop button, .pw-quiet, .pw-icon, .pw-new, .pw-menu button, .dom-open, .find .btn-link, .vault-touch, .vault-danger-btn, .uo-clear, .dom-more, .pw-open, .drawer-x, .fm-empty-upload, .sec-ai-undo, .seg a):hover:not(:disabled):not([aria-disabled="true"]):not(.off) {
+    background: var(--act-hover);
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  :root:root:root:root:root:root:root :where(.btn:not(.secondary):not(.danger), .bt.go, .tb-btn.go, .xbtn.primary, .fm-new):hover:not(:disabled):not([aria-disabled="true"]):not(.off) {
+    background: var(--g-hi);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 35%, transparent);
+  }
+  :root:root:root:root:root:root:root :where(.btn.danger, .btn.mic.on, .bt.danger, .xbtn.danger):hover:not(:disabled):not([aria-disabled="true"]) {
+    background: color-mix(in oklab, var(--r1), white 10%);
+    border-color: var(--bad);
+    box-shadow: inset 0 0 0 1px var(--bad);
+  }
+  :root:root:root:root:root:root:root :where(
+    .row:not(.static), .att-row, .find, .menu a, .more-sheet a, .pn tr[data-go], .vs button,
+    .tile, .app, .opt, .tank, .hm-t > :is(a, button), .fm-row, .xrow, .trow > a, .place-row,
+    .dom-row, .uo-fact, .uo-srv-row, .pick-list > button, .vault-entry-row, .pw-folder, .pw-list li,
+    .switch-row, .upd-row, .row-link, .app-more, .sec-row-main, .stackrow, .places a, .xcrumb a,
+    .xmenu-list a, .xmenu-list button, .pw-menu button, .dk-menuitem, .px-row, .px-twisty,
+    .cve-table tbody tr, .uo-table tbody tr, .vp-row, .scheme-tile
+  ):hover {
+    background-color: var(--hover);
+  }
+}
+:root:root:root:root:root:root:root :where(.btn, .bt, .tb-btn, .xbtn, .hp, .cats button, .tty-keys button, .install button:not(.btn-link), .push-devices button, .seg button, .mseg button, .fm button, .fm-tool, .fm-new, .ap-btn, .dk-btn, .tile > button, .icon-pick button, .pop button, .pw-quiet, .pw-icon, .pw-new, .pw-menu button, .dom-open, .vault-touch, .vault-danger-btn, .uo-clear, .dom-more, .pw-open, .drawer-x, .fm-empty-upload, .sec-ai-undo):active:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--act-down);
+  border-color: var(--accent);
+}
+:root:root:root:root:root:root:root :where(.btn:not(.secondary):not(.danger), .bt.go, .tb-btn.go):active:not(:disabled) {
+  background: color-mix(in oklab, var(--g1), black 12%);
+}
+:root:root:root:root:root:root:root :where(.btn.danger, .btn.mic.on, .bt.danger, .xbtn.danger):active:not(:disabled) {
+  background: color-mix(in oklab, var(--r1), black 12%);
+  border-color: var(--bad);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root:root:root:root:root:root :where(
+    .btn, .bt, .tb-btn, .xbtn, .hp, .cats button, .tty-keys button, .install button, .push-devices button,
+    .seg button, .seg a, .mseg button, .fm button, .fm-tool, .fm-new, .xmenu summary, .row, .att-row,
+    .find, .menu a, .more-sheet a, .tile, .app, .opt, .tank, .fm-row, .xrow, .trow > a, .place-row
+  ) { transition: none !important; }
+}

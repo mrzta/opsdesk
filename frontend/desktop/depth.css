@@ -1,0 +1,89 @@
+/* Open, as on the web interface (src/depth.css and src/keys.css): sections on the page itself with a thin line,
+   words as tabs, quiet fields, and state as a small light. One place for every screen; the screens' own files
+   load later, so the selectors here are heavier on purpose. */
+.dk-app, .dk-searchbar { background: none; }
+
+/* ---------------------------------------------------------------- slabs */
+:root:root:root :where(.dk-side, .px-side, .px-node, .up-split .up-list, .sk-side, .sk-detail, .al-slab, .dv-tablebox, .dm-list, .mt-left, .mt-detail, .se-side, .se-rows, .ap-side, .ap-figs, .dm-detail, .nt-detail, .hs-work, .st-table, .st-list, .up-box, .pp, .ad-list, .ad-detail) {
+  border: 0; border-radius: 0; background: none;
+}
+:root:root:root .st-section .st-table { border-radius: 11px;  }
+:root:root:root .dk-side { margin: 2px 0 14px 12px; padding: 10px 8px 12px; }
+:root:root:root .dk-main:not(.web) { background: none; border-radius: 0; padding: 8px 22px 26px; }
+:root:root:root .dk-main.dk-own { padding-bottom: 18px; }
+:root:root:root :where(.ad-list, .st-list, .se-side, .dm-list) { padding: 12px 10px; }
+:root:root:root .ad-detail { padding: 16px 18px; }
+
+/* A table as a slab: rounded, so its lines move from the rows to their cells. */
+:root:root:root .nt-table { border: 0; border-collapse: separate; border-spacing: 0; background: none; }
+:root:root:root .nt-table td { border-top: 1px solid var(--line); }
+
+/* What you can open stands up; windows and menus float. */
+:root:root:root :where(.dk-card, .se-plan, .se-ai-step, .dk-todo, .ad-option, .nt-notices li) {
+  border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none;
+ 
+}
+.dk-todos, .nt-notices { gap: 13px; }
+.nt-notices { padding-bottom: 6px; }
+.dk-cards { gap: 16px; padding-bottom: 8px; }
+:root:root:root :where(.dk-ticon, .dk-cicon) { width: fit-content; padding: 0; border-radius: 0; background: none;  }
+:root:root:root :where(.dlg, .tray, .cp-dialog, .sh-menu, .se-menu, .mt-menu, .sk-menu, .al-menu, .ak-menu, .mp-menu, .dk-menu, .ap-menu, .nt-menu, .up-menu) {
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card);
+  box-shadow: 0 26px 50px -6px var(--cast3), 0 0 0 1px var(--cast3);
+}
+
+/* ---------------------------------------------------------------- keys */
+:root:root:root:root :where(.dk-btn, .ap-btn:not(.ap-linkbtn), .dlg .btn, .dlg .xbtn:not(.icon), .dm-danger, button.primary):where(:not(.web, .web *)) {
+  --f1: var(--k1); --f2: var(--k2); --side: var(--k-side); --hi: var(--k-hi);
+  border: 1px solid transparent; border-radius: 9px; background: var(--f1); color: var(--text);
+  transition: transform 70ms, box-shadow 70ms, filter 120ms;
+}
+:root:root:root:root :where(.dk-btn, .ap-btn, button).primary:not(.web *), :root:root:root:root .dlg .btn:not(.secondary, .danger, .web *) {
+  --f1: var(--g1); --f2: var(--g2); --side: var(--g-side); --hi: var(--g-hi); border-color: transparent; background: var(--f1); color: var(--g-ink);
+}
+:root:root:root:root :where(.dk-btn, .ap-btn, .btn).danger:not(.web *), :root:root:root:root .dm-danger:not(.dm-table *) {
+  --f1: var(--r1); --f2: var(--r2); --side: var(--r-side); --hi: var(--r-hi); border-color: transparent; background: var(--f1) !important; color: var(--r-ink);
+}
+:root:root:root:root :where(.dk-btn, .ap-btn:not(.ap-linkbtn), .dlg .btn, .dm-danger, button.primary):not(:disabled, .web *):is(:active, [aria-expanded="true"]) {   }
+:root:root:root:root :where(.dk-btn, .ap-btn:not(.ap-linkbtn), .dlg .btn, .dm-danger, button.primary):disabled:not(.web *) { transform: none; border-color: var(--line); background: none !important; box-shadow: none; color: var(--soft); opacity: .6; }
+.dk-tacts, .dk-actions, .st-actions, .dk-headacts, .up-bar, .up-acts { padding-bottom: 4px; }
+
+/* ---------------------------------------------------------------- sunk in: the chosen row, tabs, fields, code */
+:root:root:root :where(.dk-nav.on, .dk-nav[aria-current="page"], .st-row.on, .px-row.on, .sk-row.on, .mt-row.on, .se-part.on, .ad-choice.on, .up-row.on, .ap-row.on, .ap-row[aria-selected="true"], .dm-row.dm-selected, .nt-list li.on) {
+  background: var(--sunk); box-shadow: none; border-radius: 7px;
+}
+:root:root:root :where(.dk-find, .ap-log, .ap-code, .px-log, .sk-compose, .sk-output, .al-log, .mt-pre, .mt-chart, .se-cmd, .se-codes, .se-token, .ad-code, .st-command, .hs-log pre, .up-dlg pre) { border: 1px solid var(--line); background: var(--well3);  }
+:root:root:root :where(#app, dialog) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea):where(:not(.web *, .cp-field input, .ap-search input)) {
+  border: 1px solid var(--line); border-radius: 9px; background-color: var(--well3); color: var(--text); 
+}
+:root:root:root .ap-search { background: var(--well3);  }
+:root:root:root :where(.ap-seg, .px-seg) { width: fit-content; max-width: 100%; gap: 22px; padding: 0; border: 0; border-radius: 0; background: none; }
+:root:root:root :where(.ap-seg, .px-seg) :where(a, button) { padding: 7px 0; border-radius: 0; background: none; color: var(--soft); box-shadow: none; font-weight: 600; text-decoration: none; }
+:root:root:root :where(.ap-seg, .px-seg) :where(.on, .dm-active, [aria-current="page"], [aria-pressed="true"]) { background: none; color: var(--text); box-shadow: inset 0 -2px 0 var(--text); }
+:root:root:root :where(.hs-list th, .hs-day td, .up-table th, .px-table th, .sk-table th, .nt-table th, .dm-table th, .dv-table th) { background: var(--back); }
+:root:root:root .dk-badge {  }
+
+/* Meters: a groove with a lit rod in it. */
+:root:root:root .dk-bar { position: relative; height: 12px; padding: 3px; border-radius: 6px; background: var(--well3);  }
+:root:root:root .dk-bar svg { height: 6px; border-radius: 3px; }
+:root:root:root .dk-bar::after { content: ""; position: absolute; inset: 3px; border-radius: 3px; background: linear-gradient(color-mix(in srgb, var(--g-hi) 30%, transparent), transparent 50%, color-mix(in srgb, var(--bg) 22%, transparent)); pointer-events: none; }
+
+/* State is a light. */
+:root:root:root :where(.dk-dot, .up-dot, .nt-dot, .mt-dot, .dv-dot, .ak-dot) { background: radial-gradient(circle at 35% 30%, color-mix(in oklab, currentColor, white 55%), currentColor 62%); box-shadow: 0 0 7px color-mix(in oklab, currentColor, transparent 40%); }
+:root:root:root :where(.dk-dot, .up-dot).idle { box-shadow: none; }
+
+/* The name of the one thing picked in a list. A page's own title is page-head.css. */
+:root:root:root :where(.dk-page h2, .px-head h2, .se-panehead h2, .ap-title h2, .sk-dhead h2) { font-size: 20px; line-height: 1.25; letter-spacing: -0.01em; }
+:root:root:root .up-facts.up-box { padding: 0 0 6px; gap: 6px 18px; align-items: baseline; color: var(--soft); }
+:root:root:root :where(.up-split .up-list, .px-side, .sk-side, .ap-side, .se-side, .st-list, .dm-list, .ad-list, .mt-left) { padding-left: 0; }
+:root:root:root :where(.up-screen .up-box, .nt-detail, .dm-detail, .sk-detail, .mt-detail) { padding-left: 0; padding-right: 0; }
+
+/* The machines in 3D, on Home. */
+:root:root:root .dk-scene.web { background: none; font-size: 13px; }
+.dk-home { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px 26px; }
+.dk-home > section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.dk-home .dk-cards { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.dk-floor { padding: 14px 14px 10px; }
+@media (min-width: 1120px) { .dk-home { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { :root:root:root:root button { transition: none; } }
+@media (forced-colors: active) { .dk-side, .dk-card, .dk-todo, .dk-btn { border: 1px solid CanvasText !important; } }

@@ -1,0 +1,35 @@
+/* Guest firewall: plain rule sentences and compact address lists. */
+.px-fw-options { max-width: 720px; }
+.px-fw-rules { list-style: none; margin: 0; padding: 0; }
+.px-fw-rules > li { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.px-fw-rules > li:last-child { border-bottom: 0; }
+.px-fw-rule { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.px-fw-rule strong { font-weight: 600; overflow-wrap: anywhere; }
+.px-fw-off { opacity: 0.65; }
+.px-fw-more { width: 100%; }
+.px-fw-address { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.px-fw-address > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.px-fw-ipset { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.px-fw-ipset:last-child { border-bottom: 0; }
+
+@media (max-width: 640px) {
+  .px-fw-rules > li { align-items: flex-start; flex-direction: column; }
+  .px-fw-rules .px-acts { margin-left: 0; }
+  .px-fw-address { align-items: flex-start; }
+  .px-fw-address .px-acts { flex: none; }
+}
+
+@media (max-width: 600px) {
+  .px-fw .dk-btn,
+  .px-fw .dk-link { min-width: 44px; min-height: 44px; }
+  .px-fw-address { flex-wrap: wrap; }
+}
+
+@media (max-width: 390px) {
+  .px-fw-rules .px-acts,
+  .px-fw-address .px-acts,
+  .px-fw-ipset .px-acts { flex-wrap: wrap; }
+  .px-fw-rules .px-acts .dk-btn,
+  .px-fw-address .px-acts .dk-btn,
+  .px-fw-ipset .px-acts .dk-btn { max-width: 100%; }
+}

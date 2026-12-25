@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__NAME__</title>
+<link rel="stylesheet" href="/start.css">
+</head>
+<body>
+<main class="panel">
+  <span class="mark" aria-hidden="true">
+    <svg width="34" height="34" viewBox="0 0 64 64"><path class="mark-shield" d="M32 4 56 13v18c0 15.5-10 24.5-24 29.5C18 55.5 8 46.5 8 31V13Z"/><g class="mark-key"><circle cx="32" cy="27" r="6.5"/><path d="M28.7 30h6.6l2.4 13H26.3Z"/></g></svg>
+  </span>
+  <h1>__NAME__</h1>
+  <p class="lead">Connect to your __NAME__ server.</p>
+  <form id="connect-form" novalidate>
+    <label for="address">Address of your __NAME__ server</label>
+    <input id="address" name="address" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://opsdesk.example.com:8090">
+    <p id="reason" class="reason" role="alert" hidden></p>
+    <p id="checking" class="muted" role="status" hidden>Checking the server...</p>
+    <div class="actions">
+      <button id="connect" type="submit" class="primary">Connect</button>
+      <button id="retry" type="button" class="primary" hidden>Try again</button>
+      <button id="change" type="button" class="secondary" hidden>Change address</button>
+    </div>
+  </form>
+  <p class="help">Use the same https:// address you open in your browser.</p>
+</main>
+<script src="/start.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,286 @@
+/* Phone rules for machines, devices, add, services, terminal and machine menus.
+   Everything that changes layout lives in @media (max-width: 600px); above 600 px nothing changes. */
+
+@media (max-width: 600px) {
+  /* ---------------------------------------------------------------- Devices */
+  .dk-main:has(> .dv-screen) {
+    padding: 12px 12px calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+  .dk-main .dv-screen { height: auto; min-height: 0; gap: 8px; }
+  .dk-main .dv-screen .dv-find {
+    display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+    margin-top: 0;
+  }
+  .dk-main .dv-screen .dv-findrow {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; min-width: 0; order: -1;
+  }
+  .dk-main .dv-screen .dv-search {
+    width: 100%; min-width: 0;
+    min-height: 44px; font-size: 16px; margin-left: 0; padding: 0 10px;
+  }
+  .dk-main .dv-screen .dv-phone-sort {
+    display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0;
+    min-height: 44px;
+  }
+  .dk-main .dv-screen .dv-phone-sort > span { display: none; }
+  .dk-main .dv-screen .dv-phone-sort select {
+    width: 140px; min-width: 0;
+    min-height: 44px; font-size: 16px;
+  }
+  .dk-main .dv-screen .dv-reverse {
+    flex: none; white-space: nowrap; min-height: 44px; padding: 0 8px;
+  }
+  /* "Problems first" has no other way round. */
+  .dk-main .dv-screen .dv-phone-sort:has(option[value="group"]:checked) .dv-reverse { display: none; }
+  /* With Reverse beside it there is no room left for the search. */
+  .dk-main .dv-screen .dv-findrow:not(:has(option[value="group"]:checked)) { grid-template-columns: minmax(0, 1fr); }
+  .dk-main .dv-screen .dv-findrow:not(:has(option[value="group"]:checked)) select { flex: 1; width: auto; }
+  .dk-main .dv-screen .dv-find .dv-tabs {
+    width: auto; max-width: 100%; flex-wrap: nowrap; gap: 4px;
+    padding: 0; overflow-x: auto; scrollbar-width: none;
+  }
+  .dk-main .dv-screen .dv-find .dv-tabs::-webkit-scrollbar { display: none; }
+  .dk-main .dv-screen .dv-find .dv-tabs button {
+    flex: none; min-width: 44px; min-height: 44px; padding: 8px 10px;
+    white-space: nowrap;
+  }
+  .dk-main .dv-screen .dv-bulk { flex-wrap: wrap; gap: 8px; min-height: 0; padding: 6px 0; }
+  .dk-main .dv-screen .dv-bulk strong { flex: 1 1 100%; }
+  .dk-main .dv-screen .dv-bulk select {
+    flex: 1 1 140px; width: auto; min-height: 44px; font-size: 16px;
+  }
+  .dk-main .dv-screen .dv-bulk .dk-btn { flex: 1 1 auto; min-height: 44px; }
+  .dk-main .dv-screen .dv-clear {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; padding: 0 8px;
+  }
+  .dk-main .dv-screen .dv-tablebox { overflow: visible; }
+  .dk-main .dv-screen .dv-table { display: block; width: 100%; }
+  .dk-main .dv-screen .dv-table tbody { display: block; width: 100%; }
+  .dk-main .dv-screen .dv-table thead { display: none; }
+  .dk-main .dv-screen .dv-table tr.dv-group { display: block; width: 100%; }
+  .dk-main .dv-screen .dv-table tr.dv-group th {
+    display: block; height: auto; padding: 14px 0 4px;
+    border-bottom: 1px solid var(--line); background: none;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(110px, 42%);
+    gap: 6px 10px;
+    align-items: start;
+    min-height: 0;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+    position: relative;
+    cursor: pointer;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td {
+    display: block; width: auto; height: auto; min-height: 0; padding: 0;
+    border: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(2) { display: none; }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(1) {
+    grid-column: 1 / -1; grid-row: 1;
+    display: grid; grid-template-columns: 44px 8px minmax(0, 1fr) auto;
+    grid-template-rows: auto auto; column-gap: 6px; row-gap: 1px; align-items: center;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(1) .dv-pickbox {
+    grid-column: 1; grid-row: 1 / span 2;
+    display: flex; align-items: center; justify-content: center;
+    width: 44px; height: 44px; min-height: 44px;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(1) .dv-pick { margin: 0; }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(1) .dv-dot {
+    grid-column: 2; grid-row: 1 / span 2; margin: 0; align-self: center;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(1) strong {
+    grid-column: 3; grid-row: 1; min-width: 0; overflow-wrap: anywhere;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(1) .dv-kind {
+    grid-column: 3; grid-row: 2; display: block; overflow-wrap: anywhere;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(1) .dv-touch-actions {
+    grid-column: 4; grid-row: 1 / span 2;
+    position: static; display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; min-width: 0; margin: 0; padding: 0 12px;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(3) {
+    grid-row: 2; grid-column: 1; text-align: left;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(4) {
+    grid-row: 2; grid-column: 2;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(5) {
+    grid-row: 3; grid-column: 1;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(6) {
+    grid-row: 3; grid-column: 2;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td:nth-child(7) {
+    grid-row: 4; grid-column: 1 / -1;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] > td[data-label]::before {
+    content: attr(data-label);
+    display: block; margin-bottom: 2px;
+    color: var(--soft); font-size: 12px; font-weight: 600; line-height: 1.3;
+  }
+  .dk-main .dv-screen .dv-table tr[data-row] select {
+    width: 100%; height: auto; min-height: 44px; padding: 4px 6px; font-size: 16px;
+  }
+  .dk-main .dv-screen :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    min-height: 44px; font-size: 16px;
+  }
+
+  /* Restart and More actions on a machine */
+  .dk-main .ph-actions:has(> .ma-actions) { flex: 1 1 100%; width: 100%; min-width: 0; }
+  .ph-actions .ma-actions {
+    flex: 1 1 100%; flex-wrap: wrap; min-width: 0;
+  }
+  .ph-actions .ma-actions > .dk-btn { flex: 1 1 0; min-width: 0; }
+
+  /* ---------------------------------------------------------------- Add */
+  .dk-main:has(> .ad-page) {
+    padding: 12px 12px calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+  .dk-main .ad-page { height: auto; min-height: 0; }
+  .dk-main .ad-shell { display: flex; flex-direction: column; height: auto; gap: 12px; }
+  .dk-main .ad-page .ad-list {
+    display: flex; flex-direction: row; flex-wrap: nowrap; gap: 4px;
+    max-height: none; overflow-x: auto; overflow-y: visible; padding: 3px 3px 8px;
+    border-bottom: 1px solid var(--line); scrollbar-width: none;
+  }
+  .dk-main .ad-page .ad-list::-webkit-scrollbar { display: none; }
+  .dk-main .ad-choice {
+    flex: none; width: auto; min-width: 44px; min-height: 44px; padding: 8px 12px;
+    white-space: nowrap;
+  }
+  .dk-main .ad-page .ad-detail { overflow: visible; padding: 8px 0 20px; }
+  .dk-main .ad-flow { max-width: 100%; }
+  .dk-main .ad-option { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
+  .dk-main .ad-option b, .dk-main .ad-option small { white-space: normal; overflow-wrap: anywhere; }
+  .dk-main .ad-actions { width: 100%; align-items: stretch; }
+  .dk-main .ad-actions .dk-btn { flex: 1 1 auto; min-height: 44px; }
+  .dk-main .ad-actions .dk-link { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 44px; }
+  .dk-main .ad-result { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .dk-main .ad-resultactions { align-items: stretch; min-width: 0; }
+  .dk-main .ad-qr { width: min(210px, 100%); height: auto; aspect-ratio: 1; max-width: 100%; }
+  .dk-main .ad-code { max-width: 100%; font-size: 16px; }
+  .dk-main .ad-check { align-items: flex-start; min-height: 44px; }
+  .dk-main .ad-field input, .dk-main .ad-field select, .dk-main .ad-field textarea { min-height: 44px; font-size: 16px; }
+  .dk-main .ad-flow h2 { font-size: 18px; overflow-wrap: anywhere; }
+  .main .qr { max-width: 100%; height: auto; }
+  .main .flow .split { grid-template-columns: minmax(0, 1fr); }
+
+  /* ---------------------------------------------------------------- Machine menu and status */
+  .dk-app .sh-menu {
+    left: 8px !important; right: 8px; top: auto !important;
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    width: auto; max-width: none;
+    max-height: calc(100dvh - 96px - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto; padding: 6px;
+  }
+  .dk-app .sh-menu button {
+    min-height: 44px; padding: 9px 10px; white-space: normal; overflow-wrap: anywhere; font-size: 16px;
+  }
+  .dk-app .sh-menutitle, .dk-app .sh-menulabel {
+    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+  .dk-app .sh-menu .sh-menuerror, .dk-app .sh-menu .dk-ok {
+    padding: 6px 9px; overflow-wrap: anywhere; white-space: normal;
+  }
+  .dk-app .sh-menu .sh-menuerror { color: var(--bad); }
+  .dk-app .sh-menu hr { margin: 6px 0; }
+  .dk-app .sh-help dl { grid-template-columns: minmax(0, 1fr); }
+  .dk-app .sh-help dl div { grid-template-columns: 82px minmax(0, 1fr); min-height: 44px; }
+  .dk-app .sh-help dt kbd { white-space: normal; }
+  .dk-app .sh-actions button { min-height: 44px; padding: 0 12px; }
+
+  .dk-phone-status .sh-status { border-top: 0; gap: 4px 10px; padding: 4px 0; }
+  .dk-phone-status .sh-status > span:nth-child(n) {
+    display: block; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+  .dk-phone-status .sh-status > span:empty { display: none; }
+  .dk-phone-status .sh-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .dk-phone-status .sh-tools > * {
+    flex: 1 1 120px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
+    gap: 6px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); color: var(--text); font: inherit; text-align: center; text-decoration: none;
+  }
+
+  /* ---------------------------------------------------------------- Terminal page */
+  .dk-main:has(.ttypage) {
+    padding: 0 0 calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+  .dk-main .ttypage { height: 100%; min-height: 0; }
+  .ttypage > header {
+    flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 8px; min-height: 52px;
+  }
+  .ttypage h1 {
+    font-size: 15px; line-height: 1.25; min-width: 0; flex: 1 1 120px; overflow-wrap: anywhere;
+  }
+  .ttypage > header > .s {
+    flex: 1 1 100%; order: 5; display: block; font-size: 12px; overflow-wrap: anywhere;
+  }
+  .ttypage .tb-btn {
+    min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .ttypage > header .bt { min-height: 44px; padding: 0 12px; }
+  .ttypage > .error { margin: 8px 12px; }
+  .tty-pick.menu { width: calc(100% - 16px); margin: 12px auto; }
+  .tty-pick.menu a, .tty-pick.menu button {
+    min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  }
+  .tty-box { padding: 6px; }
+  .tty-keys { gap: 4px; padding: 4px 6px; }
+  .tty-keys button { min-width: 44px; min-height: 44px; }
+  .tty-keys button[aria-pressed="true"] {
+    background: var(--lift); border-color: var(--accent); color: var(--text);
+  }
+  .tty-note { padding: 4px 8px; }
+
+  /* ---------------------------------------------------------------- Website device page */
+  .device-page > .top { flex-wrap: wrap; align-items: flex-start; gap: 4px 10px; }
+  .device-page > .top h1 { font-size: 22px; overflow-wrap: anywhere; }
+  .device-page .top-r { width: 100%; margin-left: 0; gap: 6px; flex-wrap: wrap; }
+  .device-page .top-r .tabs { width: 100%; max-width: 100%; overflow-x: auto; flex-wrap: nowrap; }
+  .device-page .top-r .tabs a {
+    display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; white-space: nowrap;
+  }
+  .device-page .top-r .bt { min-height: 44px; }
+  .device-page .top-r .xmenu summary {
+    min-height: 44px; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .device-page .top-r .xmenu { position: static; }
+  .device-page .top-r .xmenu[open] { flex: 1 1 100%; }
+  .device-page .top-r .xmenu-list {
+    position: static; right: auto; top: auto; width: 100%; min-width: 0; max-width: none; margin-top: 6px;
+  }
+  .device-page .pn-h { flex-wrap: wrap; gap: 4px 10px; }
+  .device-page .pn-h .bt, .device-page .pn-h .more {
+    min-height: 44px; display: inline-flex; align-items: center;
+  }
+  .device-page .device-manage-steps li { min-height: 44px; }
+  .device-page .facts.cols { grid-template-columns: minmax(0, 1fr); }
+  .device-page .seg { max-width: 100%; overflow-x: auto; }
+  .device-page .seg :is(button, a) { flex: none; min-height: 44px; }
+  .device-page :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    min-height: 44px; font-size: 16px;
+  }
+  .device-page details > summary { min-height: 44px; display: flex; align-items: center; }
+
+  /* ---------------------------------------------------------------- Services */
+  .service-uptime dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .service-uptime dd { font-size: 20px; }
+  .service-title { font-size: 28px; overflow-wrap: anywhere; }
+  .svc-form .seg { max-width: 100%; overflow-x: auto; }
+  .svc-form .seg button { flex: none; min-height: 44px; }
+  .svc-form :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
+  .dns-ask :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+    min-height: 44px; font-size: 16px;
+  }
+  .svc-form details > summary { min-height: 44px; display: flex; align-items: center; }
+  .svc-form .icon-pick button { min-width: 44px; min-height: 44px; }
+  .svc-form .btn-row .btn, .dns-ask .btn { min-height: 44px; }
+  .dns-rows > li { flex-wrap: wrap; gap: 4px 8px; }
+  .dns-rows .ans { flex: 1 1 180px; }
+}

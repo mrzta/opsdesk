@@ -1,0 +1,46 @@
+/* Updates and the CVE list on a phone. The page scrolls as a whole. The machines come first with the summary of all
+   of them under it; a chosen machine or CVE takes the place of its list, and "All machines" or Back returns. */
+@media (max-width: 600px) {
+  .dk-main:not(.web) .up-screen { height: auto; }
+  .dk-main:not(.web) .up-split { display: flex; flex-direction: column; gap: 14px; }
+  .dk-main:not(.web) :is(.up-list, .up-scroll, .up-pane) { width: 100%; max-height: none; overflow: visible; padding: 0; }
+  .dk-main:not(.web) .up-list .up-rowall,
+  .dk-main:not(.web) .up-split.up-selected > .up-list,
+  .dk-main:not(.web) .up-cves:not(.up-cves-selected) > .up-pane > :not(.up-note),
+  .dk-main:not(.web) .up-cves.up-cves-selected > .up-scroll { display: none; }
+  /* The answer to an action stays in sight. */
+  .dk-main:not(.web) .up-screen .up-body > .up-said { position: sticky; top: 0; z-index: 3; gap: 4px; padding: 8px 0; background: var(--back); }
+
+  .dk-main:not(.web) .up-row { height: auto; min-height: 44px; padding: 5px 0; gap: 7px; }
+  .dk-main:not(.web) .up-row .up-name { white-space: normal; overflow-wrap: anywhere; }
+  .dk-main:not(.web) .up-row .up-state { max-width: 42%; white-space: normal; text-align: right; }
+
+  .dk-main:not(.web) .up-head { gap: 6px 8px; }
+  .dk-main:not(.web) .up-head > :is(h2, h3) { flex: 1 1 180px; white-space: normal; }
+  .dk-main:not(.web) .up-head > :is(input[type="search"], select) { flex: 1 1 140px; }
+  .dk-main:not(.web) .up-screen .up-facts.up-box { flex-direction: column; align-items: flex-start; }
+
+  .dk-main:not(.web) .up-line { flex-wrap: wrap; gap: 3px 10px; min-height: 44px; padding: 7px 0; }
+  .dk-main:not(.web) .up-line > .up-when { width: auto; white-space: normal; }
+  .dk-main:not(.web) .up-line > .up-cut { flex: 1 1 200px; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  .dk-main:not(.web) .up-line > .dk-btn { margin-left: auto; }
+  .dk-main:not(.web) .up-plain { display: block; width: 100%; min-height: 44px; white-space: normal; }
+  .dk-main:not(.web) .up-bars { width: 100%; max-width: 280px; }
+
+  .dk-main:not(.web) .up-dl > div { display: block; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .dk-main:not(.web) .up-dl > div:last-child { border-bottom: 0; }
+  .dk-main:not(.web) .up-dl dt { font-size: 12px; }
+
+  :is(.dk-main:not(.web), .dk-windows) .up-form { grid-template-columns: minmax(0, 1fr); }
+  :is(.dk-main:not(.web), .dk-windows) :is(.up-form, .up-dlg) :is(input:not([type="checkbox"]), select) { width: 100%; }
+  :is(.dk-main:not(.web), .dk-windows) :is(.up-dlg, .up-choose) { max-height: none; overflow: visible; }
+
+  /* History: the time and the server first, then what was done. */
+  .dk-main:not(.web) .up-t-uphist td.up-t-primary { flex: 1 1 100%; }
+  .dk-main:not(.web) .up-t-actions { flex: 1 1 100%; }
+  .dk-main:not(.web) .up-t-actions:empty { display: none; }
+}
+
+@media (max-width: 600px) {
+  .dk-main:not(.web) :is(.up-screen, .dk-page) :is(.dk-link, .up-gap, a) { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+}

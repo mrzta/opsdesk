@@ -1,0 +1,7 @@
+# The Python that opsdesk-vpn runs on, bundled in /usr/lib/opsdesk-vpn/python: the latest
+# stable CPython from python-build-standalone (Debian 13 ships 3.13). Bump all four together;
+# checksums are from the release's SHA256SUMS
+# (https://github.com/astral-sh/python-build-standalone/releases).
+PYTHON_VERSION=3.15.3
+PBS_RELEASE=20261215
+PBS_SHA256_amd64=8b24d2ebd7326059c68fabc9101526523421fc54b3a56e89e77b113111677da5

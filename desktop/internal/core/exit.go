@@ -1,0 +1,82 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+
+	"wintray/brand"
+)
+
+// ExitWhy is why the exit node can not be chosen here, "" when it can.
+func ExitWhy(s *Status, live bool) string {
+	switch {
+	case s == nil || !live:
+		return "Not connected"
+	case slices.Contains(s.Missing, "exits"):
+		return "Exit nodes could not be read"
+	case s.Me.CanSetExit:
+		return ""
+	case s.Me.Scope == "exit" || s.Me.Scope == "manage":
+		return "Only from this token's own PC, over the VPN"
+	}
+	return "This token can only look. Make one that may choose the exit node"
+}
+
+// SetExit asks the server to change the exit node of this token's device ("" = none). It is
+// sent once, never retried and never follows a redirect. newConfig means this PC must load
+// its VPN config again before the choice does anything. address is the exit's public address when
+// the server knows it.
+func (c *Client) SetExit(ctx context.Context, exit string) (newConfig bool, address string, err error) {
+	body, err := json.Marshal(map[string]string{"exit": exit})
+	if err != nil {
+		return false, "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/v1/ops/app.set_exit", strings.NewReader(string(body)))
+	if err != nil {
+		return false, "", c.safe(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+	hc := &http.Client{
+		Transport:     c.http.Transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return false, "", c.mapNetError(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return false, "", ErrRefused
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	var env struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			NewConfig bool   `json:"new_config"`
+			Address   string `json:"address"`
+		} `json:"result"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err != nil || json.Unmarshal(raw, &env) != nil {
+		return false, "", c.safeText(fmtHTTPStatus(resp.StatusCode))
+	}
+	if resp.StatusCode != http.StatusOK || !env.OK {
+		if env.Error != nil && env.Error.Message != "" {
+			return false, "", c.safeText(env.Error.Message[:min(len(env.Error.Message), 200)])
+		}
+		return false, "", errors.New(brand.This.Name + " did not confirm the change.")
+	}
+	if ip, err := netip.ParseAddr(env.Result.Address); err == nil {
+		address = ip.String()
+	}
+	return env.Result.NewConfig, address, nil
+}

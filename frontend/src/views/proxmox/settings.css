@@ -1,0 +1,45 @@
+/* One guest's Settings: groups down the side, one group at a time, the rest behind Add a setting. */
+.gs-stack { gap: 12px; }
+.gs-pending { display: flex; flex-direction: column; gap: 4px; }
+.gs-pendinglist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.gs-pendinglist li { overflow-wrap: anywhere; }
+.gs-layout { display: grid; grid-template-columns: minmax(130px, 170px) minmax(0, 1fr); gap: 20px 24px; align-items: start; min-width: 0; }
+.gs-groups ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.gs-groups button { display: block; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-weight: 400; text-align: left; white-space: nowrap; cursor: pointer; }
+.gs-groups button:hover { background: var(--tint, var(--hover)); }
+.gs-groups button.on { background: color-mix(in oklab, var(--tint, var(--hover)) 75%, var(--accent)); font-weight: 600; }
+.gs-pane { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.gs-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; outline-offset: -2px; }
+.gs-title { margin: 0; font-size: 15px; font-weight: 600; }
+.gs-form { min-width: 0; }
+.gs-actions { justify-content: flex-start; align-items: center; flex-wrap: wrap; }
+.gs-actions .dk-muted { margin-right: auto; }
+.gs-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.gs-addbtn { gap: 6px; }
+.gs-addbtn span { font-weight: 600; font-size: 16px; line-height: 1; }
+.gs-add { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 2px; }
+.gs-search { display: flex; }
+.gs-search input { width: 100%; min-width: 0; padding: 6px 10px; }
+.gs-addlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 280px; overflow-y: auto; border-top: 1px solid var(--line); }
+.gs-addrow { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); min-width: 0; flex-wrap: wrap; }
+.gs-addtext { display: flex; flex-direction: column; gap: 2px; flex: 1 1 180px; min-width: 0; }
+.gs-addtext strong { font-weight: 600; overflow-wrap: anywhere; }
+.gs-addtext small { color: var(--soft); font-size: 12px; overflow-wrap: anywhere; }
+.gs-addrow .dk-btn { flex: none; padding: 5px 10px; font-size: 13px; }
+
+@media (max-width: 720px) {
+  .gs-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .gs-groups ul { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+  .gs-groups button { width: auto; padding: 6px 10px; }
+}
+
+@media (max-width: 600px) {
+  .gs-groups button { min-height: 44px; min-width: 44px; }
+  .gs-addbtn,
+  .gs-addrow .dk-btn { min-width: 44px; min-height: 44px; }
+  .gs-search input { min-height: 44px; font-size: 16px; }
+}
+
+@media (max-width: 420px) {
+  .gs-addrow .dk-btn { width: 100%; }
+}

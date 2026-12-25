@@ -1,0 +1,14 @@
+/* Shared pages in the app's window: the web interface's own look, always dark. */
+@import "./phone-screens.css";
+.web.web { color-scheme: dark; color: var(--ink); font: 14px/1.5 "Segoe UI Variable", "Segoe UI", sans-serif; }
+.web.web:not(.dk-web) { background: none; }
+.web.web.dk-web { background: none; padding: 0; }
+.web.web.dk-web .main { padding: 8px 22px 26px; } /* the same edges as the app's own pages */
+.dk-plus { position: absolute; right: 14px; top: 8px; }
+.dk-plus .tb-add { min-height: 34px; }
+.dk-web .main > :first-child { margin-top: 0; }
+.dk-web .ttypage { height: 100%; }
+.web.web.dk-web.dk-setup { height: 100%; border-radius: 0; }
+@media (max-width: 600px) {
+  .dk-plus .tb-add { min-height: 44px; min-width: 44px; }
+}

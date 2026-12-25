@@ -1,0 +1,44 @@
+/* Activity, Logs: the same view in the website and in the apps, so nothing here leans on the styles of either.
+   It lives here because the apps count the website's own styles only inside .web. */
+.logs-page { min-width: 0; }
+.logs-page button, .logs-page select, .logs-page input { font: inherit; color: inherit; }
+.logs-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 14px 0 6px; }
+.logs-filters select, .logs-filters input[type="search"] {
+  box-sizing: border-box; min-width: 0; height: 38px; margin: 0; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 8px; background-color: transparent; font-size: 14px;
+}
+.logs-filters select option { color: #111; background: #fff; }
+.logs-filters input[type="search"] { flex: 1 1 220px; max-width: 420px; }
+.logs-problems { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.logs-problems input { flex: none; width: 18px; height: 18px; margin: 0; }
+.logs-new { display: block; margin: 8px 0; padding: 9px 14px; border: 0; border-radius: 8px; background: color-mix(in oklab, currentColor 10%, transparent); font-size: 14px; cursor: pointer; }
+.logs-entry { min-width: 0; border-bottom: 1px solid var(--line); }
+.logs-page .logs-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; align-items: center; justify-content: stretch; width: 100%; max-width: none; min-height: 0;
+  margin: 0; padding: 10px 0; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: left; white-space: normal; cursor: pointer;
+}
+.logs-page .logs-row:hover .logs-text { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.logs-page .logs-row:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.logs-text { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.4; font-size: 14px; font-weight: 400; overflow-wrap: anywhere; }
+.logs-level { margin-right: 6px; font-weight: 600; }
+.logs-level-warn { color: var(--warn); }
+.logs-level-error { color: var(--bad); }
+.logs-facts { grid-column: 1; color: var(--soft); font-size: 12.5px; font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; }
+.logs-facts time { font-variant-numeric: tabular-nums; }
+.logs-row svg { grid-column: 2; grid-row: 1 / span 2; color: var(--soft); }
+.logs-row[aria-expanded="true"] svg { transform: rotate(180deg); }
+.logs-detail { display: grid; gap: 10px; min-width: 0; padding: 0 0 14px; }
+.logs-detail p { margin: 0; color: var(--soft); font-size: 13px; }
+.logs-detail pre { box-sizing: border-box; max-width: 100%; max-height: 50vh; margin: 0; padding: 10px 12px; overflow: auto; border-radius: 8px; background: color-mix(in oklab, currentColor 6%, transparent); font: 12.5px/1.5 "JetBrains Mono", ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.logs-page .logs-btn { justify-self: start; min-height: 0; padding: 8px 14px; border: 0; border-radius: 8px; background: color-mix(in oklab, currentColor 10%, transparent); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.logs-more { padding: 12px 0; }
+.logs-state { margin: 0; padding: 18px 0; color: var(--soft); }
+.logs-state p { margin: 0 0 10px; }
+.logs-bad { margin: 0; color: var(--bad); }
+.logs-foot { margin: 14px 0 0; color: var(--soft); font-size: 13px; }
+@media (max-width: 600px) {
+  .logs-filters input[type="search"] { order: -1; flex: 1 1 100%; max-width: none; height: 44px; font-size: 16px; }
+  .logs-filters select { flex: 1 1 150px; height: 44px; font-size: 16px; }
+  .logs-problems { min-height: 44px; }
+  .logs-page .logs-btn, .logs-new { min-height: 44px; }
+}

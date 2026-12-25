@@ -1,0 +1,38 @@
+/* One alert: a calm single column. Slab, sunken log and menu get their look from depth.css. */
+.al-page { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 980px; min-width: 0; padding-bottom: 12px; }
+.al-text { max-width: 860px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.al-since { color: var(--soft); font-size: 13px; }
+.al-status { display: flex; flex-direction: column; gap: 6px; width: min(420px, 100%); }
+.al-acts, .al-quiet { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%; min-width: 0; }
+.al-quiettext { color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
+.al-explain { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 860px; min-width: 0; }
+.al-answer { font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.al-slab { width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; min-width: 0; }
+.al-loghead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.al-loghead h3 { margin: 0; font-size: 15px; }
+.al-log { max-height: 220px; min-height: 80px; overflow: auto; padding: 8px 10px; font: 12px/1.5 Consolas, monospace; }
+.al-line { display: flex; gap: 10px; min-width: 0; }
+.al-time { flex: none; color: var(--soft); font-variant-numeric: tabular-nums; }
+.al-logtext { min-width: 0; overflow-wrap: anywhere; }
+.al-menu { position: fixed; z-index: 30; min-width: 190px; display: flex; flex-direction: column; gap: 2px; padding: 4px; }
+.al-menu button { min-height: 34px; padding: 6px 10px; background: transparent; color: var(--text); font-weight: 400; text-align: left; justify-content: flex-start; }
+
+.al-touch-actions { display: none; justify-self: start; align-self: flex-start; }
+
+@media (max-width: 600px) {
+  .al-page { max-width: 100%; width: 100%; }
+  .al-touch-actions { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; align-self: center; }
+  .al-slab { padding: 10px; }
+  .al-loghead { flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; }
+  .al-line { gap: 6px; }
+  .al-log { max-height: 50dvh; }
+  .al-explain .dk-link { min-width: 44px; }
+  .al-menu {
+    left: 8px !important; right: 8px; top: auto !important;
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    min-width: 0; max-width: none;
+    max-height: calc(100dvh - 96px - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+  }
+  .al-menu button { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
+}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block title %}Sign in{% endblock %}
+{% block scripts %}{% if passkeys %}<script src="{{ url_for('static', filename='login.js') }}" defer></script>{% endif %}{% endblock %}
+{% block body %}
+{# The Windows app knows the server by "Sign in to OpsDesk" (desktop/internal/desk/probe/probe.go). #}
+<h1>Sign in to {{ app_name }}</h1>
+<p>Your own private VPN</p>
+<p class="muted">{{ hostname }}</p>
+{% if no_admin %}<p class="error" role="alert">No admin account yet. Open the setup link printed by <code>docker compose logs opsdesk</code>, or run <code>docker exec opsdesk opsdesk-vpn-passwd</code>.</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if passkeys %}
+<button id="passkey-signin" type="button" class="passkey-button" hidden data-next="{{ next }}">Sign in with a passkey</button>
+<p id="passkey-error" class="error" role="alert" hidden></p>
+<div class="or-line" aria-hidden="true"><span>or</span></div>
+{% endif %}
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label>User name
+    <input name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required{% if not passkeys %} autofocus{% endif %}></label>
+  <label>Password
+    <input name="password" type="password" autocomplete="current-password" required></label>
+  <button{% if passkeys %} class="secondary"{% endif %}>Sign in</button>
+</form>
+{% if passkeys_at %}<p class="muted">Have a passkey? It works at <a href="{{ passkeys_at }}/login">{{ passkeys_at }}</a>.</p>{% endif %}
+{% endblock %}

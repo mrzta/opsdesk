@@ -1,0 +1,23 @@
+@media (max-width: 600px) {
+  /* Registry rows open on one tap instead of a hover-sized text control. */
+  .dk-main:not(.web) .ap-rowlink {
+    min-height: 44px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  /* Docker names and machine names wrap fully instead of hiding a name. */
+  .dk-main:not(.web) .ap-rowname,
+  .dk-main:not(.web) .ap-rowwhere {
+    width: auto;
+    max-width: 40%;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .dk-main:not(.web) .ap-rowname {
+    max-width: none;
+  }
+}

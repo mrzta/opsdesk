@@ -1,0 +1,194 @@
+/* The home map (prefix mp-): a readable list first on phones, the picture by choice, details on the right. */
+
+.mp-screen { gap: 10px; }
+.mp-map-toggle { display: none; }
+
+.mp-sum { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; min-width: 0; color: var(--soft); font-size: 13px; }
+.mp-new-count { color: var(--warn); font-weight: 600; }
+.mp-rates { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.mp-rates svg { flex: none; }
+
+.mp-scene { margin: 0; }
+.mp-split { display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 32%, 380px); gap: 14px; align-items: start; min-width: 0; }
+@media (max-width: 1100px) { .mp-split { grid-template-columns: minmax(0, 1fr); } }
+
+/* The table is a slab: depth.css's .nt-table look, under a name of our own until it joins that list. */
+.mp-tablewrap { min-width: 0; }
+.mp-table {
+  width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; overflow: hidden;
+  border: 1px solid var(--line); border-top-color: var(--hi3); border-radius: 14px;
+  background: linear-gradient(var(--face), var(--face2));
+  box-shadow: 0 5px 0 var(--side3), 0 16px 24px -8px var(--cast3);
+  font-variant-numeric: tabular-nums;
+}
+.mp-table th, .mp-table td { text-align: left; }
+.mp-table thead th { height: 30px; padding: 0 10px; color: var(--soft); font-size: 12px; font-weight: 600; background: var(--page); }
+.mp-table td { height: 34px; padding: 0 10px; border-top: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-table tbody tr[data-row].on { background: var(--well3); box-shadow: inset 0 3px 4px var(--cast3), 0 1px 0 var(--hi3); }
+.mp-table tbody tr[data-row]:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.mp-c-type { width: 108px; }
+.mp-c-ip { width: 118px; }
+.mp-c-seen { width: 104px; }
+@media (max-width: 1000px) { .mp-c-type { display: none; } }
+
+.mp-namecell { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.mp-ticon { display: inline-flex; flex: none; color: var(--soft); }
+.mp-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-lock { flex: none; color: var(--accent-text); }
+.mp-tag { flex: none; padding: 0 6px; border-radius: 8px; background: color-mix(in oklab, var(--warn) 22%, transparent); color: var(--warn); font-size: 11px; font-weight: 600; line-height: 17px; }
+.mp-seen { color: var(--soft); }
+
+/* A network's own row, above its devices. */
+.mp-netrow > th { height: auto; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--page); font-weight: 600; }
+.mp-table tbody tr.mp-netrow:first-child > th { border-top: 0; }
+.mp-nethead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.mp-nethead > svg { flex: none; color: var(--accent-text); }
+.mp-netname { font-size: 14px; line-height: 1.3; }
+.mp-netacts { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mp-mini { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+.mp-netnote { margin: 3px 0 0; color: var(--soft); font-size: 12px; font-weight: 400; line-height: 1.45; overflow-wrap: anywhere; }
+.mp-netnote.mp-warn { color: var(--warn); }
+
+/* The chosen device, on the right. */
+.mp-detail { position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; max-height: calc(100vh - 140px); overflow-y: auto; overflow-x: hidden; }
+.mp-dhead { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.mp-dicon { display: flex; flex: none; padding-top: 2px; color: var(--soft); }
+.mp-dtitle { flex: 1; min-width: 0; }
+.mp-dtitle h2 { overflow-wrap: anywhere; }
+.mp-dtitle small { display: block; margin-top: 2px; color: var(--soft); font-size: 13px; }
+.mp-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.mp-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; font-weight: 600; }
+.mp-field input, .mp-field select { width: 100%; min-width: 0; padding: 7px 9px; font-weight: 400; }
+.mp-btns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mp-facts { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 5px 10px; margin: 0; font-size: 13px; }
+.mp-fact { display: contents; }
+.mp-facts dt { color: var(--soft); }
+.mp-facts dd { margin: 0; overflow-wrap: anywhere; }
+.mp-new { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid color-mix(in oklab, var(--warn) 45%, var(--line)); background: color-mix(in oklab, var(--warn) 10%, transparent); border-radius: 8px; font-size: 13px; }
+.mp-new p { margin: 0; }
+.mp-muted { margin: 0; color: var(--soft); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.mp-ok { margin: 0; color: var(--good); font-size: 13px; overflow-wrap: anywhere; }
+.mp-err { margin: 0; color: var(--bad); font-size: 13px; overflow-wrap: anywhere; }
+.mp-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 2px; }
+.mp-emptyhead { margin: 0; font-size: 16px; font-weight: 600; }
+.mp-maptools, .mp-maphint, .mp-scrim { display: none; }
+
+/* The row menu floats over everything. */
+.mp-menu { position: fixed; z-index: 50; min-width: 190px; max-width: 280px; display: flex; flex-direction: column; gap: 2px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 10px 30px var(--cast3); }
+.mp-menuhead { padding: 5px 8px; color: var(--soft); font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-menuitem { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--text); font: inherit; font-weight: 400; text-align: left; cursor: pointer; }
+.mp-menuitem.danger { color: var(--bad); }
+.mp-menuitem:disabled { opacity: .55; cursor: default; }
+
+@media (max-width: 600px) {
+  /* The shared frame loses its padding to a heavier desktop rule; keep this screen inside the phone frame. */
+  #app .dk-main:has(> .mp-screen) {
+    padding: 12px;
+    padding-bottom: 16px;
+  }
+  .mp-screen { width: 100%; min-width: 0; }
+  .mp-map-toggle { display: inline-flex; align-items: center; min-height: 44px; align-self: flex-start; }
+  .mp-sum { font-size: 13px; }
+  .mp-split { display: flex; flex-direction: column; }
+  .mp-tablewrap { width: 100%; min-width: 0; }
+  .mp-scene { width: 100%; max-width: 100%; box-sizing: border-box; }
+  .mp-scene.dk-floor { padding: 8px 0 6px; }
+  .mp-scene {
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .mp-scene .scene { transform-origin: 0 0; }
+  .mp-maptools { display: flex; align-items: center; gap: 8px; padding: 2px 8px 0; }
+  .mp-screen .mp-maptools button { min-width: 44px; min-height: 44px; padding: 0 12px; font-size: 16px; }
+  .mp-maphint { display: block; margin: 4px 8px 0; color: var(--soft); font-size: 12px; line-height: 1.35; }
+
+  .mp-table { display: block; width: 100%; max-width: 100%; }
+  .mp-table thead { display: none; }
+  .mp-table tbody, .mp-table tr { display: block; width: 100%; }
+  .mp-table tr.mp-netrow > th { display: block; width: 100%; padding: 10px 2px 6px; }
+  .mp-netacts { margin-left: 0; width: 100%; gap: 6px; }
+  .mp-netacts .dk-btn, .mp-mini { min-height: 44px; padding: 8px 12px; font-size: 13px; }
+  .mp-netname, .mp-muted, .mp-netnote, .mp-cut { overflow-wrap: anywhere; }
+  .mp-table tr[data-row] {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 8px;
+    height: auto;
+    padding: 8px 0;
+  }
+  .mp-table tr[data-row] td {
+    display: block;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    border: 0;
+    padding: 2px 4px;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+  .mp-table tr[data-row] td:nth-child(1) { grid-row: 1; grid-column: 1 / -1; }
+  .mp-table tr[data-row] td:nth-child(2) { display: none; }
+  .mp-table tr[data-row] td:nth-child(3) { grid-row: 2; grid-column: 1; }
+  .mp-table tr[data-row] td:nth-child(4) { grid-row: 2; grid-column: 2; text-align: right; }
+  .mp-namecell { flex-wrap: wrap; gap: 4px 7px; }
+  .mp-cut { white-space: normal; overflow: visible; text-overflow: clip; }
+  .mp-namecell .mp-touch-actions {
+    display: inline-flex;
+    margin-left: auto;
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    padding: 0 8px;
+  }
+  .mp-kind { display: block; flex-basis: 100%; }
+
+  .mp-detail { width: 100%; position: static; max-height: none; overflow: visible; }
+  .dk-main .mp-screen .mp-detail.mp-open {
+    position: fixed;
+    z-index: 57;
+    left: 0;
+    right: 0;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 84px - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 14px 16px 16px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 14px 14px 0 0;
+    background: var(--card);
+    box-shadow: 0 -10px 30px var(--cast3);
+  }
+  .mp-scrim {
+    display: block;
+    position: fixed;
+    z-index: 56;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: rgb(0 0 0 / 32%);
+  }
+  .mp-dhead .dk-link { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .mp-facts { grid-template-columns: 96px minmax(0, 1fr); gap: 5px 10px; }
+  .mp-btns { width: 100%; }
+  .mp-btns .dk-btn { flex: 1 1 auto; min-height: 44px; }
+  .mp-field input, .mp-field select { min-height: 44px; }
+  .mp-empty .dk-btn { min-height: 44px; }
+  .mp-emptyhead { overflow-wrap: anywhere; }
+  .mp-menu {
+    left: 8px; right: 8px; top: auto;
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    max-width: none; min-width: 0;
+    max-height: calc(100dvh - 160px - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    z-index: 75;
+  }
+  .mp-menuhead { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .mp-menuitem { min-height: 44px; }
+}

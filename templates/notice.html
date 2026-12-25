@@ -1,0 +1,14 @@
+{#- One message, and at most one button: errors, and the links in alerts. -#}
+{% extends "base.html" %}{% block title %}{{ title }}{% endblock %}
+{% block body %}
+<h1>{{ title }}</h1>
+<p>{{ message }}</p>
+{% if submit %}
+<form method="post">
+  {% if csrf %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endif %}
+  <button>{{ submit }}</button>
+</form>
+{% endif %}
+{% if note %}<p class="muted">{{ note }}</p>{% endif %}
+{% if home %}<p><a href="/">Open OpsDesk</a></p>{% endif %}
+{% endblock %}

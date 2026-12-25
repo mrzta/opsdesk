@@ -1,0 +1,21 @@
+/* Phone rules for one finding (Home and a machine). */
+@media (max-width: 600px) {
+  .dk-main:not(.web) .dk-todos { gap: 10px; }
+  .dk-main:not(.web) .dk-todo {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 10px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+    background: none;
+  }
+  .dk-main:not(.web) .dk-todo .dk-ticon { margin-top: 2px; }
+  .dk-main:not(.web) .dk-todo .dk-tbody { flex: 1 1 160px; min-width: 0; }
+  .dk-main:not(.web) .dk-todo .dk-tacts {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .dk-main:not(.web) .dk-todo .dk-tacts .dk-btn { min-height: 44px; }
+}

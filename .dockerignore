@@ -1,0 +1,16 @@
+.git
+.venv
+dist
+__pycache__
+**/__pycache__
+tests
+android
+docs
+devtools
+scripts
+site
+*.md
+!README.md
+frontend/node_modules
+static/app
+.env

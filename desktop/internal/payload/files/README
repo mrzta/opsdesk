@@ -1,0 +1,1 @@
+build.sh puts service.exe, wireguard.dll and driver-license.txt here for one build and removes them again.

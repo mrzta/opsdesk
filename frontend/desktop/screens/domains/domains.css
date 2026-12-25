@@ -1,0 +1,70 @@
+/* DNS and Online. Domains is the website's own view and styles, at the edges of the app's other pages. */
+:root:root:root:root .dk-own .web > .board.vpn-page.vpn-page { padding: 0; }
+.dm-section-head, .dm-list-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dm-list, .dm-detail { min-width: 0; overflow-x: auto; }
+.dm-list { display: flex; flex-direction: column; gap: 3px; padding-right: 4px; }
+.dm-row { width: 100%; min-height: 34px; display: flex; align-items: center; justify-content: flex-start; text-align: left; background: transparent; border-radius: 7px; padding: 7px 9px; overflow: hidden; }
+.dm-row.dm-selected { background: var(--lift); font-weight: 600; }
+.dm-row span { min-width: 0; }
+.dm-row strong, .dm-row small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-row small { margin-top: 1px; color: var(--soft); }
+.dm-field input, .dm-field textarea, .dm-field select {
+  width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--back); color: var(--text); padding: 7px 9px;
+}
+.dm-field { display: grid; gap: 5px; width: 100%; }
+.dm-field > span { color: var(--soft); font-size: 12px; }
+.dm-field textarea { resize: vertical; }
+.dm-check { display: flex; align-items: center; gap: 7px; min-height: 34px; }
+.dm-section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dm-section-head { justify-content: space-between; }
+.dm-list-title { justify-content: space-between; color: var(--soft); padding: 8px 5px 4px; }
+.dm-list-title button { padding: 5px 8px; }
+.dm-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.dm-actions button, .dm-section button, .dm-confirm button, .dm-facts button { min-height: 34px; }
+.dm-danger { background: var(--bad); color: var(--on-accent); }
+.dm-state { display: inline-flex; align-items: center; min-height: 24px; border-radius: 12px; padding: 2px 8px; background: var(--lift); color: var(--soft); font-size: 12px; white-space: nowrap; }
+.dm-state.ok { color: var(--good); }
+.dm-state.warn { color: var(--warn); }
+.dm-state.bad { color: var(--bad); }
+.dm-muted { color: var(--soft); }
+.dm-error { color: var(--bad); }
+.dm-ok { color: var(--good); }
+.dm-empty { padding: 12px 6px; }
+.dm-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.dm-facts > div { min-width: 0; display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px; background: var(--card); padding: 8px 10px; }
+.dm-facts dt, .dm-facts > div > span { color: var(--soft); }
+.dm-facts dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-confirm { display: grid; gap: 12px; min-width: 330px; }
+.dm-confirm p { color: var(--soft); }
+@media (max-width: 1100px) {
+  .dm-facts { grid-template-columns: 1fr; }
+}
+.dm-detail button.dm-danger, .dm-section > button { width: fit-content; justify-self: start; align-self: flex-start; }
+
+@media (max-width: 600px) {
+  /* The page scrolls as a whole, the list of domains too. */
+  .dm-section-head, .dm-list-title { flex-wrap: wrap; gap: 6px 10px; }
+  .dm-section-head > div:first-child { flex: 1 1 180px; }
+  :is(.dm-actions, .dm-section, .dm-confirm, .dm-facts, .dm-list-title) button { min-height: 44px; white-space: normal; }
+  .dm-actions { width: 100%; }
+  .dm-actions > .dm-field { flex: 1 1 100%; }
+  .dm-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    overflow: visible;
+  }
+  .dm-list-title, .dm-empty { grid-column: 1 / -1; }
+  .dm-row { min-height: 48px; }
+  .dm-row :is(strong, small) { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  .dm-detail { overflow: visible; }
+  .dm-confirm { width: 100%; min-width: 0; max-width: none; }
+  .dm-facts, .dm-facts > div { grid-template-columns: minmax(0, 1fr); }
+  .dm-facts > div { gap: 2px; }
+  .dm-facts :is(dd, strong) { overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+  /* A tall form's answer stays in sight when it is saved from the bottom of a phone screen. */
+  .dk-main .dm-section > :is(.dm-error, .dm-ok, .error, .ok-note),
+  .dk-main .vpn-body > :is(.dm-error, .dm-ok, .error, .ok-note) {
+    position: sticky; top: 0; z-index: 4; padding: 4px 0; background: var(--back);
+  }
+}

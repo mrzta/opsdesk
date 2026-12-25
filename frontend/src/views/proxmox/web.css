@@ -1,0 +1,25 @@
+/* Only in the web interface: the button, tab and menu styles the Windows app has in its own sheets, room at the
+   edges and lines instead of panels. */
+.dk-muted { color: var(--soft); font-size: 13px; }
+.dk-err { color: var(--bad); font-size: 13px; overflow-wrap: anywhere; }
+.dk-ok { color: var(--good); font-size: 13px; overflow-wrap: anywhere; }
+.dk-link { background: none; border: 0; padding: 0; color: var(--accent-text, var(--accent)); text-decoration: underline; font: inherit; cursor: pointer; }
+.dk-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 15px; border: 0; border-radius: 8px; background: var(--hover); color: var(--text); font: inherit; font-weight: 600; line-height: 1.2; white-space: nowrap; cursor: pointer; }
+.dk-btn:disabled { opacity: .55; cursor: default; }
+.dk-btn.primary { background: var(--accent); color: var(--on-accent, var(--bg)); }
+.dk-btn.danger { background: var(--bad); color: var(--on-accent, var(--bg)); }
+.dk-form { display: grid; gap: 14px; }
+.dk-form p { color: var(--soft); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.dk-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.dk-menu { position: fixed; z-index: 60; max-height: calc(100vh - 16px); overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px var(--cast3); }
+.dk-menuitem { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 10px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.dk-menuitem:disabled { opacity: .55; cursor: default; }
+.dk-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.dk-bar { display: block; height: 7px; border-radius: 4px; background: var(--hover); overflow: hidden; }
+.dk-bar svg { display: block; width: 100%; height: 7px; }
+.dk-fill { fill: var(--accent); }
+.px-web { grid-template-columns: minmax(0, 1fr); --tint: var(--hover); }
+.px-web .px-side { top: 72px; max-height: calc(100vh - 88px); }
+.px-web .px-side { padding: 0 14px 0 0; border-radius: 0; background: none; border-right: 1px solid var(--line); }
+.px-web .px-node { padding: 0; border: 0; border-radius: 0; }
+.dk-menu { --tint: var(--hover); }

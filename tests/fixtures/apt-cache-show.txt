@@ -1,0 +1,11 @@
+Package: libc6
+Source: glibc
+Version: 2.41-12
+Architecture: amd64
+
+Package: openssl
+Version: 3.5.2-1
+
+Package: libssl3t64
+Source: openssl (3.5.2-1)
+Version: 3.5.2-1+b1

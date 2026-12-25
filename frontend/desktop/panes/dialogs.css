@@ -1,0 +1,13 @@
+/* The website's windows and progress tray (modal.tsx, progress.tsx), in the app's colours. */
+@import "../../src/progress.css";
+.dlg, .tray { --surface: var(--card); --ink: var(--text); --track: var(--lift); --meter: var(--accent); --ok: var(--good); --hover: var(--lift); --accent-bg: var(--lift); --shadow: none; }
+.tray { --lift: 0 10px 30px var(--cast3); }
+.dlg { margin: auto; box-shadow: 0 18px 44px var(--cast3); }
+.tray { bottom: 16px; }
+.dlg .btn, .dlg .xbtn, .tray .xbtn { display: inline-flex; align-items: center; gap: 7px; border: 0; border-radius: 8px; background: var(--lift); color: var(--text); padding: 8px 14px; font-weight: 600; cursor: pointer; }
+.dlg .btn:not(.secondary):not(.danger) { background: var(--accent); color: var(--on-accent); }
+.dlg .btn.danger { background: var(--bad); color: var(--on-accent); }
+.dlg .xbtn.icon, .tray .xbtn.icon { background: none; padding: 6px; }
+.dlg .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.pp-form { display: grid; gap: 14px; }
+.pp-form input { border: 1px solid var(--line); border-radius: 8px; background: var(--back); padding: 9px 12px; }

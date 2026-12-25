@@ -1,0 +1,24 @@
+{
+  "name": "opsdesk-app",
+  "private": true,
+  "type": "module",
+  "description": "OpsDesk's new interface (/app). Built into ../static/app by build.sh.",
+  "scripts": {
+    "build": "tsc --noEmit && vite build && vite build -c vite.site.config.ts",
+    "build:desktop": "tsc --noEmit && vite build -c vite.desktop.config.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "hash-wasm": "4.13.0",
+    "kdbxweb": "2.1.1",
+    "lucide-preact": "1.95.0",
+    "preact": "11.3.0"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "2.10.6",
+    "typescript": "7.1.2",
+    "vite": "8.4.5"
+  }
+}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block title %}Welcome{% endblock %}
+{% block body %}
+<h1>Welcome to {{ app_name }}</h1>
+<p>Your own private VPN</p>
+<p class="muted">{{ hostname }}</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if valid %}
+<p>Create the admin account you'll use to sign in.</p>
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  <label>User name
+    <input name="username" value="{{ user or 'admin' }}" autocomplete="username" autocapitalize="off" spellcheck="false" required pattern="[A-Za-z0-9_.\-]{1,32}" maxlength="32"></label>
+  <label>Password
+    <input name="password" type="password" autocomplete="new-password" required minlength="10" autofocus></label>
+  <label>Password again
+    <input name="confirm" type="password" autocomplete="new-password" required minlength="10"></label>
+  <p class="muted">At least 10 characters. You can change it later with <code>docker exec opsdesk opsdesk-vpn-passwd</code>.</p>
+  <button>Create account</button>
+</form>
+{% else %}
+<p>To set up this server, open the link printed by the setup command in the container log. To print it again, run:</p>
+<p><code>docker compose logs opsdesk</code></p>
+{% endif %}
+{% endblock %}

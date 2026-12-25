@@ -1,0 +1,145 @@
+.hs-page { height: 100%; min-height: 0; gap: 10px; }
+.hs-ask { background: transparent; color: var(--accent-text); padding: 6px 0; border-radius: 6px; }
+.hs-ask:hover { color: var(--text); }
+.hs-filters {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(150px, 1.25fr) minmax(130px, 1fr) minmax(170px, 1.5fr);
+  gap: 8px;
+  min-width: 0;
+}
+.hs-filters label { display: grid; gap: 4px; min-width: 0; }
+.hs-filters label > span { color: var(--soft); font-size: 12px; }
+.hs-filters select,
+.hs-filters input {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--back);
+  color: var(--text);
+  padding: 6px 9px;
+  font: inherit;
+}
+.hs-work {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(360px, 1.55fr) minmax(240px, .75fr);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--back);
+}
+.hs-list { min-width: 0; min-height: 0; overflow: auto; border-right: 1px solid var(--line); }
+.hs-list table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.hs-list th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 34px;
+  padding: 7px 8px;
+  background: var(--card);
+  color: var(--soft);
+  font-size: 12px;
+  text-align: left;
+  font-weight: 600;
+}
+.hs-list th:nth-child(1) { width: 76px; }
+.hs-list th:nth-child(2) { width: 28%; }
+.hs-list th:nth-child(3) { width: 21%; }
+.hs-list td {
+  height: 34px;
+  max-width: 0;
+  padding: 5px 8px;
+  border-top: 1px solid color-mix(in oklab, var(--line) 55%, transparent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.hs-row { cursor: pointer; }
+.hs-row:focus-visible { outline-offset: -2px; }
+.hs-selected { background: var(--lift); }
+.hs-problem { box-shadow: inset 3px 0 var(--bad); }
+.hs-day td {
+  height: 30px;
+  background: var(--card);
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 700;
+}
+.hs-time { color: var(--soft); font-variant-numeric: tabular-nums; }
+.hs-what strong { display: inline; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.hs-problem-badge {
+  margin-left: 6px;
+  color: var(--bad);
+  font-size: 11px;
+  font-weight: 700;
+}
+.hs-detail {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+}
+.hs-detail h3 { margin: 0 0 10px; overflow-wrap: anywhere; }
+.hs-detail dl {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 7px 8px;
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.hs-detail dt { color: var(--soft); }
+.hs-detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.hs-tone {
+  display: inline-flex;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: var(--bad);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+.hs-tone-warn { background: var(--warn); }
+.hs-tone-ok { background: var(--good); }
+.hs-group { display: grid; gap: 8px; margin-top: 12px; }
+.hs-group > div { border-top: 1px solid var(--line); padding-top: 8px; min-width: 0; }
+.hs-group b, .hs-group span { display: block; overflow-wrap: anywhere; }
+.hs-group span { color: var(--soft); font-size: 12px; }
+.hs-group p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.hs-log { margin-top: 14px; min-width: 0; }
+.hs-log h3 { margin-bottom: 6px; }
+.hs-log pre {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--back);
+  padding: 8px;
+  font: 12px/1.45 Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.hs-empty { margin: 14px; color: var(--soft); }
+.hs-muted { color: var(--soft); }
+.hs-error { color: var(--bad); overflow-wrap: anywhere; }
+.hs-more { color: var(--soft); padding: 10px 8px; font-size: 13px; }
+.hs-link { padding: 0; background: transparent; color: var(--accent-text); border-radius: 4px; }
+.hs-link:hover { color: var(--text); }
+
+@media (max-width: 1100px) {
+  .hs-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hs-work {
+    grid-template-columns: minmax(330px, 1.45fr) minmax(220px, .75fr);
+  }
+  .hs-list th:nth-child(1) { width: 68px; }
+  .hs-list th:nth-child(2) { width: 30%; }
+  .hs-list th:nth-child(3) { width: 23%; }
+}
+.hs-note { margin: 0; padding: 0 10px 8px; }
+
+@media (max-width: 600px) { .dk-main .hs-list .hs-day td { max-width: none; } }

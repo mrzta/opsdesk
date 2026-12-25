@@ -1,0 +1,97 @@
+package uk.devops.opsdesk
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UnlockTest {
+    @Test
+    fun `a cold start is locked only when the lock was chosen`() {
+        assertTrue(UnlockGate(true).locked.value)
+        val off = UnlockGate(false)
+        off.entered(0)
+        off.left(10)
+        off.entered(10 + UnlockGate.AWAY_MS * 5)
+        off.left(20 + UnlockGate.AWAY_MS * 5)
+        off.fresh()
+        assertFalse(off.locked.value)
+    }
+
+    @Test
+    fun `it locks after a minute away and not before`() {
+        val gate = UnlockGate(true)
+        gate.entered(1_000)
+        assertTrue(gate.locked.value) // coming to the front opens nothing
+        gate.opened()
+        gate.left(2_000)
+        gate.entered(2_000 + UnlockGate.AWAY_MS - 1)
+        assertFalse(gate.locked.value)
+        gate.left(100_000)
+        gate.entered(100_000 + UnlockGate.AWAY_MS)
+        assertTrue(gate.locked.value)
+    }
+
+    @Test
+    fun `a clock that went back locks`() {
+        val gate = UnlockGate(true)
+        gate.entered(5_000)
+        gate.opened()
+        gate.left(6_000)
+        gate.entered(5_999)
+        assertTrue(gate.locked.value)
+    }
+
+    @Test
+    fun `going from one window of the app to another is not leaving it`() {
+        val gate = UnlockGate(true)
+        gate.entered(0)
+        gate.opened()
+        gate.entered(10) // the second window starts before the first one stops
+        gate.left(20)
+        gate.fresh() // and a new window over one in front is no new start
+        assertFalse(gate.locked.value)
+        gate.left(30)
+        gate.fresh()
+        assertTrue(gate.locked.value)
+    }
+
+    @Test
+    fun `choosing the lock keeps the app open and switching it off opens it`() {
+        val gate = UnlockGate(false)
+        gate.entered(0)
+        gate.choose(true)
+        assertTrue(gate.on.value)
+        assertFalse(gate.locked.value)
+        gate.left(1)
+        gate.entered(1 + UnlockGate.AWAY_MS)
+        assertTrue(gate.locked.value)
+        gate.choose(false)
+        assertFalse(gate.on.value)
+        assertFalse(gate.locked.value)
+    }
+
+    @Test
+    fun `every error of Android leaves a way on and a closed window says nothing`() {
+        assertEquals("", UnlockRules.said(5))
+        assertEquals("", UnlockRules.said(10))
+        assertEquals(UnlockRules.TOO_MANY, UnlockRules.said(7))
+        assertEquals(UnlockRules.TOO_MANY, UnlockRules.said(9))
+        assertEquals(UnlockRules.NO_LOCK, UnlockRules.said(14))
+        for (code in (1..20) - setOf(5, 10)) assertTrue("$code", UnlockRules.said(code).contains("password"))
+    }
+
+    @Test
+    fun `one question for both and each part only once`() {
+        fun offer(finger: Boolean = true, on: Boolean = false, asked: Boolean = false, fits: Boolean = true, askedKey: Boolean = false) =
+            UnlockRules.offer(finger, on, asked, fits, askedKey)
+        assertEquals(UnlockOffer(lock = true, passkey = true), offer())
+        assertEquals(UnlockOffer(lock = false, passkey = true), offer(asked = true))
+        assertEquals(UnlockOffer(lock = false, passkey = true), offer(on = true))
+        assertEquals(UnlockOffer(lock = true, passkey = false), offer(fits = false))
+        assertEquals(UnlockOffer(lock = true, passkey = false), offer(askedKey = true))
+        assertNull(offer(asked = true, askedKey = true))
+        assertNull(offer(finger = false))
+    }
+}

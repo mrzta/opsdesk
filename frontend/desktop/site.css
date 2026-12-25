@@ -1,0 +1,19 @@
+/* The website on a computer: what it adds to the app's frame (site.tsx). */
+.dk-plus { display: flex; align-items: center; gap: 6px; }
+.dk-app:has(> .dk-bars) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.dk-sitefoot { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 11px 0; color: var(--soft); font-size: 12px; overflow-wrap: anywhere; }
+.dk-sitefoot form { margin: 0; }
+@media (max-width: 900px) {
+  .dk-sitefoot { padding: 8px 0 0; font-size: 11px; text-align: center; align-items: center; }
+  .dk-sitefoot > :not(form) { display: none; }
+}
+/* A very narrow window has the phone's bar and More sheet (phone-frame.css); the bars get a row of their own. */
+@media (max-width: 600px) {
+  .dk-app:has(> .dk-bars) { grid-template-rows: 52px auto minmax(0, 1fr) auto auto; }
+  .dk-app > .dk-bars { grid-row: 2; }
+  .dk-app:has(> .dk-bars) > .dk-body { grid-row: 3; }
+  .dk-app:has(> .dk-bars) > .stale { grid-row: 4; }
+  .dk-app:has(> .dk-bars) > .dk-phone-nav { grid-row: 5; }
+  .dk-phone-sheet .dk-sitefoot { padding: 8px 10px; font-size: 13px; text-align: left; align-items: flex-start; }
+  .dk-phone-sheet .dk-sitefoot > :not(form) { display: block; }
+}

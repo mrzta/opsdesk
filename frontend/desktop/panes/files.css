@@ -1,0 +1,19 @@
+.pp-files { container-type: inline-size; }
+.pp-over { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.pp-tools { display: flex; flex: none; align-items: center; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.pp-tools nav { flex: 1; min-width: 0; display: flex; align-items: center; overflow: auto hidden; scrollbar-width: none; }
+.pp-tools nav span { display: flex; align-items: center; color: var(--soft); }
+.pp-tools nav button { background: none; padding: 3px 5px; font-weight: 400; font-size: 13px; }
+.pp-tools nav button[aria-current] { font-weight: 700; }
+.pp-list { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; user-select: none; }
+.pp-list:focus-visible { outline-offset: -2px; }
+.pp-row { display: flex; align-items: center; gap: 11px; height: 34px; padding: 0 14px; cursor: default; }
+.pp-row svg { flex: none; color: var(--accent-text); }
+.pp-row span { flex: 1; min-width: 0; overflow: hidden; white-space: pre; text-overflow: ellipsis; }
+.pp-row small { flex: none; margin: 0; text-align: right; white-space: nowrap; }
+.pp-size { width: 72px; }
+.pp-date { width: 76px; }
+.pp-row.on { background: var(--lift); }
+.pp-list:focus .pp-row.at { box-shadow: inset 0 0 0 1px var(--accent-text); }
+.pp-drop { flex: none; margin: 8px 12px 12px; border: 1.5px dashed var(--accent); border-radius: 9px; color: var(--accent-text); text-align: center; padding: 8px; font-size: 13px; }
+@container (max-width: 420px) { .pp-size { display: none; } }

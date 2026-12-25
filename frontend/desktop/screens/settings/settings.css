@@ -1,0 +1,93 @@
+.st-layout { height: 100%; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; }
+.st-list { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); padding-right: 16px; }
+.st-off { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 6px 14px; }
+.st-off p { margin: 0; }
+.st-rows { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
+.st-row { width: 100%; min-height: 34px; padding: 6px 8px; display: flex; align-items: center; gap: 8px; text-align: left; background: transparent; color: var(--text); border-radius: 7px; }
+.st-row.on { background: var(--lift); }
+.st-icon { display: flex; flex: none; width: 20px; }
+.st-icon.good { color: var(--good); }
+.st-icon.warn { color: var(--warn); }
+.st-icon.bad { color: var(--bad); }
+.st-icon.idle { color: var(--idle); }
+.st-rowtext { flex: 1; min-width: 0; display: block; }
+.st-rowtext strong, .st-rowtext small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-rowtext strong { font-size: 13px; }
+.st-rowtext small { color: var(--soft); font-size: 12px; margin-top: 1px; }
+.st-links { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+.st-link { width: 100%; min-height: 34px; padding: 7px 8px; display: flex; align-items: center; gap: 8px; background: transparent; color: var(--soft); text-align: left; }
+.st-link span { flex: 1; }
+.st-link:hover { color: var(--text); }
+.st-detail { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.st-detail-inner { max-width: 920px; display: flex; flex-direction: column; gap: 12px; }
+.st-head { min-height: 34px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.st-pill { border: 1px solid var(--line); border-radius: 12px; padding: 2px 8px; color: var(--soft); font-size: 12px; white-space: nowrap; }
+.st-pill.good { color: var(--good); }
+.st-pill.warn { color: var(--warn); }
+.st-pill.bad { color: var(--bad); }
+.st-pill.idle { color: var(--idle); }
+.st-section { border-top: 1px solid var(--line); padding-top: 10px; min-width: 0; }
+.st-section h3 { margin: 0 0 8px; }
+.st-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.st-table { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.st-rowline { width: 100%; min-height: 44px; padding: 5px 8px; display: flex; align-items: center; gap: 8px; background: transparent; color: var(--text); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; text-align: left; }
+.st-rowline:last-child { border-bottom: 0; }
+.st-rowline > div { flex: 1; min-width: 0; }
+.st-rowline strong, .st-rowline small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-rowline small { color: var(--soft); margin-top: 1px; }
+.st-switch { display: flex; align-items: center; }
+.st-switch input, .st-checkrow input { accent-color: var(--accent); }
+.st-checkrow { min-height: 34px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); }
+.st-form { display: flex; flex-direction: column; gap: 10px; }
+.st-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.st-fields .dk-field { min-width: 0; }
+.st-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.st-note { color: var(--good); font-size: 13px; }
+.st-note.warn { color: var(--warn); }
+.st-details { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 5px 12px; margin: 0 0 10px; }
+.st-details dt { color: var(--soft); }
+.st-details dd { overflow-wrap: anywhere; }
+.st-command { display: block; max-width: 100%; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 7px; background: var(--back); padding: 8px 10px; margin-bottom: 10px; }
+.st-rule { min-height: 46px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding: 5px 8px; }
+.st-rule:last-child { border-bottom: 0; }
+.st-ruletext { min-width: 0; }
+.st-ruletext strong, .st-ruletext small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-ruletext small { color: var(--soft); }
+.st-device-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; min-height: 0; }
+.st-devices { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); padding-right: 12px; }
+.st-device-detail { min-width: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+@media (max-width: 760px) {
+  .st-layout { grid-template-columns: 190px minmax(0, 1fr); gap: 10px; }
+  .st-fields { grid-template-columns: 1fr; }
+  .st-device-layout { grid-template-columns: 150px minmax(0, 1fr); }
+}
+
+@media (max-width: 600px) {
+  /* The page scrolls as a whole: the parts in two columns with their state, the chosen part under them. */
+  .st-layout { height: auto; display: flex; flex-direction: column; gap: 10px; }
+  .dk-main:not(.web) .st-list { padding: 0 0 10px; border-bottom: 1px solid var(--line); }
+  .st-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; overflow: visible; }
+  .st-row { min-height: 48px; padding: 6px 7px; }
+  :is(.st-rowtext, .st-rowline, .st-ruletext) :is(strong, small) { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  .st-links { margin-top: 6px; }
+  .st-link { min-height: 44px; }
+  .st-detail { overflow: visible; }
+
+  .st-head, .st-section-head { flex-wrap: wrap; gap: 6px 10px; }
+  .st-pill { white-space: normal; overflow-wrap: anywhere; }
+  .st-fields, .st-details, .st-device-layout { grid-template-columns: minmax(0, 1fr); }
+  .st-details { gap: 2px; }
+  .st-details dd { margin-bottom: 8px; }
+  .st-checkrow { min-height: 44px; }
+  .st-rowline { flex-wrap: wrap; min-height: 48px; padding: 8px; }
+  .st-rowline > div { flex-basis: 100%; }
+
+  /* A rule: its text, then its buttons and the switch on one line. */
+  .st-rule { display: flex; flex-wrap: wrap; padding: 8px 4px; }
+  .st-ruletext { flex: 1 1 100%; }
+  .st-rule > .st-rule-switch { margin-left: auto; }
+
+  .st-devices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 0 8px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .dk-main:not(.web) .st-switch { min-width: 44px; justify-content: center; }
+}

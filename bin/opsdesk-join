@@ -1,0 +1,134 @@
+#!/bin/sh
+# OpsDesk VPN: join a Debian/Ubuntu machine to the VPN and enrol it for updates, in one go.
+#
+#   curl ... SERVER/join/CODE | sh        (OpsDesk fills in SERVER, CODE and PIN)
+#
+# Run it as root, or as a user who can sudo: the steps that need root use sudo then.
+#
+#   SERVER  the OpsDesk address this machine can reach, e.g. https://opsdesk.example:8090
+#   CODE    the single-use code OpsDesk shows (expires after 15 minutes)
+#   PIN     curl --pinnedpubkey value of OpsDesk's certificate (sha256//...), so a self-signed
+#           or IP-addressed certificate is fine and nothing can be swapped in on the way
+#
+# Generic on purpose: it holds no address, key or secret. OpsDesk hands out the rest, once,
+# against the code. What it does:
+#  1. checks this is Debian/Ubuntu with an SSH server that allows root keys (before anything
+#     is created on the OpsDesk side);
+#  2. installs wireguard-tools, curl and python3 (used by the update checks) if missing;
+#  3. gets its own split-tunnel VPN profile (VPN traffic only) into
+#     /etc/wireguard/opsdesk-patch.conf and starts wg-quick@opsdesk-patch;
+#  4. over the VPN: adds OpsDesk's SSH key to root (accepted only from the VPN subnet) and
+#     reports this machine's SSH host keys, so OpsDesk can check it reached the right machine.
+# Undo: systemctl disable --now wg-quick@opsdesk-patch; rm /etc/wireguard/opsdesk-patch.conf;
+# delete the line ending "opsdesk-vpn-managed-hosts" from /root/.ssh/authorized_keys.
+set -eu
+
+IFACE=opsdesk-patch
+CONF=/etc/wireguard/$IFACE.conf
+
+fail() { echo "OpsDesk: $*" >&2; exit 1; }
+
+SERVER=${1:-}
+PROFILE=${PROFILE:-} # the VPN profile, base64, when the command carries it
+CODE=${2:-}
+PIN=${3:-}
+case "$SERVER" in
+  http://* | https://*) ;;
+  *) fail "usage: sh -s -- SERVER CODE [PIN] (copy the whole command from OpsDesk)" ;;
+esac
+SERVER=${SERVER%/}
+printf '%s' "$CODE" | grep -Eqx '[A-Za-z0-9_-]{20,64}' || fail "bad code: copy the whole command from OpsDesk"
+CURL="curl -sS"
+if [ -n "$PIN" ]; then
+  printf '%s' "$PIN" | grep -Eqx 'sha256//[A-Za-z0-9+/=]{40,64}' || fail "bad certificate pin"
+  CURL="curl -sSk --pinnedpubkey $PIN"
+fi
+
+SUDO=""
+if [ "$(id -u)" -ne 0 ]; then
+  command -v sudo >/dev/null 2>&1 || fail "run it as root (there is no sudo on this machine)"
+  SUDO=sudo
+  $SUDO true || fail "this needs root: run it as root or as a user who can sudo"
+fi
+[ -r /etc/os-release ] || fail "cannot read /etc/os-release"
+# shellcheck disable=SC1091 # the running system's file
+. /etc/os-release
+case " ${ID:-} ${ID_LIKE:-} " in
+  *" debian "* | *" ubuntu "*) ;;
+  *) fail "unsupported system (${PRETTY_NAME:-unknown}): Debian or Ubuntu only" ;;
+esac
+SSHD=$(command -v sshd || echo /usr/sbin/sshd)
+[ -x "$SSHD" ] || fail "the OpenSSH server is not installed: apt-get install openssh-server"
+PRL=$($SUDO "$SSHD" -T 2>/dev/null | awk '$1=="permitrootlogin"{print $2}')
+[ "$PRL" != "no" ] || fail "sshd does not allow root logins (PermitRootLogin no); allow prohibit-password"
+[ ! -e "$CONF" ] || fail "$CONF already exists: this machine has joined before. Add it from the VPN devices list in OpsDesk instead."
+
+NEED=""
+command -v wg-quick >/dev/null 2>&1 || NEED=" wireguard-tools"
+command -v python3 >/dev/null 2>&1 || NEED="$NEED python3"
+command -v curl >/dev/null 2>&1 || NEED="$NEED curl"
+if [ -n "$NEED" ]; then
+  echo "OpsDesk: installing$NEED"
+  export DEBIAN_FRONTEND=noninteractive
+  # shellcheck disable=SC2086 # a word list on purpose
+  if ! $SUDO env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq $NEED >/dev/null 2>&1; then
+    $SUDO apt-get update -qq || fail "apt-get update failed"
+    # shellcheck disable=SC2086
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq $NEED >/dev/null || fail "could not install$NEED"
+  fi
+fi
+
+umask 077
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+# Step 1: the VPN profile, from the address this machine can reach. OpsDesk answers with the
+# profile, or with one line saying why not (shown as is).
+if [ -n "$PROFILE" ]; then
+  printf '%s' "$PROFILE" | base64 -d >"$TMP/conf"
+  VPN=$SERVER
+else
+  echo "OpsDesk: getting this machine's VPN profile from $SERVER"
+  printf 'hostname=%s\n' "$(hostname)" | $CURL -H 'Content-Type: text/plain' --data-binary @- \
+    -D "$TMP/headers" -o "$TMP/conf" "$SERVER/join/$CODE/peer" || fail "could not reach OpsDesk at $SERVER"
+  # Continue over the VPN, where OpsDesk shows its own certificate even if a proxy answered here.
+  VPN=$(tr -d '\r' <"$TMP/headers" | awk 'tolower($1)=="x-opsdesk-enrol:"{print $2}' | tail -n 1)
+  PIN=$(tr -d '\r' <"$TMP/headers" | awk 'tolower($1)=="x-opsdesk-pin:"{print $2}' | tail -n 1)
+  [ -z "$PIN" ] || CURL="curl -sSk --pinnedpubkey $PIN"
+fi
+head -n 1 "$TMP/conf" | grep -qx '\[Interface\]' || fail "$(head -c 300 "$TMP/conf")"
+printf '%s' "$VPN" | grep -Eqx 'https?://[0-9.]+:[0-9]{1,5}' || fail "OpsDesk did not say where to enrol"
+$SUDO install -d -m 0700 /etc/wireguard
+$SUDO install -m 0600 "$TMP/conf" "$CONF"
+$SUDO systemctl enable --now "wg-quick@$IFACE" >/dev/null 2>&1 || fail "could not start WireGuard: see journalctl -u wg-quick@$IFACE"
+
+echo "OpsDesk: on the VPN; waiting for the tunnel to $VPN"
+i=0
+until $CURL -f --max-time 3 -o /dev/null "$VPN/api/health" 2>/dev/null; do
+  i=$((i + 1))
+  [ "$i" -lt 30 ] || fail "joined the VPN but cannot reach OpsDesk over it ($VPN): check UDP to the VPN port"
+  sleep 1
+done
+
+# Step 2, over the VPN: OpsDesk's SSH key (a public key, limited to the VPN subnet) ...
+$CURL -f -o "$TMP/key" "$VPN/enrol/$CODE/key" || fail "could not fetch OpsDesk's SSH key over the VPN"
+LINE=$(head -n 1 "$TMP/key")
+case "$LINE" in
+  from=\"*\"*" ssh-"*" opsdesk-vpn-managed-hosts") ;;
+  *) fail "OpsDesk's SSH key line looks wrong; nothing was added" ;;
+esac
+AK=/root/.ssh/authorized_keys
+$SUDO install -d -m 0700 /root/.ssh
+$SUDO touch "$AK"
+$SUDO chmod 0600 "$AK"
+$SUDO grep -qxF -- "$LINE" "$AK" || printf '%s\n' "$LINE" | $SUDO tee -a "$AK" >/dev/null
+
+# ... and this machine's SSH host keys back, so OpsDesk can check it reached the right machine.
+{
+  cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null || true
+  echo "hostname=$(hostname)"
+  $SUDO "$SSHD" -T 2>/dev/null | awk '$1 == "port" { print "sshport=" $2 }' || true
+  echo "os=${ID:-}:${VERSION_ID:-}"
+} | $CURL -f -H 'Content-Type: text/plain' --data-binary @- -o /dev/null "$VPN/enrol/$CODE/report" \
+  || fail "could not report back to OpsDesk"
+echo "OpsDesk: done. Go back to the OpsDesk page: it finishes by itself."

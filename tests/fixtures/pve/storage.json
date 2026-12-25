@@ -1,0 +1,38 @@
+[
+ {
+  "active": 1,
+  "avail": 7013308297216,
+  "content": "iso,backup,rootdir,snippets,vztmpl,images",
+  "enabled": 1,
+  "shared": 0,
+  "storage": "backup",
+  "total": 7937302708224,
+  "type": "dir",
+  "used": 523899527168,
+  "used_fraction": 0.0660047306278463
+ },
+ {
+  "active": 1,
+  "avail": 364142382810,
+  "content": "rootdir,images",
+  "enabled": 1,
+  "shared": 0,
+  "storage": "local-lvm",
+  "total": 876395626496,
+  "type": "lvmthin",
+  "used": 512253243686,
+  "used_fraction": 0.584499999998959
+ },
+ {
+  "active": 1,
+  "avail": 79536340992,
+  "content": "vztmpl,snippets,images,iso,backup,import,rootdir",
+  "enabled": 1,
+  "shared": 0,
+  "storage": "local",
+  "total": 100861726720,
+  "type": "dir",
+  "used": 16154648576,
+  "used_fraction": 0.160166290042273
+ }
+]

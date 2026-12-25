@@ -1,0 +1,146 @@
+/* Open: no boxes. A section is a heading and a thin line on the page itself, tabs are words with a line under the
+   open one, fields are a quiet tone, and only menus and dialogs float. State is a small light.
+   Loaded after the pages' own styles; :root is repeated so that these rules win whatever a page says. */
+html { background: var(--bg2); }
+body { background: linear-gradient(var(--bg), var(--bg2) 1200px); }
+
+/* ---------------------------------------------------------------- slabs */
+:root:root:root:root:root :where(.pn, .vs, .strip, .ftree, .fm-frame, .main:not(.wide) :is(.card, .list, .table-wrap, .figs, .tiles), .main:not(.wide) .stack > :is(section, form):not(.card), .install):not(:where(.pn, .card, .dlg, .drawer, .stack > section) *) {
+  border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; overflow: visible;
+}
+/* Inside a slab there is no second slab. */
+:root:root:root:root:root :where(.pn, .card, .dlg, .drawer, .stack > section) :where(.pn, .card, .list, .table-wrap, .figs, .tiles, .strip) { background: none; box-shadow: none; }
+:root:root:root:root:root .pn.first.critical { border-color: var(--bad); background: none; }
+:root:root:root:root:root .pn.first.warning { border-color: color-mix(in oklab, var(--warn) 45%, var(--line)); }
+:root:root:root:root:root :where(.menu, .palette, .dlg, .more-sheet, .fm-menu, .tray) { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 26px 50px -6px var(--cast3), 0 0 0 1px var(--cast3); }
+.drawer { background: linear-gradient(100deg, var(--face), var(--face2)); border-left: 1px solid var(--hi3);  }
+.board { gap: 24px; padding-top: 24px; }
+.main:not(.wide) .board { padding: 0; }
+.main:not(.wide) :is(.list, .table-wrap) + :is(form, .net-form, .btn-row) { margin-top: 24px; }
+.seg.wrap:not(.tabs) { gap: 7px 6px; }
+.board .grid12 { gap: 26px 20px; }
+.board .col { gap: 26px; }
+.main:not(.wide):not(.setup) { gap: 24px; padding-top: 24px; }
+.main:not(.wide) .pair { gap: 24px 20px; }
+
+/* ---------------------------------------------------------------- the bar on top, and the one on a phone */
+.topbar { top: 0; height: 60px; margin: 0; padding: 0 24px; border: 0; border-radius: 0; background: color-mix(in oklab, var(--bg) 94%, transparent); backdrop-filter: blur(10px); }
+.tab > a, .tab-more { height: 40px; border-radius: 10px; }
+.tab > a.on { background: none; box-shadow: inset 0 -2px 0 var(--ink); border-radius: 0; font-weight: 600; padding-right: 12px; }
+.tab > a.on + .tab-more { margin-left: 2px; }
+.topbar .hp { flex: none; }
+@media (max-width: 1640px) { .topbar { padding: 0 20px 0 24px; gap: 4px; } .tab > a { padding: 0 2px 0 7px; } .tab > a:last-child, .tab > a.on { padding-right: 8px; } .tb-btn.find span { display: none; } }
+@media (min-width: 1221px) and (max-width: 1420px) { .topbar .tab > a, .topbar .tab > a.on, .topbar .tab > a:last-child { padding: 0 9px; } } /* no arrows here: even gaps */
+@media (min-width: 1081px) and (max-width: 1220px) { .topbar .tab > a, .topbar .tab > a.on, .topbar .tab > a:last-child { padding: 0 5px; font-size: 13.5px; } }
+.topline { inset: 0 0 auto 0; }
+.pn, [id] { scroll-margin-top: 92px; }
+.ftree { top: 92px; }
+@media (max-width: 1080px) {
+  .topbar { padding: 0 10px 0 16px; }
+  .topbar .sp { display: none; }
+  .topbar .logo { margin-right: 0; }
+  .topbar .hp { flex: 0 1 auto; padding: 0 9px; }
+  .tabbar { inset: auto 10px calc(12px + env(safe-area-inset-bottom, 0px)) 10px; padding: 5px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: 0 14px 30px var(--cast3); }
+  .tabbar :is(a, button) { border-radius: 13px; }
+  .tabbar a[aria-current="page"], .tabbar button.on { border-radius: 13px; background: var(--well3);  }
+  .tabbar .more-sheet { right: 0; bottom: calc(100% + 14px); }
+  .tabbar .more-sheet a { border-radius: 9px; }
+  .foot { padding-bottom: 116px; }
+  .tray { bottom: 100px; }
+}
+
+/* Tabs under the page title: a groove with the open one raised in it. */
+:root:root:root:root:root :where(.seg.tabs, .tabs.seg) { width: fit-content; max-width: 100%; box-sizing: border-box; gap: 22px; padding: 0; border: 0; border-radius: 0; background: none; }
+:root:root:root:root:root :where(.seg.tabs, .tabs.seg) :where(a, button) { margin: 0; padding: 0; min-height: 40px; border: 0; border-radius: 0; background: none; color: var(--soft); }
+:root:root:root:root:root :where(.seg.tabs, .tabs.seg) :where([aria-current="page"], [aria-pressed="true"]) { background: none; color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
+
+/* ---------------------------------------------------------------- what you can open stands up */
+:root:root:root:root:root :where(.svcs .tile, details.mt .tile, .app, .hm-t > :is(a, button), .opt, .tank) {
+  border: 0; border-top: 1px solid var(--line); border-radius: 0;
+  background: none;
+ 
+  transition: transform 80ms, box-shadow 80ms, filter 120ms;
+}
+:root:root:root:root:root :where(.svcs .tile, details.mt .tile, .app):has(> a:active), :root:root:root:root:root :where(.hm-t > :is(a, button), .opt, .tank):active {   }
+.svcs .tile > a > svg, .hm-t > :is(a, button) > svg:first-child, .hm-h > svg { box-sizing: content-box; padding: 9px 9px 9px 0; border-radius: 0; background: none; color: var(--wire);  }
+:root:root:root .tile > button { border-radius: 11px; }
+.app-ic { background: none;  }
+.groups { gap: 20px 22px; padding-bottom: 24px; }
+.groups section { gap: 14px; }
+details.mt > div { gap: 14px 18px; padding-bottom: 22px; }
+.apps { gap: 18px 14px; }
+
+/* ---------------------------------------------------------------- sunk in: fields, tables' heads, logs */
+:root:root:root:root:root :where(#root, dialog) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea, .finder):where(:not(.finder input, .palette input)) { border: 1px solid var(--line); border-radius: 10px; background-color: var(--well3); color: var(--ink);  }
+:root:root:root:root:root :where(#root, dialog) :where(input:not([type="checkbox"], [type="radio"]), select, textarea):focus-visible { border-color: var(--wire); outline: 2px solid var(--wire); outline-offset: 1px; }
+:root:root:root:root:root:root :is(.finder, .palette, .fm-find) input:focus-visible { outline: none; }
+:root:root:root .pn th { background: none; border-top: 0;  }
+:root:root:root :where(.cmd, pre.log, .preview-text) { border-radius: 10px;  }
+.warn-line {  border-radius: 10px; }
+
+/* Meters: a groove with a lit rod in it. */
+.m i { position: relative; box-sizing: border-box; height: 12px; padding: 3px; border-radius: 6px; background: var(--well3);  }
+.m i svg { height: 6px; border-radius: 3px; overflow: hidden; }
+.m i::after { content: ""; position: absolute; inset: 3px; border-radius: 3px; background: linear-gradient(color-mix(in srgb, var(--g-hi) 28%, transparent), transparent 50%, color-mix(in srgb, var(--bg) 22%, transparent)); pointer-events: none; }
+.m .mf, .meter-fill { fill: var(--wire); }
+.m.warn .mf { fill: var(--warn); } .m.bad .mf { fill: var(--bad); }
+.meter { height: 8px; border-radius: 4px;  }
+.pbar { height: 10px; border-radius: 5px; background: var(--well3);  }
+.pbar > span { background: linear-gradient(color-mix(in oklab, var(--wire), var(--g-hi) 28%), var(--wire) 55%, color-mix(in oklab, var(--wire), var(--bg) 22%)); }
+
+/* State is a light. */
+:root:root:root :where(.st, .hp, .strip)::before, :root:root:root :where(.tile .d, .sevdot, .hm-dot.on) { --c: var(--edge); width: 9px; height: 9px; border: 0; background: radial-gradient(circle at 35% 30%, color-mix(in oklab, var(--c), var(--g-hi) 55%), var(--c) 62%); box-shadow: 0 0 7px color-mix(in oklab, var(--c), transparent 40%); }
+:root:root:root :where(.st.ok, .hp, .strip.tone-ok)::before, :root:root:root :where(.tile .d, .hm-dot.on) { --c: var(--ok); }
+:root:root:root :is(.st.warn, .hp.warn, .strip.tone-warn)::before, :root:root:root :is(.tile .d.warn, .sevdot.warn, .hm-t.fresh .hm-dot.on) { --c: var(--warn); }
+:root:root:root :is(.st.bad, .hp.bad, .strip.tone-bad)::before, :root:root:root :is(.tile .d.bad, .sevdot.bad) { --c: var(--bad); }
+:root:root:root :is(.tile .d.idle, .tile .d.wait) { --c: var(--edge); box-shadow: none; }
+
+/* ---------------------------------------------------------------- the scene and the glasses */
+.scene { min-height: 120px; padding: 0 6px 8px; }
+.scene svg { display: block; width: 100%; touch-action: manipulation; }
+.sc-t { cursor: pointer; outline: none; }
+.sc-body { transition: transform 120ms; }
+@media (hover: hover) { .sc-t:hover .sc-body { transform: translateY(-7px); } }
+.sc-t:focus-visible .sc-body { transform: translateY(-7px); filter: drop-shadow(0 0 5px var(--wire)); }
+.sc-pin { cursor: pointer; }
+.sc-pin path { stroke: var(--soft); stroke-width: 1.5; }
+.sc-pin rect { fill: var(--surface); stroke: var(--edge); }
+.sc-pin text { font: 600 13px Geist, sans-serif; fill: var(--ink); }
+.sc-pin.fresh rect { fill: var(--warnbg); stroke: var(--warn); }
+.sc-where { font: 600 13px Geist, sans-serif; fill: var(--soft); }
+.tanks { list-style: none; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 18px 14px; padding: 4px 16px 24px; }
+.tank { display: block; width: 100%; padding: 12px 8px 10px; font: inherit; color: var(--ink); text-align: center; cursor: pointer; }
+.tank svg { display: block; width: 100%; max-width: 92px; margin: 0 auto 4px; }
+.tank strong { display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 1181px) { .home .first .fx.pair2 { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
+.sheet-meters { display: grid; gap: 12px; }
+.sheet-meters .m { grid-template-columns: 84px minmax(0, 1fr) 52px; min-width: 0; }
+.sheet-meters .m i { display: block; }
+.sheet-meters .m .s { font-family: inherit; font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .sc-body, .pn-link svg { transition: none; } }
+@media (max-width: 700px) { .tanks { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; padding-inline: 12px; } .hm-k { row-gap: 6px; }
+  .hm-t > :is(a, button) > svg:first-child { padding: 8px; }
+  :root:root:root .hm-dot { left: auto; right: 7px; top: 7px; } .hm-t .two { padding-right: 6px; } }
+@media (forced-colors: active) { .pn, .vs, .tile, .app, .tank { border: 1px solid CanvasText !important; } }
+
+/* ---------------------------------------------------------------- open sections: words start at the page's edge */
+.pn-h { padding: 14px 0 10px; }
+.pn > .pb { padding: 2px 0 16px; }
+.pn :is(th, td):first-child { padding-left: 0; }
+.pn :is(th, td):last-child { padding-right: 0; }
+.vs { border-bottom: 1px solid var(--line); }
+.vs > li { border-left: 0; }
+.vs button, .vs li > div { padding: 14px 16px 14px 0; }
+.vs strong { font: 600 24px/1.35 Geist, "Segoe UI Variable", "Segoe UI", sans-serif; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+:root:root:root :where(.pn, .board, .stack) :where(.pn-h, .pb, .pad, .rows > li, .err, .groups, .fx, .facts, .days, .heal-row, .askp, .ask-q, .audit summary, .sec-list > li, .pn-foot, .tl-quiet, .device-data-totals > div, .device-data-chart) { padding-left: 0; padding-right: 0; }
+:root:root:root .pn :where(.mt > .rows, .sec-panel > .sec-list) { margin-left: 0; margin-right: 0; }
+/* The page's name, or its most important fact, is the biggest thing on it. One rule for every page. */
+:root:root:root:root:root:root :where(.board, .main) h1 { margin: 0; font-size: clamp(30px, 3.4vw, 48px); font-weight: 600; line-height: 1.08; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+:root:root:root .main:not(.wide) :where(.card) { padding-left: 0; padding-right: 0; }
+:root:root:root :where(.empty) { padding: 14px 0; border: 0; border-radius: 0; background: none; }
+:root:root:root :where(.notice, .warn-line) { padding: 10px 0 10px 14px; border: 0; border-left: 2px solid var(--warn); border-radius: 0; background: none; }
+:root:root:root .vs > li:not(:first-child) { border-left: 0; }
+:root:root:root:root:root :where(.board) :where(.card, .list) { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; padding-left: 0; padding-right: 0; }
+:root:root:root .board .list .row { padding-left: 0; padding-right: 0; }
+:root:root .main.main:not(.wide) .stack > :is(section, form) { padding-left: 0; padding-right: 0; }
+:root:root:root :where(.figs) > * { border-left: 0; border-right: 0; padding-left: 0; }

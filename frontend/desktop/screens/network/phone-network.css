@@ -1,0 +1,12 @@
+@media (max-width: 600px) {
+  /* VPN summary links are touch targets, not hover-sized text links. */
+  .dk-main:not(.web) button.dk-link {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    white-space: normal;
+    text-align: left;
+  }
+}

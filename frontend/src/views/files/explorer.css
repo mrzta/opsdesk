@@ -1,0 +1,190 @@
+/* File explorer (Files tab). Same tokens as the rest of the app; no animation beyond hover colour. */
+.xp { position: relative; display: grid; gap: var(--space-3); }
+.xdrop { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in oklab, var(--bg) 80%, transparent); color: var(--on); font-weight: 700; font-size: 1.25rem; border-radius: var(--radius); pointer-events: none; }
+
+.xpath { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; flex: 1 1 220px; min-width: 0; padding: 0 var(--space-2); font-size: var(--text-sm); }
+.xcrumb { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.xcrumb a, .xcrumb strong { padding: 4px 6px; border-radius: 6px; font-family: var(--mono, ui-monospace, monospace); overflow-wrap: anywhere; }
+.xcrumb a { color: var(--soft); text-decoration: none; }
+.xcrumb a:hover { background: var(--hover); color: var(--ink); }
+.xcrumb svg { color: var(--soft); flex: none; }
+
+.xbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; font: inherit; font-size: var(--text-sm); font-weight: 600; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; text-decoration: none; cursor: pointer; }
+.xbtn:disabled, .xbtn.off { opacity: 0.45; cursor: default; }
+.xbtn.icon { padding: 0; width: 36px; justify-content: center; }
+.xbtn.primary { background: var(--btn); border-color: var(--btn); color: var(--accent-ink); }
+.xbtn.danger { color: var(--bad); }
+
+
+.xnew, .xsel { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--accent-bg); }
+.xnew input { flex: 1 1 200px; min-height: 36px; }
+
+.xhead, .xrow { display: grid; grid-template-columns: minmax(0, 1fr) 150px 90px 40px; align-items: center; column-gap: var(--space-3); padding: 0 var(--space-3); }
+.xhead:has(.xchk), .xrow:has(.xchk) { grid-template-columns: 28px minmax(0, 1fr) 150px 90px 40px; }
+.xhead { min-height: 38px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: var(--text-sm); color: var(--soft); }
+.xhead button { font: inherit; font-weight: 600; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; padding: 0; min-height: 36px; }
+.xhead button:hover { color: var(--ink); }
+.xhead .xsize, .xrow .xsize { text-align: right; }
+.xhead .xsize button { text-align: right; width: 100%; }
+.xrow { min-height: 44px; border-bottom: 1px solid var(--line); cursor: default; outline: none; }
+.xrow:last-of-type { border-bottom: 0; }
+.xrow:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.xrow.active { background: var(--accent-bg); }
+.xname { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.xname .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xname a { color: var(--ink); text-decoration: none; font-weight: 600; }
+.xname a:hover { text-decoration: underline; }
+.xsub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xi { flex: none; color: var(--soft); }
+.xi.dir { color: var(--accent); fill: color-mix(in oklab, var(--accent) 22%, transparent); }
+.xi.img { color: var(--ok); }
+.xsize { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.xchk { display: flex; align-items: center; }
+.xgo { display: flex; justify-content: flex-end; }
+.xempty { margin: 0; padding: var(--space-6) var(--space-3); text-align: center; color: var(--soft); }
+.xcount { margin: 0; padding: 8px var(--space-3); border-top: 1px solid var(--line); background: var(--panel); }
+
+@media (max-width: 640px) {
+  .xhead, .xrow { grid-template-columns: minmax(0, 1fr) 70px 36px; }
+  .xhead:has(.xchk), .xrow:has(.xchk) { grid-template-columns: 24px minmax(0, 1fr) 70px 36px; }
+  .xsub { display: none; }
+}
+
+.xmenu { position: relative; }
+.xmenu summary { list-style: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--soft); cursor: pointer; }
+.xmenu summary::-webkit-details-marker { display: none; }
+.xmenu summary:hover, .xmenu[open] summary { color: var(--ink); }
+.xmenu-list { position: absolute; right: 0; top: 34px; z-index: 6; min-width: 170px; display: grid; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--lift); }
+.xmenu-list a, .xmenu-list button { display: block; text-align: left; font: inherit; font-size: var(--text-sm); padding: 8px 10px; border: 0; border-radius: 6px; background: none; color: var(--ink); text-decoration: none; cursor: pointer; }
+.xmenu-list .danger { color: var(--bad); }
+
+.xinfo { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); min-width: 0; }
+.xinfo-head { display: flex; align-items: center; gap: 10px; }
+.xinfo-head strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.xacts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.xinfo dl { margin: 0; }
+
+/* Files layout: navigation tree on the left, like a file manager's folder pane */
+.fshell { --tree-w: 272px; position: relative; display: grid; grid-template-columns: var(--tree-w) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.fmain { min-width: 0; }
+.ftree { position: sticky; top: 88px; display: grid; gap: var(--space-4); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); max-height: calc(100vh - 110px); overflow: hidden auto; }
+.ftree ul { list-style: none; margin: 0; padding: 0; }
+.tsec { display: grid; gap: 2px; }
+.thead { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-2); }
+.thead h2 { margin: 0; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--soft); }
+.tadd { display: inline-grid; place-items: center; width: 32px; height: 32px; margin: -4px 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--soft); cursor: pointer; }
+@media (pointer: coarse) { .tadd { width: 44px; height: 44px; margin: -10px 0; } }
+.tadd:hover { color: var(--ink); }
+.trow { display: flex; align-items: center; gap: 2px; border-radius: var(--radius-sm); }
+.trow > a { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; min-height: 32px; padding: 0 6px; border-radius: var(--radius-sm); color: var(--ink); text-decoration: none; font-size: var(--text-sm); }
+.trow.on > a { background: var(--accent-bg); color: var(--on); font-weight: 600; }
+.trow svg { flex: none; color: var(--soft); }
+.trow.on svg { color: var(--on); }
+.tlabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tchev { display: inline-grid; place-items: center; width: 18px; height: 28px; flex: none; padding: 0; background: none; border: 0; border-radius: 6px; color: var(--soft); cursor: pointer; }
+.tchev.none { cursor: default; }
+.tchev svg { transition: transform 120ms ease; }
+.tchev.open svg { transform: rotate(90deg); }
+/* 10px a level, and none past the fifth: deep names keep their room */
+.tgroup { padding-left: 1px !important; border-left: 1px solid var(--line); margin-left: 8px !important; }
+.tgroup.flat { padding-left: 0 !important; border-left: 0; margin-left: 0 !important; }
+.tnote { padding: 4px var(--space-3); font-size: var(--text-sm); color: var(--soft); overflow-wrap: anywhere; }
+/* The list's right edge, in the gap beside it: drag it or use the arrow keys */
+.tedge { grid-column: 1; grid-row: 1; justify-self: end; align-self: stretch; position: relative; width: 12px; margin-right: -14px; cursor: col-resize; touch-action: none; border-radius: 6px; outline: none; }
+.tedge::after { content: ""; position: absolute; inset: 0 5px; border-radius: 2px; }
+.tedge:hover::after, .tedge:focus-visible::after { background: var(--accent); }
+@media (min-width: 901px) { .ftree { grid-column: 1; grid-row: 1; } .fmain { grid-column: 2; grid-row: 1; } }
+@media (max-width: 900px) {
+  .fshell { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .ftree { position: static; max-height: 40vh; }
+  .tedge { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .tchev svg { transition: none; } }
+
+
+/* Files, first page: one line a machine (the name's link covers its row, second links stand above it);
+   a store's buckets directly under it. */
+:root:root:root:root:root:root:root .places-page { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; }
+:root:root:root:root:root:root:root .places-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 8px; }
+:root:root:root:root:root:root:root .places-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); }
+:root:root:root:root:root:root:root .places-list > li { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr); align-items: center; column-gap: 12px; min-height: 44px; border-bottom: 1px solid var(--line); }
+:root:root:root:root:root:root:root .places-list > li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root:root:root:root:root:root:root .place-icon { display: grid; place-items: center; color: var(--soft); }
+:root:root:root:root:root:root:root .places-list > li > .place-name { display: flex; align-items: center; gap: 12px; }
+:root:root:root:root:root:root:root .place-name > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 16px; font-weight: 600; text-decoration: none; }
+:root:root:root:root:root:root:root .place-main::after { content: ""; position: absolute; inset: 0; }
+:root:root:root:root:root:root:root .place-main:focus-visible { outline: none; }
+:root:root:root:root:root:root:root .place-main:focus-visible::after { outline: 2px solid var(--ink); outline-offset: -2px; }
+:root:root:root:root:root:root:root .place-also { position: relative; z-index: 1; flex: none; display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; color: var(--soft); }
+:root:root:root:root:root:root:root .place-closed :is(.place-icon, .place-name > strong) { color: var(--soft); }
+:root:root:root:root:root:root:root .places-list :is(.place-what, .place-free, .place-state) { font-size: 13px; color: var(--soft); }
+:root:root:root:root:root:root:root .places-list :is(.place-free, .place-state).tone-bad { color: var(--bad); }
+:root:root:root:root:root:root:root .places-list :is(.place-free, .place-state).tone-warn { color: var(--warn); }
+:root:root:root:root:root:root:root .places-list > li.place-bucket { grid-template-columns: minmax(0, 1fr); padding-left: 36px; }
+:root:root:root:root:root:root:root .place-bucket .place-name > :first-child { font-size: 14px; font-weight: 500; }
+:root:root:root:root:root:root:root .places-store { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; }
+:root:root:root:root:root:root:root .places-store h2 a { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; color: var(--ink); text-decoration: none; }
+:root:root:root:root:root:root:root .place-address { min-width: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--soft); }
+:root:root:root:root:root:root:root .places-empty { margin: 0; min-height: 44px; display: flex; align-items: center; gap: 8px; color: var(--soft); }
+:root:root:root:root:root:root:root .places-problem { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; overflow-wrap: anywhere; }
+
+:root:root:root:root:root:root:root .ftree { border: 0; border-radius: 0; background: none; box-shadow: none; padding: 0; }
+:root:root:root:root:root:root:root .ftree .trow { border-radius: 0; }
+:root:root:root:root:root:root:root .ftree .trow > a { min-height: 36px; color: var(--soft); border-radius: 0; }
+:root:root:root:root:root:root:root .ftree .trow.on > a { background: none; color: var(--ink); font-weight: 600; }
+:root:root:root:root:root:root:root .ftree .thead { padding: 6px 0 2px; }
+:root:root:root:root:root:root:root .ftree .thead h2 a { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; color: inherit; text-decoration: none; }
+:root:root:root:root:root:root:root .ftree .thead.on h2 { color: var(--ink); }
+:root:root:root:root:root:root:root .ftree .thead small { font-size: inherit; font-weight: 400; }
+:root:root:root:root:root:root:root .ftree .tsub { margin: 8px 0 0; font-size: 12px; font-weight: 600; color: var(--soft); }
+:root:root:root:root:root:root:root .ftree .tnote { padding-left: 0; }
+:root:root:root:root:root:root:root .ftree .tnode.also { padding-left: 14px; }
+:root:root:root:root:root:root:root .ftree .tgroup { margin-left: 10px !important; }
+
+:root:root:root:root:root:root:root .s3-page h1 { font-size: clamp(32px, 4vw, 56px); line-height: 1.05; font-weight: 600; letter-spacing: -0.02em; }
+:root:root:root:root:root:root:root .s3-page h2 { margin: 0 0 8px; font-size: 13px; color: var(--soft); font-weight: 600; }
+:root:root:root:root:root:root:root .s3-page :is(section, form.confirm) { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; padding: 16px 0 0; }
+:root:root:root:root:root:root:root .s3-page .list { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+:root:root:root:root:root:root:root .s3-page .list .row { min-height: 64px; border-bottom: 1px solid var(--line); background: none; box-shadow: none; border-radius: 0; }
+:root:root:root:root:root:root:root .s3-page .row strong { font-size: 16px; }
+:root:root:root:root:root:root:root .s3-page .row .sub { font-size: 13px; color: var(--soft); }
+:root:root:root:root:root:root:root .s3-page :is(.net-form, .form-grid) { width: 100%; max-width: 520px; grid-template-columns: minmax(0, 1fr); }
+:root:root:root:root:root:root:root .s3-page .net-form .field { max-width: 520px; }
+:root:root:root:root:root:root:root .s3-page details.more { max-width: 520px; border-top: 1px solid var(--line); }
+
+/* A phone: two lines a machine (name, then what it is, room left and anything wrong). */
+@media (max-width: 600px) {
+  :root:root:root:root:root:root:root .places-list > li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 56px; padding: 6px 0 6px 32px; }
+  :root:root:root:root:root:root:root .places-list > li > .place-icon { position: absolute; left: 0; top: 12px; width: 24px; }
+  :root:root:root:root:root:root:root .places-list > li > .place-name { flex: 0 0 100%; }
+  :root:root:root:root:root:root:root .places-list > li > span:empty { display: none; }
+  :root:root:root:root:root:root:root .places-list > li > .place-state { white-space: normal; }
+  :root:root:root:root:root:root:root .places-list > li.place-bucket { padding-left: 0; }
+  :root:root:root:root:root:root:root .place-also { min-height: 32px; }
+}
+@media (max-width: 900px) {
+  :root:root:root:root:root:root:root .ftree { position: static; max-height: none; overflow: visible; }
+  :root:root:root:root:root:root:root .ftree:not(.shown) { display: none; }
+}
+
+/* A phone: everything big enough for a finger, and text fields that don't zoom the page. */
+@media (max-width: 600px) {
+  .xbtn, .xhead button, .xmenu-list a, .xmenu-list button { min-height: 44px; }
+  .xbtn.icon { width: 44px; }
+  .xinfo-head strong { overflow-wrap: anywhere; }
+  .preview-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  :root:root:root:root:root:root:root .ftree .trow > a, :root:root:root:root:root:root:root .ftree .tall-places { min-height: 44px; }
+  :root:root:root:root:root:root:root .xmenu summary { width: 44px; height: 44px; }
+  :root:root:root:root:root:root:root :is(.s3-page, .sftp-page) :is(input, select, textarea) { min-height: 44px; font-size: 16px; }
+  :root:root:root:root:root:root:root :is(.s3-page, .sftp-page) :is(input[type="checkbox"], input[type="radio"]) { min-height: 0; }
+}
+
+/* The folder list by finger: rows and arrows 44px high. An arrow inside a group reaches back over the indent,
+   so deep names lose next to no room. */
+@media (pointer: coarse) {
+  .trow { gap: 0; }
+  :root:root:root:root:root:root:root .ftree .trow > a { min-height: 44px; padding-left: 2px; }
+  :root:root:root:root:root:root:root .ftree .thead h2 a { min-height: 44px; }
+  .tchev { width: 32px; height: 44px; }
+  .tgroup .tchev { margin-left: -8px; }
+}

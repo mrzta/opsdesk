@@ -1,0 +1,21 @@
+{
+ "agent": "1",
+ "boot": "order=scsi0;ide2;net0",
+ "cores": 6,
+ "cpu": "host",
+ "digest": "a9df5f170c29a9e533b1099dbe2e24b6c100e477",
+ "ide2": "local:iso/debian-13.8.0-amd64-netinst.iso,media=cdrom,size=758M",
+ "memory": "4096",
+ "meta": "creation-qemu=11.1.3,ctime=1796892111,rtime=1796892111599,uid=ju4hqqqzon3dgrlewoj2",
+ "name": "homeserver",
+ "net0": "virtio=BC:24:11:30:06:D5,bridge=vmbr0,firewall=1",
+ "numa": 0,
+ "onboot": 1,
+ "ostype": "l26",
+ "scsi0": "local-lvm:vm-100-disk-0,iothread=1,size=849G",
+ "scsi1": "/dev/disk/by-id/usb-Seagate_One_Touch_w_PW_00000000NT1D1MPP-0:0,backup=0,iothread=1,size=2000398933504",
+ "scsihw": "virtio-scsi-single",
+ "smbios1": "uuid=d99c4e6c-4d60-4a09-b2f3-fecb245292dc",
+ "sockets": 1,
+ "vmgenid": "ff40b9eb-7cb9-4186-a182-64616b82b38c"
+}

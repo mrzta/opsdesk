@@ -1,0 +1,50 @@
+# Never commit secrets or live data from the server.
+.env
+*.env
+admin.json
+secret_key
+*.pem
+*.key
+*.crt
+*_priv
+*_pub
+*_psk
+*.conf
+clients.txt
+etc/
+wireguard/
+*.tar.gz
+*.tgz
+*.bak*
+*.log
+logs/
+var/
+# Python / editors
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.vscode/
+.idea/
+dist/
+
+# fake backend sandbox (devtools/fakesys.py)
+.fake/
+
+*.db
+*.db-wal
+*.db-shm
+
+# vendored libraries ship their dist/ builds
+!static/vendor/**/dist/
+!static/vendor/**/dist/**
+# the built screens of the Windows app are generated, except the placeholder
+!desktop/internal/desk/page/dist/
+desktop/internal/desk/page/dist/*
+!desktop/internal/desk/page/dist/.keep
+.coverage*
+
+# new interface (frontend/build.sh)
+frontend/node_modules/
+static/app/

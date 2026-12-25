@@ -1,0 +1,287 @@
+/* Managed Windows PC device page */
+.pc-header-meta,
+.pc-disconnected,
+.pc-restart-note {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.pc-actions {
+  position: relative;
+}
+
+.xmenu.pc-actions summary {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  height: auto;
+  gap: 6px;
+  color: var(--ink);
+}
+
+.pc-actions summary::-webkit-details-marker {
+  display: none;
+}
+
+.xmenu.pc-actions .xmenu-list {
+  top: calc(100% + 6px);
+  min-width: 180px;
+}
+
+.device-manage-card {
+  min-width: 0;
+}
+
+.device-manage-steps {
+  margin: 0 0 var(--space-3);
+  padding-left: 22px;
+}
+
+.device-manage-steps li {
+  min-height: 44px;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.ph-actions :is(.bt, .xmenu summary) {
+  min-height: 44px;
+}
+
+.ph-actions .bt[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* A machine's Health tab: one column, read from top to bottom, no boxes. */
+.mh { display: flex; flex-direction: column; gap: 28px; min-width: 0; max-width: 900px; overflow-wrap: anywhere; }
+.mh p, .mh h3, .mh ul { margin: 0; }
+.mh h3 { font-size: 1rem; }
+.mh-section, .mh-problem { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mh-problem { gap: 4px; }
+.mh-problem + .mh-problem { padding-top: 12px; border-top: 1px solid var(--line); }
+.mh-problem > .btn, .mh-section > .btn, .mh-section > .btn-link { align-self: flex-start; }
+.mh-problem.bad .mh-value, .mh .mh-bad { color: var(--bad); }
+.mh-problem.warn .mh-value, .mh .mh-warn { color: var(--warn); }
+.mh-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+.mh-causes { display: flex; flex-direction: column; gap: 6px; max-width: 520px; padding: 0; list-style: none; }
+.mh-line { display: flex; justify-content: space-between; gap: 12px; }
+.mh-line > * { min-width: 0; }
+.mh summary { cursor: pointer; }
+.mh summary .mh-line { display: inline-flex; width: calc(100% - 20px); vertical-align: top; }
+.mh progress { display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); accent-color: var(--accent); }
+.mh progress::-webkit-progress-bar { background: var(--line); }
+.mh progress::-webkit-progress-value { background: var(--accent); }
+.mh progress::-moz-progress-bar { background: var(--accent); }
+.mh .over progress::-webkit-progress-value { background: var(--warn); }
+.mh .over progress::-moz-progress-bar { background: var(--warn); }
+.mh-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 20px; align-items: start; }
+.mh-figure { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mh .mh-programs { table-layout: fixed; width: 100%; }
+.mh .mh-programs td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mh .mh-programs .num { width: 76px; }
+.mh .mh-programs .num:last-child { width: 104px; }
+.mh-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.mh-sort[aria-pressed="true"] { color: var(--ink); text-decoration: underline; }
+
+/* Open layout for Devices, Network and device detail. */
+:root:root:root:root:root:root:root .devices-page,
+:root:root:root:root:root:root:root .device-page,
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part {
+  background: none;
+}
+
+.devices-find { margin-left: 0; }
+.devices-page { grid-template-columns: minmax(0, 1fr); }
+
+:root:root:root:root:root:root:root .device-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+:root:root:root:root:root:root:root .device-row {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.3fr) minmax(240px, 1fr) minmax(150px, 0.6fr) 150px;
+  align-items: center;
+  gap: 16px;
+  min-height: 52px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  animation: device-row-in 180ms ease-out;
+}
+
+:root:root:root:root:root:root:root .device-row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+:root:root:root:root:root:root:root .device-who {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+:root:root:root:root:root:root:root .device-who strong,
+:root:root:root:root:root:root:root .device-updates > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root:root:root:root:root:root:root .device-who strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+:root:root:root:root:root:root:root .device-sub,
+:root:root:root:root:root:root:root .device-updates > span {
+  color: var(--soft);
+  font-size: 13px;
+}
+
+:root:root:root:root:root:root:root .device-row .pill {
+  justify-self: end;
+  color: var(--soft);
+}
+:root:root:root:root:root:root:root .device-row.device-tone-bad .pill {
+  color: var(--bad);
+}
+:root:root:root:root:root:root:root .device-row.device-tone-warn .pill {
+  color: var(--warn);
+}
+:root:root:root:root:root:root:root .device-row.device-tone-ok .pill {
+  color: var(--ok);
+}
+
+:root:root:root:root:root:root:root .device-page .pn,
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part > section,
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part .stack > section {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+}
+
+:root:root:root:root:root:root:root .device-page .pn-h,
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part .section-head,
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part .pn-h {
+  padding-inline: 0;
+}
+
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part dl,
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part .facts {
+  width: 100%;
+  margin: 0;
+  padding-inline: 0;
+}
+
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part dl {
+  grid-template-columns: minmax(160px, 0.7fr) minmax(0, 1fr);
+}
+
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part dl dt,
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part dl dd,
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part .fact {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part dl dd {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+:root:root:root:root:root:root:root .main:not(.wide) .vpn-part .net-form {
+  max-width: 720px;
+}
+
+:root:root:root:root:root:root:root .device-page .m i,
+:root:root:root:root:root:root:root .device-page .meter,
+:root:root:root:root:root:root:root .pve-node-figs .m i,
+:root:root:root:root:root:root:root .pve-storage-figs .m i {
+  height: 4px;
+  border-radius: 0;
+  background: var(--track);
+  box-shadow: none;
+}
+
+:root:root:root:root:root:root:root .device-page .m i::after,
+:root:root:root:root:root:root:root .pve-node-figs .m i::after,
+:root:root:root:root:root:root:root .pve-storage-figs .m i::after {
+  display: none;
+}
+
+@keyframes device-row-in {
+  from { transform: translateY(4px); opacity: 0.65; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@media (max-width: 760px) {
+  :root:root:root:root:root:root:root .devices-find .search {
+    flex: 1 1 180px;
+    min-height: 44px;
+  }
+  :root:root:root:root:root:root:root .devices-page .ph-actions .bt,
+  :root:root:root:root:root:root:root .devices-page .mseg button {
+    min-height: 44px;
+  }
+  :root:root:root:root:root:root:root .device-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding-block: 14px; }
+  :root:root:root:root:root:root:root .device-usage { grid-column: 1 / -1; }
+  :root:root:root:root:root:root:root .device-usage:empty { display: none; }
+  :root:root:root:root:root:root:root .device-row .pill { grid-column: 2; grid-row: 1; }
+  :root:root:root:root:root:root:root .main:not(.wide) .vpn-part dl {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  :root:root:root:root:root:root:root .main:not(.wide) .vpn-part dl dt,
+  :root:root:root:root:root:root:root .main:not(.wide) .vpn-part dl dd {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (hover: none) {
+  :root:root:root:root:root:root:root .device-row {
+    padding-block: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:root:root:root:root:root:root .device-row {
+    animation: none;
+  }
+}
+
+:root:root:root:root:root:root:root .device-row .avatar { width: 28px; height: 28px; background: none; }
+:root:root:root:root:root:root:root .device-why { color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
+:root:root:root:root:root:root:root .device-row.device-tone-bad .device-why { color: var(--bad); }
+:root:root:root:root:root:root:root .device-row.device-tone-warn .device-why { color: var(--warn); }
+:root:root:root:root:root:root:root .device-usage { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+:root:root:root:root:root:root:root .device-usage .usage { grid-template-columns: auto auto; justify-content: space-between; gap: 4px; font-size: 13px; }
+:root:root:root:root:root:root:root .device-usage .meter { grid-column: 1 / -1; height: 3px; width: 100%; }
+:root:root:root:root:root:root:root .device-updates { display: grid; gap: 2px; min-width: 0; color: var(--soft); font-size: 13px; }
+@media (max-width: 760px) {
+  :root:root:root:root:root:root:root .device-updates { grid-column: 1 / -1; grid-template-columns: auto auto; justify-content: start; gap: 14px; }
+}
+:root:root:root:root:root:root:root .device-updates .due { color: var(--warn); }
+
+@media (max-width: 600px) {
+  :root:root:root:root:root:root:root .device-page .btn { min-height: 44px; }
+  :root:root:root:root:root:root:root .device-page :is(input:not([type="checkbox"]):not([type="radio"]), select) { min-height: 44px; font-size: 16px; }
+  :root:root:root:root:root:root:root .device-page .check { min-height: 44px; align-items: center; }
+  :root:root:root:root:root:root:root:root:root .device-page .ph-actions .xmenu summary {
+    width: auto; height: auto; min-width: 44px; min-height: 44px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px;
+  }
+  :root:root:root:root:root:root:root .device-page .msw-row { min-height: 44px; align-items: center; }
+}

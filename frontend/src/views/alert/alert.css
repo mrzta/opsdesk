@@ -1,0 +1,19 @@
+.alert-page { display: grid; gap: 24px; max-width: 760px; }
+.alert-heading { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 18px; }
+.alert-heading h1 {
+  font-size: clamp(32px, 4vw, 56px);
+  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+}
+.alert-state { margin: 0; }
+.alert-action { border-top: 1px solid var(--line); padding-top: 16px; }
+.alert-facts { display: grid; gap: 12px; max-width: 620px; }
+.alert-problem { margin: 0; font-size: 18px; line-height: 1.45; font-weight: 600; }
+.alert-page :where(.pn) { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+.alert-page .pn-h { padding-inline: 0; }
+.alert-page .pb { padding-inline: 0; }
+.alert-page .logbox { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.alert-page :where(.btn, .bt) { min-height: 44px; }

@@ -1,0 +1,26 @@
+/* What the shared stack screen uses from the Windows app's sheets, here for the web interface. Its
+   questions open in windows outside the page, hence .dlg too. */
+:where(.made-stacks, .dlg) .dk-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 0 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--lift); color: var(--text); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+:where(.made-stacks, .dlg) .dk-btn.primary { background: var(--accent); color: var(--on-accent); }
+:where(.made-stacks, .dlg) .dk-btn.danger { background: var(--bad); color: var(--on-accent); }
+:where(.made-stacks, .dlg) .dk-btn:disabled { opacity: .55; cursor: default; }
+:where(.made-stacks, .dlg) .dk-muted { color: var(--soft); font-size: 13px; }
+:where(.made-stacks, .dlg) .dk-err { color: var(--bad); font-size: 13px; overflow-wrap: anywhere; }
+:where(.made-stacks, .dlg) .dk-ok { color: var(--good); font-size: 13px; overflow-wrap: anywhere; }
+:where(.made-stacks, .dlg) .dk-link { background: none; border: 0; padding: 0; color: var(--accent-text); text-decoration: underline; font: inherit; cursor: pointer; }
+:where(.made-stacks, .dlg) .dk-field { display: grid; gap: 6px; }
+:where(.made-stacks, .dlg) .dk-field > span { font-size: 13px; font-weight: 600; }
+:where(.made-stacks, .dlg) .dk-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.made-stacks { min-width: 0; }
+.made-stacks .dk-page { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.made-stacks .dk-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; flex: none; color: var(--soft); }
+.made-stacks .dk-dot.good { color: var(--good); }
+.made-stacks .dk-dot.warn { color: var(--warn); }
+.made-stacks .dk-dot.bad { color: var(--bad); }
+.made-stacks .sk-screen { height: auto; }
+.made-stacks .sk-body { min-height: 480px; }
+.made-stacks .sk-content { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+@media (max-width: 700px) {
+  .made-stacks .sk-body { min-height: 0; }
+}
+.made-stacks .dk-field input { padding: 8px 11px; min-height: 38px; }

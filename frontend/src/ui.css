@@ -1,0 +1,86 @@
+/* Week 1 foundations: skeletons, empty states, the command palette, skip link, focus. */
+
+/* Design tokens added on top of style.css and theme.css. Scale: spacing --space-1..6, text --text-*,
+   radii --radius-sm/--radius/--radius-lg, elevation --shadow (resting) and --lift (raised/overlay).
+   --line is for decoration; --line-strong (3:1 against the page) is for the edge of controls. */
+.field textarea {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); border-color: var(--line-strong); }
+.search { margin-left: auto; font: inherit; font-size: var(--text-md); padding: 6px 12px; color: var(--ink); width: min(280px, 100%);
+  background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); min-height: 44px; border-radius: 999px; padding-inline: 18px; border-color: var(--line-strong); }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skip { position: absolute; left: var(--space-3); top: -60px; z-index: 20; padding: 10px 16px; border-radius: 999px; background: var(--btn); color: var(--accent-ink); font-weight: 700; text-decoration: none; }
+.skip:focus { top: var(--space-2); }
+
+:focus-visible { outline: 3px solid var(--accent); outline-width: 2px; outline-offset: 2px; border-radius: 4px; }
+
+/* skeletons: a still, soft bar; no shimmer (the interface stays calm), and nothing moves for reduced motion */
+.skel { display: grid; gap: 12px; padding: var(--space-2) 0; max-width: 720px; }
+.skel-row { display: block; height: 16px; border-radius: 8px; background: var(--track); }
+@media (prefers-reduced-motion: no-preference) {
+  .skel-row { animation: skel 1.6s ease-in-out infinite; }
+  @keyframes skel { 50% { opacity: 0.55; } }
+}
+.empty { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-6) var(--space-5); border: 1px dashed var(--line); border-radius: var(--radius); background: var(--panel); }
+.empty p { margin: 0; max-width: 56ch; }
+
+/* command palette */
+.palette kbd { font: inherit; font-size: var(--text-sm); padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--soft); background: var(--bg); }
+@media (max-width: 1499px) { .places a svg { display: none; } .places a { padding: 0 12px; } }
+.palette { margin: 12vh auto 0; padding: 0; width: min(620px, calc(100vw - 24px)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); box-shadow: var(--lift); overflow: hidden; }
+.palette::backdrop { background: rgb(0 0 0 / 0.55); }
+.palette-field { display: flex; align-items: center; gap: 10px; padding: 0 var(--space-4); border-bottom: 1px solid var(--line); color: var(--soft); }
+.palette-field input { flex: 1; min-height: 54px; border: 0; background: transparent; font: inherit; font-size: var(--text-lg); color: var(--ink); outline: none; }
+.palette ul { list-style: none; margin: 0; padding: 6px; max-height: 50vh; overflow: auto; }
+.palette li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: 10px 12px; border-radius: 8px; cursor: pointer; }
+.palette li.on { background: var(--accent-bg); color: var(--on); }
+.palette li .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette .palette-none { cursor: default; color: var(--soft); }
+
+.foot .btn-link { font-size: inherit; }
+
+/* ---------------------------------------------------------------- one page anatomy
+   Applied last so every page shares it: crumb tight above its title, one intro size,
+   one selected look (the accent), buttons never stretched, one gap under a card title. */
+.main > .crumbs { margin-bottom: calc(var(--space-3) * -1); }
+.main > :is(h1, .head) + :is(p, .sub) { margin-top: calc(var(--space-2) * -1); }
+.main > p:not(.crumbs), .card > p { font-size: var(--text-md); color: var(--soft); max-width: 75ch; }
+.flow > p { margin: 0; font-size: var(--text-md); color: var(--soft); max-width: 75ch; }
+.card > p.sub, .main > p.sub { font-size: var(--text-md); }
+.card > h2, .card > h3, .card .section-head h2 { margin: 0 0 var(--space-2); }
+.stack > section > h2, .stack > form > h2, .flow > h2, .flow > h3 { margin-bottom: 0; }
+.card > .btn, .flow > .btn, .stack > section > .btn, .stack > form > .btn, .card > .btn-row, .card > .file-btn { justify-self: start; }
+.seg a[aria-current="page"] { font-weight: 700; background: var(--accent-bg); color: var(--on); border-color: transparent; }
+.seg button[aria-pressed="true"] { background: var(--accent-bg); color: var(--on); border-color: transparent; }
+
+.tabs.seg a[aria-current="page"] { box-shadow: none; border-bottom-color: var(--accent); background: none; color: var(--accent); }
+
+/* ---------------------------------------------------------------- use the whole screen
+   No width cap: pages run edge to edge like Overview. Cards sit side by side in columns
+   (one column on a phone); headers, lists, tables and tabs span the full width. */
+.main:not(.setup) { max-width: none; padding-inline: max(var(--space-4), 2.5vw); }
+.stack { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 540px), 1fr)); align-items: start; }
+.figs { display: grid; gap: var(--space-5); grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.main:not(.wide):not(.setup) > *, .stack > .list, .stack > .table, .stack > .empty, .stack > h1, .stack > h2, .stack > .head { grid-column: 1 / -1; }
+.stack > p { margin: 0; font-size: var(--text-md); color: var(--soft); max-width: 75ch; grid-column: 1 / -1; }
+.main:not(.wide):not(.setup) > :is(.card, section, form, details.card), .stack > :is(section, form, .card) { grid-column: auto; }
+.field select { font: inherit; font-size: var(--text-md); min-height: 40px; padding: 6px 12px; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); border-color: var(--line-strong); max-width: min(100%, 560px); width: 100%; }
+.net-form select { font: inherit; font-size: var(--text-md); min-height: 40px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-color: var(--line-strong); max-width: min(100%, 560px); width: 100%; }
+.net-form textarea { font: inherit; font-size: var(--text-md); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); min-height: 80px; border-color: var(--line-strong); max-width: min(100%, 560px); width: 100%; }
+.field input:not([type="radio"]):not([type="checkbox"]) { font: inherit; font-size: var(--text-md); min-height: 40px; padding: 6px 12px; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); border-color: var(--line-strong); max-width: min(100%, 560px); width: 100%; }
+.card .table { max-width: none; }
+.card .list { background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; overflow: visible; max-width: none; }
+.main:not(.wide):not(.setup) > :is(.span, .figs) { grid-column: 1 / -1; }
+.main:not(.wide):not(.setup) > .span.span, .main:not(.wide):not(.setup) > .figs.figs { grid-column: 1 / -1; }
+
+/* A part that failed while drawing (boundary.tsx), and old numbers while the live link is down (store.ts). */
+.crash { display: grid; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.crash p { margin: 0; color: var(--soft); }
+.crash strong { color: var(--ink); }
+.crash-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.stale { margin: 0; padding: 8px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; color: var(--soft); border-bottom: 1px solid var(--line); }
+.stale strong { color: var(--warn, var(--ink)); }
+.main > .crash { align-self: start; align-content: start; }
+.main.wide > .crash { margin: 24px; }
+.crash-acts { align-items: center; }

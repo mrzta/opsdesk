@@ -1,0 +1,217 @@
+package uk.devops.opsdesk
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.os.Build
+import java.io.File
+import java.io.IOException
+import java.net.URL
+import java.security.MessageDigest
+import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
+
+data class Release(val version: String, val apk: String) {
+    val tag get() = Updater.TAG + version
+}
+
+data class UpdateState(
+    val release: Release? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val checking: Boolean = false,
+    val checkedAt: Long = 0L,
+    val said: String? = null,
+)
+
+/**
+ * Updates from the repository's release page. The file must match the release's checksum, be this app and
+ * be newer; and Android itself only installs it over this app when it is signed with the same key.
+ */
+class Updater(private val context: Context, private val store: SessionStore) {
+    private val state = MutableStateFlow(UpdateState(known(store.updateFound)))
+    val ui = state.asStateFlow()
+    private val one = Mutex()
+
+    /** Android asks the user once whether this app may install apps, itself included. */
+    fun allowed() = context.packageManager.canRequestPackageInstalls()
+
+    /** Looks for a newer version, at most every few hours unless [now]. Says nothing when it can't be reached. */
+    suspend fun check(now: Boolean = false): Release? = withContext(Dispatchers.IO) {
+        one.withLock {
+            val age = System.currentTimeMillis() - store.updateChecked
+            if (!now && age in 0 until CHECK_MS) return@withLock state.value.release
+            if (now) state.update { it.copy(checking = true, error = null) }
+            try {
+                val found = newest(String(get("$SERVER/api/v1/repos/$REPO/releases?limit=50", FEED_MAX)), BuildConfig.VERSION_NAME)
+                val checked = System.currentTimeMillis()
+                store.updateChecked = checked
+                if (found != null && found.version != store.updateFound) context.app.log.info("update", "Version ${found.version} is available")
+                store.updateFound = found?.version
+                state.update {
+                    it.copy(
+                        release = found,
+                        checking = false,
+                        checkedAt = checked,
+                        said = if (found != null) "Version ${found.version} is available." else if (now) "You have the newest version." else it.said,
+                    )
+                }
+                found
+            } catch (_: IOException) {
+                if (now) {
+                    state.update { it.copy(checking = false, said = "Could not reach the release page.") }
+                }
+                null
+            } catch (_: JSONException) {
+                if (now) {
+                    state.update { it.copy(checking = false, said = "Could not read the release page.") }
+                }
+                null
+            }
+        }
+    }
+
+    /**
+     * Downloads, checks and hands [release] to Android. What follows arrives at [UpdateReceiver]. [still] is asked
+     * after the download, which can take minutes: false leaves the update for later.
+     */
+    suspend fun install(release: Release, still: () -> Boolean = { true }) = withContext(Dispatchers.IO) {
+        one.withLock {
+            if (state.value.busy) return@withLock // Android already has it
+            state.update { it.copy(busy = true, error = null) }
+            val file = File(context.cacheDir, "update.apk")
+            try {
+                val from = "$SERVER/$REPO/releases/download/${release.tag}"
+                val apk = get("$from/${release.apk}", APK_MAX)
+                val sums = String(get("$from/SHA256SUMS", FEED_MAX))
+                if (!matches(apk, sums, release.apk)) throw IOException("The download is damaged. Try again later.")
+                file.writeBytes(apk)
+                requireNewer(file)
+                if (still()) commit(file) else idle()
+            } catch (e: IOException) {
+                context.app.log.error("update", "Version ${release.version} was not installed: ${e.message}")
+                failed(e.message)
+            } catch (_: SecurityException) {
+                context.app.log.error("update", "Version ${release.version} was not installed: Android did not allow it")
+                failed("Android did not allow the update.")
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
+    fun idle() = state.update { it.copy(busy = false, error = null) }
+
+    fun failed(why: String?) = state.update { it.copy(busy = false, error = why ?: "The update did not work. Try again later.") }
+
+    private fun requireNewer(file: File) {
+        val pm = context.packageManager
+        val new = pm.getPackageArchiveInfo(file.path, 0)
+        val own = pm.getPackageInfo(context.packageName, 0)
+        if (new == null || new.packageName != context.packageName || code(new) <= code(own)) {
+            throw IOException("The release page does not have a newer version of this app.")
+        }
+    }
+
+    private fun commit(file: File) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(context.packageName)
+        params.setSize(file.length())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(params)
+        installer.openSession(id).use { session ->
+            session.openWrite("app", 0, file.length()).use { out ->
+                file.inputStream().use { it.copyTo(out) }
+                session.fsync(out)
+            }
+            val answer = Intent(context, UpdateReceiver::class.java).setAction(UpdateReceiver.RESULT)
+            // Mutable: Android adds the result to it.
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            session.commit(PendingIntent.getBroadcast(context, id, answer, flags).intentSender)
+        }
+    }
+
+    private fun get(url: String, max: Int): ByteArray {
+        val conn = URL(url).openConnection() as HttpsURLConnection
+        try {
+            conn.connectTimeout = Api.TIMEOUT_MS
+            conn.readTimeout = Api.TIMEOUT_MS
+            conn.setRequestProperty("User-Agent", "OpsDesk VPN for Android")
+            if (conn.responseCode != 200) throw IOException("The release page answered with an error (${conn.responseCode}).")
+            return conn.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    if (out.size() > max) throw IOException("The download is too large.")
+                }
+                out.toByteArray()
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    companion object {
+        const val TAG = "android-v"
+        private const val SERVER = BuildConfig.RELEASE_SERVER
+        private const val REPO = BuildConfig.RELEASE_REPO
+        private const val CHECK_MS = 6 * 3600_000L
+        private const val FEED_MAX = 4 * 1024 * 1024
+        private const val APK_MAX = 100 * 1024 * 1024
+        private val VERSION = Regex("""(\d{1,3})\.(\d{1,3})\.(\d{1,3})""")
+
+        private fun code(info: android.content.pm.PackageInfo): Long =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+
+        private fun number(version: String): Int? =
+            VERSION.matchEntire(version)?.destructured?.let { (a, b, c) -> a.toInt() * 1_000_000 + b.toInt() * 1_000 + c.toInt() }
+
+        /** The newest finished release of this app that is newer than [current], or null. */
+        fun newest(feed: String, current: String): Release? {
+            val list = JSONArray(feed)
+            return (0 until list.length()).map(list::getJSONObject).mapNotNull { r ->
+                val version = r.optString("tag_name").takeIf { it.startsWith(TAG) }?.removePrefix(TAG)
+                val assets = r.optJSONArray("assets")
+                if (version == null || number(version) == null || assets == null) return@mapNotNull null
+                if (r.optBoolean("draft") || r.optBoolean("prerelease")) return@mapNotNull null
+                val names = (0 until assets.length()).map { assets.getJSONObject(it).optString("name") }
+                Release(version, file(version)).takeIf { it.apk in names && "SHA256SUMS" in names }
+            }.maxByOrNull { number(it.version)!! }?.takeIf { newer(it.version, current) }
+        }
+
+        private fun file(version: String) = "OpsDesk-VPN-$version.apk"
+
+        private fun newer(version: String, current: String) = (number(version) ?: 0) > (number(current) ?: 0)
+
+        /** What an earlier look found, unless it has been installed since. */
+        private fun known(version: String?): Release? =
+            version?.takeIf { newer(it, BuildConfig.VERSION_NAME) }?.let { Release(it, file(it)) }
+
+        fun matches(file: ByteArray, sums: String, name: String): Boolean {
+            val want = sums.lines().map { it.trim().split(Regex("\\s+\\*?"), 2) }.firstOrNull { it.size == 2 && it[1] == name }
+            val got = MessageDigest.getInstance("SHA-256").digest(file).joinToString("") { "%02x".format(it) }
+            return want != null && want[0].equals(got, ignoreCase = true)
+        }
+    }
+}

@@ -1,0 +1,59 @@
+{
+ "acquisition": {
+  ":": {
+   "whitelisted": 13
+  },
+  "file:/var/log/gone/access.log": {
+   "parsed": 518209,
+   "pour": 154476,
+   "reads": 518209
+  },
+  "journalctl:journalctl-_SYSTEMD_UNIT=ssh.service": {
+   "parsed": 7259,
+   "reads": 15116,
+   "unparsed": 7857
+  }
+ },
+ "bouncers": {
+  "fw-1": {
+   "": {
+    "processed": {
+     "byte": 82668317005,
+     "packet": 44204716
+    }
+   },
+   "CAPI": {
+    "active_decisions": {
+     "ip": 14851
+    },
+    "dropped": {
+     "byte": 1376731,
+     "packet": 3800
+    }
+   },
+   "crowdsec": {
+    "dropped": {
+     "byte": 1592,
+     "packet": 21
+    }
+   }
+  }
+ },
+ "decisions": {
+  "crowdsecurity/http-probing": {
+   "crowdsec": {
+    "ban": 5
+   }
+  },
+  "http:scan": {
+   "CAPI": {
+    "ban": 18400
+   }
+  },
+  "http:exploit": {
+   "CAPI": {
+    "ban": 20
+   }
+  }
+ }
+}

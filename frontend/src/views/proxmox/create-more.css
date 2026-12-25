@@ -1,0 +1,62 @@
+/* Extra Proxmox create options (create-more.tsx). Prefix px-cm-. Theme colours only. */
+.px-cm { display: flex; flex-direction: column; gap: 8px; min-width: 0; border-top: 1px solid var(--line); padding-top: 8px; }
+.px-cm-head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0; }
+.px-cm-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 3px 0; border: 0; background: none; color: var(--accent-text, var(--accent)); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.px-cm-toggle:hover { text-decoration: underline; }
+.px-cm-caret { display: inline-block; width: 12px; color: var(--soft); font-size: 11px; }
+.px-cm-count { color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums; }
+.px-cm-errcount { color: var(--bad); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.px-cm-summary { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.px-cm-summaryline { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; font-size: 13px; }
+.px-cm-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.px-cm-chip { display: inline-flex; align-items: center; max-width: 100%; border-radius: 6px; background: var(--tint, var(--hover)); font-size: 12px; min-width: 0; }
+.px-cm-chip.bad { outline: 1px solid var(--bad); }
+.px-cm-chipjump { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 240px; padding: 3px 4px 3px 8px; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.px-cm-chipjump:hover { text-decoration: underline; }
+.px-cm-chipkey { flex: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
+.px-cm-chipval { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
+.px-cm-chipx { flex: none; padding: 3px 7px; border: 0; background: none; color: var(--soft); font: inherit; font-size: 14px; line-height: 1; cursor: pointer; border-radius: 0 6px 6px 0; }
+.px-cm-chipx:hover:not(:disabled) { color: var(--bad); }
+.px-cm-chipx:disabled { opacity: .5; cursor: default; }
+
+.px-cm-errbar { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; font-size: 13px; color: var(--bad); margin: 0; }
+
+.px-cm-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.px-cm-search { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.px-cm-search input[type="search"] { flex: 1 1 auto; min-width: 0; padding: 6px 10px; }
+
+.px-cm-groups { display: flex; flex-direction: column; min-width: 0; border-top: 1px solid var(--line); }
+.px-cm-group { border-bottom: 1px solid var(--line); min-width: 0; }
+.px-cm-grouptrigger { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 2px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.px-cm-grouptrigger:hover { color: var(--accent-text, var(--accent)); }
+.px-cm-grouptrigger.open { font-weight: 600; }
+.px-cm-grouptrigger.bad { color: var(--bad); }
+.px-cm-grouplabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-cm-groupmeta { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.px-cm-grouppanel { padding: 4px 0 12px; min-width: 0; }
+
+.px-cm-results { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+@media (max-width: 600px) {
+  .px-cm-toggle,
+  .px-cm-grouptrigger,
+  .px-cm-chipjump,
+  .px-cm-chipx {
+    min-height: 44px;
+  }
+  .px-cm-toggle,
+  .px-cm-grouptrigger,
+  .px-cm-chipjump,
+  .px-cm-chipx {
+    min-width: 44px;
+  }
+  .px-cm .dk-link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+  .px-cm-chipjump { max-width: 100%; }
+  .px-cm-chipval { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .px-cm-search input[type="search"] { min-height: 44px; font-size: 16px; }
+}
+
+@media (max-width: 480px) {
+  .px-cm-grouptrigger { padding: 10px 2px; }
+}

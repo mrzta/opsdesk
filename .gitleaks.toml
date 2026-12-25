@@ -1,0 +1,9 @@
+title = "opsdesk-vpn gitleaks"
+
+[extend]
+useDefault = true
+
+# Fake values used by the test suite.
+[[allowlists]]
+description = "test fixtures"
+paths = ['''^tests/''']

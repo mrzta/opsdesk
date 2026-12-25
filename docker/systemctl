@@ -1,0 +1,38 @@
+#!/bin/sh
+# The container has no systemd. OpsDesk starts and stops WireGuard through `systemctl`, so this
+# does the few things it asks for with wg-quick itself. Anything else fails, as it should.
+verb="" now="" unit=""
+for a in "$@"; do
+  case "$a" in
+    --now) now=1 ;;
+    -*) ;;
+    *) if [ -z "$verb" ]; then verb=$a; elif [ -z "$unit" ]; then unit=${a%.service}; fi ;;
+  esac
+done
+if [ "$unit" = opsdesk-vpn ] && [ "$verb" = restart ]; then
+  # Docker starts the container again. WireGuard is in the host's network, so nobody drops.
+  (sleep 2; kill -TERM "$(cat /run/opsdesk.pid)") >/dev/null 2>&1 &
+  exit 0
+fi
+case "$unit" in
+  wg-quick@*) dev=${unit#wg-quick@} ;;
+  *) [ "$verb" != is-active ] || echo inactive; exit 3 ;;
+esac
+# In the state volume: with host networking the interface outlives the container.
+since=/var/lib/opsdesk-vpn/opsdesk-$dev.since
+is_up() { [ -e "/sys/class/net/$dev" ]; }
+start() { is_up || { wg-quick up "$dev" && date '+%a %Y-%m-%d %H:%M:%S %Z' > "$since"; }; }
+stop() { ! is_up || { wg-quick down "$dev" && rm -f "$since"; }; }
+case "$verb" in
+  is-active) if is_up; then echo active; else echo inactive; exit 3; fi ;;
+  show)
+    if is_up; then printf 'ActiveState=active\nSubState=exited\nResult=success\n'
+    else printf 'ActiveState=inactive\nSubState=dead\nResult=success\n'; fi
+    echo "ActiveEnterTimestamp=$(cat "$since" 2>/dev/null)" ;;
+  start) start ;;
+  stop) stop ;;
+  restart) stop && start ;;
+  enable) [ -z "$now" ] || start ;; # the entrypoint starts it whenever the container starts
+  disable) [ -z "$now" ] || stop ;;
+  *) exit 3 ;;
+esac

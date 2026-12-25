@@ -1,0 +1,58 @@
+/* Shared desktop-shell parts. Prefix sh-. */
+.sh-tools { display: none; }
+.sh-menu {
+  position: fixed; z-index: 100; width: 210px; max-height: calc(100vh - 16px);
+  display: flex; flex-direction: column; gap: 1px; overflow-y: auto;
+  padding: 5px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--card); color: var(--text); box-shadow: 0 10px 30px var(--cast3);
+}
+.sh-menu:focus { outline: none; }
+.sh-menutitle { padding: 6px 9px 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-menulabel { padding: 5px 9px 2px; color: var(--soft); font-size: 12px; }
+.sh-menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.sh-menu button {
+  width: 100%; min-height: 34px; justify-content: flex-start;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text);
+  padding: 7px 9px; font: inherit; font-weight: 400; text-align: left;
+}
+.sh-menu button:focus { outline: none; }
+.sh-menu button[aria-checked="true"] { background: var(--lift); }
+.sh-menuerror { padding: 6px 9px; color: var(--bad); overflow-wrap: anywhere; white-space: normal; }
+.sh-menu .dk-ok { padding: 6px 9px; overflow-wrap: anywhere; white-space: normal; }
+.sh-help dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; }
+.sh-help dl div { display: grid; grid-template-columns: 82px 1fr; align-items: center; min-height: 34px; }
+.sh-help dt kbd { display: inline-block; border: 1px solid var(--line); border-radius: 5px; background: var(--back); padding: 3px 7px; font: 12px "Segoe UI", sans-serif; white-space: nowrap; }
+.sh-help dd { color: var(--soft); }
+.sh-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+.sh-status {
+  height: 24px; min-height: 24px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, auto) minmax(120px, auto) minmax(110px, auto);
+  align-items: center; gap: 12px; padding: 0 10px;
+  border-top: 1px solid var(--line); background: var(--back); color: var(--soft); font-size: 12px;
+}
+.sh-status span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-status-bad { color: var(--bad); }
+@media (max-width: 700px) {
+  .sh-status { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sh-status span:nth-child(n+3) { display: none; }
+  .sh-help dl { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 600px) {
+  .sh-menu {
+    left: 8px !important; right: 8px; top: auto !important;
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    width: auto; max-width: none;
+    max-height: calc(100dvh - 96px - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto; padding: 6px;
+  }
+  .sh-menu button { min-height: 44px; padding: 9px 10px; font-size: 16px; white-space: normal; overflow-wrap: anywhere; }
+  .sh-menutitle, .sh-menulabel { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .sh-menu .sh-menuerror, .sh-menu .dk-ok { padding: 6px 9px; overflow-wrap: anywhere; white-space: normal; }
+  .sh-menu .sh-menuerror { color: var(--bad); }
+  .sh-menu hr { margin: 6px 0; }
+  .dk-phone-status .sh-status { border-top: 0; gap: 4px 10px; padding: 4px 0; }
+  .dk-phone-status .sh-status > span:nth-child(n) {
+    display: block; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+  .dk-phone-status .sh-status > span:empty { display: none; }
+}

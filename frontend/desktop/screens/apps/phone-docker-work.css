@@ -1,0 +1,72 @@
+@media (max-width: 600px) {
+  /* Touch-safe Docker, stack and registry controls. */
+  .dk-main:not(.web) :is(.ap-actions, .ap-logbar, .ap-addressrow, .ap-sechead, .sk-dhead, .sk-acts, .sk-fieldhead) {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .dk-main:not(.web) :is(.ap-actions, .ap-logbar, .ap-sechead, .sk-acts, .sk-fieldhead) :is(.ap-btn, .dk-btn, input, select) {
+    min-height: 44px;
+  }
+
+  .dk-main:not(.web) .ap-address,
+  .dk-main:not(.web) .ap-mono,
+  .dk-main:not(.web) .sk-mono,
+  .dk-main:not(.web) .sk-folder,
+  .dk-main:not(.web) .sk-compose,
+  .dk-main:not(.web) .sk-code,
+  .dk-main:not(.web) .ap-code {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .dk-main:not(.web) .ap-log,
+  .dk-main:not(.web) .sk-compose,
+  .dk-main:not(.web) .sk-output,
+  .dk-main:not(.web) .sk-code {
+    max-height: 42dvh;
+  }
+
+  .dk-main:not(.web) .ap-logbar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .dk-main:not(.web) .ap-logbar :is(h2, h3, input, select, button) {
+    width: 100%;
+  }
+  .dk-main:not(.web) .ap-logbar :is(h2, h3) {
+    grid-column: 1 / -1;
+  }
+
+  .dk-main:not(.web) .sk-row {
+    min-height: 44px;
+  }
+  .dk-main:not(.web) .sk-rowmore,
+  .dk-main:not(.web) .ap-rowmore {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .dk-main:not(.web) .sk-table thead {
+    display: none;
+  }
+  .dk-main:not(.web) .sk-table,
+  .dk-main:not(.web) .sk-table tbody,
+  .dk-main:not(.web) .sk-table tr,
+  .dk-main:not(.web) .sk-table td {
+    display: block;
+    width: 100%;
+  }
+  .dk-main:not(.web) .sk-table tr {
+    border-bottom: 1px solid var(--line);
+    padding: 6px 0;
+  }
+  .dk-main:not(.web) .sk-table td {
+    border: 0;
+  }
+  .dk-main:not(.web) .sk-table td[data-label]::before {
+    content: attr(data-label) ": ";
+    color: var(--soft);
+    font-weight: 600;
+  }
+}

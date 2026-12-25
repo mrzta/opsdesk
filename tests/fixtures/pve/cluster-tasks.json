@@ -1,0 +1,68 @@
+[
+ {
+  "endtime": 1797815018,
+  "id": "100",
+  "node": "pve",
+  "saved": "1",
+  "starttime": 1797811201,
+  "status": "OK",
+  "type": "vzdump",
+  "upid": "UPID:pve:0002BCC2:003FF375:6B286C01:vzdump:100:root@pam:",
+  "user": "root@pam"
+ },
+ {
+  "endtime": 1797769306,
+  "id": "102",
+  "node": "pve",
+  "saved": "1",
+  "starttime": 1797769302,
+  "status": "OK",
+  "type": "qmstart",
+  "upid": "UPID:pve:0000080B:000004A8:6B27C856:qmstart:102:root@pam:",
+  "user": "root@pam"
+ },
+ {
+  "endtime": 1797769306,
+  "id": "",
+  "node": "pve",
+  "saved": "1",
+  "starttime": 1797769299,
+  "status": "OK",
+  "type": "startall",
+  "upid": "UPID:pve:00000614:0000037A:6B27C853:startall::root@pam:",
+  "user": "root@pam"
+ },
+ {
+  "endtime": 1797769302,
+  "id": "100",
+  "node": "pve",
+  "saved": "1",
+  "starttime": 1797769299,
+  "status": "OK",
+  "type": "qmstart",
+  "upid": "UPID:pve:00000615:0000037B:6B27C853:qmstart:100:root@pam:",
+  "user": "root@pam"
+ },
+ {
+  "endtime": 1797769245,
+  "id": "",
+  "node": "pve",
+  "saved": "1",
+  "starttime": 1797769239,
+  "status": "OK",
+  "type": "stopall",
+  "upid": "UPID:pve:001C5341:02A45C44:6B27C817:stopall::root@pam:",
+  "user": "root@pam"
+ },
+ {
+  "endtime": 1797769245,
+  "id": "102",
+  "node": "pve",
+  "saved": "1",
+  "starttime": 1797769239,
+  "status": "OK",
+  "type": "qmshutdown",
+  "upid": "UPID:pve:001C5342:02A45C45:6B27C817:qmshutdown:102:root@pam:",
+  "user": "root@pam"
+ }
+]

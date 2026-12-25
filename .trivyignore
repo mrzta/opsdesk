@@ -1,0 +1,13 @@
+# Trivy findings accepted on purpose, one ID per line with the reason. Reviewed when the image changes.
+
+# AVD-DS-0002: "no USER in the Dockerfile". The container starts as root only to bring up WireGuard,
+# the firewall and DNS, then runs the web interface as opsdesk-vpn with no capabilities
+# (docker/entrypoint.sh, docker/as-web). Only the helper daemon stays root.
+AVD-DS-0002
+
+# DS-0017: the wgquick build stage runs "apt-get update" then "apt-get download" (not install) to fetch
+# Debian's wg-quick script; the stage is discarded and nothing from it is a package install.
+DS-0017
+
+# DS-0031: OPSDESK_VPN_KEY_FILE holds the path of the master key file, not a secret.
+DS-0031

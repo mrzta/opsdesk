@@ -1,0 +1,8 @@
+@media (max-width: 600px) {
+  .st-push { min-width: 0; }
+  .st-push .st-rowline { width: 100%; }
+  .st-push-device { background: var(--back); }
+  .st-checkrow select { max-width: 190px; min-height: 44px; }
+  .st-push .dk-btn,
+  .st-detail-inner .dk-link { min-height: 44px; }
+}

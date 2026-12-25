@@ -1,0 +1,16 @@
+#!/usr/lib/opsdesk-vpn/python/bin/python3 -I
+"""Command-line entry for the root helper (opsdesk/helper.py).
+
+The web app calls the helper in-process; this script exists for the transient systemd
+unit that runs an update (it must outlive the web service it restarts) and for use from
+a root shell: opsdesk-vpn-helper status
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from opsdesk.helper import main  # noqa: E402
+
+main()

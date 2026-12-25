@@ -1,0 +1,30 @@
+/* The shared colour-scheme picker: ten small preview tiles in a radio group. */
+.scheme-picker { border: 0; padding: 0; margin: 0; display: grid; gap: 14px; min-width: 0; }
+.scheme-picker > legend { padding: 0; }
+.scheme-picker-lead { margin: 0; color: var(--soft); font-size: 14px; max-width: 70ch; }
+.scheme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); gap: 12px; }
+.scheme-tile {
+  position: relative; display: grid; gap: 7px; align-content: start; min-width: 0;
+  padding: 8px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--ink); cursor: pointer;
+}
+.scheme-tile input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.scheme-tile:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 30%, transparent); }
+.scheme-tile:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.scheme-pv {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto;
+  gap: 5px 8px; align-items: center; min-height: 82px; padding: 9px;
+  border-radius: 7px; border: 1px solid var(--pv-line);
+  background: var(--pv-bg); color: var(--pv-text);
+}
+.scheme-pv-text { grid-column: 1; font-size: 12px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scheme-pv-line { grid-column: 1; height: 3px; width: 70%; border-radius: 2px; background: var(--pv-soft); }
+.scheme-pv-accent { grid-column: 2; grid-row: 1 / span 2; align-self: start; justify-self: end; width: 14px; height: 14px; border-radius: 50%; background: var(--pv-accent); }
+.scheme-pv-btn {
+  grid-column: 1 / -1; justify-self: start; padding: 2px 9px;
+  border-radius: 5px; background: var(--pv-button); color: var(--pv-button-text);
+  font-size: 11px; font-weight: 700; line-height: 1.4;
+}
+.scheme-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 700px) { .scheme-grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 9px; } }
+@media (prefers-reduced-motion: reduce) { .scheme-tile { transition: none; } }

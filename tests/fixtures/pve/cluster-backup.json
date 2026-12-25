@@ -1,0 +1,21 @@
+[
+ {
+  "compress": "zstd",
+  "enabled": 1,
+  "fleecing": {
+   "enabled": 0
+  },
+  "id": "backup-bca3d50e-f3e6",
+  "mode": "snapshot",
+  "next-run": 1797897600,
+  "notes-template": "{{guestname}}",
+  "notification-mode": "notification-system",
+  "prune-backups": {
+   "keep-last": "1"
+  },
+  "schedule": "mon..fri 00:00",
+  "storage": "backup",
+  "type": "vzdump",
+  "vmid": "100"
+ }
+]

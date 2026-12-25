@@ -1,0 +1,9 @@
+# Public key that release signatures (the .msi's .sig file) are checked against.
+# Empty (only comments) means this build never updates itself.
+#
+# To fill it, once, on a trusted machine:
+#   openssl genpkey -algorithm ed25519 -out key.pem
+#   openssl pkey -in key.pem -outform DER | tail -c 32 | base64          (secret DESKTOP_SIGN_KEY)
+#   openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64  (the line to add below)
+# Then keep key.pem offline or delete it. Never put the secret in the repository.
+gOS5OaCTZ64G+vDYC5f7Snm9LK/hbSuIxP2N5F3bzhY=

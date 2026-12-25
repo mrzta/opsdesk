@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex, nofollow">
+<title>Sign in · {{ site }}</title>
+<link rel="stylesheet" href="{{ path }}/style.css">
+</head>
+<body>
+<main>
+<h1>Sign in</h1>
+<p class="muted">{{ site }}</p>
+{% if not ready %}<p class="error" role="alert">This site is private and can't be opened yet. Its owner needs two-factor sign-in turned on first.</p>
+{% else %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="{{ path }}/sign-in">
+  <input type="hidden" name="next" value="{{ next }}">
+  <label>User name
+    <input name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="100" required autofocus></label>
+  <label>Password
+    <input name="password" type="password" autocomplete="current-password" maxlength="1000" required></label>
+  <label>Two-factor code
+    <input name="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="32" required></label>
+  <button>Sign in</button>
+</form>
+{% endif %}
+</main>
+</body>
+</html>

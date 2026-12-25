@@ -1,0 +1,8 @@
+@media (max-width: 600px) {
+  /* Every action on DNS and Online (lists, sections and confirm windows) is a 44 px touch target. */
+  .dk-main:not(.web) :is(.dm-actions, .dm-section, .dm-list-title, .dm-facts, .dm-list) button,
+  .dm-confirm button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

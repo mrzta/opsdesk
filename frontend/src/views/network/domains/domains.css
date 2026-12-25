@@ -1,0 +1,177 @@
+/* Domains: the Private and Public list, records, names, and the Add, certificate and key windows.
+   Uses the app's tokens only; no animation and no inline styles. */
+
+.dom-split { display: grid; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); gap: 28px; align-items: start; min-width: 0; }
+.dom-side, .dom-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; min-width: 0; }
+.dom-side { gap: 26px; }
+.dom-side > input.dom-search { width: 100%; min-height: 40px; padding: 0 12px; }
+.dom-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.dom-group p { margin: 0; overflow-wrap: anywhere; }
+.dom-group-h, .dom-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; min-width: 0; }
+.dom-group-h h2 { margin-right: auto; }
+.dom-head { align-items: center; }
+.dom-head h2 { min-width: 0; overflow-wrap: anywhere; }
+.dom-head .dom-more { margin-left: auto; }
+.dom-link { font-size: 12.5px; }
+.dom-says { margin: 0; color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
+.dom-says strong { color: var(--ink); }
+.dom-items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none; }
+.dom-items a { display: block; padding: 7px 9px; border-radius: 7px; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.dom-items a:hover, .dom-items a[aria-current] { background: var(--sunk); }
+.dom-items strong { display: block; font-weight: 600; }
+.dom-items small { display: block; color: var(--soft); font-size: 12.5px; }
+.dom-items small.is-warn { color: var(--warn); }
+.dom-items small.is-bad { color: var(--bad); }
+.dom-make { justify-self: start; }
+.dom-add-one { margin-left: auto; }
+@media (min-width: 761px) { .dom-detail > .dom-back.dom-back { display: none !important; } }
+.dom-detail .rows a.two { color: var(--ink); text-decoration: none; }
+.dom-setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.dom-setting p { margin: 0; }
+.dom-setting > div:first-child { flex: 1 1 220px; min-width: 0; }
+
+.dom-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 16px 13px; }
+.dom-bar input.dom-search { flex: 1 1 200px; min-height: 40px; padding: 0 12px; }
+.dom-bar .dom-search { min-width: 0; }
+.dom-filters { flex: 1 1 auto; }
+
+.dom-tw { overflow-x: auto; }
+.dom-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.dom-table th { font-size: 13px; font-weight: 500; color: var(--soft); text-align: left; padding: 9px 16px; white-space: nowrap; background: var(--sunk); }
+.dom-table td { padding: 10px 16px; border-top: 1px solid var(--line); vertical-align: middle; }
+.dom-nm { overflow-wrap: anywhere; }
+.dom-note { display: block; color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
+.dom-ty { display: inline-block; min-width: 52px; text-align: center; padding: 2px 7px; border-radius: 5px; background: var(--sunk); border: 1px solid var(--line); font-size: 12.5px; font-weight: 600; }
+.dom-val { overflow-wrap: anywhere; max-width: 440px; }
+.dom-val .mono { overflow-wrap: anywhere; }
+.dom-tr { white-space: nowrap; }
+.dom-hide { white-space: nowrap; }
+.dom-more { min-width: 36px; padding: 0 8px; }
+.dom-more-cell { text-align: right; white-space: nowrap; }
+.dom-table .dom-acts { text-align: right; }
+.dom-acts .dom-rowacts { justify-content: flex-end; }
+.dom-empty { margin: 0; padding: 18px 16px; color: var(--soft); }
+.dom-showmore { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.dom-problem { margin: 0; color: var(--warn); font-size: 14px; overflow-wrap: anywhere; }
+.dom-readonly { margin: 0; padding: 0 16px 12px; color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
+.dom-panel .pn-h > .s { margin-left: 0; }
+
+.dom-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 16px 12px; }
+.dom-status p { margin: 0; }
+.dom-selbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 16px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--accent-bg); }
+.dom-selbar strong { font-size: 14px; }
+
+.dom-panel .facts { padding-top: 2px; }
+.dom-rowacts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }
+.dom-hist > li { flex-wrap: wrap; }
+.dom-hist > li > .two { flex: 1 1 200px; }
+.dom-hist .confirm { flex-basis: 100%; }
+.dom-history .rows > li { padding: 9px 0; }
+.dom-keyform { padding-top: 4px; }
+
+.dom-win { display: grid; gap: 12px; min-width: 0; }
+.dom-win .net-form { gap: 12px; }
+.dom-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; overflow-wrap: anywhere; }
+.dom-warn { padding: 11px 14px; border-radius: 9px; background: var(--warnbg); border: 1px solid color-mix(in oklab, var(--warn) 35%, var(--line)); font-size: 14px; overflow-wrap: anywhere; }
+.dom-diff, .dom-conflict { display: grid; gap: 8px; padding: 12px 14px; border-radius: 9px; background: var(--sunk); border: 1px solid var(--line); font-size: 14px; }
+.dom-conflict { border-color: color-mix(in oklab, var(--warn) 45%, var(--line)); background: color-mix(in oklab, var(--warn) 8%, var(--surface)); }
+.dom-diff-row { display: grid; grid-template-columns: 82px minmax(0, 1fr) minmax(0, 1fr); gap: 6px 10px; align-items: start; }
+.dom-diff-k { color: var(--soft); }
+.dom-diff-row small { display: block; font-size: 12px; color: var(--soft); }
+.dom-diff-row b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.dom-present { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0; }
+.dom-present > div { display: flex; gap: 10px; }
+.dom-present dt { flex: 0 0 64px; color: var(--soft); }
+.dom-present dd { margin: 0; overflow-wrap: anywhere; }
+.dom-delete p { margin: 0; }
+.dom-recform .form-grid { gap: 12px; }
+.dom-morebox { display: grid; gap: 12px; }
+
+.dom-add h3 { margin: 0; font-size: 16px; }
+.dom-add p { margin: 0; overflow-wrap: anywhere; }
+.dom-add .field, .dom-add .net-form { min-width: 0; }
+.dom-backbtn, .dom-suggest { justify-self: start; }
+.dom-add:has(.btn.secondary:disabled) > .dom-backbtn { display: none; }
+.dom-add .dom-choices.dom-choices.dom-choices { display: grid; gap: 4px; max-height: none; margin: 0; padding: 0; list-style: none; }
+.dom-choices button { display: block; width: 100%; padding: 10px 12px; border: 0; border-radius: 9px; background: var(--sunk); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.dom-choices button:hover strong { text-decoration: underline; }
+.dom-choices strong { display: block; }
+.dom-choices small { display: block; color: var(--soft); font-size: 13px; }
+
+.cf-keys > li { flex-wrap: wrap; }
+.cf-keys .dom-more { flex: none; }
+.cf-confirm { max-width: none; }
+
+.dlg:has(.cf-keywin) { width: min(560px, calc(100vw - 24px)); }
+.dlg:has(.dom-recform), .dlg:has(.dom-add) { width: min(620px, calc(100vw - 24px)); }
+.dlg:has(.dom-delete) { width: min(500px, calc(100vw - 24px)); }
+
+@media (max-width: 760px) {
+  .dom-split { grid-template-columns: minmax(0, 1fr); }
+  .dom-split.chosen .dom-side, .dom-split:not(.chosen) .dom-detail { display: none; }
+  .dom-back { display: inline-block; justify-self: start; min-height: 44px; }
+  .dom-make, .dom-side .dom-link { min-height: 44px; }
+}
+
+@media (max-width: 600px) {
+  /* A domain in the list is a full-width tap target; its name and one line of state wrap. */
+  .dom-group-h { align-items: center; }
+  .dom-items li a { display: block; min-height: 44px; padding: 9px 10px; }
+  .dom-group-h .btn-link, .dom-problem .btn-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .dom-make { min-height: 44px; }
+}
+
+@media (max-width: 700px) {
+  .dom-tw { overflow-x: visible; }
+  .dom-table thead { display: none; }
+  .dom-table, .dom-table tbody, .dom-table tr, .dom-table td { display: block; width: auto; }
+  .dom-table tr.dom-row { position: relative; padding: 12px 56px 12px 16px; border-top: 1px solid var(--line); }
+  .dom-table tr.dom-row:has(td.dom-chk) { padding-left: 56px; }
+  .dom-table.dom-names tr.dom-row { padding-right: 0; padding-left: 0; }
+  .dom-table .dom-acts { text-align: left; }
+  .dom-acts .dom-rowacts { justify-content: flex-start; }
+  .pn .dom-table td, .dom-table td { padding: 2px 0; border: 0; max-width: none; }
+  .dom-table td.dom-chk { position: absolute; left: 8px; top: 8px; min-width: 44px; min-height: 44px; display: grid; place-items: center; padding: 0; }
+  .dom-table td.dom-chk input { width: 22px; height: 22px; }
+  .dom-table td.dom-more-cell { position: absolute; right: 6px; top: 6px; padding: 0; }
+  .dom-table td.dom-more-cell .dom-more { width: 44px; height: 44px; min-height: 44px; min-width: 44px; }
+  .dom-table .dom-hide { display: none; }
+  .pn .dom-table td:first-child { padding-left: 0; }
+  .dom-ty { min-width: 44px; }
+  .dom-bar { padding-top: 2px; }
+  .dom-bar input.dom-search { min-height: 44px; }
+  .dom-more, .dom-win .btn, .dom-win .bt, .dom-rowacts .bt, .dom-status .bt, .dom-selbar .bt, .dom-showmore .bt, .dom-filters button, .dom-keyform .btn { min-height: 44px; min-width: 44px; }
+  .dom-selbar .bt, .dom-status .bt, .dom-showmore .bt { padding: 0 12px; }
+  .dom-win input:not([type="checkbox"]), .dom-win select, .dom-win textarea { min-height: 44px; }
+  .dom-diff-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .dom-diff-k { font-weight: 600; color: var(--ink); }
+  .dom-rowacts { width: 100%; }
+  .dom-hist > li { gap: 8px; }
+}
+
+:root:root:root:root:root:root:root .dom-panel,
+:root:root:root:root:root:root:root .dom-tw,
+:root:root:root:root:root:root:root .dom-table,
+:root:root:root:root:root:root:root .dom-selbar,
+:root:root:root:root:root:root:root .dom-warn,
+:root:root:root:root:root:root:root .dom-diff,
+:root:root:root:root:root:root:root .dom-conflict {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+:root:root:root:root:root:root:root .dom-table th {
+  background: none;
+  border-bottom: 1px solid var(--line);
+}
+
+:root:root:root:root:root:root:root .dom-table td {
+  border-top: 1px solid var(--line);
+}
+
+/* No boxes, so nothing is indented: these start at the column's edge, under the domain's name. */
+:root:root:root:root:root:root:root .dom-detail .dom-panel { margin: 0; }
+:root:root:root:root:root:root:root .dom-panel :is(.pn-h, .pb, .pad, .dom-bar, .dom-status, .dom-readonly) { padding-inline: 0; }
+:root:root:root:root:root:root:root .dom-panel .dom-table :is(th, td):first-child:not(.dom-chk) { padding-left: 0; }

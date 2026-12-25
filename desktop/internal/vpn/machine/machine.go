@@ -1,0 +1,723 @@
+// Package machine decides what the VPN service does next. It holds no Windows calls: the tunnel,
+// the official app's tunnels, the disk and the clock are interfaces, so every step, failure and
+// restart can be tested. The state is saved before each step (see VPN.md for the table).
+package machine
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"slices"
+	"sync"
+	"time"
+
+	"wintray/internal/vpn/wire"
+	"wintray/internal/winupd"
+)
+
+// Phases.
+const (
+	Idle       = "idle"
+	Prepared   = "prepared"
+	Testing    = "testing"
+	Confirming = "confirming"
+	Undecided  = "undecided"
+	Active     = "active"
+	Restoring  = "restoring"
+)
+
+// Waiting times.
+const (
+	TestTime    = 30 * time.Second
+	ConfirmTime = 60 * time.Second
+	TurnTime    = 45 * time.Second // each side's turn while undecided
+	StaleAfter  = 180 * time.Second
+	LookupEvery = 30 * time.Second
+	triesAPlace = 4 // lookups before the next place is tried
+)
+
+// Profile is one tunnel with its key.
+type Profile struct {
+	Private  string        `json:"private"`
+	Settings wire.Settings `json:"settings"`
+}
+
+// OldTunnel is a tunnel of the official app, with what is needed to make its service again.
+type OldTunnel struct {
+	Service string `json:"service"`
+	Command string `json:"command"`
+}
+
+// State is what survives a restart.
+type State struct {
+	Phase string `json:"phase"`
+	Want  bool   `json:"want"`
+	Block bool   `json:"block"` // the kill switch
+	// The person switched DNS leak protection off. It is on for everybody else, also after an update.
+	LeaksAllowed bool `json:"leaks_allowed,omitempty"`
+
+	Imported bool           `json:"imported,omitempty"`
+	Current  *Profile       `json:"current,omitempty"`
+	Backup   *wire.Settings `json:"backup,omitempty"` // settings before a change that is on trial
+	Refused  *wire.Settings `json:"refused,omitempty"`
+	Agreed   *wire.Settings `json:"agreed,omitempty"` // what the person said yes to
+	Back     *wire.Place    `json:"back,omitempty"`   // the place before the last move
+	Key      string         `json:"key,omitempty"`    // made, not used yet
+	New      *Profile       `json:"new,omitempty"`
+	Old      *OldTunnel     `json:"old,omitempty"`
+	OldDone  bool           `json:"old_done,omitempty"`
+}
+
+// Engine is the tunnel itself.
+type Engine interface {
+	Up(Profile) error // replaces what runs
+	Down() error
+	Stats() (handshake time.Time, rx, tx uint64)
+	Lookup() error // looks the endpoint's name up again and uses the answer
+	Answers(from string, to string) bool
+	// Protect replaces the rules in place by these ones, without a moment in between. After an
+	// error the ones before still hold.
+	Protect(Rules) error
+	NewKey() (private, public string, err error)
+}
+
+// Official is the official app's tunnels.
+type Official interface {
+	Find(serverKey string) (*OldTunnel, error) // running, for the same server; nil: none
+	Stop(OldTunnel) error
+	Start(OldTunnel) error
+	Manual(OldTunnel) error // no longer starts with Windows
+}
+
+// Store keeps the state where only Windows and administrators can read it.
+type Store interface {
+	Load() (State, error)
+	Save(State) error
+}
+
+// Updates is the Windows update installer behind the service's one extra message.
+type Updates interface {
+	Start(ids []string) error
+	Status() *winupd.Progress
+}
+
+// Machine is the service's brain. All methods may be called at any time.
+type Machine struct {
+	Engine   Engine
+	Official Official
+	Store    Store
+	Updates  Updates // nil on a build without Windows Update
+	Now      func() time.Time
+	Log      func(string, ...any)
+
+	mu       sync.Mutex
+	s        State
+	message  string
+	running  bool // the engine is up, as far as we know
+	since    time.Time
+	deadline time.Time
+	trying   bool // undecided: true while the new side has its turn
+	turns    int
+	lookup   time.Time
+	lookups  int
+	place    int
+	target   *wire.Settings // of the tunnel that was started last
+	rules    Rules          // in place
+	problem  string         // why Windows did not take the latest ones
+	partly   string         // what is missing although it did take them
+}
+
+func (m *Machine) save() error {
+	err := m.Store.Save(m.s)
+	if err != nil {
+		m.Log("the state could not be saved: %v", err)
+	}
+	return err
+}
+
+func (m *Machine) base() string {
+	if m.s.Current != nil {
+		return Active
+	}
+	return Idle
+}
+
+func (m *Machine) say(format string, a ...any) {
+	m.message = fmt.Sprintf(format, a...)
+	m.Log("%s", m.message)
+}
+
+// Start loads the state after a restart and decides how to go on.
+func (m *Machine) Start() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, err := m.Store.Load()
+	if err != nil {
+		return err
+	}
+	if m.s = s; s.Phase == "" {
+		m.s.Phase = Idle
+	}
+	m.s.Key = ""
+	switch m.s.Phase {
+	case Prepared: // the old tunnel was never stopped
+		m.s.New, m.s.Phase = nil, m.base()
+	case Testing:
+		m.say("The PC restarted during the test, so the old connection comes back.")
+		m.s.Phase = Restoring
+	case Confirming: // the server may or may not have confirmed
+		m.s.Phase = Undecided
+	}
+	if m.s.Backup != nil { // a change on trial was never proven
+		m.revert()
+	}
+	m.protect(false) // before the server is even looked for
+	return m.save()
+}
+
+// up starts a tunnel and notes when. The rules are there before the running one stops.
+func (m *Machine) up(p Profile) error {
+	m.since, m.lookup, m.lookups = m.Now(), m.Now(), 0
+	m.target = &p.Settings
+	m.protect(false)
+	err := m.Engine.Up(p)
+	m.running = err == nil
+	m.protect(true)
+	if err != nil {
+		m.Log("the tunnel did not start: %v", err)
+	}
+	return err
+}
+
+// start is up for something the person asked for: a failure is said, not only logged. Each tick
+// tries again, and takes the sentence away once it works.
+func (m *Machine) start(p Profile) {
+	if m.up(p) != nil {
+		m.say(notStarted)
+	}
+}
+
+const notStarted = "The VPN could not be started. It tries again by itself."
+
+func (m *Machine) down() {
+	m.running, m.target = false, nil
+	if err := m.Engine.Down(); err != nil {
+		m.Log("the tunnel did not stop cleanly: %v", err)
+	}
+	m.protect(true)
+}
+
+func (m *Machine) answers(s wire.Settings) bool {
+	if s.Check == "" {
+		at, _, _ := m.Engine.Stats()
+		return !at.IsZero() && !at.Before(m.since)
+	}
+	a, err := netip.ParsePrefix(s.Addresses[0])
+	return err == nil && m.Engine.Answers(a.Addr().String(), s.Check)
+}
+
+func final(p Profile) Profile {
+	if len(p.Settings.Final) > 0 {
+		p.Settings.Addresses, p.Settings.Final = p.Settings.Final, nil
+	}
+	return p
+}
+
+// Tick does the next step. The service calls it every second.
+func (m *Machine) Tick() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch m.s.Phase {
+	case Idle:
+	case Prepared:
+		m.s.Phase = Testing
+		if m.save() != nil { // without a note on disk nothing is stopped
+			m.s.Phase, m.s.New = m.base(), nil
+			m.say("The VPN settings could not be saved, so nothing was changed.")
+			return
+		}
+		m.deadline = m.Now().Add(TestTime)
+		if m.s.Old != nil && !m.s.OldDone {
+			if err := m.Official.Stop(*m.s.Old); err != nil {
+				m.restore("The old WireGuard tunnel could not be stopped.")
+				return
+			}
+		}
+		if err := m.up(*m.s.New); err != nil {
+			m.restore("The new VPN connection could not be started.")
+		}
+	case Testing:
+		if m.answers(m.s.New.Settings) {
+			m.s.Phase, m.deadline = Confirming, m.Now().Add(ConfirmTime)
+			if m.save() != nil {
+				m.restore("The VPN settings could not be saved.")
+				return
+			}
+			m.say("The new connection works. Asking the server to confirm.")
+		} else if m.Now().After(m.deadline) {
+			m.restore("The server did not answer through the new connection.")
+		}
+	case Confirming:
+		if m.Now().After(m.deadline) {
+			m.s.Phase, m.deadline, m.trying = Undecided, time.Time{}, false
+			m.say("The server's answer was lost. Finding out which key it uses.")
+			_ = m.save()
+		}
+	case Undecided:
+		m.undecided()
+	case Restoring:
+		m.restoring()
+	case Active:
+		m.active()
+	}
+	m.protect(false)
+}
+
+// restore leaves the new tunnel and goes back to what worked.
+func (m *Machine) restore(why string) {
+	m.say("%s The old connection comes back.", why)
+	m.s.Phase = Restoring
+	_ = m.save()
+	m.restoring()
+}
+
+func (m *Machine) startOld() error {
+	if m.s.Current != nil {
+		if !m.s.Want {
+			m.down()
+			return nil
+		}
+		return m.up(*m.s.Current)
+	}
+	m.down()
+	if m.s.Old != nil {
+		return m.Official.Start(*m.s.Old)
+	}
+	return nil
+}
+
+func (m *Machine) restoring() {
+	if m.Now().Before(m.lookup) {
+		return
+	}
+	if err := m.startOld(); err != nil {
+		m.lookup = m.Now().Add(5 * time.Second)
+		m.Log("[warn] the old connection did not start, trying again: %v", err)
+		return
+	}
+	m.lookup = time.Time{}
+	m.s.New = nil
+	m.s.Phase = m.base()
+	if m.s.Current == nil {
+		m.s.Old = nil
+	}
+	_ = m.save()
+}
+
+func (m *Machine) undecided() {
+	alone := m.s.Current == nil && m.s.Old == nil // a new PC: there is no old side to go back to
+	if m.deadline.IsZero() || m.Now().After(m.deadline) {
+		m.turns++
+		m.trying, m.deadline = !m.trying || alone && m.turns < 20, m.Now().Add(TurnTime)
+		if m.trying {
+			if m.s.Old != nil && !m.s.OldDone {
+				if err := m.Official.Stop(*m.s.Old); err != nil {
+					m.Log("the old tunnel did not stop: %v", err)
+				}
+			}
+			_ = m.up(final(*m.s.New))
+		} else if err := m.startOld(); err != nil {
+			m.Log("the old connection did not start: %v", err)
+		}
+		return
+	}
+	if m.trying {
+		if m.running && m.answers(final(*m.s.New).Settings) {
+			m.accept()
+		}
+		return
+	}
+	// The old key works only when the server did not confirm the new one.
+	if alone || m.answersOld() {
+		m.say("The server did not take the new key.")
+		m.s.New, m.s.Phase = nil, m.base()
+		if m.s.Current == nil {
+			m.s.Old = nil
+		}
+		_ = m.save()
+	}
+}
+
+func (m *Machine) answersOld() bool {
+	s := final(*m.s.New).Settings
+	if m.s.Current != nil {
+		s = m.s.Current.Settings
+	}
+	if s.Check == "" {
+		at, _, _ := m.Engine.Stats()
+		return !at.IsZero() && !at.Before(m.since)
+	}
+	a, err := netip.ParsePrefix(s.Addresses[0])
+	return err == nil && m.Engine.Answers(a.Addr().String(), s.Check)
+}
+
+// accept makes the new tunnel the one in use.
+func (m *Machine) accept() {
+	p := final(*m.s.New)
+	agreed := p.Settings
+	m.s.Current, m.s.Agreed, m.s.New, m.s.Phase = &p, &agreed, nil, Active
+	m.s.Want, m.s.Imported, m.s.Back, m.s.Refused = true, false, nil, nil
+	m.say("Connected with this PC's own key.")
+	_ = m.save()
+}
+
+func (m *Machine) revert() {
+	m.s.Refused = &m.s.Current.Settings
+	p := Profile{Private: m.s.Current.Private, Settings: *m.s.Backup}
+	m.s.Current, m.s.Backup = &p, nil
+	m.running = false
+}
+
+func (m *Machine) places() []wire.Place {
+	s := m.s.Current.Settings
+	list := []wire.Place{s.Server}
+	if s.Next != nil && *s.Next != s.Server {
+		list = append(list, *s.Next)
+	}
+	if m.s.Back != nil && !slices.Contains(list, *m.s.Back) {
+		list = append(list, *m.s.Back)
+	}
+	return list
+}
+
+func (m *Machine) active() {
+	if m.s.Old != nil && !m.s.OldDone {
+		if err := m.Official.Manual(*m.s.Old); err != nil {
+			m.Log("the old tunnel still starts with Windows, trying again: %v", err)
+		} else {
+			m.s.OldDone = true
+			_ = m.save()
+		}
+	}
+	if !m.s.Want {
+		if m.running {
+			m.down()
+		}
+		return
+	}
+	now := m.Now()
+	if !m.running {
+		if !m.since.IsZero() && now.Sub(m.since) < 5*time.Second {
+			return
+		}
+		// The address being tried stays the one in use; one that does not even start makes way for the next.
+		p, places := *m.s.Current, m.places()
+		m.place %= len(places)
+		p.Settings.Server = places[m.place]
+		if m.up(p) != nil {
+			m.place = (m.place + 1) % len(places)
+		} else if m.message == notStarted {
+			m.message = ""
+		}
+		return
+	}
+	at, _, _ := m.Engine.Stats()
+	if !at.IsZero() && now.Sub(at) < StaleAfter && !at.Before(m.since) {
+		m.lookups = 0
+		if places := m.places(); m.place < len(places) && m.place > 0 {
+			back := m.s.Current.Settings.Server
+			m.s.Current.Settings.Server = places[m.place]
+			m.s.Back, m.place = &back, 0
+			m.Log("the server answers at its other address, which is used from now on")
+			_ = m.save()
+		}
+		if m.s.Backup != nil && (m.s.Current.Settings.Check == "" || m.answers(m.s.Current.Settings)) {
+			m.s.Backup = nil
+			_ = m.save()
+		}
+		return
+	}
+	if m.s.Backup != nil && now.Sub(m.since) > ConfirmTime {
+		m.say("The server's new settings did not work, so the ones before are used again.")
+		m.revert()
+		_ = m.save()
+		_ = m.up(*m.s.Current)
+		return
+	}
+	// A new tunnel gets a moment for its first handshake.
+	if now.Sub(m.lookup) < LookupEvery || (at.IsZero() && now.Sub(m.since) < LookupEvery) {
+		return
+	}
+	m.lookup = now
+	if m.lookups++; m.lookups <= triesAPlace {
+		if err := m.Engine.Lookup(); err != nil {
+			m.Log("[warn] the server's name was not found: %v", err)
+		}
+		return
+	}
+	places := m.places()
+	if len(places) < 2 {
+		m.lookups = 0
+		return
+	}
+	m.place = (m.place + 1) % len(places)
+	p := *m.s.Current
+	p.Settings.Server = places[m.place]
+	m.Log("no answer: trying another address of the server")
+	if err := m.up(p); err != nil {
+		m.Log("the VPN could not be brought up at the other address: %v", err)
+	}
+}
+
+func (m *Machine) connected() bool {
+	if !m.running {
+		return false
+	}
+	at, _, _ := m.Engine.Stats()
+	return !at.IsZero() && m.Now().Sub(at) < StaleAfter && !at.Before(m.since)
+}
+
+var errBusy = errors.New("The VPN is being changed. Try again in a minute.")
+
+// Handle answers one message from the tray.
+func (m *Machine) Handle(r wire.Request) wire.Response {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out wire.Response
+	fail := func(err error) wire.Response {
+		m.Log("%s refused: %v", r.Op, err)
+		return wire.Response{Error: err.Error(), Status: m.status()}
+	}
+	calm := m.s.Phase == Idle || m.s.Phase == Active
+	switch r.Op {
+	case wire.OpStatus:
+	case wire.OpNewKey:
+		if !calm {
+			return fail(errBusy)
+		}
+		private, public, err := m.Engine.NewKey()
+		if err != nil {
+			return fail(err)
+		}
+		m.s.Key, out.PublicKey, m.message = private, public, ""
+	case wire.OpSwitch:
+		if !calm {
+			return fail(errBusy)
+		}
+		if m.s.Key == "" {
+			return fail(errors.New("There is no new key yet."))
+		}
+		if err := r.Settings.Validate(); err != nil {
+			return fail(err)
+		}
+		if r.Settings.Check == "" {
+			return fail(errors.New("The server did not say how to test the connection."))
+		}
+		if m.s.Current == nil {
+			old, err := m.Official.Find(r.Settings.Server.PublicKey)
+			if err != nil {
+				return fail(err)
+			}
+			m.s.Old, m.s.OldDone = old, false
+		} else if wider := r.Settings.Wider(m.s.Agreed); len(wider) > 0 && !r.Widen {
+			return wire.Response{Wider: wider, Status: m.status()}
+		}
+		m.s.New = &Profile{Private: m.s.Key, Settings: *r.Settings}
+		m.s.Key, m.s.Phase = "", Prepared
+		if err := m.save(); err != nil {
+			m.s.New, m.s.Phase = nil, m.base()
+			return fail(errors.New("The VPN settings could not be saved."))
+		}
+	case wire.OpConfirm:
+		if m.s.Phase != Confirming {
+			return fail(errBusy)
+		}
+		p := final(*m.s.New)
+		m.accept()
+		if err := m.up(p); err != nil {
+			m.say("The VPN is confirmed and starts again in a moment.")
+		}
+	case wire.OpRefuse:
+		if m.s.Phase != Testing && m.s.Phase != Confirming {
+			return fail(errBusy)
+		}
+		m.restore("The server refused the new key.")
+	case wire.OpApply:
+		if m.s.Phase != Active || m.s.Backup != nil {
+			return fail(errBusy)
+		}
+		if err := r.Settings.Validate(); err != nil {
+			return fail(err)
+		}
+		n, cur := *r.Settings, m.s.Current.Settings
+		n.Final, n.PresharedKey = nil, cur.PresharedKey
+		if n.Server.PublicKey != cur.Server.PublicKey {
+			return fail(errors.New("The server has another key now. It has to announce that first."))
+		}
+		if same(n, cur) || m.s.Refused != nil && same(n, *m.s.Refused) {
+			break
+		}
+		next := m.s
+		if wider := n.Wider(m.s.Agreed); len(wider) > 0 {
+			if !r.Widen {
+				return wire.Response{Wider: wider, Status: m.status()}
+			}
+			agreed := *m.s.Agreed
+			agreed.Allowed = append(slices.Clone(agreed.Allowed), n.Allowed...)
+			agreed.DNS = append(slices.Clone(agreed.DNS), n.DNS...)
+			next.Agreed = &agreed
+		}
+		onlyNext := cur
+		onlyNext.Next = n.Next
+		quiet := same(n, onlyNext) // only the announcement changed: nothing to restart
+		if n.Server != cur.Server {
+			next.Back = &cur.Server
+		}
+		if !quiet {
+			next.Backup = &cur
+		}
+		next.Current = &Profile{Private: m.s.Current.Private, Settings: n}
+		next.Refused = nil
+		if err := m.Store.Save(next); err != nil {
+			m.Log("the state could not be saved: %v", err)
+			return fail(errors.New("The VPN settings could not be saved."))
+		}
+		m.s = next
+		m.message = ""
+		if !quiet && m.s.Want {
+			m.start(*m.s.Current)
+		}
+	case wire.OpImport:
+		if m.s.Phase != Idle {
+			return fail(errors.New("This PC already has a VPN connection here."))
+		}
+		if err := errors.Join(wire.Key(r.PrivateKey), r.Settings.Validate()); err != nil {
+			return fail(err)
+		}
+		if old, err := m.Official.Find(r.Settings.Server.PublicKey); err != nil || old != nil {
+			return fail(errors.New("The WireGuard app is connected to this server. Disconnect it there first, so the key is not used twice."))
+		}
+		agreed := *r.Settings
+		m.s.Current, m.s.Agreed = &Profile{Private: r.PrivateKey, Settings: *r.Settings}, &agreed
+		m.s.Imported, m.s.Want, m.s.Phase = true, true, Active
+		if err := m.save(); err != nil {
+			m.s = State{Phase: Idle}
+			return fail(errors.New("The VPN settings could not be saved."))
+		}
+		m.start(*m.s.Current)
+	case wire.OpUp, wire.OpDown:
+		if m.s.Phase != Active {
+			return fail(errBusy)
+		}
+		m.s.Want, m.message = r.Op == wire.OpUp, ""
+		if err := m.save(); err != nil {
+			m.message = "The choice could not be saved, so a restart forgets it."
+		}
+		if m.s.Want {
+			m.start(*m.s.Current)
+		} else {
+			m.down()
+		}
+	case wire.OpBlock:
+		m.s.Block = r.On
+		if err := m.choice(r.On); err != nil {
+			return fail(err)
+		}
+	case wire.OpLeaks:
+		m.s.LeaksAllowed = !r.On
+		if err := m.choice(r.On); err != nil {
+			return fail(err)
+		}
+	case wire.OpUpdates:
+		if r.Settings != nil || r.On || r.Widen || r.PrivateKey != "" {
+			return fail(errors.New("That message takes only update ids."))
+		}
+		if m.Updates == nil {
+			return fail(errors.New("Windows Update is not available in this service."))
+		}
+		if err := m.Updates.Start(r.UpdateIDs); err != nil {
+			return fail(err)
+		}
+	case wire.OpForget:
+		// Never restart the old tunnel once the server may have confirmed the new key
+		// (including PCs that switched over earlier and still hold Old in state.json).
+		var old *OldTunnel
+		if m.s.Current == nil && !m.s.OldDone && m.s.Phase != Active && m.s.Phase != Confirming && m.s.Phase != Undecided {
+			old = m.s.Old
+		}
+		empty := State{Phase: Idle}
+		if err := m.Store.Save(empty); err != nil {
+			m.Log("the state could not be saved: %v", err)
+			return fail(errors.New("The saved VPN settings could not be removed."))
+		}
+		m.s, m.message = empty, ""
+		m.down()
+		if old != nil {
+			if err := m.Official.Start(*old); err != nil {
+				m.Log("the old WireGuard connection did not start: %v", err)
+			}
+		}
+	default:
+		return fail(errors.New("unknown request"))
+	}
+	out.Status = m.status()
+	return out
+}
+
+// choice saves one of the two switches and does it at once.
+func (m *Machine) choice(on bool) error {
+	saved := m.save()
+	m.protect(false)
+	switch {
+	case on && m.problem != "":
+		return errors.New("Windows did not take the protection rules, so they are not in place. The app keeps trying. " + m.problem)
+	case saved != nil:
+		return errors.New("The choice could not be saved, so a restart forgets it.")
+	}
+	return nil
+}
+
+func same(a, b wire.Settings) bool {
+	place := func(p *wire.Place) wire.Place {
+		if p == nil {
+			return wire.Place{}
+		}
+		return *p
+	}
+	return slices.Equal(a.Addresses, b.Addresses) && slices.Equal(a.DNS, b.DNS) && slices.Equal(a.Allowed, b.Allowed) &&
+		a.MTU == b.MTU && a.Keepalive == b.Keepalive && a.Server == b.Server && a.Check == b.Check && place(a.Next) == place(b.Next)
+}
+
+func (m *Machine) status() *wire.Status {
+	st := &wire.Status{Phase: m.s.Phase, Connected: m.connected(), Want: m.s.Want, Block: m.s.Block,
+		Imported: m.s.Imported, Message: m.message, OldDone: m.s.OldDone, Protection: m.protection()}
+	if m.Updates != nil {
+		st.Updates = m.Updates.Status()
+	}
+	if m.s.Current != nil {
+		st.Server = m.s.Current.Settings.Server.Endpoint
+	}
+	if m.s.Old != nil {
+		st.Old = m.s.Old.Service
+	}
+	if m.running {
+		at, rx, tx := m.Engine.Stats()
+		if st.Rx, st.Tx = rx, tx; !at.IsZero() {
+			st.Handshake = at.Unix()
+		}
+	}
+	return st
+}
+
+// Stop ends the tunnel and lifts every rule, for a shutdown or uninstall. The state on disk stays as it is.
+func (m *Machine) Stop() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.down()
+	m.rules = Rules{}
+	// Whatever the person wants, nothing is held back without the service. Windows lifts the
+	// rules by itself when the process ends, so a failure here is only noted.
+	if err := m.Engine.Protect(m.rules); err != nil {
+		m.Log("the protection rules could not be lifted: %v", err)
+	}
+}

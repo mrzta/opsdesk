@@ -1,0 +1,11 @@
+/* The machine switcher, in both interfaces: each has its own colour names, hence the fallbacks. */
+.msw { position: relative; display: inline-flex; min-width: 0; }
+.msw-name { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.msw > .msw-name { padding: 0 !important; background: none !important; border: 0; box-shadow: none !important; } /* a name, not a button: every button rule is stronger */
+.msw-name:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.msw-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; display: flex; flex-direction: column; gap: 4px; width: 280px; max-width: 80vw; padding: 6px; background: var(--surface, var(--card)); border: 1px solid var(--line); border-radius: 10px; font-size: 14px; font-weight: 400; letter-spacing: 0; line-height: 1.4; }
+.msw-pop input { width: 100%; font: inherit; }
+.msw-list { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }
+.msw-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 8px; border-radius: 6px; cursor: pointer; }
+.msw-row small { color: var(--soft); white-space: nowrap; }
+.msw-row[aria-selected="true"] { background: var(--hover, var(--lift)); }

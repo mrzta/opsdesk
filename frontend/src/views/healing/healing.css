@@ -1,0 +1,44 @@
+.healing-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 16px;
+  align-items: end;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.healing-heading h1 {
+  grid-column: 1;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.healing-heading .healing-lead { grid-column: 1; margin: 0; color: var(--soft); font-size: 14px; }
+.healing-heading .btn { grid-column: 2; grid-row: 1 / span 2; }
+:root:root:root:root:root:root:root :where(.healing-page) :where(.pn) {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+}
+:root:root:root:root:root:root:root :where(.healing-page) :where(.heal, .heal-row) {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+:root:root:root:root:root:root:root :where(.healing-page) :where(.heal-row) {
+  border-bottom: 1px solid var(--line);
+  padding-inline: 0;
+}
+:root:root:root:root:root:root:root :where(.healing-page) :where(.heal-row strong) { font-size: 16px; font-weight: 600; }
+:root:root:root:root:root:root:root :where(.healing-page) :where(.heal-row p) { color: var(--soft); font-size: 13px; }
+@media (max-width: 700px) {
+  .healing-heading { grid-template-columns: minmax(0, 1fr); }
+  .healing-heading h1, .healing-heading .healing-lead, .healing-heading .btn { grid-column: 1; }
+  .healing-heading .btn { grid-row: auto; justify-self: start; min-height: 44px; }
+  :root:root:root:root:root:root:root :where(.healing-page) :where(.heal-row) { grid-template-columns: minmax(0, 1fr); }
+  :root:root:root:root:root:root:root :where(.healing-page) :where(.heal-row .btn-row) { flex-wrap: wrap; }
+  :root:root:root:root:root:root:root :where(.healing-page) :where(.heal-row .bt) { min-height: 44px; }
+}

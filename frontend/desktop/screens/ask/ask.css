@@ -1,0 +1,129 @@
+/* The Ask screen (prefix ak-): earlier questions and the audit on the left, the conversation on the right. */
+.ak-screen { display: grid; grid-template-columns: clamp(260px, 31%, 380px) minmax(0, 1fr); gap: 16px; height: 100%; min-height: 0; min-width: 0; }
+.ak-side { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line); padding-right: 16px; }
+.ak-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 16px; padding-right: 2px; }
+.ak-sec { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ak-sechead { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; }
+.ak-sechead h3 { margin: 0; font-size: 14px; line-height: 1.3; }
+.ak-muted { margin: 0; color: var(--soft); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.ak-err { margin: 0; color: var(--bad); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.ak-ok { margin: 0; color: var(--good); font-size: 13px; overflow-wrap: anywhere; }
+/* earlier questions */
+.ak-qlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ak-qrow { display: flex; align-items: center; gap: 2px; min-width: 0; border-radius: 7px; }
+.ak-qopen {
+  flex: 1; min-width: 0; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 8px;
+  border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; font-weight: 400;
+  text-align: left; cursor: pointer;
+}
+.ak-qtitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.ak-qopen small { flex: none; color: var(--soft); font-size: 12px; }
+.ak-icon {
+  flex: none; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center;
+  justify-content: center; border: 0; border-radius: 6px; background: none; color: var(--soft);
+}
+.ak-icon:hover { color: var(--bad); background: var(--lift); }
+
+/* the conversation */
+.ak-main { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
+.ak-notready { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.ak-thread { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 14px; padding-right: 3px; }
+.ak-turn { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; min-width: 0; }
+.ak-turn:first-child { border-top: 0; padding-top: 0; }
+.ak-q { margin: 0; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.ak-running { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; color: var(--soft); font-size: 13px; }
+.ak-bar { display: block; width: 100%; height: 4px; border-radius: 2px; background: var(--lift); overflow: hidden; }
+.ak-bar::before { content: ""; display: block; width: 32%; height: 100%; background: var(--accent); }
+.ak-answer { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ak-prose { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-width: 80ch; overflow-wrap: anywhere; line-height: 1.55; }
+.ak-prose p, .ak-prose ul { margin: 0; }
+.ak-prose ul { padding-left: 20px; }
+.ak-prose code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--lift); border-radius: 4px; padding: 1px 5px; }
+.ak-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0; }
+.ak-row .dk-btn { max-width: 100%; white-space: normal; text-align: left; }
+.ak-foot { margin: 0; color: var(--soft); font-size: 12px; line-height: 1.4; border-top: 1px solid var(--line); padding-top: 8px; overflow-wrap: anywhere; }
+
+/* the question box, at the bottom */
+.ak-compose { flex: none; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.ak-box { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ak-input { flex: 1 1 180px; min-width: 0; min-height: 38px; padding: 7px 12px; }
+.ak-box .ak-err { flex: 1 1 100%; }
+.ak-mic { flex: none; }
+.ak-samples { display: flex; flex-wrap: wrap; gap: 7px; }
+.ak-samples .dk-btn { max-width: 100%; white-space: normal; text-align: left; }
+.ak-note { margin: 0; color: var(--soft); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+
+/* the audit, on the left */
+.ak-audit { border-top: 1px solid var(--line); padding-top: 12px; }
+.ak-auditrun { display: flex; flex-direction: column; gap: 6px; color: var(--soft); font-size: 13px; }
+.ak-findings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ak-finding { min-width: 0; border-radius: 6px; }
+.ak-finding > summary { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px; border-radius: 6px; cursor: pointer; list-style: none; min-width: 0; }
+.ak-finding > summary::-webkit-details-marker { display: none; }
+.ak-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--idle); }
+.ak-dot.bad { background: var(--bad); }
+.ak-dot.warn { background: var(--warn); }
+.ak-dot.idle { background: var(--idle); }
+.ak-findtext { flex: 1; min-width: 0; display: block; }
+.ak-findtext strong { display: block; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-findbody { display: flex; flex-direction: column; gap: 6px; padding: 2px 8px 10px 22px; font-size: 13px; min-width: 0; }
+.ak-findbody p { margin: 0; overflow-wrap: anywhere; }
+.ak-more { border-top: 1px solid var(--line); padding-top: 6px; font-size: 13px; }
+.ak-more > summary { cursor: pointer; color: var(--accent-text); padding: 3px 0; }
+.ak-more > :not(summary) { margin-top: 7px; }
+.ak-summary { overflow-wrap: anywhere; }
+.ak-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.ak-hrow { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 4px; border-radius: 6px; min-width: 0; }
+.ak-htext { flex: 1; min-width: 0; display: block; }
+.ak-htext strong { display: block; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-htext small { display: block; color: var(--soft); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+/* the row menu */
+.ak-menu {
+  position: fixed; z-index: 60; min-width: 190px; max-width: 280px; display: flex; flex-direction: column;
+  gap: 2px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 9px;
+  box-shadow: 0 10px 30px var(--cast3);
+}
+.ak-menuhead { padding: 5px 8px; color: var(--soft); font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-menuitem { display: block; width: 100%; padding: 7px 9px; border: 0; border-radius: 5px; background: none; color: var(--text); font: inherit; font-weight: 400; text-align: left; cursor: pointer; }
+.ak-menuitem.danger { color: var(--bad); }
+.ak-menuitem:disabled { opacity: .55; cursor: default; }
+
+/* what a confirmation says */
+.ak-confirm { display: flex; flex-direction: column; gap: 10px; }
+.ak-confirm p { margin: 0; overflow-wrap: anywhere; }
+.ak-confirm .dk-btn { white-space: normal; text-align: center; }
+
+@media (max-width: 1000px) {
+  .ak-screen { grid-template-columns: clamp(220px, 30%, 300px) minmax(0, 1fr); gap: 12px; }
+}
+
+@media (max-width: 600px) {
+  .ak-screen { display: flex; flex-direction: column; height: auto; min-height: 0; gap: 10px; }
+  .ak-side { max-height: 32dvh; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 8px; }
+  .ak-main { min-height: 0; }
+  .ak-sechead { flex-wrap: wrap; min-height: 0; gap: 4px 8px; }
+  .ak-thread { max-height: 50dvh; }
+  .ak-qopen { height: auto; min-height: 44px; padding: 6px 8px; }
+  .ak-qtitle { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .ak-finding > summary { min-height: 44px; align-items: flex-start; padding: 8px 6px; }
+  .ak-findtext strong, .ak-htext strong, .ak-htext small, .ak-menuhead {
+    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+  .ak-hrow { min-height: 44px; }
+  .ak-icon { width: 44px; height: 44px; }
+  .ak-input { flex-basis: 100%; min-height: 44px; font-size: 16px; }
+  .ak-explain { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+  .ak-notready p { overflow-wrap: anywhere; }
+  .ak-screen .dk-btn { min-width: 44px; }
+  .ak-screen .dk-link { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+  .ak-menu {
+    left: 8px !important; right: 8px; top: auto !important;
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    min-width: 0; max-width: none;
+    max-height: calc(100dvh - 96px - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+  }
+  .ak-menuitem { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
+}

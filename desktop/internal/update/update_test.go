@@ -1,0 +1,139 @@
+package update
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"wintray/brand"
+)
+
+func TestUpdate(t *testing.T) {
+	pub, key, _ := ed25519.GenerateKey(nil) // lives only in this test
+	_, other, _ := ed25519.GenerateKey(nil)
+	msi := []byte("new installer")
+	sum := sha256.Sum256(msi)
+	hexSum := hex.EncodeToString(sum[:])
+
+	var signer ed25519.PrivateKey
+	var signed, asked, mode string
+	signText := func() string {
+		return base64.StdEncoding.EncodeToString(ed25519.Sign(signer, Message(signed, hexSum)))
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("a token was sent to the download server")
+		}
+		switch r.URL.Path {
+		case "/" + brand.This.MSI(asked) + ".sig":
+			fmt.Fprint(w, signText())
+		case "/SHA256SUMS":
+			fmt.Fprintf(w, "%s  %s\n", hexSum, brand.This.MSI(asked))
+		default:
+			switch mode {
+			case "changed":
+				w.Write([]byte("evil installer"))
+			case "cut":
+				w.Header().Set("Content-Length", "100")
+				w.Write(msi)
+			case "http":
+				http.Redirect(w, r, "http://example.invalid/x", http.StatusFound)
+			default:
+				w.Write(msi)
+			}
+		}
+	}))
+	defer srv.Close()
+	u := Updater{Key: pub, Current: "1.2.0", HTTP: srv.Client()}
+
+	for _, c := range []struct {
+		name, version, signed, mode string
+		signer                      ed25519.PrivateKey
+		key                         ed25519.PublicKey
+		ok                          bool
+	}{
+		{"good", "1.10.0", "1.10.0", "", key, pub, true},
+		{"wrong signature", "1.3.0", "1.3.0", "", other, pub, false},
+		{"older signed as newer", "1.3.0", "1.1.0", "", key, pub, false},
+		{"older", "1.1.9", "1.1.9", "", key, pub, false},
+		{"same", "1.2.0", "1.2.0", "", key, pub, false},
+		{"changed file", "1.3.0", "1.3.0", "changed", key, pub, false},
+		{"interrupted", "1.3.0", "1.3.0", "cut", key, pub, false},
+		{"redirect to http", "1.3.0", "1.3.0", "http", key, pub, false},
+		{"missing key", "1.3.0", "1.3.0", "", key, ParseKey("# only a comment\n"), false},
+	} {
+		signer, signed, asked, mode = c.signer, c.signed, c.version, c.mode
+		dir := t.TempDir()
+		v := u
+		v.Key = c.key
+		_, err := v.Fetch(context.Background(), Source{c.version, srv.URL + "/"}, dir)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err = %v", c.name, err)
+		}
+		if left, _ := os.ReadDir(dir); !c.ok && len(left) != 0 {
+			t.Errorf("%s: a file was left behind", c.name)
+		}
+	}
+
+	// The service's half trusts nothing about the path, the version or the signature it is given.
+	signer, signed = key, "1.3.0"
+	good := signText()
+	from, into := t.TempDir(), t.TempDir()
+	path := filepath.Join(from, "x.msi")
+	for _, p := range []string{path, filepath.Join(from, "x.exe"), filepath.Join(from, "evil.msi")} {
+		content := msi
+		if filepath.Base(p) == "evil.msi" {
+			content = []byte("evil installer")
+		}
+		os.WriteFile(p, content, 0o600)
+	}
+	os.Symlink(path, filepath.Join(from, "link.msi"))
+	for name, c := range map[string]struct{ path, version, sig string }{
+		"a share":       {`\\server\share\x.msi`, "1.3.0", good},
+		"relative":      {"x.msi", "1.3.0", good},
+		"not an msi":    {filepath.Join(from, "x.exe"), "1.3.0", good},
+		"a stream":      {path + ":stream.msi", "1.3.0", good},
+		"a link":        {filepath.Join(from, "link.msi"), "1.3.0", good},
+		"not clean":     {from + "/../" + filepath.Base(from) + "/x.msi", "1.3.0", good},
+		"changed":       {filepath.Join(from, "evil.msi"), "1.3.0", good},
+		"unsigned":      {path, "1.3.0", ""},
+		"other version": {path, "1.4.0", good},
+		"older":         {path, "1.1.0", good},
+	} {
+		if got, err := u.Accept(c.path, c.version, c.sig, into); err == nil {
+			t.Errorf("%s was accepted as %s", name, got)
+		}
+		if left, _ := os.ReadDir(into); len(left) != 0 {
+			t.Errorf("%s: a file was left in the service's folder", name)
+		}
+	}
+	got, err := u.Accept(path, "1.3.0", good, into)
+	if data, _ := os.ReadFile(got); err != nil || filepath.Dir(got) != into || string(data) != string(msi) {
+		t.Errorf("good installer: %q %v", got, err)
+	}
+}
+
+func TestReasons(t *testing.T) {
+	log := "Action start 14:10:17: Configure.\r\nCustomAction Configure returned actual error code 1\r\nAction ended 14:10:18: InstallFinalize. Return value 3.\r\nProperty(S): x = y\r\n"
+	wide := []byte{0xFF, 0xFE}
+	for _, r := range log {
+		wide = append(wide, byte(r), 0)
+	}
+	for _, in := range [][]byte{[]byte(log), wide} {
+		got := Reasons(in)
+		if len(got) != 3 || got[1] != "CustomAction Configure returned actual error code 1" {
+			t.Fatalf("got %q", got)
+		}
+	}
+	if got := Reasons([]byte{0xFF, 0xFE}); len(got) != 0 {
+		t.Fatalf("an empty log gives %q", got)
+	}
+}

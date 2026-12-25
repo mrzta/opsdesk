@@ -1,0 +1,88 @@
+[
+ {
+  "id": 4001,
+  "created_at": "2026-12-22T12:00:00Z",
+  "scenario": "crowdsecurity/http-probing",
+  "events_count": 12,
+  "source": {
+   "ip": "198.51.100.21",
+   "cn": "US",
+   "as_name": "Example Network"
+  },
+  "events": [
+   {
+    "meta": [
+     {
+      "key": "http_path",
+      "value": "/admin\u001b[2J\n<script>alert(1)</script>"
+     }
+    ]
+   },
+   {
+    "meta": [
+     {
+      "key": "http_path",
+      "value": "/admin\u001b[2J\n<script>alert(1)</script>"
+     }
+    ]
+   },
+   {
+    "meta": [
+     {
+      "key": "http_path",
+      "value": "/.env"
+     }
+    ]
+   },
+   {
+    "meta": [
+     {
+      "key": "http_path",
+      "value": "/wp-login.php"
+     }
+    ]
+   },
+   {
+    "meta": [
+     {
+      "key": "http_path",
+      "value": "/phpmyadmin"
+     }
+    ]
+   },
+   {
+    "meta": [
+     {
+      "key": "http_path",
+      "value": "/one-too-many"
+     }
+    ]
+   }
+  ],
+  "decisions": [
+   {
+    "duration": "3h",
+    "id": 1,
+    "origin": "crowdsec",
+    "scenario": "crowdsecurity/http-probing",
+    "scope": "Ip",
+    "simulated": false,
+    "type": "ban",
+    "value": "198.51.100.21"
+   }
+  ]
+ },
+ {
+  "id": 4002,
+  "created_at": "2026-12-21T10:00:00Z",
+  "scenario": "crowdsecurity/ssh-bf",
+  "events_count": 4,
+  "source": {
+   "ip": "2001:db8::5",
+   "cn": "FR",
+   "as_name": "Example IPv6"
+  },
+  "events": [],
+  "decisions": null
+ }
+]

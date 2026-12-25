@@ -1,0 +1,21 @@
+{
+ "agent": "1",
+ "bios": "ovmf",
+ "boot": "order=scsi0;net0",
+ "cores": 10,
+ "cpu": "host",
+ "digest": "17e34f642c2bbeb8f29a62f8952e2bc36a121dd6",
+ "efidisk0": "local:102/vm-102-disk-0.qcow2,efitype=4m,ms-cert=2023k,pre-enrolled-keys=1,size=528K",
+ "memory": "2048",
+ "meta": "creation-qemu=11.1.3,ctime=1796981153,rtime=1796981153853,uid=hedbio4wflswe2gel3zo",
+ "name": "worker",
+ "net0": "virtio=BC:24:11:A0:6A:48,bridge=vmbr0,firewall=1",
+ "numa": 0,
+ "onboot": 1,
+ "ostype": "l26",
+ "scsi0": "local:102/vm-102-disk-1.qcow2,iothread=1,size=70G",
+ "scsihw": "virtio-scsi-single",
+ "smbios1": "uuid=b9b5c22e-695f-4582-95a4-bd84dc16083a",
+ "sockets": 1,
+ "vmgenid": "87a59881-8983-43f3-8883-57d565510d47"
+}

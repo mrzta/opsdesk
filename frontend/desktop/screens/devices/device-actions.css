@@ -1,0 +1,17 @@
+/* Restart and More actions on a phone: own row under the page's name. */
+@media (max-width: 600px) {
+  .dk-main .ph-actions:has(> .ma-actions) {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+  .ph-actions .ma-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .ph-actions .ma-actions > .dk-btn {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}

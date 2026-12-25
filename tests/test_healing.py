@@ -1,0 +1,192 @@
+"""Self-healing rules: a fix is tried once per outage, alerts wait for it, and say when it did not help."""
+
+import json
+
+from conftest import op
+
+from opsdesk import alerts as alertmod
+from opsdesk.errors import HelperError
+
+
+def test_rules_fix_verify_and_only_then_alert(app_mod, authed, helper_mod, tmp_path, monkeypatch):
+    c = app_mod.app.extensions["opsdesk"]
+    svc, checks, now = c.healing, c.service_checks, [1_800_000_000]
+
+    class Clock:
+        time = staticmethod(lambda: now[0])
+
+    host = c.patching.store.add_remote_host("nas", "10.8.0.7", "root", "sha", "ed25519", "p-default")
+    works, asked = {"plex": True, "sonarr": True}, []
+
+    def ask(host, what, req, timeout):
+        asked.append((what, req.get("name") or ""))
+        if what == "container-act" and broken:
+            raise HelperError(broken[0])
+        if what == "container-act":
+            works[req["name"]] = req["name"] not in stuck
+        if what == "docker-clean":
+            return {"mount": "/", "before": 93.0, "pct": cleaned[0], "images": 3, "bytes": 5 << 30}
+        words = [
+            ("running", "Up 2 hours") if ok else ("running", "Up 2 hours (unhealthy)")
+            for ok in works.values()
+        ]
+        rows = zip(works, words, strict=True)
+        return {"docker": True, "containers": [
+            {"name": n, "state": s, "status": t, "word": "running", "open": [32400] if n == "plex" else []}
+            for n, (s, t) in rows]}  # fmt: skip
+
+    broken: list[str] = []
+    stuck: set[str] = set()
+    cleaned = [71.0]
+    for one in (svc, checks, c.monitoring, c.patching):
+        monkeypatch.setattr(one, "clock", Clock)
+    monkeypatch.setattr(svc, "ask", ask)
+    monkeypatch.setattr(svc, "sleep", None)
+    monkeypatch.setattr(
+        checks,
+        "fetch_result",
+        lambda check: {"ok": works["plex"], "detail": "" if works["plex"] else "refused"},
+    )
+    check = checks.save({"kind": "web", "address": "http://10.8.0.7:32400", "name": "Plex"})
+
+    # Suggested from what runs there; a rule needs something real to watch and to restart.
+    offers = op(authed, "healing.suggest")["suggestions"]
+    assert [(s["kind"], s["name"], s["subject"]) for s in offers] == [
+        ("service", "plex", "Plex"), ("disk", "", "The disk of nas")]  # fmt: skip
+    base = {"host_id": host["id"], "minutes": 2}
+    op(authed, "healing.save", 400, kind="disk", fix="container", **base)
+    op(authed, "healing.save", 400, kind="container", fix="container", name="", **base)
+    rule = op(
+        authed, "healing.save", kind="service", fix="container", target=check["id"], name="plex", **base
+    )["id"]
+    op(authed, "healing.save", 400, kind="service", fix="container", target=check["id"], name="plex", **base)
+
+    def minute(n=1):
+        """The two jobs, once a minute: the checks with their alerts, then the rules."""
+        said = []
+        for _ in range(n):
+            now[0] += 60
+            told = checks.alert_conditions(checks.collect_all(), healing=svc)
+            messages, state[0] = alertmod.evaluate({**told, **svc.alert_conditions()}, state[0], now[0])
+            said += [(m["kind"], m["message"]) for m in messages]
+            svc.run()
+        return said
+
+    state: list[dict] = [{}]
+    acts = lambda: [n for what, n in asked if what == "container-act"]  # noqa: E731
+
+    # It stops, is restarted after two minutes and works: nobody is told, and Activity has it.
+    works["plex"] = False
+    assert minute(2) == [] and acts() == []
+    assert minute(3) == [] and acts() == ["plex"]
+    last = op(authed, "healing.list")["rules"][0]["last"]
+    assert last["ok"] and "restarted plex on nas, and it was back" in last["text"]
+
+    # A restart that does not help: one try, then the alert says what was tried.
+    stuck.add("plex")
+    works["plex"] = False
+    kind, text = minute(6)[0]
+    assert kind == "alert" and "refused. OpsDesk restarted plex on nas, but it still does not answer" in text
+    assert acts() == ["plex"] * 2
+    works["plex"] = True
+    assert minute()[0][0] == "resolved"
+
+    # Stopped on purpose, or a server that is being worked on: left alone, and the alert is the usual one.
+    svc.container_stopped(host["id"], "plex", True)
+    works["plex"] = False
+    assert "OpsDesk" not in minute(6)[0][1] and len(acts()) == 2
+    svc.container_stopped(host["id"], "plex", False)
+    works["plex"] = True
+    minute()
+    # Three fixes in six hours are enough: after that it only alerts.
+    stuck.clear()
+    works["plex"] = False
+    assert minute(5) == [] and len(acts()) == 3
+    works["plex"] = False
+    assert "3 times in the last six hours" in minute(5)[0][1] and len(acts()) == 3
+    works["plex"] = True
+    minute()
+
+    # A job that hangs or never runs does not hide an outage.
+    now[0] += 7 * 3600
+    minute()
+    works["plex"] = False
+    with monkeypatch.context() as mp:
+        mp.setattr(svc, "run", lambda: [])
+        assert minute(10) == [] and minute(6)[0][0] == "alert"
+    works["plex"] = True
+    minute(2)
+
+    # A container Docker calls unhealthy has no check of its own: the rule sends the alert.
+    op(authed, "healing.save", kind="container", fix="container", name="sonarr", **base)
+    stuck.add("sonarr")
+    works["sonarr"] = False
+    kind, text = minute(6)[0]
+    assert kind == "alert" and "restarted sonarr on nas, but it still is unhealthy" in text
+    works["sonarr"] = True
+    assert minute(2) == [("resolved", "sonarr on nas is fine again.")]
+
+    # A disk: cleared at the chosen level; the server's own alert waits meanwhile.
+    op(authed, "healing.save", kind="disk", fix="clean", target="/", host_id=host["id"], pct=90)
+    full = lambda pct: {"disk": {"root": {"mount": "/", "pct": pct}, "worst": {"mount": "/", "pct": pct}, "mounts": [{"mount": "/", "pct": pct}]}}  # fmt: skip # noqa: E501, E731
+    sent: list[str] = []
+    monkeypatch.setattr(c.monitoring, "_send", lambda host, rules, msg: sent.append(msg["message"]))
+    c.monitoring.store.record(host["id"], full(96), now=now[0])
+    c.monitoring.evaluate_alerts(host, full(96))
+    assert sent == [] and "cleared 3 old Docker images (5.0 GiB) on nas" in svc.run()[0]["text"]
+    c.monitoring.store.record(host["id"], full(71), now=now[0] + 1)
+    c.monitoring.evaluate_alerts(host, full(71))
+    assert sent == [] and svc.run() == []
+
+    # A server that can't be reached is said in so many words.
+    broken.append("nas did not answer")
+    assert "could not restart plex on nas: nas did not answer" in svc.fix(svc.store.get(rule))["text"]
+    # A check that is removed takes its rule along.
+    checks.remove(check["id"])
+    svc.run()
+    assert [r["kind"] for r in op(authed, "healing.list")["rules"]] == ["container", "disk"]
+
+    # A removed server is refused with a plain sentence, and no unfinished try is left behind.
+    rule_id = op(authed, "healing.list")["rules"][0]["id"]
+    c.patching.store.detach_host(host["id"])
+    before = len(svc.store.tries(rule_id, 100))
+    op(authed, "healing.try", 404, rule_id=rule_id)
+    refused = svc.fix(svc.store.get(rule_id))
+    assert not refused["ok"] and "no longer managed" in refused["text"]
+    assert len(svc.store.tries(rule_id, 100)) == before
+
+    # What the server clears: only images no container uses, that can be downloaded again, and not new ones.
+    fake = tmp_path / "docker"
+    old, new = "2026-01-01T00:00:00Z", "2099-01-01T00:00:00Z"
+    images = [("used", ["x"], ["a@1"], old), ("old", ["x"], ["b@1"], old), ("built", ["mine:1"], [], old),
+              ("left", [], [], old), ("new", ["x"], ["c@1"], new)]  # fmt: skip
+    lines = "\n".join(
+        json.dumps(
+            {"Id": i, "RepoTags": t, "RepoDigests": d, "Size": 1 << 30, "Metadata": {"LastTagTime": at}}
+        )
+        for i, t, d, at in images
+    )
+    fake.write_text(
+        """#!/bin/sh
+case "$*" in
+  "ps "*) echo c1 ;;
+  "inspect "*) echo used ;;
+  "image ls"*) echo "used old built left new" ;;
+  "image inspect"*) cat <<'X'
+%s
+X
+  ;;
+  "image rm"*) echo "$4" >> "%s/gone" ;;
+  info*) echo / ;;
+esac
+"""
+        % (lines, tmp_path)
+    )
+    fake.chmod(0o755)
+    monkeypatch.setattr(helper_mod, "DOCKER", str(fake))
+    look = json.loads(helper_mod.call(["docker-clean"], b'{"look": true}'))
+    assert (look["images"], look["bytes"], look["mount"]) == (2, 2 << 30, "/") and not (
+        tmp_path / "gone"
+    ).exists()
+    assert json.loads(helper_mod.call(["docker-clean"], b"{}"))["images"] == 2
+    assert sorted((tmp_path / "gone").read_text().split()) == ["left", "old"]

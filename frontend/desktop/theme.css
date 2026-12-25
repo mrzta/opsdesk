@@ -1,0 +1,19 @@
+/* The desktop app's colours and basic parts. Each part adds its own css file with its own class prefix. */
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+:where(:not(.web, .web *)) { margin: 0; }
+html, body, #app { height: 100%; }
+body { font: 14px/1.4 "Segoe UI Variable", "Segoe UI", sans-serif; background: var(--back); color: var(--text); overflow: hidden; }
+h2:where(:not(.web *)) { font-size: 22px; }
+h3:where(:not(.web *)) { font-size: 15px; }
+small:where(:not(.web *)) { color: var(--soft); font-size: 13px; }
+button:where(:not(.web *)), input:where(:not(.web *)), select:where(:not(.web *)) { font: inherit; color: inherit; }
+button:where(:not(.web *)) { font-weight: 600; border: 0; border-radius: 8px; background: var(--lift); padding: 9px 15px; white-space: nowrap; display: inline-flex; gap: 7px; align-items: center; cursor: pointer; }
+button.primary:where(:not(.web *)) { background: var(--accent); color: var(--on-accent); }
+button.plain:where(:not(.web *)) { background: none; padding: 6px; }
+button:disabled:where(:not(.web *)) { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.good:where(:not(.web *)) { color: var(--good); }
+.warn:where(:not(.web *)) { color: var(--warn); }
+.bad:where(:not(.web *)) { color: var(--bad); }
+.idle:where(:not(.web *)) { color: var(--idle); }

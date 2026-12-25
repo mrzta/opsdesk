@@ -1,0 +1,42 @@
+[
+ {
+  "content": "backup",
+  "ctime": 1797811201,
+  "format": "vma.zst",
+  "notes": "homeserver",
+  "size": 471800106596,
+  "subtype": "qemu",
+  "vmid": 100,
+  "volid": "backup:backup/vzdump-qemu-100-2026_12_21-00_00_01.vma.zst"
+ },
+ {
+  "content": "backup",
+  "ctime": 1796950320,
+  "format": "vma.zst",
+  "notes": "personal-01",
+  "size": 6874445760,
+  "subtype": "qemu",
+  "vmid": 101,
+  "volid": "backup:backup/vzdump-qemu-101-2026_12_11-00_52_00.vma.zst"
+ },
+ {
+  "content": "backup",
+  "ctime": 1796861702,
+  "format": "vma.zst",
+  "notes": "windows-server",
+  "size": 22612889983,
+  "subtype": "qemu",
+  "vmid": 102,
+  "volid": "backup:backup/vzdump-qemu-102-2026_12_10-00_15_02.vma.zst"
+ },
+ {
+  "content": "backup",
+  "ctime": 1796862858,
+  "format": "vma.zst",
+  "notes": "windows-server",
+  "size": 22609821573,
+  "subtype": "qemu",
+  "vmid": 102,
+  "volid": "backup:backup/vzdump-qemu-102-2026_12_10-00_34_18.vma.zst"
+ }
+]

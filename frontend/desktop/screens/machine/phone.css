@@ -1,0 +1,201 @@
+/* Phone rules for one machine: the overview, its section tabs and the files and terminal panes. */
+.pp-tick, .pp-touch-open, .pp-tool-label, .pp-chosen { display: none; }
+
+@media (max-width: 600px), (hover: none) and (pointer: coarse) and (max-height: 600px) {
+  /* The desktop styles set a larger side padding and a shorter bottom padding with higher specificity
+     (:root:root:root .dk-main:not(.web) in depth.css). Keep the machine page clear of the phone nav. */
+  :root:root:root:root .dk-main:has(.dk-machine) {
+    padding: 12px 12px 16px;
+  }
+  :root:root:root:root:root .dk-phone-keyboard .dk-main:has(.dk-machine) {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Header */
+  body .dk-main .ph-actions:has(> .ma-actions) { flex: 1 1 100%; width: 100%; min-width: 0; }
+  body .dk-main .ph-actions .ma-actions { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; }
+  body .dk-main .ph-actions .ma-actions > .dk-btn { flex: 1 1 0; min-width: 0; }
+
+  /* Meters and things that need you */
+  body .dk-main .dk-machine .dk-meters { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 4px 0; }
+  body .dk-main .dk-machine .dk-mlabel { flex-wrap: wrap; gap: 2px 8px; }
+  body .dk-main .dk-machine .dk-todo { flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; padding: 10px 12px; }
+  body .dk-main .dk-machine .dk-todo .dk-tbody { flex: 1 1 180px; }
+  body .dk-main .dk-machine .dk-todo .dk-tacts { flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; }
+
+  /* Files and terminal split: these stay stacked even though machine.css loads after the shared phone rules. */
+  body .dk-main .dk-machine .dk-split,
+  body .dk-main .dk-machine .dk-split.one {
+    display: flex; flex-direction: column; gap: 12px; height: auto; min-height: 0;
+  }
+  body .dk-main .dk-machine .dk-split > .pp { height: min(70dvh, 560px); min-height: 320px; }
+  body .dk-main .dk-machine .dk-split > .pp.pp-files { height: min(62dvh, 500px); min-height: 320px; }
+  .dk-phone-keyboard .dk-main .dk-machine .dk-split > .pp:not(.pp-files) {
+    height: calc(var(--pp-vh, 100dvh) - 110px);
+    min-height: 280px;
+  }
+
+  /* Section split: one column, one scroll area (the page), no fixed pane heights. */
+  body .dk-main .dk-machine .mt-split { display: flex; flex-direction: column; gap: 10px; height: auto; min-height: 0; }
+  body .dk-main .dk-machine .mt-solo { height: auto; min-height: 0; }
+  body .dk-main .dk-machine .mt-left,
+  body .dk-main .dk-machine .mt-detail { max-height: none; overflow: visible; }
+  body .dk-main .dk-machine .mt-list { max-height: none; overflow: visible; flex: none; }
+  body .dk-main .dk-machine .mt-head { min-height: 44px; align-items: flex-start; flex-wrap: wrap; gap: 8px; }
+  body .dk-main .dk-machine .mt-head h3 { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; font-size: 16px; line-height: 1.3; }
+  body .dk-main .dk-machine .mt-group { height: auto; min-height: 44px; font-size: 13px; }
+  body .dk-main .dk-machine .mt-row {
+    display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-rows: auto auto;
+    gap: 2px 8px; align-items: center; height: auto; min-height: 48px; padding: 6px 8px;
+  }
+  body .dk-main .dk-machine .mt-dot { grid-column: 1; grid-row: 1; }
+  body .dk-main .dk-machine .mt-name { grid-column: 2; grid-row: 1; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  body .dk-main .dk-machine .mt-sub { grid-column: 2 / -1; grid-row: 2; max-width: none; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  body .dk-main .dk-machine .mt-touch-actions { grid-column: 3; grid-row: 1; margin-left: 0; }
+  body .dk-main .dk-machine .mt-body { gap: 10px; }
+  body .dk-main .dk-machine .mt-facts { gap: 6px; }
+  body .dk-main .dk-machine .mt-fact { grid-template-columns: minmax(84px, 32%) minmax(0, 1fr); gap: 4px 10px; }
+  body .dk-main .dk-machine .mt-buttons { width: 100%; align-items: center; }
+  body .dk-main .dk-machine .mt-buttons > input,
+  body .dk-main .dk-machine .mt-buttons > select {
+    flex: 1 1 140px; width: auto; max-width: 100%; min-height: 44px; font-size: 16px;
+  }
+  body .dk-main .dk-machine .mt-buttons > span { min-width: 0; overflow-wrap: anywhere; }
+  body .dk-main .dk-machine .mh-progsort { display: flex; gap: 8px; }
+  body .dk-main .dk-machine .mh-progsort .dk-btn { flex: 1 1 0; min-width: 44px; min-height: 44px; }
+  body .dk-main .dk-machine .mt-form { width: 100%; max-width: 100%; align-items: stretch; gap: 10px; }
+  body .dk-main .dk-machine .mt-form > * { max-width: 100%; }
+  body .dk-main .dk-machine .mt-field { width: 100%; max-width: 100%; font-size: 14px; }
+  body .dk-main .dk-machine .mt-field > span { font-size: 13px; }
+  body .dk-main .dk-machine .mt-field input,
+  body .dk-main .dk-machine .mt-field select,
+  body .dk-main .dk-machine .mt-field textarea { width: 100%; min-height: 44px; font-size: 16px; }
+  body .dk-main .dk-machine .mt-screen textarea { min-height: 96px; }
+  body .dk-main .dk-machine .mt-field small { overflow-wrap: anywhere; }
+  body .dk-main .dk-machine .mt-check { align-items: center; min-height: 44px; max-width: 100%; line-height: 1.35; }
+  body .dk-main .dk-machine .mt-pre { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; font-size: 12px; }
+  body .dk-main .dk-machine .mt-qr { width: min(260px, 100%); max-width: 100%; height: auto; }
+  body .dk-main .dk-machine .mt-code { font-size: 16px; overflow-wrap: anywhere; word-break: break-all; }
+  body .dk-main .dk-machine .mt-picked { font-size: 13px; overflow-wrap: anywhere; }
+  body .dk-main .dk-machine .mt-pick { height: min(320px, 45dvh); }
+  body .dk-main .dk-machine .mt-pick button {
+    display: flex; align-items: center; height: auto; min-height: 44px; padding: 8px 10px;
+    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+  body .dk-main .dk-machine .mt-menu button {
+    display: flex; align-items: center; height: auto; min-height: 44px; padding: 8px 10px;
+    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+
+  /* Tables: the header row becomes a label in front of each value. */
+  body .dk-main .dk-machine .mt-table { display: block; width: 100%; table-layout: auto; }
+  body .dk-main .dk-machine .mt-table thead { display: none; }
+  body .dk-main .dk-machine .mt-table tbody { display: block; width: 100%; }
+  body .dk-main .dk-machine .mt-table tr {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px;
+    width: 100%; min-height: 44px; padding: 8px 0; border-bottom: 1px solid var(--line);
+  }
+  body .dk-main .dk-machine .mt-table td {
+    display: inline-flex; flex-wrap: wrap; gap: 4px; width: auto; height: auto; min-height: 0; padding: 0;
+    border: 0; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: 13px;
+  }
+  body .dk-main .dk-machine .mt-table td:first-child { flex: 1 1 100%; font-size: 14px; font-weight: 600; color: var(--text); }
+  body .dk-main .dk-machine .mt-table td[data-label]::before { content: attr(data-label) ": "; color: var(--soft); font-size: 12.5px; font-weight: 400; }
+
+  /* Files pane */
+  .dk-main .dk-machine .pp-head { min-height: 48px; padding: 4px 4px 4px 12px; gap: 6px; }
+  .dk-main .dk-machine .pp-head h3 { flex: none; }
+  .dk-main .dk-machine .pp-head small { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.25; }
+  .dk-main .dk-machine .pp-head button { flex: none; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+  .dk-main .dk-machine .pp-say { padding: 16px 12px; }
+  .dk-main .dk-machine .pp-say button { min-height: 44px; padding: 8px 14px; white-space: normal; }
+  .dk-main .dk-machine .pp-ended { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  .dk-main .dk-machine .pp-ended button { min-height: 44px; }
+  .dk-main .dk-machine .pp-note { padding: 8px 12px; overflow-wrap: anywhere; }
+  .dk-main .dk-machine .pp-tools { flex-wrap: wrap; gap: 4px; padding: 4px; }
+  .dk-main .dk-machine .pp-tools nav { order: -1; flex: 1 1 100%; flex-wrap: wrap; overflow: visible; gap: 0; }
+  .dk-main .dk-machine .pp-tools nav span { min-width: 0; }
+  .dk-main .dk-machine .pp-tools nav button {
+    min-width: 44px; min-height: 44px; padding: 0 6px; font-size: 14px;
+    white-space: normal; overflow-wrap: anywhere; text-align: left;
+  }
+  .dk-main .dk-machine .pp-tools > button.pp-tool {
+    flex: 1 1 calc(25% - 4px); flex-direction: column; justify-content: center; gap: 2px;
+    min-width: 44px; min-height: 48px; height: auto; padding: 4px 2px; white-space: normal;
+  }
+  .dk-main .dk-machine .pp-tools > button.pp-touch-open { display: inline-flex; }
+  .dk-main .dk-machine .pp-tools .pp-tool-label { display: block; font-size: 11px; line-height: 1.1; text-align: center; }
+  .dk-main .dk-machine .pp-list { overflow-y: auto; overscroll-behavior: contain; }
+  .dk-main .dk-machine .pp-row {
+    display: grid; grid-template-columns: 44px 18px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+    column-gap: 6px; row-gap: 0; align-items: center; height: 64px; min-height: 64px; padding: 4px 8px;
+  }
+  .dk-main .dk-machine .pp-row .pp-tick {
+    display: flex; grid-column: 1; grid-row: 1 / span 2; width: 44px; height: 44px;
+    align-items: center; justify-content: center;
+  }
+  .dk-main .dk-machine .pp-row .pp-tick input { width: 22px; height: 22px; }
+  .dk-main .dk-machine .pp-row > svg { grid-column: 2; grid-row: 1; align-self: center; }
+  .dk-main .dk-machine .pp-row .pp-name {
+    grid-column: 3; grid-row: 1; align-self: end;
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  }
+  .dk-main .dk-machine .pp-row .pp-size {
+    display: block; grid-column: 3; grid-row: 2; width: auto; justify-self: start; align-self: start;
+    font-size: 12px; color: var(--soft);
+  }
+  .dk-main .dk-machine .pp-row .pp-date {
+    grid-column: 3; grid-row: 2; width: auto; justify-self: end; align-self: start;
+    font-size: 12px; color: var(--soft);
+  }
+  .dk-main .dk-machine .pp-chosen {
+    display: block; flex: none; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line);
+    color: var(--soft); font-size: 13px; overflow-wrap: anywhere;
+  }
+  .dk-main .dk-machine .pp-drop { display: none; }
+
+  /* Terminal keys: six across, two rows, 44 px targets and room for the new touch keys. */
+  .dk-main .dk-machine .pp-tty { padding: 8px 6px 6px 8px; }
+  .dk-main .dk-machine .pp-tty .xterm-viewport { overscroll-behavior: contain; }
+  .dk-main .dk-machine .pp-keyboard {
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; flex: none;
+    padding: 6px calc(6px + env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) calc(6px + env(safe-area-inset-left, 0px));
+    background: var(--card); border-top: 1px solid var(--line);
+  }
+  .dk-main .dk-machine .pp-keyboard button {
+    width: 100%; min-width: 0; min-height: 44px; height: 44px; padding: 0 2px;
+    font-size: 12px; line-height: 1.1; white-space: normal; justify-content: center; text-align: center;
+  }
+  .dk-main .dk-machine .pp-keyboard button.on { background: var(--lift); color: var(--text); }
+  .dk-phone-keyboard .dk-main .dk-machine .pp-tty { min-height: 120px; }
+}
+
+/* A phone in landscape has no bottom nav, so it only needs the safe-area padding. */
+@media (min-width: 601px) and (hover: none) and (pointer: coarse) and (max-height: 600px) {
+  :root:root:root:root .dk-main:has(.dk-machine) {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  .dk-phone-keyboard .dk-main .dk-machine .pp-tty { min-height: 120px; }
+}
+
+/* Touch devices keep the keys row and row actions even when the window is wider than 600 px. */
+@media (hover: none) {
+  .dk-main .dk-machine .pp-keyboard {
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; flex: none;
+    padding: 6px calc(6px + env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) calc(6px + env(safe-area-inset-left, 0px));
+    background: var(--card); border-top: 1px solid var(--line);
+  }
+  .dk-main .dk-machine .pp-keyboard button {
+    width: 100%; min-width: 0; min-height: 44px; height: 44px; padding: 0 2px;
+    font-size: 12px; line-height: 1.1; white-space: normal; justify-content: center; text-align: center;
+  }
+  .dk-main .dk-machine .pp-keyboard button.on { background: var(--lift); color: var(--text); }
+  body .dk-main .dk-machine .mt-touch-actions { display: inline-flex; align-items: center; min-height: 44px; }
+  body .dk-main .dk-machine .mt-menu button { height: auto; min-height: 44px; }
+}
+
+/* The folder picker for a share opens in a window, outside the page. */
+@media (max-width: 600px) {
+  .dk-windows .dlg .mt-pick button { height: auto; min-height: 44px; padding: 8px 0; }
+  .mt-buttons > span { min-width: 0; overflow-wrap: anywhere; }
+}

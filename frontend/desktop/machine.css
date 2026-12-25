@@ -1,0 +1,37 @@
+/* The machine page: meters and the files/terminal split. The heading is page-head.tsx. */
+.dk-machine { gap: 12px; }
+.dk-overview { display: contents; }
+.dk-overview[hidden] { display: none; }
+.dk-mavatar { display: flex; flex: none; }
+.dk-mavatar.good { color: var(--good); }
+.dk-mavatar.warn { color: var(--warn); }
+.dk-mavatar.bad { color: var(--bad); }
+.dk-mavatar.idle { color: var(--idle); }
+.dk-headacts { display: flex; align-items: center; gap: 8px; flex: none; }.dk-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 190px;
+  display: flex; flex-direction: column; gap: 2px; padding: 4px; background: var(--card);
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px var(--cast3);
+}
+.dk-menuitem {
+  display: flex; align-items: center; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); font: inherit; font-weight: 400; text-align: left; cursor: pointer;
+}
+.dk-menuitem:disabled { opacity: .55; cursor: default; }
+.dk-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px; padding: 6px 0 4px; }
+.dk-mlabel { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.dk-mlabel span { color: var(--soft); font-size: 13px; }
+.dk-mlabel b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.dk-meter.is-warn .dk-mlabel b { color: var(--warn); }
+.dk-meter.is-bad .dk-mlabel b { color: var(--bad); }
+.dk-bar { display: block; height: 7px; border-radius: 4px; background: var(--lift); margin-top: 8px; overflow: hidden; }
+.dk-bar svg { display: block; width: 100%; height: 7px; }
+.dk-fill { fill: var(--accent); }
+.dk-meter.is-warn .dk-fill { fill: var(--warn); }
+.dk-meter.is-bad .dk-fill { fill: var(--bad); }
+.dk-needs { min-width: 0; }
+.dk-panebtns { display: flex; gap: 8px; flex-wrap: wrap; }
+.dk-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; height: clamp(260px, 46vh, 460px); min-height: 220px; min-width: 0; }
+.dk-split.one { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1000px) {
+  .dk-meters { gap: 18px; }
+}

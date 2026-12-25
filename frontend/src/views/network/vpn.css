@@ -1,0 +1,14 @@
+/* The VPN pages, website and Windows app. */
+.vpn-page { min-width: 0; }
+.vpn-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; }
+.board.vpn-page { gap: 0; grid-template-columns: minmax(0, 1fr); }
+
+/* Website, Server and LAN: one column, a line above each section. */
+.vpn-part .ph-form > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.vpn-part .ph-form > section:first-child { padding-top: 0; border-top: 0; }
+
+/* Website, DNS: the list of parts. */
+.vpn-parts { display: grid; gap: 2px; min-width: 0; }
+.vpn-parts button { min-height: 44px; padding: 0 10px 0 0; border: 0; background: none; color: var(--soft); font: inherit; text-align: left; cursor: pointer; }
+.vpn-parts button[aria-current="page"] { color: var(--ink); font-weight: 650; }
+.vpn-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }

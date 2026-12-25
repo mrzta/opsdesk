@@ -1,0 +1,15 @@
+Copyright (c) 2026 Zeshan Tariq, OpsDesk. All rights reserved.
+
+You may install and use OpsDesk VPN, for yourself or your organisation, free of charge.
+
+You may not:
+
+- rename it, or remove or change its name, logo or this notice;
+- present it as your own work;
+- change it and pass it on, or sell it, without written permission from the copyright holder.
+
+It is provided as is, without any warranty, and the copyright holder is not liable for damage from
+using it, as far as the law allows.
+
+Parts made by others, such as WireGuard, dnsmasq, Caddy and the libraries it uses, keep their own
+licences. Nothing here limits the rights those licences give you.

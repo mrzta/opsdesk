@@ -1,0 +1,106 @@
+/* The phone's frame (600 px and narrower): the tools row, the page, the bottom bar and its More sheet, and the
+   parts of screens without phone rules of their own (a machine, its files and terminal, an alert).
+   Inputs, buttons, windows and tabs are in phone-screens.css; each screen's own rules are in its own css. */
+.dv-touch-actions, .mp-touch-actions, .mt-touch-actions, .al-touch-actions,
+.dv-phone-sort, .dv-kind, .mp-kind { display: none; }
+
+@media (max-width: 600px) {
+  /* The bar has a row of its own, so nothing ever ends up under it: no page, no sheet, no menu. */
+  .dk-app { height: 100dvh; min-height: 0; grid-template: 52px minmax(0, 1fr) auto auto / minmax(0, 1fr); }
+  .dk-searchbar, .dk-app > .sh-status, .dk-side { display: none; }
+  .dk-phone-tools { grid-row: 1; }
+  .dk-body { grid-row: 2; min-width: 0; width: 100%; }
+  .dk-app > .stale { grid-row: 3; }
+  .dk-phone-nav { grid-row: 4; }
+  .dk-phone-keyboard .dk-phone-nav { display: none; }
+
+  .dk-main { width: 100%; max-width: 100%; }
+  /* Heavier than the desktop's padding in depth.css and what some screens set against it. */
+  #app .dk-main.dk-main.dk-main:not(.web) { padding: 12px; }
+
+  .dk-phone-tools { height: 52px; display: flex; align-items: center; gap: 8px; padding: 4px 12px; background: var(--back); }
+  .dk-phone-tools > button {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text);
+  }
+  .dk-phone-tools > .web { flex: none; }
+  .dk-phone-tools button { min-width: 44px; min-height: 44px; }
+
+  .dk-phone-nav {
+    min-height: 64px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: stretch;
+    padding: 4px 4px env(safe-area-inset-bottom, 0px); background: var(--card); border-top: 1px solid var(--line);
+  }
+  .dk-phone-nav > :is(a, button) {
+    position: relative; min-width: 0; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; padding: 4px 1px; border: 0; border-radius: 8px; background: transparent; color: var(--soft);
+    font: inherit; font-weight: 400; text-decoration: none;
+  }
+  .dk-phone-nav > .on { background: color-mix(in oklab, var(--lift) 55%, var(--card)); color: var(--text); }
+  .dk-phone-nav :is(span, small) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.25; }
+  .dk-phone-nav small { font-size: 10px; color: var(--soft); }
+  /* One mark for each entry, beside its icon. */
+  .dk-phone-nav :is(.dk-badge, .dk-navdot) { position: absolute; left: calc(50% + 6px); top: 3px; margin: 0; }
+  .dk-phone-nav .dk-badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font-size: 10px; line-height: 16px; text-align: center; }
+
+  .dk-phone-more-backdrop { position: fixed; z-index: 70; inset: 0; display: flex; align-items: flex-end; background: rgb(0 0 0 / 38%); }
+  .dk-phone-sheet {
+    width: 100%; max-height: 80dvh; overflow: auto; overscroll-behavior: contain;
+    padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    background: var(--card); border-top: 1px solid var(--line); border-radius: 14px 14px 0 0;
+  }
+  .dk-phone-sheet header { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+  .dk-phone-sheet header button { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; }
+  .dk-phone-sheet button { min-height: 44px; }
+  .dk-phone-sheet .dk-add { min-width: 44px; justify-content: center; }
+  .dk-phone-sheet > a { min-height: 48px; display: flex; align-items: center; gap: 10px; border-radius: 8px; padding: 8px 10px; color: var(--text); text-decoration: none; }
+  .dk-phone-sheet > a.on { background: color-mix(in oklab, var(--lift) 55%, var(--card)); font-weight: 600; }
+  .dk-phone-sheet > a span { flex: 1; }
+  .dk-phone-sheet .dk-version { border-top: 1px solid var(--line); margin-top: 4px; }
+  .dk-phone-status { border-top: 1px solid var(--line); padding: 2px 10px; }
+  .dk-phone-status .sh-status { height: auto; min-height: 44px; gap: 6px 10px; padding: 6px 0; border: 0; background: none; }
+  .dk-phone-status .sh-status span { display: block; white-space: normal; }
+
+  /* Search and the tray of running transfers, above the bar. */
+  .tray.tray { left: 8px; right: 8px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); width: auto; max-height: 40dvh; }
+
+  /* The website's pages: light, so that their own switches win. */
+  input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
+
+  /* Tables keep to the page; a long word breaks. */
+  .dk-main table { max-width: 100%; table-layout: fixed; }
+  .dk-main :is(th, td) { overflow-wrap: anywhere; white-space: normal; }
+
+  /* Devices: its phone rules are in devices.css; these are the parts it counts on. */
+  .dv-table thead { display: none; }
+  .dv-phone-sort { display: grid; align-items: center; min-height: 44px; }
+  .dv-phone-sort select { width: 100%; }
+  .dv-kind { display: block; color: var(--soft); font-size: 12px; }
+  .mp-kind { color: var(--soft); font-size: 12px; }
+
+  /* A machine. Its css loads after this file, hence .dk-main in front. */
+  .dk-main .dk-mhead { align-items: flex-start; }
+  .dk-main :is(.dk-meters, .dk-split, .mt-split) { grid-template-columns: minmax(0, 1fr); }
+  .dk-main :is(.dk-split, .mt-split, .mt-solo) { height: auto; min-height: 260px; }
+  .dk-main .mt-left { max-height: 45dvh; }
+  .dk-main .mt-detail { overflow: visible; padding: 12px; }
+  .dk-main .mt-row { height: auto; min-height: 44px; }
+  .dk-main .mt-group { height: auto; min-height: 44px; }
+  .dk-main .mt-btn, .dk-windows .mt-pick button { height: auto; min-height: 44px; }
+  .dk-main .mt-fact { grid-template-columns: minmax(90px, 34%) minmax(0, 1fr); }
+  .dk-main .mt-table, .dk-main .mt-table tbody { display: block; width: 100%; }
+  .dk-main .mt-table thead { display: none; }
+  .dk-main .mt-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .dk-main .mt-table :is(th, td) { display: block; width: auto; height: auto; min-height: 28px; border: 0; white-space: normal; }
+
+  /* The terminal's extra keys: the phone's keyboard has no Esc, Tab, Ctrl or arrows. */
+  .dk-main .pp-tty { min-height: 180px; }
+  .dk-main .pp-keyboard { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; flex: none; padding: 4px; }
+  .dk-main .pp-keyboard button { min-width: 0; min-height: 44px; padding: 0; justify-content: center; }
+  .dk-main .pp-keyboard button.on { background: var(--lift); color: var(--text); box-shadow: inset 0 -2px 0 var(--text); }
+}
+
+/* Buttons for what a mouse does with a right-click. */
+@media (max-width: 600px) and (hover: none) {
+  .dv-touch-actions, .mp-touch-actions, .mt-touch-actions, .al-touch-actions { display: inline-flex; align-items: center; flex: none; min-height: 44px; }
+  .mt-touch-actions { margin-left: auto; }
+}

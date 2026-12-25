@@ -1,0 +1,17 @@
+@media (max-width: 600px) {
+  .al-acts .dk-btn,
+  .al-quiet .dk-btn,
+  .al-explain .dk-btn,
+  .al-slab .dk-link {
+    min-height: 44px;
+  }
+  .al-quiet {
+    align-items: stretch;
+  }
+  .al-quiettext {
+    flex: 1 1 100%;
+  }
+  .al-loghead .dk-link {
+    min-height: 44px;
+  }
+}

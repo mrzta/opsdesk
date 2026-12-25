@@ -1,0 +1,43 @@
+/* Buttons: one quiet tone, and one bright one for the thing to do. No edges, no shadows.
+   Loaded last and more specific than the pages' own rules, so that every button is made of the same thing.
+   */
+:root:root:root:root:root:root :where(.btn, .bt, .tb-btn, .xbtn, .hp, .cats button, .tty-keys button, .install button:not(.btn-link), .push-devices button, .seg.wrap:not(.tabs) button) {
+  --f1: var(--k1); 
+  border: 1px solid transparent; background: var(--f1); color: var(--ink); opacity: 1;
+ 
+  transition: transform 70ms, box-shadow 70ms, filter 120ms;
+}
+:root:root:root:root:root:root :where(.btn:not(.secondary), .bt.go, .tb-btn.go) { --f1: var(--g1); color: var(--g-ink); }
+:root:root:root:root:root:root :where(.btn.danger, .btn.mic.on, .bt.danger, .xbtn.danger) { --f1: var(--r1); color: var(--r-ink); }
+:root:root:root:root:root:root :where(.btn, .bt, .tb-btn, .xbtn, .hp, .cats button, .tty-keys button, .install button:not(.btn-link), .push-devices button, .seg.wrap:not(.tabs) button):where(:active, [aria-pressed="true"], [aria-expanded="true"]):where(:not(:disabled)) {
+  
+ 
+}
+:root:root:root:root:root:root :where(.cats button, .seg.wrap:not(.tabs) button)[aria-pressed="true"] { --f1: var(--accent-bg); color: var(--on, var(--ink)); }
+/* What can't be pressed now lies flat. */
+:root:root:root:root:root:root :where(.btn, .bt, .tb-btn, .xbtn, .tty-keys button):where(:disabled, .off) { transform: none; border-color: var(--k-line); box-shadow: none; background: none; color: var(--soft); opacity: 0.6; }
+
+/* A choice between a few: a groove with one raised key in it. */
+:root:root:root:root:root:root :where(.mseg, .seg:not(.wrap, .tabs)) { gap: 2px; padding: 0; border: 0; border-radius: 10px; background: none; width: fit-content; }
+:root:root:root:root:root:root :where(.mseg, .seg:not(.wrap, .tabs)) :where(a, button) { border: 0; border-radius: 7px; background: none; color: var(--soft); box-shadow: none; }
+:root:root:root:root:root:root :where(.mseg, .seg:not(.wrap, .tabs)) :where([aria-pressed="true"], [aria-current="page"]) { background: var(--k1); color: var(--ink); }
+
+.topbar { gap: 6px; }
+.topbar :is(.hp, .mseg, .tb-btn.find) { margin-right: 2px; }
+.topbar .hp { padding: 0 11px; gap: 7px; }
+/* Room for the edge underneath, and between keys that sit side by side. */
+.btn-row { gap: 10px; row-gap: 14px; padding-bottom: 3px; }
+.fm-conn { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+@media (forced-colors: active) { :root:root:root:root:root:root :where(.btn, .bt, .tb-btn, .xbtn, .hp) { border-color: ButtonBorder; } }
+
+/* Choosing a file: the browser's own button, made like the others, inside a field like the others. */
+:root:root:root:root:root:root input[type="file"] {
+  box-sizing: border-box; max-width: 100%; height: auto; min-height: 48px; padding: 5px 12px 7px 6px; border: 1px solid var(--k-line); border-radius: 10px;
+  background: var(--k-well); color: var(--soft); font: inherit; font-size: 13px; line-height: 34px; cursor: pointer; text-overflow: ellipsis;
+}
+:root:root:root:root:root:root input[type="file"]::file-selector-button {
+  height: 34px; margin: 0 12px 0 0; padding: 0 14px; border: 1px solid var(--k-line); border-radius: 8px; background: linear-gradient(var(--k1), var(--k2)) border-box;
+  color: var(--ink); font: inherit; font-weight: 600; line-height: 1; cursor: pointer; 
+}
+@media (hover: hover) { :root:root:root:root:root:root input[type="file"]:hover:not(:disabled)::file-selector-button { filter: brightness(1.1); } }
+:root:root:root:root:root:root input[type="file"]:disabled { cursor: default; opacity: 0.6; }

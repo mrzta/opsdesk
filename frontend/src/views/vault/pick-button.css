@@ -1,0 +1,12 @@
+/* PickButton: a link under its field, in both interfaces, whatever their forms do to buttons. */
+button.vp-take { align-self: flex-start; justify-self: start; width: auto !important; min-height: 24px !important; margin: -4px 0 0; padding: 2px 0 !important; border: 0; background: none !important; box-shadow: none !important; color: var(--soft) !important; font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+button.vp-take:hover { color: var(--text) !important; }
+
+@media (max-width: 600px) {
+  :root:root:root:root:root:root:root button.vp-take {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px !important;
+    padding: 8px 0 !important;
+  }
+}

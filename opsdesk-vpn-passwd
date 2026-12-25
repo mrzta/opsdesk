@@ -1,0 +1,12 @@
+#!/bin/sh
+# Set or reset the opsdesk-vpn admin password. Usage: docker exec opsdesk opsdesk-vpn-passwd [username]
+# Locked out by two-factor sign-in? add --disable-2fa to turn it off.
+# Lost a device with a passkey? --remove-passkeys forgets them all and signs everyone out.
+# Web interface switched off and no Windows app at hand? --web-on turns it on again.
+[ "$(id -u)" -eq 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
+[ -x /usr/lib/opsdesk-vpn/venv/bin/python ] || { echo "opsdesk-vpn is not installed in this image" >&2; exit 1; }
+# In the container the web interface is not root: the account file must stay readable by it.
+if id opsdesk-vpn >/dev/null 2>&1; then
+  exec opsdesk-as-web /usr/lib/opsdesk-vpn/venv/bin/python /usr/lib/opsdesk-vpn/app.py set-password "$@"
+fi
+exec /usr/lib/opsdesk-vpn/venv/bin/python /usr/lib/opsdesk-vpn/app.py set-password "$@"

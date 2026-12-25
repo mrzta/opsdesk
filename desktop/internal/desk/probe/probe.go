@@ -1,0 +1,132 @@
+// Package probe asks a server once whether it looks like OpsDesk, with normal certificate
+// checks, and turns failures into clear words for the start page.
+package probe
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"wintray/brand"
+)
+
+// Timeout is how long one check may take.
+const Timeout = 10 * time.Second
+
+var notOpsDesk = "There is no " + brand.This.Name + " server at that address."
+
+// Kind is why a server address is not usable.
+type Kind int
+
+const (
+	NoAnswer Kind = iota + 1
+	NameNotFound
+	BadCertificate
+	NotOpsDesk
+)
+
+// Failure is a clear reason shown on the start page, and the technical detail for the log.
+type Failure struct {
+	Kind   Kind
+	Reason string
+	Detail string
+}
+
+func (f *Failure) Error() string { return f.Reason }
+
+var errCrossHost = errors.New("redirect to another host")
+
+// Check asks <origin>/login once and reports nil when it answers like OpsDesk.
+func Check(ctx context.Context, origin string) *Failure {
+	return check(ctx, origin, nil)
+}
+
+func check(ctx context.Context, origin string, transport http.RoundTripper) *Failure {
+	base, err := url.Parse(origin)
+	if err != nil || base.Scheme != "https" || base.Host == "" {
+		return &Failure{Kind: NotOpsDesk, Reason: notOpsDesk}
+	}
+	client := &http.Client{
+		Timeout:   Timeout,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 4 {
+				return errCrossHost
+			}
+			if req.URL.Scheme != "https" || !strings.EqualFold(req.URL.Host, base.Host) || req.URL.User != nil {
+				return errCrossHost
+			}
+			return nil
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/login", nil)
+	if err != nil {
+		return &Failure{Kind: NotOpsDesk, Reason: notOpsDesk}
+	}
+	req.Header.Set("Accept", "text/html")
+	resp, err := client.Do(req)
+	if err != nil {
+		f := classify(err)
+		f.Detail = err.Error()
+		return f
+	}
+	defer resp.Body.Close()
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	if readErr != nil {
+		return &Failure{Kind: NoAnswer, Reason: "The server did not answer. Is the VPN on?", Detail: readErr.Error()}
+	}
+	if resp.StatusCode != http.StatusOK {
+		return &Failure{Kind: NotOpsDesk, Reason: notOpsDesk, Detail: resp.Status}
+	}
+	text := string(body)
+	looksOpsDesk := strings.Contains(text, "Sign in to OpsDesk") ||
+		strings.Contains(text, "Welcome to OpsDesk") ||
+		strings.Contains(text, "<title>OpsDesk</title>") ||
+		strings.Contains(text, "OpsDesk's interface is not built")
+	if !looksOpsDesk {
+		return &Failure{Kind: NotOpsDesk, Reason: notOpsDesk, Detail: "the sign-in page is not " + brand.This.Name + "'s"}
+	}
+	return nil
+}
+
+func classify(err error) *Failure {
+	var certVerify *tls.CertificateVerificationError
+	var unknown x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	var roots x509.SystemRootsError
+	var constraint x509.ConstraintViolationError
+	var recordErr tls.RecordHeaderError
+	if errors.As(err, &certVerify) || errors.As(err, &unknown) || errors.As(err, &hostname) ||
+		errors.As(err, &invalid) || errors.As(err, &roots) || errors.As(err, &constraint) {
+		return &Failure{Kind: BadCertificate, Reason: "The server's certificate is not trusted."}
+	}
+	if errors.As(err, &recordErr) || strings.Contains(err.Error(), "server gave HTTP response to HTTPS client") {
+		return &Failure{Kind: NotOpsDesk, Reason: notOpsDesk}
+	}
+	if errors.Is(err, errCrossHost) {
+		return &Failure{Kind: NotOpsDesk, Reason: notOpsDesk}
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		if dnsErr.IsNotFound {
+			return &Failure{Kind: NameNotFound, Reason: "The server name could not be found. Check the spelling."}
+		}
+		return &Failure{Kind: NoAnswer, Reason: "The server did not answer. Is the VPN on?"}
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		var innerDNSErr *net.DNSError
+		if errors.As(urlErr.Err, &innerDNSErr) && innerDNSErr.IsNotFound {
+			return &Failure{Kind: NameNotFound, Reason: "The server name could not be found. Check the spelling."}
+		}
+	}
+	return &Failure{Kind: NoAnswer, Reason: "The server did not answer. Is the VPN on?"}
+}

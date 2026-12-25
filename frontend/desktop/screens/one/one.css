@@ -1,0 +1,260 @@
+.ot-root {
+  position: relative;
+  margin: -8px -22px -26px;
+  height: calc(100% + 34px);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: color-mix(in oklab, var(--good) 24%, var(--back));
+  font-family: "Bahnschrift", "Segoe UI", sans-serif;
+  transition: background 700ms cubic-bezier(.6, 0, .2, 1), opacity 350ms;
+}
+.ot-root.ot-bad { background: color-mix(in oklab, var(--bad) 52%, var(--back)); }
+.ot-root.ot-warn { background: color-mix(in oklab, var(--warn) 38%, var(--back)); }
+.ot-root.ot-good { background: color-mix(in oklab, var(--good) 24%, var(--back)); }
+.ot-main {
+  position: absolute;
+  left: clamp(18px, 6vw, 96px);
+  right: clamp(18px, 6vw, 96px);
+  top: 58px;
+  bottom: 176px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 0;
+  gap: 16px;
+}
+.ot-main h1 {
+  width: 100%;
+  max-width: 13ch;
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(40px, 7vw, 108px);
+  line-height: .92;
+  letter-spacing: -.045em;
+  font-weight: 700;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+  animation: ot-in 600ms 70ms both;
+}
+.ot-less h1 { max-width: 17ch; font-size: clamp(36px, 5.4vw, 84px); line-height: .98; }
+.ot-tiny h1 { max-width: 24ch; font-size: clamp(30px, 4vw, 62px); line-height: 1.02; }
+.ot-detail {
+  max-width: 44ch;
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(16px, 1.5vw, 22px);
+  line-height: 1.25;
+  animation: ot-in 500ms 180ms both;
+}
+.ot-solved {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+.ot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  animation: ot-in 500ms 220ms both;
+}
+.ot-action.dk-btn {
+  min-height: 44px;
+  border-radius: 22px;
+  padding: 9px 20px;
+  font-size: 16px;
+}
+.ot-root.ot-leaving .ot-main {
+  opacity: 0;
+  transform: translateY(-46vh) rotate(-3deg);
+  transition: transform 420ms cubic-bezier(.6, 0, .9, .3), opacity 360ms;
+}
+.ot-main.ot-main.ot-main .primary { color: var(--on-accent); }
+.ot-traffic {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 74px;
+  width: 100%;
+  height: 58px;
+  pointer-events: none;
+  opacity: .9;
+}
+.ot-nav {
+  position: absolute;
+  left: clamp(18px, 6vw, 96px);
+  right: clamp(18px, 6vw, 96px);
+  bottom: 18px;
+  height: 42px;
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: center;
+  gap: 18px;
+  color: var(--text);
+  font-weight: 700;
+}
+.ot-text {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 8px 0;
+  font-weight: 700;
+  min-height: 34px;
+}
+.ot-text:disabled { color: var(--soft); opacity: .55; }
+.ot-count {
+  justify-self: end;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.ot-panel {
+  position: absolute;
+  z-index: 30;
+  left: clamp(18px, 6vw, 96px);
+  top: 24px;
+  width: min(520px, calc(100% - 36px));
+  max-height: calc(100% - 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--back);
+  box-shadow: 0 20px 50px var(--back);
+  color: var(--text);
+}
+.ot-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+}
+.ot-list {
+  display: grid;
+  gap: 4px;
+  overflow-y: auto;
+}
+.ot-row {
+  min-height: 54px;
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  min-width: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 7px 10px;
+}
+.ot-row.ot-selected { background: var(--lift); }
+.ot-row b, .ot-row span {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ot-row span { color: var(--soft); font-size: 13px; }
+.ot-error { margin: 0; color: var(--text); font-weight: 700; }
+.ot-live-error {
+  position: absolute;
+  left: clamp(18px, 6vw, 96px);
+  bottom: 132px;
+  font-size: 13px;
+}
+@keyframes ot-in {
+  from { opacity: 0; transform: translateY(14px); }
+}
+@media (max-height: 640px) {
+  .ot-main { top: 34px; bottom: 130px; gap: 9px; }
+  .ot-main h1 { font-size: 50px; }
+  .ot-less h1 { font-size: 42px; }
+  .ot-tiny h1 { font-size: 34px; }
+  .ot-detail { font-size: 15px; }
+  .ot-actions { gap: 7px; }
+  .ot-action.dk-btn { min-height: 38px; padding: 7px 16px; }
+  .ot-traffic { bottom: 54px; height: 48px; }
+  .ot-nav { bottom: 8px; }
+  .ot-live-error { bottom: 108px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ot-root, .ot-root.ot-leaving .ot-main, .ot-main h1, .ot-detail, .ot-actions {
+    transition: none;
+    animation: none;
+  }
+}
+@media (max-width: 600px) {
+  /* The shared frame loses its padding to a heavier desktop rule; keep this screen inside the phone frame. */
+  #app .dk-main:has(> .ot-root) {
+    padding: 12px;
+    padding-bottom: 16px;
+  }
+  .ot-root {
+    margin: -12px -12px 0;
+    height: auto;
+    min-height: calc(100dvh - 128px - env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+  }
+  .ot-main {
+    position: static;
+    flex: 1 0 auto;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 14px;
+    min-height: 0;
+    padding: 8px 18px 10px;
+  }
+  .ot-main h1, .ot-less h1, .ot-tiny h1 {
+    max-width: 100%;
+    font-size: clamp(34px, 10vw, 46px);
+    line-height: 1.02;
+    overflow-wrap: anywhere;
+  }
+  .ot-less h1 { font-size: clamp(30px, 8.5vw, 40px); }
+  .ot-tiny h1 { font-size: clamp(25px, 7vw, 34px); }
+  .ot-detail { max-width: 100%; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+  .ot-solved { font-size: 14px; }
+  .ot-actions { gap: 10px; width: 100%; }
+  .ot-root .ot-action.dk-btn { min-height: 44px; min-width: 44px; padding: 10px 18px; font-size: 16px; }
+  .ot-traffic { position: static; width: 100%; height: 54px; flex: none; margin: 0; }
+  .ot-nav {
+    position: static;
+    left: auto; right: auto; bottom: auto;
+    height: auto;
+    min-height: 44px;
+    grid-template-columns: auto auto 1fr auto;
+    gap: 8px;
+    padding: 0 18px 10px;
+  }
+  .ot-root .ot-nav .ot-text {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; min-width: 44px; padding: 8px 2px; font-size: 14px;
+  }
+  .ot-count { font-size: 13px; white-space: nowrap; }
+  .ot-panel {
+    position: fixed;
+    z-index: 75;
+    left: 8px;
+    right: 8px;
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    max-height: none;
+    padding: 12px;
+  }
+  .ot-panel-head { gap: 8px; }
+  .ot-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .ot-row { min-height: 54px; padding: 9px 10px; }
+  .ot-row b, .ot-row span {
+    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+  .ot-row span { line-height: 1.35; }
+  .ot-error { overflow-wrap: anywhere; }
+  .ot-live-error { position: static; left: auto; bottom: auto; margin: 0 18px 8px; font-size: 13px; }
+}

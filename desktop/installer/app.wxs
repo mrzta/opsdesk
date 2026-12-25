@@ -1,0 +1,402 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Windows installer. brand/render.py fills the marks (two underscores each side) and build.sh gives the result to
+     WiX 7. README.md beside this file. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package ProductCode="{__PRODUCT__}" UpgradeCode="{__UPGRADE__}" Name="__FULL__" Version="__VERSION__"
+           Manufacturer="__PUBLISHER__" Language="1033" InstallerVersion="500" Compressed="yes" Scope="perMachine"
+           UpgradeStrategy="none">
+    <SummaryInformation Description="__FULL__ __VERSION__" />
+    <Media Id="1" Cabinet="app.cab" EmbedCab="yes" />
+
+    <Icon Id="app.ico" SourceFile="__ICON__" />
+    <Property Id="ARPPRODUCTICON" Value="app.ico" />
+    <!-- Files from before carry no version: they are replaced all the same. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+
+    <!-- An older version is removed inside the same transaction, so a failure brings it back.
+         A newer one is never replaced. -->
+    <Upgrade Id="{__UPGRADE__}">
+      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Maximum="__VERSION__" IncludeMaximum="no"
+                      MigrateFeatures="yes" Property="OLDFOUND" />
+      <UpgradeVersion Minimum="__VERSION__" IncludeMinimum="no" OnlyDetect="yes" Property="NEWERFOUND" />
+    </Upgrade>
+    <Launch Condition="Installed OR NOT NEWERFOUND"
+            Message="A newer version of __FULL__ is already installed. To go back to this one, remove the newer version first." />
+
+    <!-- The options. From the command line: STARTWITHWINDOWS=1 or 0, DESKTOPSHORTCUT=1 or 0, and
+         INSTALLPARENT, a folder inside Program Files. What was chosen is kept for next time. -->
+    <Property Id="STARTWITHWINDOWS" Secure="yes" />
+    <Property Id="DESKTOPSHORTCUT" Secure="yes" />
+    <Property Id="INSTALLPARENT" Secure="yes" />
+    <Property Id="OPTIONSSET" Secure="yes" />
+    <Property Id="KEPTSTARTUP" Secure="yes">
+      <RegistrySearch Id="KeptStartup" Root="HKLM" Key="Software\__REGISTRY__" Name="StartWithWindows" Type="raw"
+                      Bitness="always32" />
+    </Property>
+    <Property Id="KEPTDESKTOP" Secure="yes">
+      <RegistrySearch Id="KeptDesktop" Root="HKLM" Key="Software\__REGISTRY__" Name="DesktopShortcut" Type="raw"
+                      Bitness="always32" />
+    </Property>
+    <Property Id="KEPTPARENT" Secure="yes">
+      <RegistrySearch Id="KeptParent" Root="HKLM" Key="Software\__REGISTRY__" Name="InstallParent" Type="raw"
+                      Bitness="always32" />
+    </Property>
+    <Property Id="LAUNCHAPP" Value="1" />
+    <!-- Windows keeps a log in the Temp folder, for when something goes wrong. -->
+    <Property Id="MsiLogging" Value="voicewarmup" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLPARENT" Name=".">
+        <Directory Id="INSTALLDIR" Name="__FOLDER__">
+          <Component Id="App" Guid="{__G_APP__}" Bitness="always64">
+            <File Id="AppExe" Name="__EXE__" Source="__STAGE__/__EXE__" KeyPath="yes" />
+          </Component>
+          <!-- The same registration as serviceConfig in internal/vpn/win/service_windows.go,
+               which the configure step below sets once more with what this format lacks. -->
+          <Component Id="Service" Guid="{__G_SERVICE__}" Bitness="always64">
+            <File Id="ServiceExe" Name="__SERVICE_EXE__" Source="__STAGE__/__SERVICE_EXE__" KeyPath="yes" />
+            <ServiceInstall Id="ServiceInstall" Name="__SERVICE__" DisplayName="__FULL__"
+                            Description="Keeps this PC's VPN connection. It uses WireGuard."
+                            Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Vital="yes">
+              <ServiceDependency Id="Nsi" />
+              <ServiceDependency Id="TcpIp" />
+            </ServiceInstall>
+            <ServiceControl Id="ServiceControl" Name="__SERVICE__" Start="install" Stop="both"
+                            Remove="uninstall" Wait="yes" />
+          </Component>
+          <Component Id="Driver" Guid="{__G_DRIVER__}" Bitness="always64">
+            <File Id="Driver" Name="wireguard.dll" Source="__STAGE__/wireguard.dll" KeyPath="yes" />
+          </Component>
+          <Component Id="Licence" Guid="{__G_LICENCE__}" Bitness="always64">
+            <File Id="Licence" Name="LICENSE.txt" Source="__STAGE__/LICENSE.txt" KeyPath="yes" />
+          </Component>
+          <Component Id="DriverLicence" Guid="{__G_DRIVERLICENCE__}" Bitness="always64">
+            <File Id="DriverLicence" Name="driver-license.txt" Source="__STAGE__/driver-license.txt" KeyPath="yes" />
+          </Component>
+          <Component Id="Startup" Guid="{__G_STARTUP__}" Bitness="always64" Condition='STARTWITHWINDOWS="1"'>
+            <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="__RUN__"
+                           Type="string" Value="&quot;[INSTALLDIR]__EXE__&quot; --startup" KeyPath="yes" />
+          </Component>
+          <!-- In the 32-bit view, where the searches above look. -->
+          <Component Id="Choices" Guid="{__G_CHOICES__}" Bitness="always32">
+            <RegistryValue Root="HKLM" Key="Software\__REGISTRY__" Name="StartWithWindows" Type="string"
+                           Value="x[STARTWITHWINDOWS]" KeyPath="yes" />
+            <RegistryValue Root="HKLM" Key="Software\__REGISTRY__" Name="DesktopShortcut" Type="string"
+                           Value="x[DESKTOPSHORTCUT]" />
+            <RegistryValue Root="HKLM" Key="Software\__REGISTRY__" Name="InstallParent" Type="string"
+                           Value="[INSTALLPARENT]" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenu" Guid="{__G_STARTMENU__}" Bitness="always64">
+        <Shortcut Id="StartMenu" Name="__FULL__" Target="[INSTALLDIR]__EXE__" WorkingDirectory="INSTALLDIR" />
+        <RegistryValue Root="HKLM" Key="Software\__REGISTRY__" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="Desktop" Guid="{__G_DESKTOP__}" Bitness="always64" Condition='DESKTOPSHORTCUT="1"'>
+        <Shortcut Id="Desktop" Name="__FULL__" Target="[INSTALLDIR]__EXE__" WorkingDirectory="INSTALLDIR" />
+        <RegistryValue Root="HKLM" Key="Software\__REGISTRY__" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="__FULL__" Level="1">
+      <ComponentRef Id="App" />
+      <ComponentRef Id="Service" />
+      <ComponentRef Id="Driver" />
+      <ComponentRef Id="Licence" />
+      <ComponentRef Id="DriverLicence" />
+      <ComponentRef Id="Startup" />
+      <ComponentRef Id="Choices" />
+      <ComponentRef Id="StartMenu" />
+      <ComponentRef Id="Desktop" />
+    </Feature>
+
+    <CustomAction Id="DefaultStartup" Property="STARTWITHWINDOWS" Value="1" />
+    <CustomAction Id="KeepDesktop" Property="DESKTOPSHORTCUT" Value="1" />
+    <CustomAction Id="KeepParent" Property="INSTALLPARENT" Value="[KEPTPARENT]" />
+    <!-- The fixed words of cmd/service and of the app. The service does what Configure does again when it starts, so
+         that step is no reason to take an update back. -->
+    <CustomAction Id="Unregister" FileRef="ServiceExe" ExeCommand="--unregister" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="Configure" FileRef="ServiceExe" ExeCommand="--configure &quot;[UserSID]&quot;" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="WrongFolder" Error="[ProductName] can only be installed inside [ProgramFiles64Folder]" />
+    <CustomAction Id="Uninstalled" FileRef="ServiceExe" ExeCommand="--uninstalled" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="Uninstalling" FileRef="AppExe" ExeCommand="--uninstalling [UILevel]" Return="ignore" />
+    <CustomAction Id="LaunchApp" FileRef="AppExe" ExeCommand="--installed" Return="asyncNoWait" />
+
+    <InstallUISequence>
+      <Custom Action="DefaultStartup" After="AppSearch" Condition='NOT STARTWITHWINDOWS AND NOT OPTIONSSET AND (NOT KEPTSTARTUP OR KEPTSTARTUP="x1")' />
+      <Custom Action="KeepDesktop" After="DefaultStartup" Condition='NOT DESKTOPSHORTCUT AND NOT OPTIONSSET AND KEPTDESKTOP="x1"' />
+      <Custom Action="KeepParent" After="KeepDesktop" Condition="NOT INSTALLPARENT AND KEPTPARENT" />
+      <Show Dialog="WelcomeDlg" Before="ProgressDlg" Condition="NOT Installed" />
+      <Show Dialog="MaintenanceDlg" After="WelcomeDlg" Condition="Installed AND NOT RESUME AND NOT Preselected" />
+      <Show Dialog="ProgressDlg" Before="ExecuteAction" />
+      <Show Dialog="ExitDialog" OnExit="success" />
+      <Show Dialog="UserExit" OnExit="cancel" />
+      <Show Dialog="FatalError" OnExit="error" />
+    </InstallUISequence>
+
+    <InstallExecuteSequence>
+      <Custom Action="DefaultStartup" After="AppSearch" Condition='NOT STARTWITHWINDOWS AND NOT OPTIONSSET AND (NOT KEPTSTARTUP OR KEPTSTARTUP="x1")' />
+      <Custom Action="KeepDesktop" After="DefaultStartup" Condition='NOT DESKTOPSHORTCUT AND NOT OPTIONSSET AND KEPTDESKTOP="x1"' />
+      <Custom Action="KeepParent" After="KeepDesktop" Condition="NOT INSTALLPARENT AND KEPTPARENT" />
+      <Custom Action="Uninstalling" After="CostFinalize" Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+      <Custom Action="WrongFolder" After="Uninstalling" Condition='NOT (REMOVE="ALL") AND NOT (INSTALLDIR ~&lt;&lt; ProgramFiles64Folder)' />
+      <RemoveExistingProducts After="InstallInitialize" />
+      <Custom Action="Uninstalled" After="DeleteServices" Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+      <Custom Action="Unregister" After="InstallFiles" Condition="NOT Installed AND NOT OLDFOUND" />
+      <Custom Action="Configure" After="InstallServices" Condition='NOT (REMOVE="ALL")' />
+    </InstallExecuteSequence>
+
+    <UIRef Id="Pages" />
+  </Package>
+
+  <Fragment>
+    <UI Id="Pages">
+      <TextStyle Id="Normal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="Big" FaceName="Segoe UI" Size="16" />
+      <TextStyle Id="Bold" FaceName="Segoe UI" Size="11" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="Normal" />
+      <Property Id="ErrorDialog" Value="ErrorDlg" />
+      <UIText Id="NewFolder" Value="NEWFOL~1|New folder" />
+      <!-- What the progress page says. -->
+      <ProgressText Action="InstallValidate" Message="Checking this PC" />
+      <ProgressText Action="RemoveExistingProducts" Message="Removing the earlier version" />
+      <ProgressText Action="StopServices" Message="Stopping the VPN service" />
+      <ProgressText Action="DeleteServices" Message="Removing the VPN service" />
+      <ProgressText Action="RemoveFiles" Message="Removing files" />
+      <ProgressText Action="InstallFiles" Message="Copying files" />
+      <ProgressText Action="CreateShortcuts" Message="Adding shortcuts" />
+      <ProgressText Action="WriteRegistryValues" Message="Saving your choices" />
+      <ProgressText Action="InstallServices" Message="Adding the VPN service" />
+      <ProgressText Action="StartServices" Message="Starting the VPN service" />
+      <ProgressText Action="Rollback" Message="Putting everything back" />
+      <Property Id="WixUIRMOption" Value="UseRM" />
+      <Binary Id="Banner" SourceFile="__STAGE__/banner.bmp" />
+      <Binary Id="Side" SourceFile="__STAGE__/side.bmp" />
+
+      <Dialog Id="WelcomeDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="Next">
+          <Publish Event="NewDialog" Value="LicenceDlg" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="StopDlg" />
+        </Control>
+        <Control Id="Side" Type="Bitmap" X="0" Y="0" Width="370" Height="234" Text="Side" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="140" Y="20" Width="215" Height="50" Transparent="yes" NoPrefix="yes" Text="{\Big}Welcome to [ProductName]" />
+        <Control Id="Text" Type="Text" X="140" Y="80" Width="215" Height="80" Transparent="yes" NoPrefix="yes" Text="Version [ProductVersion]&#10;&#10;The VPN, its protection and your servers in one app. An earlier version on this PC is replaced and your settings stay." />
+      </Dialog>
+
+      <Dialog Id="LicenceDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Accept" Type="CheckBox" X="20" Y="210" Width="330" Height="18" Property="LICENCEACCEPTED" CheckBoxValue="1" Text="I accept the terms of the licence" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="Next" DisableCondition='LICENCEACCEPTED&lt;&gt;"1"' EnableCondition='LICENCEACCEPTED="1"'>
+          <Publish Event="NewDialog" Value="OptionsDlg" Condition='LICENCEACCEPTED="1"' />
+        </Control>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="Back">
+          <Publish Event="NewDialog" Value="WelcomeDlg" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="StopDlg" />
+        </Control>
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" Text="Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\Bold}Licence" />
+        <Control Id="Licence" Type="ScrollableText" X="20" Y="55" Width="330" Height="150" Sunken="yes">
+          <Text SourceFile="__STAGE__/License.rtf" />
+        </Control>
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+      </Dialog>
+
+      <Dialog Id="OptionsDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Startup" Type="CheckBox" X="20" Y="60" Width="330" Height="18" Property="STARTWITHWINDOWS" CheckBoxValue="1" Text="Start with Windows" />
+        <Control Id="Desktop" Type="CheckBox" X="20" Y="82" Width="330" Height="18" Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="Put a shortcut on the desktop" />
+        <Control Id="FolderLabel" Type="Text" X="20" Y="112" Width="330" Height="12" Text="Install in this folder:" />
+        <Control Id="Folder" Type="Text" X="20" Y="126" Width="260" Height="28" NoPrefix="yes" Text="[INSTALLPARENT]__FOLDER__" />
+        <Control Id="Note" Type="Text" X="20" Y="190" Width="330" Height="36" NoPrefix="yes" Text="Windows asks for permission once. If you use the VPN now, it pauses for a few seconds." />
+        <Control Id="Change" Type="PushButton" X="294" Y="126" Width="56" Height="17" Text="Change...">
+          <Publish Property="PARENTBEFORE" Value="[INSTALLPARENT]" Order="1" />
+          <Publish Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+          <Publish Event="NewDialog" Value="OptionsDlg" Order="3" />
+        </Control>
+        <Control Id="Install" Type="PushButton" X="212" Y="243" Width="80" Height="17" Default="yes" ElevationShield="yes" Text="Install">
+          <Publish Property="OPTIONSSET" Value="1" Order="1" />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+        <Control Id="Back" Type="PushButton" X="156" Y="243" Width="56" Height="17" Text="Back">
+          <Publish Event="NewDialog" Value="LicenceDlg" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="StopDlg" />
+        </Control>
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" Text="Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\Bold}Options" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+      </Dialog>
+
+      <Dialog Id="BrowseDlg" Width="370" Height="270" Title="Choose a folder inside Program Files">
+        <Control Id="Combo" Type="DirectoryCombo" X="20" Y="20" Width="240" Height="80" Property="INSTALLPARENT" Fixed="yes" />
+        <Control Id="Up" Type="PushButton" X="266" Y="20" Width="40" Height="17" Text="Up">
+          <Publish Event="DirectoryListUp" Value="List" />
+        </Control>
+        <Control Id="New" Type="PushButton" X="310" Y="20" Width="40" Height="17" Text="New">
+          <Publish Event="DirectoryListNew" Value="List" />
+        </Control>
+        <Control Id="List" Type="DirectoryList" X="20" Y="45" Width="330" Height="150" Property="INSTALLPARENT" Sunken="yes" />
+        <Control Id="Path" Type="PathEdit" X="20" Y="205" Width="330" Height="17" Property="INSTALLPARENT" />
+        <Control Id="OK" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="OK">
+          <Publish Event="SetTargetPath" Value="INSTALLPARENT" Order="1" />
+          <Publish Event="SpawnDialog" Value="BadFolderDlg" Order="2" Condition="NOT (INSTALLPARENT &lt;&lt; ProgramFiles64Folder)" />
+          <Publish Event="EndDialog" Value="Return" Order="3" Condition="INSTALLPARENT &lt;&lt; ProgramFiles64Folder" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Property="INSTALLPARENT" Value="[PARENTBEFORE]" Order="1" />
+          <Publish Event="SetTargetPath" Value="INSTALLPARENT" Order="2" />
+          <Publish Event="EndDialog" Value="Return" Order="3" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="BadFolderDlg" Width="270" Height="90" Title="[ProductName] Setup">
+        <Control Id="Text" Type="Text" X="15" Y="15" Width="240" Height="40" NoPrefix="yes" Text="Choose a folder inside [ProgramFiles64Folder] - only administrators can change files there, which the VPN needs." />
+        <Control Id="OK" Type="PushButton" X="107" Y="65" Width="56" Height="17" Default="yes" Cancel="yes" Text="OK">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="MaintenanceDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Repair" Type="PushButton" X="20" Y="70" Width="80" Height="17" ElevationShield="yes" Text="Repair">
+          <Publish Event="ReinstallMode" Value="amus" Order="1" />
+          <Publish Event="Reinstall" Value="ALL" Order="2" />
+          <Publish Event="EndDialog" Value="Return" Order="3" />
+        </Control>
+        <Control Id="Remove" Type="PushButton" X="20" Y="120" Width="80" Height="17" ElevationShield="yes" Text="Remove">
+          <Publish Event="Remove" Value="ALL" Order="1" />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="StopDlg" />
+        </Control>
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" Text="Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\Bold}Repair or remove [ProductName]" />
+        <Control Id="RepairText" Type="Text" X="115" Y="70" Width="235" Height="30" Text="Puts the program and its service back as they were installed." />
+        <Control Id="RemoveText" Type="Text" X="115" Y="120" Width="235" Height="30" Text="Removes [ProductName] from this PC." />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+      </Dialog>
+
+      <Dialog Id="ProgressDlg" Width="370" Height="270" Title="[ProductName] Setup" Modeless="yes">
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="StopDlg" />
+        </Control>
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" Text="Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\Bold}Working on [ProductName]" />
+        <Control Id="Action" Type="Text" X="20" Y="100" Width="330" Height="12">
+          <Subscribe Event="ActionText" Attribute="Text" />
+        </Control>
+        <Control Id="Bar" Type="ProgressBar" X="20" Y="115" Width="330" Height="10" ProgressBlocks="yes" Text="Progress">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+      </Dialog>
+
+      <Dialog Id="ExitDialog" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Finish" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="Finish">
+          <Publish Event="DoAction" Value="LaunchApp" Order="1" Condition='LAUNCHAPP="1" AND NOT Installed' />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+        <Control Id="Side" Type="Bitmap" X="0" Y="0" Width="370" Height="234" Text="Side" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="140" Y="20" Width="215" Height="50" Transparent="yes" NoPrefix="yes" Text="{\Big}[ProductName] is ready" />
+        <Control Id="Text" Type="Text" X="140" Y="80" Width="215" Height="90" Transparent="yes" NoPrefix="yes" Text="You find it in the Start menu and next to the clock. Double-click the icon to open the window. New versions install by themselves." HideCondition='REMOVE="ALL"' />
+        <Control Id="Open" Type="CheckBox" X="20" Y="243" Width="215" Height="17" Property="LAUNCHAPP" CheckBoxValue="1" Text="Open [ProductName]" HideCondition="Installed" />
+      </Dialog>
+
+      <Dialog Id="UserExit" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Finish" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="Finish">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Side" Type="Bitmap" X="0" Y="0" Width="370" Height="234" Text="Side" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="140" Y="20" Width="215" Height="50" Transparent="yes" NoPrefix="yes" Text="{\Big}Setup was cancelled" />
+        <Control Id="Text" Type="Text" X="140" Y="80" Width="215" Height="60" Transparent="yes" NoPrefix="yes" Text="Nothing on this PC was changed." />
+      </Dialog>
+
+      <Dialog Id="FatalError" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Finish" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="Finish">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Side" Type="Bitmap" X="0" Y="0" Width="370" Height="234" Text="Side" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="140" Y="20" Width="215" Height="50" Transparent="yes" NoPrefix="yes" Text="{\Big}Setup did not finish" />
+        <Control Id="Text" Type="Text" X="140" Y="80" Width="215" Height="80" Transparent="yes" NoPrefix="yes" Text="Everything was put back as it was. Restart the PC and run this installer once more. If it fails again, the details are in the MSI log in your Temp folder." />
+      </Dialog>
+
+      <Dialog Id="StopDlg" Width="260" Height="85" Title="[ProductName] Setup">
+        <Control Id="No" Type="PushButton" X="132" Y="57" Width="56" Height="17" Default="yes" Cancel="yes" Text="No">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Yes" Type="PushButton" X="72" Y="57" Width="56" Height="17" Text="Yes">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Text" Type="Text" X="20" Y="15" Width="220" Height="30" Text="Stop setting up [ProductName]?" />
+      </Dialog>
+
+      <Dialog Id="ErrorDlg" Width="270" Height="105" Title="[ProductName] Setup" ErrorDialog="yes">
+        <Control Id="ErrorText" Type="Text" X="15" Y="15" Width="240" Height="60" NoPrefix="yes" TabSkip="no" Text="Information text" />
+        <Control Id="Y" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="Yes">
+          <Publish Event="EndDialog" Value="ErrorYes" />
+        </Control>
+        <Control Id="A" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="ErrorAbort" />
+        </Control>
+        <Control Id="C" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="ErrorCancel" />
+        </Control>
+        <Control Id="I" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="Ignore">
+          <Publish Event="EndDialog" Value="ErrorIgnore" />
+        </Control>
+        <Control Id="N" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="No">
+          <Publish Event="EndDialog" Value="ErrorNo" />
+        </Control>
+        <Control Id="O" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="OK">
+          <Publish Event="EndDialog" Value="ErrorOk" />
+        </Control>
+        <Control Id="R" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="Retry">
+          <Publish Event="EndDialog" Value="ErrorRetry" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="FilesInUse" Width="370" Height="270" Title="[ProductName] Setup" KeepModeless="yes">
+        <Control Id="Retry" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="Retry">
+          <Publish Event="EndDialog" Value="Retry" />
+        </Control>
+        <Control Id="Ignore" Type="PushButton" X="235" Y="243" Width="56" Height="17" Text="Ignore">
+          <Publish Event="EndDialog" Value="Ignore" />
+        </Control>
+        <Control Id="Exit" Type="PushButton" X="166" Y="243" Width="56" Height="17" Text="Exit">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Text" Type="Text" X="20" Y="20" Width="330" Height="30" Text="Close these programs, then choose Retry." />
+        <Control Id="List" Type="ListBox" X="20" Y="60" Width="330" Height="160" Property="FileInUseProcess" Sunken="yes" TabSkip="yes" />
+      </Dialog>
+
+      <Dialog Id="MsiRMFilesInUse" Width="370" Height="270" Title="[ProductName] Setup" KeepModeless="yes">
+        <Control Id="OK" Type="PushButton" X="240" Y="243" Width="56" Height="17" Default="yes" Text="OK">
+          <Publish Event="EndDialog" Value="Return" />
+          <Publish Event="RMShutdownAndRestart" Value="0" Condition='WixUIRMOption~="UseRM"' />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Choice" Type="RadioButtonGroup" X="26" Y="190" Width="305" Height="40" Property="WixUIRMOption">
+          <RadioButtonGroup Property="WixUIRMOption">
+            <RadioButton Value="UseRM" X="0" Y="0" Width="295" Height="16" Text="Close the programs and open them again afterwards." />
+            <RadioButton Value="DontUseRM" X="0" Y="20" Width="295" Height="16" Text="Leave them open. The PC must be restarted." />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="Text" Type="Text" X="20" Y="20" Width="330" Height="30" Text="These programs are using files that must be replaced." />
+        <Control Id="List" Type="ListBox" X="20" Y="60" Width="330" Height="120" Property="FileInUseProcess" Sunken="yes" TabSkip="yes" />
+      </Dialog>
+    </UI>
+  </Fragment>
+</Wix>

@@ -1,0 +1,40 @@
+/* The top of every page (page-head.tsx), one look on the website and in the Windows app. The repeated
+   :root outranks the older rules for headings and links in both. */
+:root:root:root:root:root:root:root:root .ph { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 0 0 20px; padding: 0; border: 0; min-width: 0; }
+:root:root:root:root:root:root:root:root .ph-top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; min-width: 0; }
+:root:root:root:root:root:root:root:root .ph-icon { display: grid; place-items: center; min-height: 42px; }
+:root:root:root:root:root:root:root:root .ph-name { flex: 1 1 260px; min-width: 0; }
+:root:root:root:root:root:root:root:root .ph h1 { margin: 0; padding: 0; font-size: 34px; line-height: 42px; font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+:root:root:root:root:root:root:root:root .ph-status { margin: 0; min-height: 22px; font-size: 14px; line-height: 22px; color: var(--soft); overflow-wrap: anywhere; }
+:root:root:root:root:root:root:root:root .ph-status.warn { color: var(--warn); }
+:root:root:root:root:root:root:root:root .ph-status.bad { color: var(--bad); }
+:root:root:root:root:root:root:root:root .ph-back { display: inline-block; font-size: 13px; line-height: 20px; color: var(--soft); text-decoration: none; }
+:root:root:root:root:root:root:root:root .ph-back:hover { text-decoration: underline; }
+:root:root:root:root:root:root:root:root .ph-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-height: 42px; }
+:root:root:root:root:root:root:root:root .ph-tabs { display: flex; gap: 22px; max-width: 100%; min-width: 0; margin: 0; padding: 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
+:root:root:root:root:root:root:root:root .ph-tabs a { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0; border-radius: 0; background: none; font-size: 14px; font-weight: 600; color: var(--soft); text-decoration: none; }
+:root:root:root:root:root:root:root:root .ph-tabs a:hover { color: var(--text, var(--ink)); }
+:root:root:root:root:root:root:root:root .ph-tabs a[aria-current="page"] { color: var(--text, var(--ink)); box-shadow: inset 0 -2px 0 var(--text, var(--ink)); }
+:root:root:root:root:root:root:root:root .ph-tabs a:focus-visible { outline: 2px solid var(--text, var(--ink)); outline-offset: -2px; }
+:root:root:root:root:root:root:root:root .ph-tabs small { font-size: 12px; font-weight: 500; color: var(--soft); }
+@media (max-width: 640px) {
+  :root:root:root:root:root:root:root:root .ph h1 { font-size: 28px; line-height: 36px; }
+  :root:root:root:root:root:root:root:root .ph-tabs a { justify-content: center; min-width: 44px; min-height: 44px; }
+  :root:root:root:root:root:root:root:root .ph-back { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+  :root:root:root:root:root:root:root:root .ph .msw-name { min-height: 44px; }
+  :root:root:root:root:root:root:root:root .ph-actions { justify-content: flex-start; }
+}
+@media (max-width: 600px) {
+  :root:root:root:root:root:root:root:root .ph-tabs { gap: 12px; }
+  :root:root:root:root:root:root:root:root .ph-tabs[data-more-left] { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 24px); mask-image: linear-gradient(to right, transparent 0, #000 24px); }
+  :root:root:root:root:root:root:root:root .ph-tabs[data-more-right] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%); }
+  :root:root:root:root:root:root:root:root .ph-tabs[data-more-left][data-more-right] { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%); }
+}
+
+/* Under it: a list beside what is picked in it, a form, and the heading of one section. */
+:root:root:root:root:root:root:root:root .ph-split { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; align-items: start; min-width: 0; }
+:root:root:root:root:root:root:root:root .ph-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 760px; min-width: 0; }
+:root:root:root:root:root:root:root:root .ph-section { margin: 0; font-size: 17px; line-height: 24px; font-weight: 650; letter-spacing: 0; }
+@media (max-width: 860px) {
+  :root:root:root:root:root:root:root:root .ph-split { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+}

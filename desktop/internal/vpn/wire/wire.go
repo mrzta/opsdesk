@@ -1,0 +1,444 @@
+// Package wire is what the tray app and the VPN service say to each other: a few fixed, typed
+// messages. There is no field for a script, a command or a web address, and there never is a
+// private key in an answer. The one path is a downloaded installer's, which the service copies and
+// checks by itself before anything runs.
+package wire
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"wintray/internal/winupd"
+)
+
+const (
+	MaxMessage = 64 << 10
+	maxRanges  = 64
+	maxDNS     = 4
+	maxAddrs   = 4
+)
+
+// Place is where the server can be found.
+type Place struct {
+	Endpoint  string `json:"endpoint"` // name or address, with port
+	PublicKey string `json:"public_key"`
+}
+
+// Settings are one tunnel, without its private key.
+type Settings struct {
+	Addresses    []string `json:"addresses"` // this PC's own VPN addresses
+	Final        []string `json:"final,omitempty"`
+	DNS          []string `json:"dns,omitempty"`
+	MTU          int      `json:"mtu,omitempty"`       // 0: 1420
+	Keepalive    int      `json:"keepalive,omitempty"` // seconds; 0: 25
+	Allowed      []string `json:"allowed"`             // what goes through the tunnel
+	Server       Place    `json:"server"`
+	Next         *Place   `json:"next,omitempty"`  // where the server is moving to
+	Check        string   `json:"check,omitempty"` // address and port that answers inside the VPN
+	PresharedKey string   `json:"preshared_key,omitempty"`
+}
+
+// Request is one message to the service.
+type Request struct {
+	Op         string    `json:"op"`
+	Settings   *Settings `json:"settings,omitempty"`
+	On         bool      `json:"on,omitempty"`          // block, leaks
+	Widen      bool      `json:"widen,omitempty"`       // the person agreed to more traffic or other DNS
+	PrivateKey string    `json:"private_key,omitempty"` // import only: from the person's own .conf
+	UpdateIDs  []string  `json:"update_ids,omitempty"`  // updates only: waiting updates chosen on the server
+	Package    *Package  `json:"package,omitempty"`     // install_update only
+	LogGen     string    `json:"log_gen,omitempty"`     // service_log only: file generation wanted
+	LogOffset  int64     `json:"log_offset,omitempty"`  // service_log only: byte offset in that file
+}
+
+// Package is a downloaded installer of this app. It is the one path the service takes: it only
+// reads that file, into its own folder, and runs nothing but what is signed and newer.
+type Package struct {
+	Path      string `json:"path"`
+	Version   string `json:"version"`
+	Signature string `json:"signature"`
+}
+
+// Operations.
+const (
+	OpStatus  = "status"
+	OpNewKey  = "new_key" // make a key, answer the public half
+	OpSwitch  = "switch"  // try that key with these settings
+	OpConfirm = "confirm" // the server accepted the new key
+	OpRefuse  = "refuse"  // the server did not
+	OpApply   = "apply"   // the server's settings changed
+	OpImport  = "import"  // a .conf the person chose
+	OpUp      = "up"
+	OpDown    = "down"
+	OpBlock   = "block"   // the kill switch
+	OpLeaks   = "leaks"   // DNS leak protection
+	OpUpdates = "updates" // install these waiting update ids
+	OpInstall = "install_update"
+	OpForget  = "forget"      // uninstall with "remove my data": the tunnel, key and settings
+	OpLog     = "service_log" // read the service's own log tail, cut and cleaned
+)
+
+// Protection is what was chosen and what the service really has in place. They differ while
+// disconnected and when Windows refused the rules.
+type Protection struct {
+	DNS      bool     `json:"dns"`       // DNS leak protection is switched on
+	DNSHeld  bool     `json:"dns_held"`  // and only the VPN's DNS servers can be asked now
+	IPv6Held bool     `json:"ipv6_held"` // no IPv6 outside the VPN now
+	Kill     bool     `json:"kill"`      // the kill switch is switched on
+	KillHeld bool     `json:"kill_held"` // and works now
+	Blocking bool     `json:"blocking"`  // it is keeping the PC offline at this moment
+	Partial  bool     `json:"partial"`   // only some networks go through the VPN
+	Servers  []string `json:"servers"`   // the VPN's DNS servers
+	Problem  string   `json:"problem"`   // why Windows refused the rules
+}
+
+// Status is what the tray shows.
+type Status struct {
+	Phase     string `json:"phase"`
+	Connected bool   `json:"connected"`
+	Want      bool   `json:"want"`
+	Block     bool   `json:"block"`
+	Imported  bool   `json:"imported"`
+	Server    string `json:"server"`
+	Handshake int64  `json:"handshake"` // unix seconds, 0: none
+	Rx        uint64 `json:"rx"`
+	Tx        uint64 `json:"tx"`
+	Old       string `json:"old"`      // the official app's tunnel that was replaced
+	OldDone   bool   `json:"old_done"` // and it no longer starts with Windows
+	Message   string `json:"message"`
+	Version   string `json:"version,omitempty"` // of the service's own program
+	// The last app update that did not work, and why. Empty once one did.
+	UpdateVersion string `json:"update_version,omitempty"`
+	UpdateError   string `json:"update_error,omitempty"`
+
+	Protection *Protection      `json:"protection,omitempty"` // nil: a service from before there was any
+	Updates    *winupd.Progress `json:"updates,omitempty"`    // latest Windows update run, if any
+}
+
+// LogLine is one line of the service's own log. Gen names the file generation (old or
+// current) and Offset is the byte offset just past the line in that file.
+type LogLine struct {
+	Gen    string  `json:"gen"`
+	Offset int64   `json:"offset"`
+	At     float64 `json:"at"`
+	Text   string  `json:"text"`
+}
+
+// Response is the answer.
+type Response struct {
+	Error     string    `json:"error,omitempty"`
+	Status    *Status   `json:"status,omitempty"`
+	PublicKey string    `json:"public_key,omitempty"`
+	Wider     []string  `json:"wider,omitempty"` // needs the person's yes first
+	Logs      []LogLine `json:"logs,omitempty"`  // service_log only: cut and cleaned lines
+}
+
+// Key checks a base64 key of 32 bytes.
+func Key(s string) error {
+	raw, err := base64.StdEncoding.Strict().DecodeString(s)
+	if err != nil || len(raw) != 32 || len(s) != 44 || bytes.Equal(raw, make([]byte, 32)) {
+		return errors.New("a key is not valid")
+	}
+	return nil
+}
+
+var hostName = regexp.MustCompile(`^(?i:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.(?i:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?))*$`)
+
+// Endpoint splits host and port and checks both.
+func Endpoint(s string) (host string, port uint16, err error) {
+	bad := errors.New("the server's address is not valid")
+	host, p, err := net.SplitHostPort(s)
+	n, err2 := strconv.ParseUint(p, 10, 16)
+	if err != nil || err2 != nil || n == 0 || len(host) > 253 {
+		return "", 0, bad
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.Zone() != "" || !usable(ip) {
+			return "", 0, bad
+		}
+	} else if !hostName.MatchString(host) {
+		return "", 0, bad
+	}
+	return host, uint16(n), nil
+}
+
+func usable(ip netip.Addr) bool {
+	return ip.IsValid() && !ip.IsUnspecified() && !ip.IsLoopback() && !ip.IsMulticast() &&
+		ip != netip.AddrFrom4([4]byte{255, 255, 255, 255}) && !ip.Is4In6()
+}
+
+func (p Place) check() error {
+	if err := Key(p.PublicKey); err != nil {
+		return err
+	}
+	_, _, err := Endpoint(p.Endpoint)
+	return err
+}
+
+func addresses(list []string) error {
+	for _, a := range list {
+		p, err := netip.ParsePrefix(a)
+		if err != nil || !usable(p.Addr()) || p.Bits() < 8 {
+			return errors.New("a VPN address is not valid")
+		}
+	}
+	return nil
+}
+
+// Validate says what is wrong, or nil. It never trusts who sent them.
+func (s *Settings) Validate() error {
+	if s == nil {
+		return errors.New("there are no settings")
+	}
+	if len(s.Addresses) == 0 || len(s.Addresses) > maxAddrs || len(s.Final) > maxAddrs {
+		return errors.New("the number of VPN addresses is not valid")
+	}
+	if err := errors.Join(addresses(s.Addresses), addresses(s.Final), s.Server.check()); err != nil {
+		return err
+	}
+	if s.Next != nil {
+		if err := s.Next.check(); err != nil {
+			return err
+		}
+	}
+	if s.PresharedKey != "" {
+		if err := Key(s.PresharedKey); err != nil {
+			return err
+		}
+	}
+	if s.MTU != 0 && (s.MTU < 1280 || s.MTU > 1500) {
+		return errors.New("the MTU must be 1280 to 1500")
+	}
+	if s.Keepalive < 0 || s.Keepalive > 3600 {
+		return errors.New("the keepalive must be at most 3600 seconds")
+	}
+	if len(s.DNS) > maxDNS {
+		return errors.New("there are too many DNS servers")
+	}
+	for _, d := range s.DNS {
+		if ip, err := netip.ParseAddr(d); err != nil || ip.Zone() != "" || !usable(ip) {
+			return errors.New("a DNS server is not valid")
+		}
+	}
+	if len(s.Allowed) == 0 || len(s.Allowed) > maxRanges {
+		return errors.New("the number of address ranges is not valid")
+	}
+	for _, r := range s.Allowed {
+		p, err := netip.ParsePrefix(r)
+		if err != nil || p != p.Masked() || p.Addr().Is4In6() || p.Addr().IsLoopback() || p.Addr().IsMulticast() {
+			return errors.New("an address range is not valid")
+		}
+	}
+	if s.Check != "" {
+		c, err := netip.ParseAddrPort(s.Check)
+		if err != nil || c.Port() == 0 || !usable(c.Addr()) || !covers(s.Allowed, netip.PrefixFrom(c.Addr(), c.Addr().BitLen())) {
+			return errors.New("the address to test the VPN with is not inside it")
+		}
+	}
+	return nil
+}
+
+func covers(ranges []string, p netip.Prefix) bool {
+	return slices.ContainsFunc(ranges, func(r string) bool {
+		have, err := netip.ParsePrefix(r)
+		return err == nil && have.Addr().Is4() == p.Addr().Is4() && have.Bits() <= p.Bits() && have.Contains(p.Addr())
+	})
+}
+
+// Wider lists what s would do that was not agreed: more traffic, or other DNS servers.
+func (s *Settings) Wider(agreed *Settings) []string {
+	var out []string
+	for _, r := range s.Allowed {
+		if p, err := netip.ParsePrefix(r); err != nil || !covers(agreed.Allowed, p) {
+			out = append(out, r)
+		}
+	}
+	for _, d := range s.DNS {
+		if !slices.Contains(agreed.DNS, d) {
+			out = append(out, "DNS "+d)
+		}
+	}
+	return out
+}
+
+// Full reports whether all internet traffic goes through the tunnel.
+func (s *Settings) Full() bool {
+	return covers(s.Allowed, netip.MustParsePrefix("0.0.0.0/0")) ||
+		covers(s.Allowed, netip.MustParsePrefix("0.0.0.0/1")) && covers(s.Allowed, netip.MustParsePrefix("128.0.0.0/1"))
+}
+
+// Inside reports whether an address is reached through the tunnel.
+func (s *Settings) Inside(addr string) bool {
+	ip, err := netip.ParseAddr(addr)
+	return err == nil && (s.Full() && ip.Is4() || covers(s.Allowed, netip.PrefixFrom(ip, ip.BitLen())))
+}
+
+// Write sends one message: its length in 4 bytes, then JSON.
+func Write(w io.Writer, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if len(data) > MaxMessage {
+		return errors.New("the message is too large")
+	}
+	_, err = w.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(data))), data...))
+	return err
+}
+
+// Read reads one message. Its size is checked before anything is kept.
+func Read(r io.Reader, v any) error {
+	var head [4]byte
+	if _, err := io.ReadFull(r, head[:]); err != nil {
+		return err
+	}
+	n := binary.BigEndian.Uint32(head[:])
+	if n == 0 || n > MaxMessage {
+		return errors.New("the message has a wrong size")
+	}
+	data := make([]byte, n)
+	if _, err := io.ReadFull(r, data); err != nil {
+		return err
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return errors.New("the message is not valid")
+	}
+	if d.More() {
+		return errors.New("the message is not valid")
+	}
+	return nil
+}
+
+// Serve answers one request on c and closes it.
+func Serve(c net.Conn, handle func(Request) Response) {
+	defer c.Close()
+	// Without a time limit one caller that never writes would hold a slot for ever.
+	if c.SetDeadline(time.Now().Add(10*time.Second)) != nil {
+		return
+	}
+	var req Request
+	var resp Response
+	if err := Read(c, &req); err != nil {
+		resp.Error = err.Error()
+	} else {
+		resp = handle(req)
+	}
+	if c.SetDeadline(time.Now().Add(10*time.Second)) != nil {
+		return
+	}
+	_ = Write(c, resp) // the caller has gone; it sees "did not answer" itself
+}
+
+var userSID = regexp.MustCompile(`^S-1-(5-21|12-1)-\d{1,10}-\d{1,10}-\d{1,10}-\d{1,10}$`)
+
+// PipeSecurity is the pipe's access list: Windows, administrators and the one user who
+// installed the app; nobody over the network. Only a real person's account is accepted, never
+// a group such as Everyone. That user may read and write, not open a pipe of the same name.
+func PipeSecurity(sid string) (string, error) {
+	if !userSID.MatchString(sid) {
+		return "", fmt.Errorf("not a user account")
+	}
+	return "O:SYG:SYD:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12019b;;;" + sid + ")", nil
+}
+
+// ParseConf reads the person's own WireGuard .conf. Lines that would run something are refused,
+// not skipped silently: the person should know that they do not work here.
+func ParseConf(text string) (*Settings, string, error) {
+	if len(text) > MaxMessage/2 {
+		return nil, "", errors.New("the file is too large")
+	}
+	s, private, section, peers := &Settings{}, "", "", 0
+	list := func(v string) (out []string) {
+		for _, x := range strings.Split(v, ",") {
+			if x = strings.TrimSpace(x); x != "" {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	prefix := func(x string) string {
+		if ip, err := netip.ParseAddr(x); err == nil {
+			return netip.PrefixFrom(ip, ip.BitLen()).String()
+		}
+		return x
+	}
+	for _, line := range strings.Split(strings.TrimPrefix(text, "\ufeff"), "\n") {
+		line, _, _ = strings.Cut(line, "#")
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			if section = strings.ToLower(line); section == "[peer]" {
+				peers++
+			}
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		k, v = strings.ToLower(strings.TrimSpace(k)), strings.TrimSpace(v)
+		if !ok {
+			return nil, "", errors.New("this is not a WireGuard file")
+		}
+		var err error
+		switch section + k {
+		case "[interface]privatekey":
+			private = v
+		case "[interface]address":
+			for _, a := range list(v) {
+				s.Addresses = append(s.Addresses, prefix(a))
+			}
+		case "[interface]dns":
+			for _, d := range list(v) {
+				if _, e := netip.ParseAddr(d); e == nil { // search names are left out
+					s.DNS = append(s.DNS, d)
+				}
+			}
+		case "[interface]mtu":
+			s.MTU, err = strconv.Atoi(v)
+		case "[interface]listenport", "[interface]fwmark", "[interface]saveconfig":
+		case "[interface]preup", "[interface]postup", "[interface]predown", "[interface]postdown", "[interface]table":
+			return nil, "", errors.New("the file runs commands or changes routing by itself (" + k + "), which this app never does. Remove that line first")
+		case "[peer]publickey":
+			s.Server.PublicKey = v
+		case "[peer]presharedkey":
+			s.PresharedKey = v
+		case "[peer]endpoint":
+			s.Server.Endpoint = v
+		case "[peer]persistentkeepalive":
+			s.Keepalive, err = strconv.Atoi(v)
+		case "[peer]allowedips":
+			for _, a := range list(v) {
+				p, e := netip.ParsePrefix(prefix(a))
+				if e != nil {
+					return nil, "", errors.New("an address range is not valid")
+				}
+				s.Allowed = append(s.Allowed, p.Masked().String())
+			}
+		default:
+			err = errors.New(k)
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("the line with %q is not understood", k)
+		}
+	}
+	if peers != 1 {
+		return nil, "", errors.New("the file must have exactly one [Peer]")
+	}
+	if err := errors.Join(Key(private), s.Validate()); err != nil {
+		return nil, "", err
+	}
+	return s, private, nil
+}

@@ -1,0 +1,27 @@
+/* First-time VPN setup inside the app's window: the website's setup page on a phone. */
+@media (max-width: 600px) {
+  .dk-main.dk-setup .main.setup {
+    max-width: 100%; width: 100%;
+    padding: 16px 12px calc(24px + env(safe-area-inset-bottom, 0px));
+    gap: 16px;
+  }
+  .dk-main.dk-setup .main.setup .brand { margin: 0; }
+  .dk-main.dk-setup .main.setup h1 { font-size: 24px; }
+  .dk-main.dk-setup .main.setup .card { padding: 14px 12px; }
+  .dk-main.dk-setup .main.setup .flow { gap: 10px; }
+  .dk-main.dk-setup .main.setup :is(p, li, span, h1, h2, summary, .btn) { overflow-wrap: anywhere; }
+  .dk-main.dk-setup .main.setup .field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .dk-main.dk-setup .main.setup .field select,
+  .dk-main.dk-setup .main.setup .field textarea {
+    width: 100%; max-width: none; min-height: 44px; font-size: 16px;
+  }
+  .dk-main.dk-setup .main.setup .btn {
+    min-height: 44px; padding: 10px 14px; white-space: normal; text-align: center;
+  }
+  .dk-main.dk-setup .main.setup .btn-row { align-items: stretch; }
+  .dk-main.dk-setup .main.setup .btn-row > .btn { flex: 1 1 auto; justify-content: center; }
+  .dk-main.dk-setup .main.setup .file-btn { width: 100%; }
+  .dk-main.dk-setup .main.setup .file-btn input { font-size: 16px; min-height: 44px; }
+  .dk-main.dk-setup .main.setup details > summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
+  .dk-main.dk-setup .main.setup .signout .btn-link { min-height: 44px; }
+}

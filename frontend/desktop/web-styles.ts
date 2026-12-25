@@ -1,0 +1,20 @@
+// The web interface's styles, in the order its own main.tsx has them (the order decides which rule wins).
+import "../src/views/proxmox/proxmox.css";
+import "./screens/proxmox/phone-proxmox.css";
+import "../src/views/files/explorer.css";
+import "../src/views/files/fm.css";
+import "../src/views/security/security.css";
+import "../src/views/network/domains/domains.css";
+import "../src/views/network/online.css";
+import "../src/style.css";
+import "../src/theme.css";
+import "../src/ui.css";
+import "../src/board.css";
+import "../src/progress.css";
+import "../src/views/updates/updates.css";
+import "../src/views/updates/overview.css";
+import "../src/views/dash/carousel.css";
+import "../src/depth.css";
+import "../src/keys.css";
+import "../src/hover.css";
+import "./phone-shared.css";

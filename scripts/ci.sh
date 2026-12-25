@@ -1,0 +1,33 @@
+#!/bin/sh
+# The checks, run before a commit and again by CI before it publishes the image: lint, format, types,
+# tests in parallel, the lock the image installs from, the new interface's build, and shellcheck.
+# Needs uv, shellcheck, and Node 20+ with npm.
+set -eu
+cd "$(dirname "$0")/.."
+step() { printf '\n== %s\n' "$*"; }
+
+step "lint, format, types"
+uv sync --locked --quiet
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+step "the script for managed servers (bin/opsdesk-remote) matches the helper"
+uv run python packaging/make-remote.py --check
+step "the colour scheme CSS and data match frontend/src/schemes.json"
+uv run python packaging/make-schemes.py --check
+step "new interface (frontend/): types and build"
+sh frontend/build.sh
+step "tests"
+# Two workers, not one per CPU: several agents and the CI runner share uk (5.9 GB); -n auto
+# from each of them at once ran it out of memory (2026-12-14). PYTEST_WORKERS overrides.
+uv run pytest -q -n "${PYTEST_WORKERS:-2}" -p no:cacheprovider --cov=opsdesk --cov-report=term:skip-covered
+step "requirements.lock matches uv.lock (the image installs from it)"
+tmp=$(mktemp)
+uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o "$tmp" >/dev/null
+diff -u requirements.lock "$tmp"
+rm -f "$tmp"
+step "shellcheck"
+shellcheck opsdesk-vpn-passwd bin/opsdesk-join frontend/build.sh devtools/run-fake.sh devtools/screenshot.sh scripts/ci.sh \
+  docker/entrypoint.sh docker/jobs.sh docker/install.sh docker/systemctl docker/as-web docker/iptables-auto \
+  packaging/fetch-python.sh packaging/fetch-lego.sh packaging/build-caddy.sh docker/online.sh packaging/scan-image.sh packaging/trivy-scan.sh
+printf '\nall checks passed\n'

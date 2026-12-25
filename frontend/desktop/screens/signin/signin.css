@@ -1,0 +1,38 @@
+/* The sign-in screen: one slab in the middle of the window, in the look of depth.css. */
+.si-screen { display: grid; height: 100%; overflow: auto; padding: 24px; }
+.si-card {
+  display: flex; flex-direction: column; gap: 12px; width: min(400px, 100%); margin: auto; padding: 26px 28px;
+  border: 1px solid var(--line); border-top-color: var(--hi3); border-radius: 14px; background: linear-gradient(var(--face), var(--face2));
+  box-shadow: 0 5px 0 var(--side3), 0 26px 50px -8px var(--cast3); text-align: center;
+}
+.si-mark { align-self: center; display: inline-flex; padding: 12px; border-radius: 12px; background: var(--well3); color: var(--accent-text); box-shadow: inset 0 3px 4px var(--cast3), 0 1px 0 var(--hi3); }
+.si-card h1 { font-size: 22px; }
+.si-card h1.si-name { font-size: 34px; }
+.si-server, .si-note { color: var(--soft); overflow-wrap: anywhere; }
+.si-note { font-size: 13px; }
+.si-error { padding: 9px 12px; border-radius: 9px; background: var(--well3); color: var(--bad); box-shadow: inset 0 3px 4px var(--cast3), 0 1px 0 var(--hi3); }
+.si-card form { display: flex; flex-direction: column; gap: 14px; text-align: left; }
+.si-card label { display: flex; flex-direction: column; gap: 5px; font-weight: 600; }
+.si-card input { width: 100%; padding: 10px 12px; }
+:root:root:root :where(#app) .si-code { font-size: 20px; letter-spacing: .12em; text-align: center; }
+.si-card button { justify-content: center; }
+.si-card button.primary { padding-block: 11px; }
+.si-passkey { padding-block: 11px; }
+.si-or { display: flex; align-items: center; gap: 10px; color: var(--soft); font-size: 13px; }
+.si-or::before, .si-or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+:root:root .si-card .si-link { align-self: center; padding: 2px 6px; background: none; color: var(--accent-text); }
+@media (forced-colors: active) { .si-card { border: 1px solid CanvasText; } }
+
+@media (max-width: 600px) {
+  .si-screen {
+    height: 100dvh; padding: 12px;
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  .si-card { width: 100%; max-width: 400px; padding: 18px 16px; }
+  .si-card input { min-height: 44px; font-size: 16px; }
+  .si-card button { min-height: 44px; white-space: normal; }
+  .si-card .si-link { min-width: 44px; }
+  .si-error { text-align: left; line-height: 1.4; overflow-wrap: anywhere; }
+  :root:root:root :where(#app) .si-code { font-size: 16px; }
+}

@@ -1,0 +1,13 @@
+@media (max-width: 600px) {
+  /* Keep running audit status and its controls readable on a narrow phone. */
+  .dk-main:not(.web) .ak-auditrun {
+    min-width: 0;
+  }
+  .dk-main:not(.web) .ak-auditrun p {
+    overflow-wrap: anywhere;
+  }
+  .dk-main:not(.web) .ak-audit .dk-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

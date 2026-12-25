@@ -1,0 +1,66 @@
+# Install once:  uvx pre-commit install --install-hooks && uvx pre-commit install --hook-type pre-push
+# Run on everything:  uvx pre-commit run --all-files
+# Fast checks run on commit; the slower type check and tests run on push. CI (scripts/ci.sh) is the gate.
+default_install_hook_types: [pre-commit, pre-push]
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks # secrets in staged changes (config: .gitleaks.toml)
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: detect-private-key
+        exclude: ^tests/
+      - id: check-added-large-files
+        args: [--maxkb=500]
+        exclude: ^(uv\.lock|static/vendor/)
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-toml
+      - id: end-of-file-fixer
+        exclude: ^static/vendor/
+      - id: trailing-whitespace
+        exclude: ^(static/vendor/|.*\.md$)
+
+  - repo: https://github.com/koalaman/shellcheck-precommit
+    rev: v0.11.0
+    hooks:
+      - id: shellcheck
+
+  - repo: local
+    hooks:
+      # Use the project's locked ruff/mypy/pytest so hooks and CI agree.
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --locked ruff check --fix
+        language: system
+        types: [python]
+        exclude: ^bin/opsdesk-remote$ # runs on remote hosts with older Pythons: keep except (A, B):
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --locked ruff format
+        language: system
+        types: [python]
+        exclude: ^bin/opsdesk-remote$
+      - id: lock-in-sync
+        name: requirements.lock matches uv.lock
+        entry: sh -c 'uv lock --check && uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt | diff -q requirements.lock - >/dev/null'
+        language: system
+        files: ^(pyproject\.toml|uv\.lock|requirements\.lock)$
+        pass_filenames: false
+      - id: mypy
+        name: mypy
+        entry: uv run --locked mypy
+        language: system
+        pass_filenames: false
+        types: [python]
+        stages: [pre-push]
+      - id: pytest
+        name: pytest
+        entry: uv run --locked pytest -q -n 2 -p no:cacheprovider  # 2 workers: uk is shared (see scripts/ci.sh)
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

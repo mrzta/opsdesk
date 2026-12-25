@@ -1,0 +1,64 @@
+# OpsDesk VPN in the host's network: the server itself answers on the VPN address (SSH and anything
+# else on it), and devices stay connected during an update. docker/install.sh uses this for a server
+# it moves in. For a new one, compose.yaml needs fewer rights. Save this as compose.yaml.
+name: opsdesk
+
+services:
+  opsdesk:
+    image: ${OPSDESK_IMAGE:-ztariq129/opsdesk:latest}
+    container_name: opsdesk
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+    # WireGuard, its firewall rules and DNS work in the host's network, so devices also reach the
+    # host and its LAN: open the web interface only over LAN or VPN. Not privileged, only the rights
+    # below. IPv4 forwarding is a host setting (docker/install.sh turns it on): /proc/sys is read-only here.
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add:
+      - NET_ADMIN # WireGuard and the firewall rules, in the host's network
+      - NET_RAW # dnsmasq
+      - NET_BIND_SERVICE # DNS on port 53
+      - CHOWN # files handed to the web user
+      - DAC_OVERRIDE # root reading the web user's files
+      - FOWNER
+      - SETUID # dnsmasq and the web process drop their rights
+      - SETGID
+      - SETPCAP
+      - KILL # stopping dnsmasq, which runs as another user
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    # Nothing in the image changes at run time: the root filesystem is read-only; state lives in the volumes.
+    read_only: true
+    tmpfs:
+      - /run:size=16m
+      - /tmp:size=64m
+
+    environment:
+      # Empty: this machine's LAN address and the VPN's own address.
+      OPSDESK_VPN_BIND: ${OPSDESK_VPN_BIND:-}
+      OPSDESK_VPN_PORT: ${OPSDESK_VPN_PORT:-8090}
+      OPSDESK_VPN_AUTH: ${OPSDESK_VPN_AUTH:-password}
+      OPSDESK_VPN_SERVER_NAME: ${OPSDESK_VPN_SERVER_NAME:-}
+      OPSDESK_VPN_CANONICAL_URL: ${OPSDESK_VPN_CANONICAL_URL:-}
+      OPSDESK_VPN_LOG_LEVEL: ${OPSDESK_VPN_LOG_LEVEL:-WARNING}
+      OPSDESK_VPN_RESTORE_URL: ${OPSDESK_VPN_RESTORE_URL:-}
+      OPSDESK_VPN_RESTORE_SHA256: ${OPSDESK_VPN_RESTORE_SHA256:-}
+      TZ: ${TZ:-Etc/UTC}
+
+    volumes:
+      - state:/var/lib/opsdesk-vpn # admin account, history, backups
+      - logs:/var/log/opsdesk-vpn
+      - /etc/opsdesk-vpn:/etc/opsdesk-vpn # the VPN server's settings
+      - /etc/wireguard:/etc/wireguard # keys, devices and their profiles
+
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+volumes:
+  state:
+    name: ${OPSDESK_STATE_VOLUME:-opsdesk-state}
+  logs:
+    name: ${OPSDESK_LOGS_VOLUME:-opsdesk-logs}

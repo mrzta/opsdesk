@@ -1,0 +1,22 @@
+#!/bin/sh
+# iptables, iptables-save, iptables-restore (and the ip6 ones) all point here. The kernel has the nft
+# or the legacy tables, never both in use: use the variant that already holds rules (Docker's, on
+# the host's network), else the one that works. Debian chose this with alternatives; Wolfi has none.
+name=$(basename "$0")
+base=${name%-save}
+base=${base%-restore}
+suffix=${name#"$base"}
+variant=$(cat /run/opsdesk-iptables-variant 2>/dev/null || true)
+if [ -z "$variant" ]; then
+  nft=$("$(dirname "$0")/iptables-nft" -S 2>/dev/null | grep -vc '^-P' || true)
+  leg=$("$(dirname "$0")/iptables-legacy" -S 2>/dev/null | grep -vc '^-P' || true)
+  if "$(dirname "$0")/iptables-nft" -S >/dev/null 2>&1 && [ "${nft:-0}" -ge "${leg:-0}" ]; then
+    variant=nft
+  elif "$(dirname "$0")/iptables-legacy" -S >/dev/null 2>&1; then
+    variant=legacy
+  else
+    variant=nft
+  fi
+  { echo "$variant" > /run/opsdesk-iptables-variant; } 2>/dev/null || true
+fi
+exec "$(dirname "$0")/$base-$variant$suffix" "$@"

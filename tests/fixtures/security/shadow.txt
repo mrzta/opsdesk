@@ -1,0 +1,4 @@
+root:$6$abcdefgh$hashvalue:19000:0:99999:7:::
+ops:$6$abcdefgh$hashvalue:19000:0:99999:7:::
+alice:!:19000:0:99999:7:::
+daemon:*:19000:0:99999:7:::
