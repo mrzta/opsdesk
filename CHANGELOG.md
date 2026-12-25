@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The phone's home page
+
+- The home page of the Android app is now just the Overview. The Live traffic page, the traffic drawing and "Play the day" are gone there; the website and the Windows app keep them.
+
 ### Bug hunt, part 5: updates of your servers
 
 - Changing a server's update rule during a pause keeps the pause. It used to switch automatic updates back on.

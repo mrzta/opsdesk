@@ -137,7 +137,8 @@ function AskPanel() {
   );
 }
 
-export function OverviewView() {
+/** `traffic`: the drawing of live traffic, which the phone app leaves out. */
+export function OverviewView({ traffic = true }: { traffic?: boolean }) {
   const [mode] = useMode();
   const { items, headline, error: attError } = useAttention();
   const { devices, loaded: devLoaded, error: devError } = useDevices();
@@ -243,7 +244,7 @@ export function OverviewView() {
         {devLoaded && !devices.length && <a class="bt go" href="/app/add">Add a device</a>}
       </div>
       {summary && <p class="sr-only">{summary}</p>}
-      <StreamHero needs={active.length} />
+      {traffic && <StreamHero needs={active.length} />}
       {attError && <PanelError what="Health" message={attError} retry={() => void loadAttention()} />}
 
       {devError ? (

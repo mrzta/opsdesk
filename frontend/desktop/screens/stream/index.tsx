@@ -1,4 +1,4 @@
-import { Fragment, type ComponentChildren } from "preact";
+import { Fragment } from "preact";
 import { rate as speed } from "../../../src/format";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { OverviewView } from "../../../src/views/overview";
@@ -54,33 +54,19 @@ function LiveLane({
   return <><b>{deviceLabel(ribbon.device, all)}</b><span>{line}</span></>;
 }
 
-function PhoneHomeTabs({ overview, setOverview }: { overview: boolean; setOverview: (open: boolean) => void }) {
+/** A phone has the website's Overview, without the traffic drawing, as its home; wider windows have the Windows screen. */
+export function Screen() {
+  if (!usePhone()) return <LiveStream />;
   return (
-    <div class="sm-home-tabs" role="group" aria-label="Home view">
-      <button type="button" aria-pressed={!overview} class={overview ? "" : "on"} onClick={() => setOverview(false)}>Live traffic</button>
-      <button type="button" aria-pressed={overview} class={overview ? "on" : ""} onClick={() => setOverview(true)}>Overview</button>
+    <div class="sm-overview-root">
+      <div class="web dk-web sm-overview-web">
+        <div class="main wide"><OverviewView traffic={false} /></div>
+      </div>
     </div>
   );
 }
 
-/** On a phone the Windows screen and the website's Home are side by side as two tabs; wider windows keep the Windows screen. */
-export function Screen() {
-  const phone = usePhone();
-  const [overview, setOverview] = useState(false);
-  if (phone && overview) {
-    return (
-      <div class="sm-overview-root">
-        <PhoneHomeTabs overview setOverview={setOverview} />
-        <div class="web dk-web sm-overview-web">
-          <div class="main wide"><OverviewView /></div>
-        </div>
-      </div>
-    );
-  }
-  return <LiveStream tabs={phone ? <PhoneHomeTabs overview={false} setOverview={setOverview} /> : null} />;
-}
-
-function LiveStream({ tabs }: { tabs: ComponentChildren }) {
+function LiveStream() {
   const data = useStreamData();
   const cards = useCards();
   const { network, error: networkError, cached: networkCached, timedOut: networkTimedOut } = useNetwork();
@@ -148,11 +134,8 @@ function LiveStream({ tabs }: { tabs: ComponentChildren }) {
     const stopScheme = onSchemeChange(readColours);
     const observer = new ResizeObserver(place);
     observer.observe(rootElement);
-    const narrow = window.matchMedia("(max-width: 600px)");
-    narrow.addEventListener("change", place);
     return () => {
       observer.disconnect();
-      narrow.removeEventListener("change", place);
       stopScheme();
     };
   }, []);
@@ -162,14 +145,6 @@ function LiveStream({ tabs }: { tabs: ComponentChildren }) {
     const box = root.current, column = left.current;
     if (!box || !column) return;
     const lanes = box.querySelectorAll<HTMLButtonElement>(".sm-lane");
-    if (window.matchMedia("(max-width: 600px)").matches) {
-      lanes.forEach((lane) => {
-        lane.style.top = "";
-        lane.style.left = "";
-      });
-      layoutRef.current = null;
-      return;
-    }
     const w = Math.max(1, box.clientWidth), h = Math.max(1, box.clientHeight);
     const links = column.lastElementChild as HTMLElement;
     const above = links.previousElementSibling as HTMLElement;
@@ -251,16 +226,11 @@ function LiveStream({ tabs }: { tabs: ComponentChildren }) {
     if (context) {
       const menu = menuRef.current;
       if (menu) {
-        if (window.matchMedia("(max-width: 600px)").matches) {
-          menu.style.left = "";
-          menu.style.top = "";
-        } else {
-          const rect = root.current?.getBoundingClientRect();
-          const maxX = (rect?.width ?? 900) - 180;
-          const maxY = (rect?.height ?? 600) - 140;
-          menu.style.left = `${Math.max(8, Math.min(maxX, context.x - (rect?.left ?? 0)))}px`;
-          menu.style.top = `${Math.max(8, Math.min(maxY, context.y - (rect?.top ?? 0)))}px`;
-        }
+        const rect = root.current?.getBoundingClientRect();
+        const maxX = (rect?.width ?? 900) - 180;
+        const maxY = (rect?.height ?? 600) - 140;
+        menu.style.left = `${Math.max(8, Math.min(maxX, context.x - (rect?.left ?? 0)))}px`;
+        menu.style.top = `${Math.max(8, Math.min(maxY, context.y - (rect?.top ?? 0)))}px`;
       }
       menuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
     }
@@ -274,14 +244,6 @@ function LiveStream({ tabs }: { tabs: ComponentChildren }) {
     buttons?.[next]?.focus();
   }
 
-  function pickLane(deviceId: string) {
-    const next = selectedId === deviceId ? "" : deviceId;
-    setSelectedId(next);
-    if (next && window.matchMedia("(max-width: 600px)").matches) {
-      requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".sm-details")?.scrollIntoView({ block: "nearest" }));
-    }
-  }
-
   const cardLinks = [
     [cards[0]?.key, cards[0]?.title, "/devices"], [cards[1]?.key, cards[1]?.title, "/apps"],
     [cards[2]?.key, cards[2]?.title, "/network"], [cards[3]?.key, cards[3]?.title, "/settings/certificate"],
@@ -289,7 +251,6 @@ function LiveStream({ tabs }: { tabs: ComponentChildren }) {
 
   return (
     <div class="sm-root" ref={root}>
-      {tabs}
       <canvas ref={canvas} class="sm-canvas" aria-hidden="true" />
       <div class="sm-left" ref={left}>
         <div class="sm-vpn">
@@ -368,7 +329,7 @@ function LiveStream({ tabs }: { tabs: ComponentChildren }) {
             type="button"
             class={`sm-lane sm-tone-${ribbonTone(ribbon)}${selectedId === ribbon.device.id ? " sm-selected" : ""}`}
             key={ribbon.device.id}
-            onClick={() => pickLane(ribbon.device.id)}
+            onClick={() => setSelectedId(selectedId === ribbon.device.id ? "" : ribbon.device.id)}
             onContextMenu={(event) => {
               event.preventDefault();
               setContext({ device: ribbon.device, x: event.clientX, y: event.clientY });

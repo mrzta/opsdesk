@@ -1,26 +1,26 @@
 /* Phone rules for Home, the needs screen, the home map, Ask and History. Above 600 px nothing here applies. */
 @media (max-width: 600px) {
   /* Shared by our own screens: full-width boxes, 16 px inputs and 44 px touch targets. */
-  .dk-app :is(.sm-root, .ot-root, .mp-screen, .ak-screen, .hs-page) * { min-width: 0; }
-  .dk-app :is(.sm-root, .ot-root, .mp-screen, .ak-screen, .hs-page)
+  .dk-app :is(.ot-root, .mp-screen, .ak-screen, .hs-page) * { min-width: 0; }
+  .dk-app :is(.ot-root, .mp-screen, .ak-screen, .hs-page)
     :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]), select, textarea) {
     font-size: 16px;
     min-height: 44px;
   }
-  .dk-app :is(.sm-root, .ot-root, .mp-screen, .ak-screen, .hs-page) :is(.dk-btn, .dk-link) {
+  .dk-app :is(.ot-root, .mp-screen, .ak-screen, .hs-page) :is(.dk-btn, .dk-link) {
     min-height: 44px;
   }
-  .dk-app :is(.sm-root, .ot-root, .mp-screen, .ak-screen, .hs-page) .dk-link {
+  .dk-app :is(.ot-root, .mp-screen, .ak-screen, .hs-page) .dk-link {
     display: inline-flex;
     align-items: center;
     padding: 0 2px;
   }
-  .dk-app :is(.sm-root, .ot-root, .mp-screen, .ak-screen, .hs-page) :is(input[type="checkbox"], input[type="radio"]) {
+  .dk-app :is(.ot-root, .mp-screen, .ak-screen, .hs-page) :is(input[type="checkbox"], input[type="radio"]) {
     width: 22px;
     height: 22px;
     accent-color: var(--accent);
   }
-  .dk-app :is(.sm-root, .ot-root, .mp-screen, .ak-screen, .hs-page, .sm-overview-root) :is(h1, h2, h3) {
+  .dk-app :is(.ot-root, .mp-screen, .ak-screen, .hs-page, .sm-overview-root) :is(h1, h2, h3) {
     overflow-wrap: anywhere;
   }
   .dk-app :is(.ot-root, .mp-screen, .ak-screen, .hs-page) details > summary {
@@ -28,101 +28,6 @@
     padding-block: 8px;
     cursor: pointer;
   }
-
-  /* ------------------------------------------------------------ Home: Live traffic (Windows) */
-  #app .dk-main:has(> .sm-root) {
-    padding: 12px;
-    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-  }
-  .dk-app .sm-home-tabs {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    margin-bottom: 12px;
-    padding: 4px;
-    border-radius: 10px;
-    background: var(--lift);
-  }
-  .dk-app .sm-home-tabs button {
-    min-height: 44px;
-    padding: 8px 10px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--soft);
-    font: inherit;
-    font-weight: 600;
-    white-space: normal;
-  }
-  .dk-app .sm-home-tabs button.on {
-    background: var(--card);
-    color: var(--text);
-  }
-  .dk-app .sm-root { height: auto; min-height: 0; overflow: visible; }
-  .dk-app .sm-canvas { display: none; }
-  .dk-app .sm-left { position: relative; left: auto; top: auto; bottom: auto; width: 100%; min-width: 0; gap: 10px; }
-  .dk-app .sm-vpn-state { width: 100%; min-height: 44px; padding: 4px 0; white-space: normal; }
-  .dk-app .sm-vpn-state strong { font-size: clamp(32px, 10vw, 44px); line-height: 1.05; overflow-wrap: anywhere; }
-  .dk-app .sm-vpn-state span, .dk-app .sm-vpn-state small { overflow-wrap: anywhere; }
-  .dk-app .sm-vpn .dk-btn { min-height: 44px; }
-  .dk-app .sm-clock span { overflow-wrap: anywhere; }
-  .dk-app .sm-needs { max-width: 100%; max-height: none; overflow: visible; }
-  .dk-app .sm-needs-title {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px;
-    width: 100%; min-height: 44px; padding: 0; font-size: 15px;
-    white-space: normal; text-align: left;
-  }
-  .dk-app .sm-needs-title u { margin-left: 0; }
-  .dk-app .sm-needs.sm-needs.sm-needs.sm-needs .dk-todo {
-    display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 10px;
-    min-height: 44px; padding: 8px 0; border: 0; border-top: 1px solid var(--line);
-    background: none; box-shadow: none;
-  }
-  .dk-app .sm-needs.sm-needs.sm-needs.sm-needs.sm-needs .dk-todo .dk-ticon { display: flex; }
-  .dk-app .sm-needs.sm-needs.sm-needs.sm-needs.sm-needs .dk-todo .dk-tbody { flex: 1 1 150px; min-width: 0; }
-  .dk-app .sm-needs.sm-needs.sm-needs.sm-needs.sm-needs .dk-todo .dk-tbody > * {
-    display: block; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere;
-  }
-  .dk-app .sm-needs.sm-needs.sm-needs.sm-needs.sm-needs .dk-todo .dk-tbody small, .dk-app .sm-needs.sm-needs.sm-needs.sm-needs.sm-needs .dk-todo .dk-tbody p { display: block; }
-  .dk-app .sm-needs.sm-needs.sm-needs.sm-needs.sm-needs .dk-todo .dk-tacts {
-    display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; gap: 6px; margin-left: auto;
-  }
-  .dk-app .sm-needs.sm-needs.sm-needs.sm-needs.sm-needs .dk-todo .dk-tacts .dk-btn {
-    display: inline-flex; min-height: 44px; padding: 8px 12px; font-size: 13px;
-  }
-  .dk-app .sm-details b { font-size: 19px; overflow-wrap: anywhere; }
-  .dk-app .sm-details > span { overflow-wrap: anywhere; }
-  .dk-app .sm-actions { flex-wrap: wrap; gap: 8px; }
-  .dk-app .sm-root .sm-actions button, .dk-app .sm-root .sm-play, .dk-app .sm-root .sm-menu button {
-    min-height: 44px; min-width: 44px; padding: 8px 12px; font-size: 15px;
-    white-space: normal;
-  }
-  .dk-app .sm-links { margin-top: 12px; gap: 4px; }
-  .dk-app .sm-cards, .dk-app .sm-events { flex-wrap: wrap; gap: 4px 8px; max-width: 100%; }
-  .dk-app .sm-events { display: flex; }
-  .dk-app .sm-root .sm-cards button, .dk-app .sm-root .sm-events button {
-    max-width: 100%; min-height: 44px; min-width: 44px; padding: 6px 2px; font-size: 14px;
-    display: inline-flex; align-items: center; white-space: normal; overflow: visible;
-    text-overflow: clip; overflow-wrap: anywhere;
-  }
-  .dk-app .sm-play { align-self: flex-start; }
-  .dk-app .sm-lanes { position: relative; inset: auto; display: grid; gap: 8px; margin-top: 12px; pointer-events: auto; }
-  .dk-app .sm-lane {
-    position: relative; right: auto; width: 100%; min-height: 44px; height: auto;
-    border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--card);
-  }
-  .dk-app .sm-lane b, .dk-app .sm-lane span { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-  .dk-app .sm-lane b { font-size: 16px; }
-  .dk-app .sm-scrub { position: relative; left: auto; right: auto; bottom: auto; margin-top: 12px; padding: 6px 0; gap: 8px; }
-  .dk-app .sm-time { min-width: 0; min-height: 44px; flex: 1; }
-  .dk-app .sm-menu {
-    position: fixed; left: 8px; right: 8px; top: auto;
-    bottom: calc(72px + env(safe-area-inset-bottom, 0px)); width: auto;
-    max-height: calc(100dvh - 160px - env(safe-area-inset-bottom, 0px));
-    overflow-y: auto; z-index: 75;
-  }
-  .dk-app .sm-menu button { min-height: 44px; }
-  .dk-app .sm-error { position: static; left: auto; bottom: auto; margin: 8px 0 0; font-size: 13px; overflow-wrap: anywhere; }
 
   /* The shared AI settings page (morning summary and Send one now) stays touchable inside the app. */
   .dk-app .dk-main.web .stack .btn, .dk-app .dk-main.web .stack .check, .dk-app .dk-main.web .stack .btn-link, .dk-app .dk-main.web .crumbs a { min-height: 44px; }
@@ -140,16 +45,6 @@
   /* ------------------------------------------------------------ Home: Overview (the website's home, shared) */
   #app .dk-main:has(> .sm-overview-root) { padding: 0; padding-bottom: 0; }
   .dk-app .sm-overview-root { width: 100%; min-width: 0; }
-  .dk-app .sm-overview-root > .sm-home-tabs {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    margin: 0;
-    padding: 8px 12px;
-    border-radius: 0;
-    border-bottom: 1px solid var(--line);
-    background: var(--back);
-  }
   .dk-app .sm-overview-root .sm-overview-web { width: 100%; min-width: 0; }
   .dk-app .sm-overview-root .main.wide { padding: 0; max-width: 100%; min-width: 0; }
   .dk-app .sm-overview-root .board {
