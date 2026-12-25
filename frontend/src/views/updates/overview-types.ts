@@ -102,7 +102,7 @@ export type OvServer = {
   updates: OvUpdate[];
   containers: OvContainer[];
   due_stacks: { path: string; name: string; updates: string; newer: boolean }[];
-  auto: { enabled: boolean; start: string; end: string; offset: number | null; what: string; rule: string; restart: string };
+  auto: { enabled: boolean; start: string; end: string; offset: number | null; zone?: string; what: string; rule: string; restart: string };
   policy: { os_updates: string; updates_owner: string; security_stale_days: number; reboot_stale_days: number; stacks_rollback: boolean };
   freeze: { id?: number; start?: string; end?: string; reason?: string } | null;
   security_since: number;

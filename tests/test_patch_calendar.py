@@ -54,9 +54,29 @@ def test_freeze_pauses_host_updates_and_restores_them(svc):
     svc.freezes.enforce()  # idempotent: written once
     assert [p["os_updates"] for p in _applied(svc)] == ["off"]
     assert svc.store.get_host(svc.host_["id"])["frozen"] == 1
+    # Saving the policy during the freeze writes the frozen copy and stores the real body.
+    host = svc.store.get_host(svc.host_["id"])
+    svc.apply_policy(host, {**svc.policy_of(host), "name": "Changed", "auto_reboot": "window"})
+    assert [p["os_updates"] for p in _applied(svc)] == ["off", "off"]
+    assert _applied(svc)[-1]["auto_reboot"] == "never"
+    host = svc.store.get_host(host["id"])
+    assert host["frozen"] == 1 and svc.policy_of(host)["auto_reboot"] == "window"
+    # A failed policy write leaves the stored policy and assignment alone.
+    old_pid, old_name = host["policy_id"], svc.policy_of(host)["name"]
+    original_run = svc.remote.run
+
+    def fail_policy(*_a, **_k):
+        raise pm.HelperError("helper down")
+
+    svc.remote.run = fail_policy
+    with pytest.raises(pm.HelperError):
+        svc.apply_policy(host, {**svc.policy_of(host), "name": "Never stored"})
+    svc.remote.run = original_run
+    assert svc.policy_of(host)["name"] == old_name and svc.store.get_host(host["id"])["policy_id"] == old_pid
     svc.clock.t += 2 * 86400  # 23rd: the freeze is over
     svc.freezes.enforce()
-    assert [p["os_updates"] for p in _applied(svc)] == ["off", "all"]
+    assert [p["os_updates"] for p in _applied(svc)] == ["off", "off", "all"]
+    assert _applied(svc)[-1]["auto_reboot"] == "window"
     assert svc.store.get_host(svc.host_["id"])["frozen"] == 0
     svc.cancel_reboot(svc.host_)  # no restart planned: nothing goes into history
     assert not [r for r in svc.store.runs(svc.host_["id"], 30) if r["action"] == "cancel"]
@@ -164,3 +184,33 @@ def test_reboot_notice_once_and_postpone_works_once(svc):
     assert (svc.store.last_failed_run() or {}).get("host_id") != waiter["id"]
     assert any(e["server"] == "All servers" and e["days"] == "Every day" for e in ov.coming_up)
     assert ov.history["weeks"][-1]["current"] is True and ov.history["weeks"][-1]["label"] == "this week"
+    # A later hello refreshes the PC's Windows build; a Windows update survives OpsDesk restarting.
+    svc.hello_from_app(
+        "pc-win",
+        "10.8.0.22",
+        {"computer": "PC-WIN", "edition": "Windows 11 Pro", "version": "10.0.26100"},
+        now=T0,
+    )
+    svc.hello_from_app(
+        "pc-win",
+        "10.8.0.22",
+        {
+            "computer": "PC-WIN",
+            "edition": "Windows 11 Pro",
+            "version": "10.0.26100",
+            "app_version": "1.2.1",
+            "restart_pending": True,
+        },
+        now=T0 + 5,
+    )
+    wp = svc.latest(pc["id"])["payload"]
+    assert (
+        wp["windows"]["version"] == "10.0.26100"
+        and wp["host"]["os_version"] == "Windows 11 Pro 10.0.26100"
+        and wp["windows"]["app_version"] == "1.2.1"
+        and wp["windows"]["restart_pending"] is True
+        and "pending" in wp
+    )
+    run_id = svc.store.record_run(pc["id"], "os", "security", "running", checks={"windows": True}, now=T0)
+    svc.close_interrupted()
+    assert next(r for r in svc.store.runs(pc["id"], 5) if r["id"] == run_id)["result"] == "running"

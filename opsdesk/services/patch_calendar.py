@@ -101,16 +101,18 @@ class Freezes:
         return reason[:REASON_MAX]
 
     # ------------------------------------------------------------------ host side
+    def pausable(self, host):
+        """Is this a host whose own automatic updates a freeze pauses?"""
+        return (
+            not host.get("detached")
+            and not self.svc.is_app(host)
+            and host.get("updates_owner") != "host"
+            and host.get("supported", 1)
+        )
+
     def _pausable(self):
         """The hosts whose own automatic updates a freeze pauses."""
-        return [
-            h
-            for h in self.store.hosts()
-            if not h.get("detached")
-            and not self.svc.is_app(h)
-            and h.get("updates_owner") != "host"
-            and h.get("supported", 1)
-        ]
+        return [h for h in self.store.hosts() if self.pausable(h)]
 
     def not_paused(self):
         """Names of the hosts not paused yet although a freeze is active (enforce() retries them)."""
@@ -154,7 +156,7 @@ class Freezes:
 
         from opsdesk.services.patching import patch_validate_policy
 
-        policy = patch_validate_policy(policy)
+        policy = self.svc._for_host(host, patch_validate_policy(policy))
         if self.svc.is_app(host):
             return {"ok": True}
         if self.svc.backend == "fake":

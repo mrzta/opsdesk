@@ -2,6 +2,7 @@
 
 import datetime
 import time
+from zoneinfo import ZoneInfo
 
 from opsdesk.helper import patch_kernel_older, patch_package_risks, patch_validate_policy
 
@@ -15,8 +16,28 @@ _DROPPED = (
 )
 
 
-def host_tz(offset_secs):
-    """A tzinfo for a host's UTC offset, or None for this server's local time."""
+def _zone_name(zone):
+    name = str(zone or "").strip()
+    if not name or len(name) > 64 or name.startswith("/"):
+        return ""
+    if any(part in ("", ".", "..") for part in name.split("/")):
+        return ""
+    allowed = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_+-/")
+    if any(ch not in allowed for ch in name):
+        return ""
+    return name
+
+
+def host_tz(offset_secs=None, zone=""):
+    """A tzinfo for a host's IANA zone (DST aware), else its UTC offset, or None for server local."""
+    if not zone and isinstance(offset_secs, str):
+        zone, offset_secs = offset_secs, None
+    name = _zone_name(zone)
+    if name:
+        try:
+            return ZoneInfo(name)
+        except KeyError, ValueError, OSError:
+            pass
     if offset_secs is None:
         return None
     return datetime.timezone(datetime.timedelta(seconds=int(offset_secs)))
@@ -31,16 +52,28 @@ def host_offset(payload):
         return None
 
 
-def next_window_start(policy, now=None, offset_secs=None):
+def host_zone(payload):
+    """A host's IANA time zone from its status payload ("" = unknown → use its offset)."""
+    name = _zone_name(((payload or {}).get("host") or {}).get("timezone"))
+    if not name:
+        return ""
+    try:
+        ZoneInfo(name)
+    except KeyError, ValueError, OSError:
+        return ""
+    return name
+
+
+def next_window_start(policy, now=None, offset_secs=None, zone=""):
     """Epoch of the next window start at/after `now`, in the HOST's local time
-    (offset_secs; None = this server's). 0 if the policy is unusable."""
+    (IANA zone or offset_secs; None/"" = this server's). 0 if the policy is unusable."""
     try:
         start = (policy.get("window") or {}).get("start") or "03:00"
         hh, mm = (int(x) for x in start.split(":"))
     except Exception:
         return 0
     now = int(time.time() if now is None else now)
-    dt = datetime.datetime.fromtimestamp(now, host_tz(offset_secs))
+    dt = datetime.datetime.fromtimestamp(now, host_tz(offset_secs, zone))
     cand = dt.replace(hour=hh, minute=mm, second=0, microsecond=0)
     if cand.timestamp() < now:
         cand += datetime.timedelta(days=1)

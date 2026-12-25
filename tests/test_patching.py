@@ -804,6 +804,12 @@ def test_patch_parsers_policy_and_adopt(tmp_path, monkeypatch):
         datetime.datetime(2026, 6, 2, 1, 0, tzinfo=datetime.UTC).timestamp()
     )
     assert pm.host_offset({"host": {"utc_offset_secs": 7200}}) == 7200 and pm.host_offset({}) is None
+    london = "Europe/London"
+    dst_now = int(datetime.datetime(2026, 3, 28, 12, tzinfo=datetime.UTC).timestamp())
+    assert pm.next_window_start(pol, dst_now, 0, london) == int(
+        datetime.datetime(2026, 3, 29, 2, tzinfo=datetime.UTC).timestamp()
+    )
+    assert pm.host_zone({"host": {"timezone": london}}) == london
 
     # Adopt conversion (Debian handmade + Ubuntu real setup + absent)
     adopted = pm.patch_parse_handmade(
@@ -1070,8 +1076,8 @@ def test_patch_alerts_insights_and_stack_strategies(app_mod, monkeypatch, capsys
     assert hmod.patch_stack_trouble("\n".join(json.dumps(r) for r in rows)) == (["db", "job"], True)
 
     class FakeDocker:
-        def __init__(self, healthy):
-            self.healthy, self.calls, self.updated = healthy, [], False
+        def __init__(self, healthy, fail_up=False):
+            self.healthy, self.calls, self.updated, self.fail_up = healthy, [], False, fail_up
 
         def __call__(self, cmd, timeout=0, **_):
             self.calls.append(cmd[1:])
@@ -1090,18 +1096,21 @@ def test_patch_alerts_insights_and_stack_strategies(app_mod, monkeypatch, capsys
             elif cmd[-1] == "--images":
                 out = "img:1\n"
             if cmd[-2:] == ["up", "-d"]:
+                if self.fail_up:
+                    return types.SimpleNamespace(returncode=1, stdout="", stderr="port in use")
                 self.updated = True
             return types.SimpleNamespace(returncode=0, stdout=out, stderr="")
 
-    def run_update(healthy, req):
-        docker = FakeDocker(healthy)
+    def run_update(healthy, req, before="sha256:a"):
+        fail_up = bool(req.pop("fail_up", False))
+        docker = FakeDocker(healthy, fail_up)
         st_obj = {
             "stacks": [
                 {
                     "path": "/srv/stacks/web",
                     "protected": False,
                     "mode": req.pop("stack_mode", "auto"),
-                    "images": [{"name": "img:1", "local_digest": "sha256:a", "update_available": True}],
+                    "images": [{"name": "img:1", "local_digest": before, "update_available": True}],
                 }
             ]
         }
@@ -1121,7 +1130,10 @@ def test_patch_alerts_insights_and_stack_strategies(app_mod, monkeypatch, capsys
         and o_rb["stacks"][0]["result"] == "rolled_back"
         and ["tag", "sha256:oldid", "img:1"] in d_rb.calls
     )
+    d_up, o_up = run_update(False, {"settle_seconds": 0, "fail_up": True})
+    assert o_up["stacks"][0]["result"] == "failed" and ["tag", "sha256:oldid", "img:1"] in d_up.calls
     assert run_update(True, {"settle_seconds": 0})[1]["stacks"][0]["result"] == "updated"
+    assert run_update(True, {"settle_seconds": 0}, before="")[1]["stacks"][0]["result"] == "updated"
     d_nrb, o_nrb = run_update(False, {"rollback": False, "settle_seconds": 0})
     assert o_nrb["stacks"][0]["result"] == "updated" and not any(c[:1] == ["tag"] for c in d_nrb.calls)
     assert (

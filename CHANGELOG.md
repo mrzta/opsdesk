@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Bug hunt, part 5: updates of your servers
+
+- Changing a server's update rule during a pause keeps the pause. It used to switch automatic updates back on.
+- After a pause, the server that OpsDesk runs on still never updates Docker or restarts by itself.
+- When the containers of a stack cannot be started after downloading, the update stays offered and can be tried again.
+- Servers that update themselves are left out of "Update all", as their page says.
+- A rule that could not be saved on the server is no longer shown as saved.
+- Update windows and planned restarts keep their time when the clocks change.
+- A Windows PC's new Windows version is noticed, so its known vulnerabilities match, and restarting OpsDesk no longer marks a running Windows update as failed.
+- A key pasted to add a server is deleted at once, also when adding it fails.
+
 ### Bug hunt, part 4: DNS and the VPN
 
 - When the server's own DNS service stops by itself, it is started again within half a minute.

@@ -99,7 +99,7 @@ class PatchBatch:
         """Hosts with something to install in `mode`, VPN server last."""
         out = []
         for host in self.svc.store.hosts():
-            if host.get("detached") or self.svc.is_app(host):
+            if host.get("detached") or self.svc.is_app(host) or host.get("updates_owner") == "host":
                 continue
             snap = self.svc.store.latest_snapshot(host["id"])
             p = (snap or {}).get("payload") or {}
@@ -113,7 +113,7 @@ class PatchBatch:
         out = []
         for host in self.svc.store.hosts():
             # OpsDesk's own server added over SSH restarts only by hand, with its name typed.
-            if self.svc.is_app(host) or host.get("own"):
+            if self.svc.is_app(host) or host.get("own") or host.get("updates_owner") == "host":
                 continue
             snap = self.svc.store.latest_snapshot(host["id"])
             p = (snap or {}).get("payload") or {}

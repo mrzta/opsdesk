@@ -11,6 +11,7 @@ See docs/PATCHING.md.
 import base64
 import concurrent.futures
 import contextlib
+import copy
 import datetime
 import hashlib
 import ipaddress
@@ -69,6 +70,7 @@ from opsdesk.services.patch_rules import (  # noqa: F401 - re-exported for the w
     demo_restarts,
     host_offset,
     host_tz,
+    host_zone,
     next_window_start,
     policy_from_form,
     reboot_debt,
@@ -589,6 +591,15 @@ class PatchingService:
         excluded = set(policy.get("excluded_packages") or []) | PATCH_ENGINE_PACKAGES | SELF_RESTARTERS
         return {**policy, "auto_reboot": "never", "excluded_packages": sorted(excluded)}
 
+    def _policy_for_host(self, host, policy):
+        """(body to write, paused?) for this host: a freeze pauses managed hosts' own updates."""
+        paused = self.freezes.active() is not None and self.freezes.pausable(host)
+        if paused:
+            from opsdesk.services.patch_calendar import frozen_policy
+
+            policy = frozen_policy(policy)
+        return self._for_host(host, policy), paused
+
     def self_setup(self):
         """What Add device needs for "This server": its address, name and the one command."""
         address = self.server_vpn_ip()
@@ -784,6 +795,12 @@ class PatchingService:
                 % (host.get("name") or "This PC", action)
             )
 
+    def _refuse_host_owned(self, host):
+        if host.get("updates_owner") == "host":
+            raise ValueError(
+                "%s updates itself. Let OpsDesk manage its updates first." % (host.get("name") or "This host")
+            )
+
     def hello_from_app(self, device, address, result, now=None):
         """First hello from a PC: give it a patch_hosts row (kind windows, transport app)."""
         now = self._now() if now is None else int(now)
@@ -809,8 +826,9 @@ class PatchingService:
         )
         prev = self.store.latest_snapshot(host["id"])
         prev_payload = (prev or {}).get("payload") if prev else {}
+        os_version = " ".join(x for x in (edition, version) if x)
         # Keep the monitor's stored payload intact when this is not the first hello.
-        if created or not prev_payload:
+        if created or not isinstance(prev_payload, dict) or not prev_payload:
             payload = {
                 "schema": 1,
                 "collected_at": now,
@@ -819,7 +837,7 @@ class PatchingService:
                 "host": {
                     "hostname": computer,
                     "os": "windows",
-                    "os_version": " ".join(x for x in (edition, version) if x),
+                    "os_version": os_version,
                     "proxmox": False,
                 },
                 "windows": {
@@ -838,6 +856,43 @@ class PatchingService:
                 "last_auto_run": {},
             }
             self.store.record_snapshot(host["id"], payload, now=now)
+        else:
+            # A later hello refreshes the Windows build/edition for CVE matching without losing
+            # whatever else the stored payload carries.
+            payload = copy.deepcopy(prev_payload)
+            old_win: dict[str, Any] = payload.get("windows") or {}
+            new_win = dict(old_win)
+            changed = "windows" not in payload
+            fields = {
+                "edition": edition,
+                "version": version,
+                "app_version": app_version,
+                "user": user,
+                "is_admin": is_admin,
+                "restart_pending": restart_pending,
+            }
+            for key, value in fields.items():
+                if isinstance(value, str) and not value:
+                    value = str(old_win.get(key) or "")
+                elif key in ("is_admin", "restart_pending") and not isinstance(hello.get(key), bool):
+                    value = bool(old_win.get(key))
+                if new_win.get(key) != value:
+                    new_win[key] = value
+                    changed = True
+            payload["windows"] = new_win
+            old_host: dict[str, Any] = payload.get("host") or {}
+            new_host = dict(old_host)
+            new_os = os_version or str(old_host.get("os_version") or "")
+            if new_host.get("os_version") != new_os:
+                new_host["os_version"] = new_os
+                changed = True
+            if not new_host.get("os"):
+                new_host["os"] = "windows"
+                changed = True
+            payload["host"] = new_host
+            if changed:
+                payload["collected_at"] = now
+                self.store.record_snapshot(host["id"], payload, now=now)
         if created:
             self._emit("patch_host_enrolled", "%s connected as a Windows PC (%s)" % (name, address))
             self.store.record_run(
@@ -943,41 +998,43 @@ class PatchingService:
         ssh_port=22,
     ):
         """Enrol after fingerprint comparison + the key line installed on the host."""
-        self.ensure_local()  # seeds the default policy enrolment assigns from
-        ssh_port = valid_ssh_port(ssh_port)
-        checked = self.check_address(address, ssh_port)
-        entry = checked["key"]
-        if fingerprint_confirmed != entry["fingerprint"]:
-            raise ValueError("The fingerprint you confirmed does not match the host's key")
-        now = self._now()
-        pol = self.store.default_policy()
-        own = str(address) == self.server_vpn_ip()
-        if own:
-            pol = self.store.get_policy(self._own_policy(now))
-        host = {
-            "id": "pending",
-            "name": (name or address).strip()[:60] or address,
-            "kind": "remote",
-            "address": str(address),
-            "ssh_user": remote_hosts.ssh_user(ssh_user),
-            "ssh_port": ssh_port,
-            "remote_script_sha256": "",
-            "transport": "stream",
-        }
-        if self.backend == "fake":
-            hello = {"version": "1", "sha256": "demo-script-hash", "supported": True, "os": "debian"}
-        else:
-            if ssh_port != 22:
-                self.remote.pin(str(address), entry, port=ssh_port)
+        try:
+            self.ensure_local()  # seeds the default policy enrolment assigns from
+            ssh_port = valid_ssh_port(ssh_port)
+            checked = self.check_address(address, ssh_port)
+            entry = checked["key"]
+            if fingerprint_confirmed != entry["fingerprint"]:
+                raise ValueError("The fingerprint you confirmed does not match the host's key")
+            now = self._now()
+            pol = self.store.default_policy()
+            own = str(address) == self.server_vpn_ip()
+            if own:
+                pol = self.store.get_policy(self._own_policy(now))
+            host = {
+                "id": "pending",
+                "name": (name or address).strip()[:60] or address,
+                "kind": "remote",
+                "address": str(address),
+                "ssh_user": remote_hosts.ssh_user(ssh_user),
+                "ssh_port": ssh_port,
+                "remote_script_sha256": "",
+                "transport": "stream",
+            }
+            if self.backend == "fake":
+                hello = {"version": "1", "sha256": "demo-script-hash", "supported": True, "os": "debian"}
             else:
-                self.remote.pin(str(address), entry)
-            if bootstrap_ref:
-                key_path = remote_hosts.resolve_bootstrap_key(self.state_dir, bootstrap_ref, self.seek_dirs())
-                try:
+                if ssh_port != 22:
+                    self.remote.pin(str(address), entry, port=ssh_port)
+                else:
+                    self.remote.pin(str(address), entry)
+                if bootstrap_ref:
+                    key_path = remote_hosts.resolve_bootstrap_key(
+                        self.state_dir, bootstrap_ref, self.seek_dirs()
+                    )
                     self._bootstrap_agentless(host, key_path)
-                finally:
-                    remote_hosts.delete_uploaded_key(self.state_dir, bootstrap_ref)
-            hello = self.remote.hello(host)
+                hello = self.remote.hello(host)
+        finally:
+            remote_hosts.delete_uploaded_key(self.state_dir, bootstrap_ref)
         stored = self.store.add_remote_host(
             host["name"],
             str(address),
@@ -1412,7 +1469,8 @@ class PatchingService:
         snap = self.store.latest_snapshot(host["id"])
         payload = (snap or {}).get("payload") or {}
         off = host_offset(payload)
-        tz = host_tz(off)
+        zone = host_zone(payload)
+        tz = host_tz(off, zone)
         if days[datetime.datetime.fromtimestamp(now, tz).weekday()] != wanted:
             return
         if not ((payload.get("reboot") or {}).get("required") and snap and snap.get("ok", True)):
@@ -1433,7 +1491,7 @@ class PatchingService:
         cand = datetime.datetime.fromtimestamp(now, tz).replace(hour=hh, minute=mm, second=0, microsecond=0)
         at = int(cand.timestamp())
         if at <= now:
-            if not self._in_window(policy, now, off):
+            if not self._in_window(policy, now, off, zone):
                 return
             at = now + 60
         self.schedule_reboot(host, at, actor="collector")
@@ -1602,6 +1660,7 @@ class PatchingService:
         HelperError (dryrun_changed: prefix when the plan moved) after marking
         the row failed."""
         self._refuse_app(host)
+        self._refuse_host_owned(host)
         with self._update_lock(host["id"]) as free:
             if not free:
                 raise UpdateRunning("An update is already running on %s." % host.get("name"))
@@ -1614,6 +1673,8 @@ class PatchingService:
         with a result kept on the server is settle_run's."""
         closed = 0
         for host in self.store.hosts():
+            if self.is_app(host):
+                continue  # a Windows update is settled by the PC's next record
             with self._update_lock(host["id"]) as free:
                 if not free:
                     continue
@@ -1621,7 +1682,7 @@ class PatchingService:
                     if run["kind"] != "os" or run["result"] != "running" or run["id"] in self._live_runs:
                         continue
                     checks = json.loads(run.get("checks") or "{}") or {}
-                    if checks.get("result_id"):
+                    if checks.get("result_id") or checks.get("windows"):
                         continue
                     self._run_failed(host, run["id"], run["action"], checks.get("snap_id"), INTERRUPTED)
                     closed += 1
@@ -1772,9 +1833,7 @@ class PatchingService:
         pol = self.store.get_policy(policy_id or "")
         if pol is None:
             raise ValueError("No such policy")
-        self.store.set_host_policy(host["id"], policy_id, self._now())
-        fresh = self.store.get_host(host["id"]) or host
-        result = self.apply_policy(fresh, pol["body"])
+        result = self.apply_policy(host, pol["body"], policy_id=policy_id)
         self.store.record_run(
             host["id"],
             "policy",
@@ -1786,11 +1845,11 @@ class PatchingService:
         )
         return result
 
-    def apply_policy(self, host, policy):
+    def apply_policy(self, host, policy, policy_id=None):
         self._refuse_app(host)
+        self._refuse_host_owned(host)
         policy = patch_validate_policy(policy)
-        pid = self.store.save_policy(policy, self._now(), host.get("policy_id") or None)
-        self.store.set_host_policy(host["id"], pid, self._now())
+        body, paused = self._policy_for_host(host, policy)
         if self.backend == "fake":
             result = {
                 "ok": True,
@@ -1799,11 +1858,12 @@ class PatchingService:
                 "notes": [],
             }
         elif self._is_remote(host):
-            result = self._remote_op(
-                host, "patch-policy-apply", input_obj=self._for_host(host, policy), timeout=300
-            )
+            result = self._remote_op(host, "patch-policy-apply", input_obj=body, timeout=300)
         else:
-            result = self.helper.json("patch-policy-apply", input=json.dumps(policy).encode())
+            result = self.helper.json("patch-policy-apply", input=json.dumps(body).encode())
+        pid = self.store.save_policy(policy, self._now(), policy_id or host.get("policy_id") or None)
+        self.store.set_host_policy(host["id"], pid, self._now())
+        self.store.set_host_frozen(host["id"], paused, now=self._now())
         self.store.record_run(
             host["id"],
             "policy",
@@ -1848,6 +1908,7 @@ class PatchingService:
     def adopt_apply(self, host, policy):
         self._refuse_app(host)
         policy = patch_validate_policy(policy)
+        body, paused = self._policy_for_host({**host, "updates_owner": "opsdesk"}, policy)
         if self.backend == "fake":
             result = {
                 "ok": True,
@@ -1859,9 +1920,9 @@ class PatchingService:
                 ),
             }
         elif self._is_remote(host):
-            result = self._remote_op(host, "patch-adopt", input_obj=self._for_host(host, policy), timeout=300)
+            result = self._remote_op(host, "patch-adopt", input_obj=body, timeout=300)
         else:
-            result = self.helper.json("patch-adopt", input=json.dumps(policy).encode())
+            result = self.helper.json("patch-adopt", input=json.dumps(body).encode())
         pid = self.store.save_policy(policy, self._now(), host.get("policy_id") or None)
         self.store.set_host_policy(host["id"], pid, self._now())
         self.store.record_run(
@@ -1874,6 +1935,7 @@ class PatchingService:
             now=self._now(),
         )
         self.store.set_updates_owner(host["id"], "opsdesk", self._now())
+        self.store.set_host_frozen(host["id"], paused, now=self._now())
         return result
 
     # --------------------------------------------------------------- stacks
@@ -1885,6 +1947,7 @@ class PatchingService:
         """Update the chosen stacks; with no targets only automatic stacks with a newer image.
         Protected stacks are refused by name before anything runs."""
         self._refuse_app(host)
+        self._refuse_host_owned(host)
         stacks = self.stacks_of(host)
         policy = self.policy_of(host)
         stacks_policy = policy.get("stacks") or {}
@@ -1975,7 +2038,11 @@ class PatchingService:
         snap = self.store.latest_snapshot(host["id"]) if host else None
         return host_offset((snap or {}).get("payload"))
 
-    def _in_window(self, policy, epoch, offset_secs=None):
+    def _host_zone(self, host):
+        snap = self.store.latest_snapshot(host["id"]) if host else None
+        return host_zone((snap or {}).get("payload"))
+
+    def _in_window(self, policy, epoch, offset_secs=None, zone=""):
         win = policy.get("window") or {}
         try:
             start = win.get("start") or "03:00"
@@ -1984,7 +2051,7 @@ class PatchingService:
             eh, em = (int(x) for x in end.split(":"))
         except Exception:
             return False
-        dt = datetime.datetime.fromtimestamp(int(epoch), host_tz(offset_secs))
+        dt = datetime.datetime.fromtimestamp(int(epoch), host_tz(offset_secs, zone))
         mins = dt.hour * 60 + dt.minute
         start_m, end_m = hh * 60 + mm, eh * 60 + em
         if start_m > end_m:  # the window crosses midnight (e.g. 23:00-02:00)
@@ -1992,7 +2059,9 @@ class PatchingService:
         return start_m <= mins <= end_m
 
     def in_window_now(self, host):
-        return self._in_window(self.policy_of(host), self._now(), self._host_offset(host))
+        return self._in_window(
+            self.policy_of(host), self._now(), self._host_offset(host), self._host_zone(host)
+        )
 
     # ------------------------------------------------------- rollouts (§16)
     def batch_runner(self, path=None):
@@ -2177,7 +2246,9 @@ class PatchingService:
         at_epoch = int(at_epoch)
         if at_epoch <= self._now():
             raise ValueError("That time is in the past")
-        if not any_time and not self._in_window(policy, at_epoch, self._host_offset(host)):
+        if not any_time and not self._in_window(
+            policy, at_epoch, self._host_offset(host), self._host_zone(host)
+        ):
             raise ValueError(
                 "That time is outside the host's window (%s–%s)"
                 % ((policy.get("window") or {}).get("start"), (policy.get("window") or {}).get("end"))

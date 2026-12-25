@@ -34,7 +34,7 @@ def build_coming_up(
             hh, mm = (int(x) for x in str(auto.get("start") or "03:00").split(":"))
         except TypeError, ValueError:
             continue
-        tz = host_tz(auto.get("offset"))
+        tz = host_tz(auto.get("offset"), auto.get("zone"))
         start_day = datetime.datetime.fromtimestamp(now, tz).date()
         time_text = "%02d:%02d" % (hh, mm)
         what = str(auto.get("what") or "Automatic updates")

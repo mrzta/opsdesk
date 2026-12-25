@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 from opsdesk.helper import patch_package_risks
-from opsdesk.services.patch_rules import host_offset, next_window_start
+from opsdesk.services.patch_rules import host_offset, host_zone, next_window_start
 from opsdesk.services.updates import valid_version_str, version_key
 
 RUN_KINDS = ("os", "stacks", "reboot", "snapshot")
@@ -253,12 +253,13 @@ def _next_auto(
     if (policy.get("os_updates") or "all") == "off":
         return 0, "Only when you say so"
     offset = host_offset(payload)
-    candidate = next_window_start(policy, now, offset)
+    zone = host_zone(payload)
+    candidate = next_window_start(policy, now, offset, zone)
     if not candidate:
         return 0, "Schedule unknown"
     for _ in range(400):
         day = datetime.datetime.fromtimestamp(candidate).date().isoformat()
         if not any(f["start"] <= day <= f["end"] for f in freezes):
             return int(candidate), ""
-        candidate = next_window_start(policy, candidate + 60, offset)
+        candidate = next_window_start(policy, candidate + 60, offset, zone)
     return 0, "Schedule unknown"

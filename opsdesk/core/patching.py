@@ -29,6 +29,8 @@ from opsdesk.services.patching import (
     LOST_OWN_RUN,
     PATCH_ENGINE_PACKAGES,
     host_offset,
+    host_tz,
+    host_zone,
     next_window_start,
     policy_from_form,
 )
@@ -457,6 +459,16 @@ def windows_refusal(host: dict[str, Any], what: str) -> None:
         )
 
 
+def _owner_updates_refusal(host: dict[str, Any], code: str = "invalid_input") -> None:
+    """A host kept on its own update setup is only reported on, not installed by OpsDesk."""
+    if host.get("updates_owner") == "host":
+        raise CoreError(
+            code,
+            "%s updates itself. Let OpsDesk manage its updates first." % (host.get("name") or "This host"),
+            status=400,
+        )
+
+
 def host_or_404(container: Container, host_id: str) -> dict[str, Any]:
     svc = container.patching
     if host_id == "local":  # once added over SSH, that row is this server
@@ -536,7 +548,9 @@ def host_view(container: Container, host: dict[str, Any]) -> dict[str, Any]:  # 
         "stale": bool(snap and (not snap.get("ok", True) or age > 3600)),
         "needs_attention": needs,
         "next_run": (
-            next_window_start(policy, now, host_offset(payload)) if policy.get("os_updates") != "off" else 0
+            next_window_start(policy, now, host_offset(payload), host_zone(payload))
+            if policy.get("os_updates") != "off"
+            else 0
         ),
         "now": now,
         "last_auto": payload.get("last_auto_run") or {},
@@ -810,6 +824,7 @@ def policy_save(ctx: OpContext, inp: PolicySaveInput) -> PolicySaveResult:
     svc = ctx.container.patching
     host = host_or_404(ctx.container, inp.host_id)
     windows_refusal(host, "an update policy")
+    _owner_updates_refusal(host)
     try:
         policy = policy_from_form(inp.form)
     except ValueError as e:
@@ -890,6 +905,7 @@ def run(ctx: OpContext, inp: PatchRunInput) -> PatchRunResult:
     svc = ctx.container.patching
     host = host_or_404(ctx.container, inp.host_id)
     windows_refusal(host, "installing updates")
+    _owner_updates_refusal(host)
     mode = inp.mode
     if mode not in ("security", "all") or not inp.digest:
         raise CoreError(
@@ -1149,6 +1165,7 @@ def stacks_run(ctx: OpContext, inp: PatchStacksRunInput) -> PatchStacksRunResult
     svc = ctx.container.patching
     host = host_or_404(ctx.container, inp.host_id)
     windows_refusal(host, "updating containers")
+    _owner_updates_refusal(host)
     targets = [t.strip() for t in inp.targets if t.strip()] or None
     override = _freeze_override(ctx, inp.override)
     try:
@@ -1195,6 +1212,7 @@ def stack_auto(ctx: OpContext, inp: PatchStackAutoInput) -> PatchStackAutoResult
     svc = ctx.container.patching
     host = host_or_404(ctx.container, inp.host_id)
     windows_refusal(host, "container updates")
+    _owner_updates_refusal(host, "stack_locked")
     path = inp.path.strip()
     on = inp.auto
     st = next((stack_view(s) for s in svc.stacks_of(host) if s.get("path") == path), None)
@@ -1267,11 +1285,9 @@ def reboot_schedule(ctx: OpContext, inp: PatchRebootScheduleInput) -> PatchReboo
     try:
         naive = datetime.datetime.strptime(inp.at_raw, "%Y-%m-%dT%H:%M")
         snap = svc.latest(host["id"])
-        offset = host_offset((snap or {}).get("payload"))
-        if offset is None:
-            at = int(naive.timestamp())
-        else:
-            at = int(naive.replace(tzinfo=datetime.timezone(datetime.timedelta(seconds=offset))).timestamp())
+        payload = (snap or {}).get("payload")
+        tz = host_tz(host_offset(payload), host_zone(payload))
+        at = int(naive.replace(tzinfo=tz).timestamp()) if tz is not None else int(naive.timestamp())
     except TypeError, ValueError:
         raise CoreError(
             "invalid_input", "Choose a date and time inside the host's window.", status=400
@@ -1341,6 +1357,7 @@ def repin(ctx: OpContext, inp: HostIdInput) -> PatchOkResult:
 def policy_assign(ctx: OpContext, inp: PatchPolicyAssignInput) -> PatchOkResult:
     host = host_or_404(ctx.container, inp.host_id)
     windows_refusal(host, "an update policy")
+    _owner_updates_refusal(host)
     try:
         ctx.container.patching.assign_policy(host, inp.policy_id, actor=inp.actor)
     except HelperError as e:

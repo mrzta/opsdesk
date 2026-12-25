@@ -14,7 +14,7 @@ from opsdesk.services.patch_overview_rows import (
     _unresolved,
     _windows_waiting,
 )
-from opsdesk.services.patch_rules import host_offset
+from opsdesk.services.patch_rules import host_offset, host_zone
 from opsdesk.services.pc_updates import support_info, windows_name
 
 
@@ -97,6 +97,7 @@ def build_server(
             "start": "",
             "end": "",
             "offset": None,
+            "zone": "",
             "what": "",
             "rule": "",
             "restart": "Never",
@@ -186,6 +187,7 @@ def build_server(
             "start": str(window.get("start") or "03:00"),
             "end": str(window.get("end") or "05:00"),
             "offset": host_offset(payload),
+            "zone": host_zone(payload),
             "what": "Security updates" if policy.get("os_updates") == "security" else "All updates",
             "rule": str(policy.get("name") or "Update rule"),
             "restart": str(policy.get("auto_reboot") or "never"),

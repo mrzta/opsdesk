@@ -1084,6 +1084,29 @@ def _patch_fresh_lists():
     return ""
 
 
+def _patch_tz_name(value):
+    name = str(value or "").strip().lstrip(":")
+    if "/zoneinfo/" in name:
+        name = name.split("/zoneinfo/", 1)[1]
+    if not name or len(name) > 64 or name.startswith("/"):
+        return ""
+    allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_+-/"
+    return name if all(ch in allowed for ch in name) else ""
+
+
+def _patch_timezone_name():
+    """The host's IANA time zone for DST-correct windows, or "" when unknown."""
+    name = _patch_tz_name(os.environ.get("TZ") or "")
+    if name:
+        return name
+    with contextlib.suppress(OSError):
+        with open("/etc/timezone") as f:
+            name = _patch_tz_name(f.read().strip())
+        if name:
+            return name
+    return _patch_tz_name(os.path.realpath("/etc/localtime"))
+
+
 def _patch_status_payload(have_digest=None):
     distro, kv = _patch_distro()
     supported = distro in ("debian", "ubuntu") and not PATCH_IN_CONTAINER
@@ -1107,6 +1130,8 @@ def _patch_status_payload(have_digest=None):
             # The host's own offset from UTC: policy windows are the HOST's local
             # time, which differs from the app server's for remote hosts.
             "utc_offset_secs": int(time.localtime().tm_gmtoff),
+            # Its IANA zone name, so windows stay right across a DST change.
+            "timezone": _patch_timezone_name(),
         },
         "collected_at": int(time.time()),
         "supported": supported,
@@ -3492,7 +3517,7 @@ def cmd_stacks_update(_):
             results.append({"path": path, "result": "failed", "reason": "no compose file"})
             continue
         before = {i["name"]: i["local_digest"] for i in st["images"]}
-        old_ids = {n: _patch_image_id(n) for n in before} if rollback else {}
+        old_ids = {n: _patch_image_id(n) for n in before}
         bad_before = set(_patch_stack_bad_now(cfg)[0]) if rollback else set()
         r = run([DOCKER, "compose", "-f", cfg, "pull"], timeout=900)
         excerpt = ((r.stdout or "") + (r.stderr or "")).strip()[-2000:]
@@ -3511,18 +3536,26 @@ def cmd_stacks_update(_):
         changed = []
         for img in names:
             now_d = _patch_local_digest(img)
-            if now_d and before.get(img) and now_d != before[img]:
+            if now_d and (not before.get(img) or now_d != before[img]):
                 changed.append(img)
         outcome = "unchanged"
         if changed:
             ru = run([DOCKER, "compose", "-f", cfg, "up", "-d"], timeout=900)
             excerpt = ((ru.stdout or "") + (ru.stderr or "")).strip()[-2000:]
             if ru.returncode != 0:
+                # The pull moved the tags but the containers were not recreated: put the old
+                # tags back so the update is still offered and a retry runs `up -d` again.
+                for img in changed:
+                    if old_ids.get(img):
+                        run([DOCKER, "tag", old_ids[img], img], timeout=60)
+                if rollback and any(old_ids.get(img) for img in changed):
+                    run([DOCKER, "compose", "-f", cfg, "up", "-d"], timeout=900)
                 results.append(
                     {
                         "path": path,
                         "result": "failed",
                         "reason": "docker compose up -d failed",
+                        "changed_images": changed,
                         "excerpt": excerpt,
                     }
                 )

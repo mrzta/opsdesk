@@ -74,14 +74,19 @@ def test_canary_failure_stops_the_main_wave(svc, tmp_path, monkeypatch):
     canary, _main = _add(svc, "canary1", 2), _add(svc, "main1", 3)
     svc.set_wave(canary, "canary")
     svc.remote.fail_run.add("canary1")
+    own_web = _add(svc, "own-web", 4)
+    svc.store.set_updates_owner(own_web["id"], "host")
     sent: list[str] = []
     monkeypatch.setattr(svc, "alert_wave_stopped", sent.append)
     b = _batch(svc, tmp_path)
+    assert "own-web" not in [h["name"] for h in b.candidates("security")]
     b.start("security", True)
     b._thread.join(10)
     st = b.state()
     assert st["status"] == "failed" and "canary1" in st["error"] and sent
     assert ("main1", "patch-run") not in svc.remote.calls
+    assert ("own-web", "patch-run") not in svc.remote.calls
+    assert ("own-web", "patch-reboot") not in svc.remote.calls
     assert not [c for c in svc.remote.calls if c[1] == "patch-reboot"]  # nothing is restarted
     assert next(h for h in st["hosts"] if h["name"] == "main1")["step"] == "skipped"
 

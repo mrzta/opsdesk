@@ -58,11 +58,12 @@ LABEL org.opencontainers.image.title="OpsDesk VPN" \
 # Tools the root helper calls (wg-quick, iptables, qrencode for client QR codes, openssl for the self-signed
 # certificate), dnsmasq: DNS for VPN clients (ad blocking, internal names) runs in this container, and
 # conntrack: a device that changes its exit node starts its connections again at once (1.2 MB with its libraries).
+# tzdata: update windows and planned restarts follow the clock changes of each server's own time zone.
 # Wolfi: a small glibc base rebuilt daily with fixes, so far fewer packages and open CVEs than a general
 # distribution. No curl or dig (the health check and the backup download are Python), and no package
 # manager left in the image: a compromised process cannot install tools.
 RUN apk add --no-cache wireguard-tools iptables iproute2 conntrack-tools dnsmasq openssl qrencode procps bash coreutils setpriv \
-      openssh-client openssh-keygen openssh-keyscan smartmontools \
+      openssh-client openssh-keygen openssh-keyscan smartmontools tzdata \
  && addgroup -S -g 10001 opsdesk-vpn \
  && adduser -S -D -H -u 10001 -G opsdesk-vpn -h /nonexistent -s /sbin/nologin opsdesk-vpn \
  && addgroup -S -g 10002 opsdesk-online \
