@@ -665,6 +665,8 @@ def _all_or_nothing(*paths):
             os.chown(tmp, st.st_uid, st.st_gid)
             os.chmod(tmp, st.st_mode & 0o7777)
             os.replace(tmp, p)
+        if SERVER_CONF in before:
+            reload_server()  # the running helper uses the settings that are back
         with contextlib.suppress(RuntimeError, OSError, subprocess.SubprocessError):
             _sync_wireguard()
         if isinstance(e, (RuntimeError, OSError, subprocess.SubprocessError)):
@@ -3251,10 +3253,20 @@ def cmd_links_status(_):
 
 
 def cmd_links_check(_):
-    """Every half minute: hand a LAN over when the node that carries it stopped answering, and let devices
-    that chose so go out here while their exit is down; an exit's DNS that stopped is started again. New
-    device keys that were not confirmed end too."""
+    """Every half minute: keep this server's own DNS running, hand a LAN over when the node that carries it
+    stopped answering, and let devices that chose so go out here while their exit is down; an exit's DNS
+    that stopped is started again. New device keys that were not confirmed end too."""
     _end_new_keys()
+    if _dns_on() and not _dns_pid():
+        log = logging.getLogger("opsdesk.helper")
+        try:
+            r = _dns_restart()
+        except (OSError, subprocess.SubprocessError) as e:
+            log.warning("the DNS service did not start: %s", e)
+        else:
+            if r.returncode != 0:
+                why = (r.stderr or "").strip()[-300:] or "dnsmasq exited %d" % r.returncode
+                log.warning("the DNS service did not start: %s", why)
     st = load_net_state()
     if st.get("links") or st.get("exits"):
         seen = link_seen()
@@ -3997,7 +4009,8 @@ def dns_status_dict():
         if "0.0.0.0/0" not in toks:
             split.append({"name": c["name"], "dns": dtoks})
             continue
-        full.append({"name": c["name"], "dns": dtoks, "needs_update": bool(current) and dtoks != current})
+        addrs = [t for t in dtoks if service_ip_literal(t) is not None]
+        full.append({"name": c["name"], "dns": dtoks, "needs_update": bool(current) and addrs != current})
     return {
         "dns1": dns1,
         "dns2": dns2,
@@ -4142,7 +4155,8 @@ def dns_bypass_dict(now=None):
         except OSError:
             dtoks, toks = [], []
         full = "0.0.0.0/0" in toks
-        is_stale = bool(full and current and dtoks != current)
+        addrs = [t for t in dtoks if service_ip_literal(t) is not None]
+        is_stale = bool(full and current and addrs != current)
         entries.append(
             {
                 "name": c["name"],
@@ -4221,6 +4235,15 @@ def cmd_dns_rewrite(args):
     desired = list(current)
     if search and search not in desired:
         desired.append(search)
+
+    def wanted(name):
+        tokens = list(desired)
+        if not search:
+            for t in client_dns_tokens(name):
+                if service_ip_literal(t) is None and t not in tokens:
+                    tokens.append(t)
+        return tokens
+
     changed, skipped = [], []
     for name in chosen:
         if "0.0.0.0/0" not in client_allowed_tokens(name):
@@ -4228,16 +4251,16 @@ def cmd_dns_rewrite(args):
                 continue  # handled below
             skipped.append(name)  # split clients have no DNS line by design unless explicitly chosen
             continue
-        if client_dns_tokens(name) != desired and name not in changed:
+        if client_dns_tokens(name) != wanted(name) and name not in changed:
             changed.append(name)
     for name in split_chosen:
-        if client_dns_tokens(name) != desired and name not in changed:
+        if client_dns_tokens(name) != wanted(name) and name not in changed:
             changed.append(name)
     # Back up both copies of every config that will change, then rewrite only its DNS line
     # (set_client_dns writes atomically, keeping owner and mode).
     backup = save_client_dns_backup(changed)
     for name in changed:
-        set_client_dns(name, desired)
+        set_client_dns(name, wanted(name))
     print(
         json.dumps(
             {
@@ -4263,11 +4286,13 @@ def cmd_dns_fix_stale(_):
     for c in clients():
         if "0.0.0.0/0" not in client_allowed_tokens(c["name"]):
             continue
-        if client_dns_tokens(c["name"]) != current:
+        addrs = [t for t in client_dns_tokens(c["name"]) if service_ip_literal(t) is not None]
+        if addrs != current:
             changed.append(c["name"])
     backup = save_client_dns_backup(changed)
     for name in changed:
-        set_client_dns(name, current)
+        extra = [t for t in client_dns_tokens(name) if service_ip_literal(t) is None]
+        set_client_dns(name, [*current, *[t for t in extra if t not in current]])
     print(
         json.dumps(
             {"ok": True, "dns": current, "clients_changed": changed, "skipped_split": [], "backup": backup}
@@ -4798,6 +4823,8 @@ DNS_PAUSE_MAX_MIN = 24 * 60
 
 def dns_paused(st, now=None):
     """Ad blocking is paused (a timed "turn it off for a while") until this epoch second."""
+    if not st.get("blocking"):
+        return False
     until = st.get("paused_until") or 0
     return isinstance(until, (int, float)) and until > (time.time() if now is None else now)
 
@@ -5388,7 +5415,10 @@ def cmd_dns_server_save(_):
             die("give at least one upstream DNS server")
         st["upstreams"] = list(dict.fromkeys(ups))[:6]
     if "blocking" in req:
+        was = bool(st.get("blocking"))
         st["blocking"] = bool(req["blocking"])
+        if not st["blocking"] or not was:
+            st["paused_until"] = 0
     if "nightly" in req:
         st["nightly"] = bool(req["nightly"])
     if "lists" in req:
@@ -5443,7 +5473,7 @@ def cmd_dns_lookup(args):
     parents = [".".join(name.split(".")[i:]) for i in range(len(name.split(".")) - 1)]
     allowed_by = next((p for p in parents if p in allow), "")
     blocked_by, matched = [], ""
-    if st["blocking"] and not allowed_by:
+    if st["blocking"] and not dns_paused(st) and not allowed_by:
         for url in st["lists"]:
             try:
                 with open(_list_cache_path(url)) as f:
@@ -5715,9 +5745,10 @@ def _reconcile_auto_records(force=False):
     to_add = [r for r in desired if key(r) not in existing_keys]
     to_remove = [r for r in auto_existing if key(r) not in desired_keys]
     new_recs = manual + desired
-    save_zone_records(new_recs, enabled=st.get("enabled"))
-    if to_add or to_remove or force:
-        dns_apply()
+    with _put_back_on_failure(load_zone_state, save_zone_state):
+        save_zone_records(new_recs, enabled=st.get("enabled"))
+        if to_add or to_remove or force:
+            dns_apply()
     return {"added": to_add, "removed": to_remove, "records": new_recs}
 
 
@@ -5737,12 +5768,18 @@ def cmd_zone_enable(args):
     if not zone:
         die("zone-enable needs zone=<domain>")
     _require_dns_ready()
-    st["enabled"] = True
-    st["zone"] = zone
-    st["extra"] = [d for d in st.get("extra") or [] if d.get("zone") != zone]  # it is the main one now
-    save_zone_state(st)
-    refresh_zone()
-    result = _reconcile_auto_records(force=True)
+    try:
+        with _put_back_on_failure(load_zone_state, save_zone_state):
+            st["enabled"] = True
+            st["zone"] = zone
+            # it is the main one now
+            st["extra"] = [d for d in st.get("extra") or [] if d.get("zone") != zone]
+            save_zone_state(st)
+            refresh_zone()
+            result = _reconcile_auto_records(force=True)
+    except BaseException:
+        refresh_zone()
+        raise
     print(json.dumps({"ok": True, "enabled": True, **result}))
 
 
@@ -5816,8 +5853,9 @@ def cmd_zone_add(args):
     if domain in {r["domain"] for r in desired_zone_records()}:
         die("OpsDesk already uses %s. Choose another name" % domain)
     recs.append({"domain": domain, "answer": answer, "kind": rtype, "source": "manual", "name": label})
-    save_zone_records(recs)
-    dns_apply()
+    with _put_back_on_failure(load_zone_state, save_zone_state):
+        save_zone_records(recs)
+        dns_apply()
     print(json.dumps({"ok": True, "record": {"domain": domain, "answer": answer, "kind": rtype}}))
 
 
@@ -5848,8 +5886,9 @@ def cmd_zone_delete(args):
     if not match:
         die("no managed manual record found for %s" % domain)
     recs = [r for r in recs if not (_same_record(r, match) and r.get("source") != "auto")]
-    save_zone_records(recs)
-    dns_apply()
+    with _put_back_on_failure(load_zone_state, save_zone_state):
+        save_zone_records(recs)
+        dns_apply()
     print(json.dumps({"ok": True, "deleted": match}))
 
 
@@ -6103,13 +6142,21 @@ def cmd_domain_add(args):
         die("none of your saved Cloudflare keys can change %s: paste one that can" % zone)
     if token:
         _save_token(zone, token)
-    if ZONE:
-        st["extra"] = [*(st.get("extra") or []), {"zone": zone, "devices": opts.get("devices") == "1"}]
-    else:
-        st.update(zone=zone, enabled=True)
-    save_zone_state(st)
-    refresh_zone()
-    _reconcile_auto_records(force=True)
+    try:
+        with _put_back_on_failure(load_zone_state, save_zone_state):
+            if ZONE:
+                st["extra"] = [
+                    *(st.get("extra") or []),
+                    {"zone": zone, "devices": opts.get("devices") == "1"},
+                ]
+            else:
+                st.update(zone=zone, enabled=True)
+            save_zone_state(st)
+            refresh_zone()
+            _reconcile_auto_records(force=True)
+    except BaseException:
+        refresh_zone()
+        raise
     print(json.dumps({"ok": True, "zone": zone, "has_key": bool(token)}))
 
 
@@ -6122,8 +6169,9 @@ def cmd_domain_set(args):
     for d in st["extra"]:
         if d.get("zone") == zone:
             d["devices"] = opts["devices"] == "1"
-    save_zone_state(st)
-    _reconcile_auto_records(force=True)
+    with _put_back_on_failure(load_zone_state, save_zone_state):
+        save_zone_state(st)
+        _reconcile_auto_records(force=True)
     print(json.dumps({"ok": True, "zone": zone}))
 
 
@@ -6145,11 +6193,12 @@ def cmd_domain_remove(args):
         die("%s is not a further domain" % zone)
     zones = all_zones()
     recs = [r for r in load_zone_records() if zone_of(r["domain"], zones) != zone]
-    st = load_zone_state()
-    st["extra"] = [d for d in st["extra"] if d.get("zone") != zone]
-    st["records"] = recs
-    save_zone_state(st)
-    dns_apply()
+    with _put_back_on_failure(load_zone_state, save_zone_state):
+        st = load_zone_state()
+        st["extra"] = [d for d in st["extra"] if d.get("zone") != zone]
+        st["records"] = recs
+        save_zone_state(st)
+        dns_apply()
     lego = os.path.join(ACME_STATE_DIR, "certificates", "_." + zone)
     gone = [*_cert_paths(zone), os.path.join(CLOUDFLARE_DIR, zone + ".token")]
     for path in gone + [lego + ext for ext in (".crt", ".key", ".json", ".issuer.crt")]:
@@ -8167,15 +8216,18 @@ def _online_running():
 def _online_command(fn):
     def wrapped(args):
         try:
-            print(json.dumps({"ok": True, **fn(args)}))
+            out = {"ok": True, **fn(args)}
         except (online.OnlineError, _CFError) as e:
-            print(json.dumps(e.reply()))
+            out = e.reply()
         except (OSError, KeyError, subprocess.TimeoutExpired) as e:
             logging.getLogger("opsdesk.helper").warning("sites online: %s: %s", type(e).__name__, e)
             failed = online.OnlineError(
                 "failed", "The public web server could not be set up: %s" % str(e)[:200]
             )
-            print(json.dumps(failed.reply()))
+            out = failed.reply()
+        print(json.dumps(out))
+        if _call_io.get() is None and (out.get("ok") is False or out.get("failed")):
+            raise SystemExit(1)
 
     return wrapped
 

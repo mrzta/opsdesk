@@ -92,15 +92,19 @@ def maybe_zone_reconcile(container: Container) -> None:
         degraded(log, "DNS bypass status", e)
 
 
-def _mark_reimport() -> None:
+def _mark_reimport(container: Container) -> None:
     """Drop the cached client-DNS and insight views so labels update at once."""
+    _forget_dns_views(container)
     invalidate("dns-bypass", "insights")
 
 
 def _forget_dns_views(container: Container) -> None:
-    for key in ("dns-server-status", "zone-status"):
-        container.helper_client.invalidate(key)
+    from opsdesk.core.insights import forget_cached_report
+
+    container.helper_client.invalidate()
+    for key in ("dns-server-status", "zone-status", "dns-status", "dns-bypass-status"):
         invalidate(key)
+    forget_cached_report()
 
 
 # ---------------------------------------------------------------- operation types
@@ -312,7 +316,7 @@ def fix_stale(ctx: OpContext, inp: EmptyInput) -> DnsFixStaleResult:
         raise CoreError("helper_failed", "Could not fix client DNS: %s" % e, status=502) from e
     changed = tuple(str(c) for c in (res.get("clients_changed") or []))
     backup = str(res.get("backup") or "")
-    _mark_reimport()
+    _mark_reimport(ctx.container)
     ctx.log_action(
         "dns_fix_stale",
         result="ok",
@@ -378,6 +382,7 @@ def save_dns(ctx: OpContext, inp: DnsSaveInput) -> DnsSaveResult:
     out_dns1 = str(res.get("dns1", dns1))
     out_dns2 = str(res.get("dns2") or "")
     backup = str(res.get("backup") or "")
+    _mark_reimport(ctx.container)
     ctx.log_action(
         "dns_save",
         result="ok",
@@ -416,7 +421,7 @@ def rewrite_dns(ctx: OpContext, inp: DnsRewriteInput) -> DnsRewriteResult:
     changed = tuple(str(c) for c in (res.get("clients_changed") or []))
     skipped = tuple(str(c) for c in (res.get("skipped_split") or []))
     backup = str(res.get("backup") or "")
-    _mark_reimport()
+    _mark_reimport(ctx.container)
     ctx.log_action(
         "dns_rewrite",
         result="ok",
@@ -445,6 +450,7 @@ def zone_enable(ctx: OpContext, inp: ZoneEnableInput) -> ZoneResult:
     except (HelperError, ValueError) as e:
         ctx.log_action("zone_enable", result="error: %s" % e)
         raise CoreError("helper_failed", "Could not enable internal DNS zone: %s" % e, status=502) from e
+    _mark_reimport(ctx.container)
     ctx.log_action("zone_enable", result="ok")
     return ZoneResult(raw=res)
 
@@ -463,6 +469,7 @@ def zone_disable(ctx: OpContext, inp: EmptyInput) -> ZoneResult:
     except (HelperError, ValueError) as e:
         ctx.log_action("zone_disable", result="error: %s" % e)
         raise CoreError("helper_failed", "Could not disable internal DNS zone: %s" % e, status=502) from e
+    _mark_reimport(ctx.container)
     ctx.log_action("zone_disable", result="ok")
     return ZoneResult(raw=res)
 
@@ -483,6 +490,7 @@ def zone_reconcile(ctx: OpContext, inp: EmptyInput) -> ZoneReconcileResult:
         raise CoreError("helper_failed", "Could not reconcile zone records: %s" % e, status=502) from e
     added = tuple(str(x) for x in (res.get("added") or []))
     removed = tuple(str(x) for x in (res.get("removed") or []))
+    _mark_reimport(ctx.container)
     ctx.log_action("zone_reconcile", result="ok", added=len(added), removed=len(removed))
     return ZoneReconcileResult(added=added, removed=removed, raw=res)
 
@@ -509,6 +517,7 @@ def zone_add_record(ctx: OpContext, inp: ZoneAddRecordInput) -> ZoneRecordResult
     except (HelperError, ValueError) as e:
         ctx.log_action("zone_add", result="error: %s" % e, name=name)
         raise CoreError("helper_failed", "Could not add DNS record: %s" % e, status=502) from e
+    _mark_reimport(ctx.container)
     ctx.log_action("zone_add", result="ok", name=name, answer=answer, type=rtype)
     record = res.get("record") or {}
     return ZoneRecordResult(
@@ -537,6 +546,7 @@ def zone_delete_record(ctx: OpContext, inp: ZoneDeleteRecordInput) -> ZoneDelete
     except (HelperError, ValueError) as e:
         ctx.log_action("zone_delete", result="error: %s" % e, name=name)
         raise CoreError("helper_failed", "Could not delete DNS record: %s" % e, status=502) from e
+    _mark_reimport(ctx.container)
     ctx.log_action("zone_delete", result="ok", name=name)
     deleted = res.get("deleted") or {}
     return ZoneDeleteRecordResult(domain=str(deleted.get("domain", name)), raw=res)
@@ -605,6 +615,7 @@ def zone_update_record(ctx: OpContext, inp: ZoneUpdateRecordInput) -> ZoneUpdate
             ctx.container.helper_client.json("zone-delete", "name=" + new_name, "answer=" + new_answer)
         except (HelperError, ValueError) as _err:
             rollback = "rollback failed"
+        _mark_reimport(ctx.container)
         ctx.log_action(
             "zone_update",
             result="error: %s (%s)" % (e, rollback),
@@ -620,6 +631,7 @@ def zone_update_record(ctx: OpContext, inp: ZoneUpdateRecordInput) -> ZoneUpdate
     rec: dict[str, Any] = raw_rec if isinstance(raw_rec, dict) else {}
     domain = str(rec.get("domain") or new_name)
     answer_out = str(rec.get("answer") or new_answer)
+    _mark_reimport(ctx.container)
     ctx.log_action(
         "zone_update",
         result="ok",
@@ -691,6 +703,7 @@ def zone_apply_client_dns(ctx: OpContext, inp: ZoneApplyClientDnsInput) -> ZoneA
         try:
             rewrite_res = ctx.container.helper_client.json(*args)
         except (HelperError, ValueError) as e:
+            _mark_reimport(ctx.container)  # DNS1 was already saved
             ctx.log_action("zone_apply_dns", result="error: %s" % e, dns1=vpn_ip)
             raise CoreError(
                 "helper_failed",
@@ -698,7 +711,7 @@ def zone_apply_client_dns(ctx: OpContext, inp: ZoneApplyClientDnsInput) -> ZoneA
                 status=502,
             ) from e
     changed = tuple(str(c) for c in (rewrite_res.get("clients_changed") or []))
-    _mark_reimport()
+    _mark_reimport(ctx.container)
     ctx.log_action(
         "zone_apply_dns",
         result="ok",

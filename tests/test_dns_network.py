@@ -181,6 +181,29 @@ def test_dns_server_blocklists_config_pause_and_stats(tmp_path, capsys):
             and calls.count(["restart", "opsdesk-vpn-dns.service"]) == restarts
         )
 
+        # A search domain in a client's DNS line is not stale, and fix-stale leaves it alone.
+        with mp.context() as m2:
+            m2.setattr(h, "SERVER_CONF", str(sub / "search-server.conf"))
+            m2.setattr(h, "CONFDIR", str(sub / "search-configs"))
+            m2.setattr(h, "BACKUP_DIR", str(sub / "search-backups"))
+            m2.setattr(h, "ROOT_OWNER", (os.getuid(), os.getgid()))
+            os.makedirs(h.CONFDIR, exist_ok=True)
+            Path(h.SERVER_CONF).write_text("DNS1=10.8.0.1\nDNS2=\n")
+            cpath = Path(h.CONFDIR) / "phone.conf"
+            text = (
+                "[Interface]\nAddress = 10.8.0.2/32\nDNS = 10.8.0.1, int.example.test\n"
+                "[Peer]\nAllowedIPs = 0.0.0.0/0\n"
+            )
+            cpath.write_text(text)
+            assert h.dns_status_dict()["needs_update_count"] == 0
+            assert h.dns_bypass_dict()["stale_count"] == 0
+            assert json.loads(h.call(["dns-fix-stale"]))["clients_changed"] == []
+            assert json.loads(h.call(["dns-rewrite", "client=phone"]))["clients_changed"] == []
+            assert cpath.read_text() == text
+            Path(h.SERVER_CONF).write_text("DNS1=9.9.9.9\nDNS2=\n")
+            assert json.loads(h.call(["dns-rewrite", "client=phone"]))["clients_changed"] == ["phone"]
+            assert "DNS = 9.9.9.9, int.example.test\n" in cpath.read_text()
+
         real_dnsmasq = shutil.which("dnsmasq") or (
             "/usr/sbin/dnsmasq" if os.path.exists("/usr/sbin/dnsmasq") else None
         )
@@ -247,6 +270,7 @@ def test_dns_server_blocklists_config_pause_and_stats(tmp_path, capsys):
         assert (
             pout["paused_until"] > 0 and "local=" not in bpath.read_text() and h.dns_pause_expire() is False
         )
+        assert json.loads(h.call(["dns-lookup", "ads.example.com"]))["blocked"] is False
         mp.setattr(h.time, "time", lambda: pout["paused_until"] + 1)
         assert h.dns_pause_expire() is True and "local=/ads.example/" in bpath.read_text()
         for bad_args in ([], ["x"], ["-5"], ["1441"]):
@@ -255,6 +279,14 @@ def test_dns_server_blocklists_config_pause_and_stats(tmp_path, capsys):
         h.save_dns_settings({**st, "blocking": False})
         with pytest.raises(SystemExit):
             h.cmd_dns_pause(["5"])
+
+        # Turning blocking off clears the pause, and a pause never counts with blocking off.
+        h.save_dns_settings({**st, "blocking": True, "paused_until": int(time.time()) + 60})
+        h.call(["dns-server-save"], stdin=json.dumps({"blocking": False}).encode())
+        off = h.load_dns_settings()
+        assert off["blocking"] is False and off["paused_until"] == 0
+        assert h.dns_server_dict()["paused_until"] == 0
+        assert h.dns_paused({**st, "blocking": False, "paused_until": int(time.time()) + 60}) is False
 
         # Query log stats keeps counts only and empties log
         mp.setattr(time, "localtime", lambda *a: time.struct_time((2026, 12, 14, 14, 0, 0, 0, 348, 0)))
@@ -312,6 +344,25 @@ def test_dns_server_blocklists_config_pause_and_stats(tmp_path, capsys):
             assert ours.wait(timeout=5) is not None
         finally:
             ours.kill()
+
+        # links-check restarts the main dnsmasq when it died, once per run, and only when it is wanted.
+        calls.clear()
+        h.call(["links-check"])
+        assert ["--conf-file=%s" % h.DNS_MAIN_CONF] in calls
+        tried = []
+
+        def refusing(argv, timeout=60):
+            tried.append(argv)
+            return _R(1, err="refusing")
+
+        with mp.context() as m2:
+            m2.setattr(h, "run", refusing)
+            m2.setattr(h, "_end_new_keys", lambda: None)
+            assert json.loads(h.call(["links-check"])) == {} and len(tried) == 1
+            m2.setattr(h, "DNS_MAIN_CONF", str(sub / "missing-dnsmasq.conf"))
+            tried.clear()
+            json.loads(h.call(["links-check"]))
+            assert tried == []
 
 
 # -------------------------------------------------- 2. DNS zone lifecycle, rollback & AdGuard Home migration
@@ -398,6 +449,36 @@ def test_dns_zone_rollback_and_adguard_switch(tmp_path):
         with pytest.raises(SystemExit):
             h.dns_apply({**h.dns_settings_default(), "upstreams": ["1.1.1.1"]})
         assert "server=9.9.9.9" in (sub / "etc" / "dnsmasq.conf").read_text()
+
+        # Zone and record changes are put back when applying the DNS config fails.
+        off = {"enabled": False, "zone": "int.example.test", "records": []}
+        h.save_zone_state(off)
+        h.refresh_zone()
+        with mp.context() as m2:
+            m2.setattr(h, "dns_apply", lambda *a, **k: h.die("refused", 1))
+            with pytest.raises(SystemExit):
+                h.dispatch(["zone-enable", "zone=int.example.test"])
+            assert h.load_zone_state() == off and h.ZONE == "int.example.test"
+        on = {"enabled": True, "zone": "int.example.test", "records": []}
+        h.save_zone_state(on)
+        with mp.context() as m2:
+            m2.setattr(h, "dns_apply", lambda *a, **k: h.die("refused", 1))
+            with pytest.raises(SystemExit):
+                h.dispatch(["zone-add", "name=nas", "answer=10.8.0.20"])
+            assert h.load_zone_state() == on
+            with pytest.raises(SystemExit):
+                h.dispatch(["zone-reconcile"])
+            assert h.load_zone_state() == on
+        mp.setattr(
+            h, "dns_query", lambda server, name=None, timeout=None: {"reachable": True, "detail": "ok"}
+        )
+        h.dispatch(["zone-add", "name=nas", "answer=10.8.0.20"])
+        added = h.load_zone_state()
+        with mp.context() as m2:
+            m2.setattr(h, "dns_apply", lambda *a, **k: h.die("refused", 1))
+            with pytest.raises(SystemExit):
+                h.dispatch(["zone-delete", "name=nas"])
+            assert h.load_zone_state() == added
 
     # AdGuard Home migration: fetch before stop + retry after, rollback on failure, idempotent re-run
     with open_helper(tmp_path, "dns_ag") as (h, sub, mp):

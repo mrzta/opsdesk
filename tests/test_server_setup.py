@@ -58,3 +58,4 @@ def test_changing_settings_updates_every_profile(tmp_path):
         with pytest.raises(h.HelperFailed):
             h.call(["server-save", "port=52000"])
         assert files() == before
+        assert h.SERVER["PORT"] == "51999" and h.load_server()["PORT"] == "51999"

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Bug hunt, part 4: DNS and the VPN
+
+- When the server's own DNS service stops by itself, it is started again within half a minute.
+- Server settings that could not be saved are no longer used until the next restart.
+- A device with a search domain in its settings is no longer called out of date, and keeps that domain when its DNS is changed.
+- An internal name or domain that could not be applied is put back as it was, instead of being shown as saved.
+- Ad blocking: turning it off during a pause ends the pause, and the site check knows about pauses.
+- DNS pages show what you just changed at once. A sign that sites could not be put online reaches the log.
+- Devices: "Allow LAN access" is not offered where it changes nothing.
+
 ### Backups
 
 - A new Backups page keeps encrypted copies of Docker stacks, chosen folders on your Linux servers and OpsDesk itself on a different machine. Nothing is backed up until you add a backup.

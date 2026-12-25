@@ -127,6 +127,17 @@ def test_device_vpn_tab_detail_writes_and_no_secrets(tmp_path):
         ).get_json()
         assert hist["ok"] is True and "points" in hist["result"]
 
+        # A managed full-tunnel server already reaches the LAN: no LAN-access toggle is offered.
+        am.helper.net["lan_access"] = True
+        am.container.patching.store.add_remote_host(
+            "phone-srv", "10.8.0.2", "root", "sha", "ed25519", "p-default"
+        )
+        phone_dev = next(d for d in devs if d["vpn"] and d["vpn"]["name"] == "phone")
+        v3 = authed.get("/api/v1/ops/devices.detail", query_string={"id": phone_dev["id"]}).get_json()[
+            "result"
+        ]["vpn"]
+        assert v3["managed"] is True and v3["lan_global"] is True and v3["can_set_lan"] is False
+
 
 def test_device_shares_tab_detail_writes_and_no_secrets(tmp_path):
     import dataclasses

@@ -686,3 +686,28 @@ def test_online_sites_dns_rollback_and_refusals(helper_mod, tmp_path, monkeypatc
     assert {"zone": "int.example.org", "certificate": True} in view.domains
     online.remove(ctx, online.RemoveInput(id=made.id))
     assert container.online.load()["sites"] == []
+
+    # Shell jobs see a failed online-start / online-renew as a non-zero exit, while RPC keeps JSON.
+    def refuse(*_a, **_k):
+        raise helper_mod.online.OnlineError("refused", "Caddy refused")
+
+    def fail_issue(_zone):
+        raise helper_mod._CFError("failed", "no certificate")
+
+    with monkeypatch.context() as mp2:
+        mp2.setattr(helper_mod, "_online_saved", lambda: {"enabled": True, "sites": []})
+        mp2.setattr(helper_mod, "_online_own_addresses", lambda: set())
+        mp2.setattr(helper_mod, "_online_write", refuse)
+        with pytest.raises(SystemExit) as left:
+            helper_mod.cmd_online_start([])
+        assert left.value.code == 1
+        assert json.loads(helper_mod.call(["online-start"], b""))["ok"] is False
+        mp2.setattr(
+            helper_mod,
+            "_online_saved",
+            lambda: {"enabled": False, "sites": [{"host": "www.online.test"}]},
+        )
+        mp2.setattr(helper_mod, "_online_issue", fail_issue)
+        with pytest.raises(SystemExit) as left:
+            helper_mod.cmd_online_renew([])
+        assert left.value.code == 1

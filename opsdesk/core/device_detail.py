@@ -251,7 +251,7 @@ def _vpn_detail(container: Container, name: str) -> dict[str, Any] | None:
         "lan_access": lan_access,
         "lan_exists": lan_exists,
         "on_lan": on_lan,
-        "can_set_lan": (mine is not None or managed) and lan_global,
+        "can_set_lan": mine is not None and lan_global,
         "managed": managed,
         "dns": {
             "state": str(dns_info.get("dns_state") or ""),

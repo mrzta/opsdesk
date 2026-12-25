@@ -280,3 +280,12 @@ def test_network_records_and_one_write_per_part(tmp_path):
         post("dns.pause", {"choice": "5"})
         paused = authed.get("/api/v1/ops/network.summary").get_json()["result"]["network"]["dns"]
         assert paused["state"]["key"] == "paused" and paused["blocking"]["paused_until"] > 0
+
+        # DNS and zone writes drop the helper's cached reads at once.
+        c = am.container.helper_client
+        c._reads["dns-status"] = (0.0, "{}")
+        post("dns.save", {"dns1": "9.9.9.9"})
+        assert "dns-status" not in c._reads
+        c._reads["zone-status"] = (0.0, "{}")
+        post("dns.zone_add_record", {"name": "nas", "answer": "192.168.0.50"})
+        assert "zone-status" not in c._reads
