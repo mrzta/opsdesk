@@ -32,6 +32,7 @@ const PAGES: Entry[] = [
   ["LAN access", "Who can reach what", "/network/vpn/lan"],
   ["Uptime checks", "Uptime of the things you run, and a DNS test", "/apps"],
   ["Files", "Machines and cloud storage (S3)", "/files"],
+  ["Backups", "Encrypted copies of stacks, folders and OpsDesk", "/backups"],
   ["Cloud storage (S3)", "Buckets and app keys", "/files/s3"],
   ["SFTP servers", "Files on machines and other servers", "/files/sftp"],
   ["Passwords", "The vault: passwords and other secrets", "/passwords"],

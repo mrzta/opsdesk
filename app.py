@@ -32,6 +32,18 @@ if __name__ == "__main__":
             logging.getLogger("opsdesk.collect").exception("collect-history failed")
             sys.exit(1)
         print(json.dumps(result))
+    elif len(sys.argv) >= 2 and sys.argv[1] == "backups":
+        # Every 300 s (and within 5 s of $STATE/backup-now): run due and queued backup jobs.
+        import logging
+
+        from opsdesk.logging_setup import configure_logging
+
+        configure_logging()
+        try:
+            print(json.dumps(create_app().extensions["opsdesk"].backup_plans.run_job()))
+        except Exception:
+            logging.getLogger("opsdesk.backups").exception("the backups job failed")
+            sys.exit(1)
     elif len(sys.argv) >= 2 and sys.argv[1] == "heal":
         # Every half minute (docker/jobs.sh): the self-healing rules look, and fix what they are for.
         import logging
@@ -124,7 +136,7 @@ if __name__ == "__main__":
     else:
         sys.exit(
             "usage: python3 app.py set-password [username] | collect-history | collect-patching"
-            " | cves-refresh | heal | home-look | alert-causes | morning"
+            " | cves-refresh | backups | heal | home-look | alert-causes | morning"
         )
 else:
     app = create_app()

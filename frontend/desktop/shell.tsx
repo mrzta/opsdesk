@@ -1,7 +1,7 @@
 // The app frame: the search row, the sidebar and the current screen inside main.
 import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Boxes, Download, Folder, History, Home as HomeIcon, KeyRound, Laptop, Layers, MonitorSmartphone, MoreHorizontal, Search, Settings, Shield, ShieldCheck, Smartphone, X } from "lucide-preact";
+import { Archive, Boxes, Download, Folder, History, Home as HomeIcon, KeyRound, Laptop, Layers, MonitorSmartphone, MoreHorizontal, Search, Settings, Shield, ShieldCheck, Smartphone, X } from "lucide-preact";
 import { IN_APP } from "../src/api";
 import { onLinkClick } from "../src/router";
 import { filesHome } from "../src/views/files/part";
@@ -9,6 +9,7 @@ import { usePveHosts } from "../src/views/proxmox/data";
 import { APP_NAME } from "../src/brand";
 import { needsYou } from "../src/device-groups";
 import { useAttention, useDevices, useServices, useStream } from "../src/store";
+import { useBackupBad } from "../src/views/backups/data";
 import { Screen as Stream } from "./screens/stream";
 import { Machine } from "./machine";
 import { goHome, openPage, usePlace } from "./nav";
@@ -32,6 +33,7 @@ const PAGES = [
   { label: "Updates", path: "/updates", icon: Download },
   { label: "Security", path: "/updates/security", icon: ShieldCheck },
   { label: "Files", path: "/files", icon: Folder },
+  { label: "Backups", path: "/backups", icon: Archive },
   { label: "Passwords", path: "/passwords", icon: KeyRound },
   { label: "Activity", path: "/activity", icon: History },
 ];
@@ -89,6 +91,7 @@ export function Shell({ onSearch, site }: { onSearch: () => void; site?: Site })
   const dockerRed = services.some((s) => s.state.tone === "bad") || active.some((i) => i.severity === "critical" && i.target.url.startsWith("/app/apps"));
   const updatesRed = devices.some((d) => d.managed && (d.updates?.security ?? 0) > 0);
   const securityRed = active.some((i) => i.severity === "critical" && i.target.url.includes("/security"));
+  const backupsRed = useBackupBad();
   const homeOn = !place.machine && !place.page;
   const Own = screenFor(place.page);
   const host: ReturnType<typeof useHost> = useHost();
@@ -339,7 +342,7 @@ export function Shell({ onSearch, site }: { onSearch: () => void; site?: Site })
               on={at === p.path}
               onLeave={leaveVpn}
               count={p.path === "/devices" ? trouble : 0}
-              dot={(p.path === "/apps" && dockerRed) || (p.path === "/updates" && updatesRed) || (p.path === "/updates/security" && securityRed)}
+              dot={(p.path === "/apps" && dockerRed) || (p.path === "/updates" && updatesRed) || (p.path === "/updates/security" && securityRed) || (p.path === "/backups" && backupsRed)}
             />
           ))}
           <div class="dk-sidefoot">

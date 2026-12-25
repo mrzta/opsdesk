@@ -1,6 +1,8 @@
 """Self-healing rules: a fix is tried once per outage, alerts wait for it, and say when it did not help."""
 
+import ast
 import json
+from pathlib import Path
 
 from conftest import op
 
@@ -190,3 +192,177 @@ esac
     ).exists()
     assert json.loads(helper_mod.call(["docker-clean"], b"{}"))["images"] == 2
     assert sorted((tmp_path / "gone").read_text().split()) == ["left", "old"]
+
+    # Encrypted backup plans: key gate, same-disk guard, retry-once alert, stop flag and unprotected stacks.
+    agent = (Path(__file__).resolve().parent.parent / "opsdesk" / "backup_agent.py").read_text()
+    ast.parse(agent, feature_version=(3, 9))  # it runs with the python3 of the managed servers
+    bp = c.backup_plans
+    monkeypatch.setattr(bp, "clock", Clock)
+    bk_host = c.patching.store.add_remote_host("bkbox", "10.8.0.20", "root", "sha", "ed25519", "p-default")
+    bk_dst = c.patching.store.add_remote_host("bkstore", "10.8.0.21", "root", "sha", "ed25519", "p-default")
+    c.patching.store.record_snapshot(
+        bk_host["id"],
+        {"stacks": [{"name": "wiki", "path": "/srv/wiki"}, {"name": "opsdesk", "own": True}]},
+        now=now[0],
+    )
+    bp_fail = [False]
+    bp_calls: list[tuple[str, str]] = []
+
+    class FakeRunner:
+        def call(self, h, what, req, timeout=60):
+            bp_calls.append((h["name"], what))
+            if what == "look":
+                return {
+                    "tools": True,
+                    "disks": [
+                        {
+                            "mount": "/",
+                            "fstype": "ext4",
+                            "size": 200 << 30,
+                            "free": 120 << 30,
+                            "disk": ["sda"],
+                        }
+                    ],
+                    "stacks": [
+                        {
+                            "name": "wiki",
+                            "dir": "/srv/wiki",
+                            "files": ["/srv/wiki/compose.yaml"],
+                            "running": 1,
+                            "total": 1,
+                            "own": False,
+                            "paths": [{"path": "/srv/wiki", "kind": "bind", "name": "wiki"}],
+                        },
+                        {
+                            "name": "opsdesk",
+                            "dir": "/opt/opsdesk",
+                            "files": [],
+                            "running": 1,
+                            "total": 1,
+                            "own": True,
+                            "paths": [],
+                        },
+                    ],
+                }
+            if what == "disks":
+                return {
+                    "disks": ["sda"],
+                    "free": 120 << 30,
+                    "exists": {p: True for p in req.get("paths") or []},
+                }
+            if what == "tools":
+                return {"restic": "0.20.0", "rclone": "v1.76.1"}
+            if what == "prepare":
+                return {"new": True}
+            if what == "copies":
+                return {
+                    "copies": [
+                        {"id": "abcd1234", "time": now[0], "files": 5, "bytes": 1024, "paths": ["/srv/wiki"]}
+                    ],
+                    "used": 1024,
+                }
+            if what == "keep":
+                return {"left": 1, "freed": 0}
+            if what == "check":
+                return {"ok": True, "message": "ok"}
+            if what == "forget_all":
+                return {"ok": True}
+            return {}
+
+        def relay(self, sh, sop, req, ph, pp, on_event, should_stop, timeout=60):
+            if bp_fail[0]:
+                raise RuntimeError("link lost")
+            on_event({"ev": "phase", "phase": "stopping"})
+            assert c.monitoring.maintenance_until(sh["id"], now=now[0]) is not None
+            on_event({"ev": "phase", "phase": "starting"})
+            assert c.monitoring.maintenance_until(sh["id"], now=now[0]) is None
+            return {
+                "ev": "done",
+                "copy": "abcd1234",
+                "files": 5,
+                "bytes": 1024,
+                "added": 512,
+                "secs": 1,
+                "stopped_secs": 1,
+                "unread": [],
+            }
+
+        def feed(self, ph, what, req, f, timeout=60):
+            return {
+                "ev": "done",
+                "copy": "feed1234",
+                "files": 1,
+                "bytes": 100,
+                "added": 100,
+                "secs": 1,
+                "stopped_secs": 0,
+                "unread": [],
+            }
+
+        def stream(self, ph, what, req):
+            yield b"demo"
+
+    monkeypatch.setattr(bp, "_runner", FakeRunner())
+    pl_same = op(authed, "backup_plans.place_add", host_id=bk_host["id"], path="/srv/backups")["id"]
+    pl_other = op(authed, "backup_plans.place_add", host_id=bk_dst["id"], path="/srv/backups")["id"]
+    assert op(authed, "backup_plans.view")["key"]["saved"] is False
+    # Same physical disk on the same host is refused, and OpsDesk's own stack cannot be stopped.
+    same_res = op(
+        authed,
+        "backup_plans.save",
+        409,
+        name="Same",
+        kind="folders",
+        host_id=bk_host["id"],
+        paths=["/srv/wiki"],
+        place_id=pl_same,
+    )
+    assert "different physical disk" in same_res
+    op(
+        authed,
+        "backup_plans.save",
+        400,
+        name="Own",
+        kind="stack",
+        host_id=bk_host["id"],
+        stack="opsdesk",
+        stop=True,
+        place_id=pl_other,
+    )
+    # First plan saves before the key is saved, but cannot run until key_saved.
+    plan_id = op(
+        authed,
+        "backup_plans.save",
+        name="Wiki",
+        kind="stack",
+        host_id=bk_host["id"],
+        stack="wiki",
+        stop=True,
+        place_id=pl_other,
+    )["id"]
+    assert "recovery key" in op(authed, "backup_plans.run", 409, id=plan_id)
+    key_text = op(authed, "backup_plans.key")["key"]
+    assert len(key_text.split("-")) == 8 and all(ch not in key_text for ch in "0O1Il")
+    op(authed, "backup_plans.key_saved")
+    # Unprotected hides covered and OpsDesk's own stacks.
+    assert [
+        u["stack"] for u in op(authed, "backup_plans.view")["unprotected"] if u["host_id"] == bk_host["id"]
+    ] == []
+    # Run succeeds and restores maintenance even when stopped mid-way.
+    op(authed, "backup_plans.run", id=plan_id)
+    bp.run_job()
+    assert c.monitoring.maintenance_until(bk_host["id"], now=now[0]) is None
+    assert op(authed, "backup_plans.history", plan_id=plan_id)["runs"][0]["result"] == "ok"
+    # Failure retries once before alerting.
+    now[0] += 60
+    bp_fail[0] = True
+    op(authed, "backup_plans.run", id=plan_id)
+    bp.run_job()
+    assert not bp.alert_conditions(now[0])["backup_failed:" + plan_id][0]
+    bp.run_job()
+    assert bp.alert_conditions(now[0])["backup_failed:" + plan_id][0]
+    # Remove with delete_copies checks confirmation name; place_remove refuses while in use.
+    op(authed, "backup_plans.place_remove", 409, place_id=pl_other)
+    op(authed, "backup_plans.remove", 400, id=plan_id, delete_copies=True, confirm="wrong")
+    op(authed, "backup_plans.remove", id=plan_id, delete_copies=True, confirm="Wiki")
+    op(authed, "backup_plans.place_remove", place_id=pl_other)

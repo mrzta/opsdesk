@@ -86,6 +86,22 @@ uv run python scripts/gen-core-docs.py
 | `ask.stop` | write | `id: str`, `turn: str`, `n?: int` | `not_found` | Stop looking for an answer. |
 | `ask.view` | read | `id?: str` | — | Ask OpsDesk: whether it can answer, earlier questions, one of them in full, the last audit. |
 | `attention.list` | read | — | — | List needs-attention findings (active and dismissed) with fix targets and the health headline. |
+| `backup_plans.check` | write | `id: str` | `not_found`, `key_not_saved`, `busy` | Queue a check of one backup plan's stored copies right now. |
+| `backup_plans.copies` | read | `id: str` | `not_found`, `unreachable` | List the stored copies of one backup plan and the space they use. |
+| `backup_plans.history` | read | `plan_id?: str` | — | Newest 100 backup, check and restore runs, optionally filtered to one plan. |
+| `backup_plans.key` | write | — | `not_found`, `confirm_needed` | Reveal the recovery key for all backups (needs recent confirmation when passkeys are on). |
+| `backup_plans.key_saved` | write | — | `not_found` | Confirm that the recovery key has been saved safely so backup plans can run. |
+| `backup_plans.list` | read | `id: str`, `copy: str`, `dir?: str` | `not_found`, `invalid_input`, `bad_path`, `unreachable` | List one folder level inside a stored backup copy. |
+| `backup_plans.look` | read | `host_id: str` | `not_found`, `unreachable` | Inspect Docker stacks, physical disks and backup tools on one managed Linux server. |
+| `backup_plans.pause` | write | `id: str`, `paused: bool` | `not_found` | Pause or resume scheduled backups for one plan. |
+| `backup_plans.place_add` | write | `host_id: str`, `path: str` | `not_found`, `bad_path`, `invalid_input`, `unreachable` | Add a folder on a managed Linux server as a place where backups are kept. |
+| `backup_plans.place_remove` | write | `place_id: str` | `not_found`, `in_use` | Remove a backup place (refused while any plan still uses it). |
+| `backup_plans.remove` | write | `id: str`, `delete_copies?: bool`, `confirm?: str` | `not_found`, `confirmation_mismatch`, `busy`, `unreachable` | Remove a backup plan and optionally delete all of its copies at the place. |
+| `backup_plans.restore` | write | `id: str`, `copy: str`, `include?: list[str]`, `host_id?: str`, `target?: str`, `in_place?: bool`, `confirm?: str` | `not_found`, `key_not_saved`, `busy`, `bad_path`, `confirmation_mismatch`, `invalid_input`, `not_supported` | Queue a restore from a stored copy into a new folder or in place. |
+| `backup_plans.run` | write | `id: str` | `not_found`, `key_not_saved`, `busy` | Queue a backup run for one plan right now. |
+| `backup_plans.save` | write | `name: str`, `kind: str`, `host_id: str`, `place_id: str`, `id?: str`, `stack?: str`, `paths?: list[str]`, `exclude?: list[str]`, `stop?: bool`, `every?: str`, `weekday?: int`, `at?: str`, `daily?: int`, `weekly?: int`, `monthly?: int` | `same_disk`, `not_found`, `unreachable`, `bad_path`, `invalid_input` | Create or update a backup plan for a Docker stack, folders or OpsDesk itself. |
+| `backup_plans.stop_run` | write | `run_id: int` | `not_found` | Ask a waiting or running backup, check or restore job to stop. |
+| `backup_plans.view` | read | — | — | Overview of backup places, plans, running jobs, recovery key state and unprotected stacks. |
 | `backups.create` | read | — | `helper_failed` | Create and return a compressed backup archive of server configuration and state. |
 | `backups.discard` | write | `backup_id: str` | `invalid_id` | Discard a staged uploaded backup without making any changes. |
 | `backups.preview` | read | `backup_id: str` | `invalid_id`, `helper_failed` | Preview the contents and diff of a staged or automatic backup before restoring. |

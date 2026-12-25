@@ -14,6 +14,7 @@ from opsdesk.services.agents import AgentHub
 from opsdesk.services.ai import AIService
 from opsdesk.services.app_tokens import AppTokenStore
 from opsdesk.services.auth import AccountStore, AuthService, RateLimiter, SessionStore
+from opsdesk.services.backup_plans import BackupPlansService
 from opsdesk.services.clientmeta import ClientMeta
 from opsdesk.services.cves import CvesService
 from opsdesk.services.healing import HealingService
@@ -60,6 +61,7 @@ class Container:
     app_tokens: AppTokenStore
     pc_vpn: PcVpnStore
     healing: HealingService
+    backup_plans: BackupPlansService
     home: HomeService
     ai: AIService
     terminals: TerminalHub
@@ -125,6 +127,14 @@ def build_container(config: Config, helper: Helper, clock: Clock) -> Container:
 
     healing = HealingService(config, clock, patching, monitoring, checks, ask, record_event)
     monitoring.healing = healing
+    backup_plans = BackupPlansService(
+        config,
+        clock,
+        patching,
+        monitoring,
+        helper_client,
+        record_event=record_event,
+    )
 
     def buttons(msg, now):
         from opsdesk.core.actions import decorate  # the core builds on this module
@@ -176,6 +186,7 @@ def build_container(config: Config, helper: Helper, clock: Clock) -> Container:
         app_tokens=AppTokenStore(lambda: box["c"].config.path("app-tokens.json"), clock),
         pc_vpn=PcVpnStore(lambda: box["c"].config.path("pc-vpn.json"), clock),
         healing=healing,
+        backup_plans=backup_plans,
         home=HomeService(config, clock, patching, helper_client, ask, record_event),
         ai=AIService(lambda: box["c"], clock),
         public_address=PublicAddress(config.path("public-address.json")),

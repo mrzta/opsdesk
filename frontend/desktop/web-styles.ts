@@ -6,6 +6,7 @@ import "../src/views/files/fm.css";
 import "../src/views/security/security.css";
 import "../src/views/network/domains/domains.css";
 import "../src/views/network/online.css";
+import "../src/views/backups/backups.css";
 import "../src/style.css";
 import "../src/theme.css";
 import "../src/ui.css";

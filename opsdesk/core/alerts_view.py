@@ -50,6 +50,9 @@ EVENT_CATALOG = [  # key, group, label
     ("patch_daily_summary", "Server updates", "A summary of every server each morning"),
     ("pve_backup_stale", "Backups", "A Proxmox guest has no backup from the last 7 days"),
     ("pve_storage_full", "Backups", "Proxmox storage is over 90% full"),
+    ("backup_failed", "Backups", "A backup plan failed after retrying once"),
+    ("backup_late", "Backups", "A backup plan has not had a good copy for too long"),
+    ("backup_check", "Backups", "A weekly check of stored backup copies failed"),
     ("update_available", "OpsDesk", "A new OpsDesk version is available"),
 ]
 

@@ -1,6 +1,7 @@
 // Icons (lucide, only the ones used are bundled). One place to pick an icon for a thing.
 import {
   Activity,
+  Archive,
   Boxes,
   Layers,
   ShieldCheck,
@@ -35,6 +36,7 @@ export const PLACE_ICONS = {
   "/updates": Download,
   "/network": Shield,
   "/files": FolderOpen,
+  "/backups": Archive,
   "/passwords": KeyRound,
   "/activity": Activity,
   "/settings": Settings,

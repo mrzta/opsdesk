@@ -43,6 +43,9 @@ SAY_ONCE = {
     "lan_unknown",
     "crowdsec_stopped",
     "access_new",
+    "backup_failed",
+    "backup_late",
+    "backup_check",
 }  # lasts for weeks: said once, then it stays on the Overview
 
 TITLES = {
@@ -98,6 +101,9 @@ TITLES = {
         "CrowdSec stopped blocking on %s",
     ),
     "access_new": ("New ways into %s", "New ways into %s appeared"),
+    "backup_failed": ("Backup failed: %s", "The backup plan %s failed on %s"),
+    "backup_late": ("Backup late: %s", "The backup plan %s has not had a good copy recently on %s"),
+    "backup_check": ("Backup check failed: %s", "The backup check for %s failed on %s"),
 }
 
 
@@ -150,6 +156,9 @@ def default_settings():
             "lan_unknown": True,
             "crowdsec_stopped": True,
             "access_new": True,
+            "backup_failed": True,
+            "backup_late": True,
+            "backup_check": True,
         },
         "cooldown_secs": DEFAULT_COOLDOWN,
     }

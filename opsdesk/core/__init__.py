@@ -10,6 +10,7 @@ from opsdesk.core import alerts_view as _alerts_view  # noqa: F401 - register th
 from opsdesk.core import app_status as _app_status  # noqa: F401 - register companion app status
 from opsdesk.core import ask as _ask  # noqa: F401 - register Ask OpsDesk
 from opsdesk.core import attention as _attention  # noqa: F401 - register attention operations
+from opsdesk.core import backup_plans as _backup_plans  # noqa: F401 - register encrypted backup plans
 from opsdesk.core import backups as _backups  # noqa: F401 - register backup and S3 operations
 from opsdesk.core import client_log as _client_log  # noqa: F401 - register error reports from the interface
 from opsdesk.core import clients as _clients  # noqa: F401 - register client operations

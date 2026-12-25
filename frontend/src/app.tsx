@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { forgetPlans, session, type Session } from "./api";
 import { onLinkClick, usePath, decode } from "./router";
 import { usePveHosts } from "./views/proxmox/data";
+import { useBackupBad } from "./views/backups/data";
 import { Modals } from "./modal";
 import { ProgressTray } from "./progress";
 import { startTransfers } from "./transfers";
@@ -44,6 +45,7 @@ const PLACES: Place[] = [
   { path: "/updates", label: "Updates" },
   { path: "/updates/security", label: "Security" },
   { path: "/files", label: "Files" },
+  { path: "/backups", label: "Backups" },
   { path: "/passwords", label: "Passwords" },
   { path: "/activity", label: "Activity" },
   { path: "/settings", label: "Settings" },
@@ -73,6 +75,7 @@ function useTabs(): Tab[] {
   const { items } = useAttention();
   const { settings } = useSettings();
   const { hosts: pveHosts } = usePveHosts();
+  const backupsRed = useBackupBad();
   return useMemo(() => {
     const dev = (d: Device): Item => ({ href: `/app/devices/${encodeURIComponent(d.id)}`, label: d.name, sub: d.state.label, tone: d.state.tone });
     const servers = devices.filter((d) => d.managed);
@@ -155,6 +158,17 @@ function useTabs(): Tab[] {
           { href: "/app/files/s3", label: "Cloud storage", sub: "S3" },
         ],
       },
+      {
+        path: "/backups",
+        label: "Backups",
+        count: 0,
+        bad: backupsRed,
+        menu: [
+          { href: "/app/backups", label: "Backups" },
+          { href: "/app/backups/places", label: "Where they go" },
+          { href: "/app/backups/history", label: "History" },
+        ],
+      },
       { path: "/passwords", label: "Passwords", count: 0, bad: false, menu: [] },
       {
         path: "/activity",
@@ -174,7 +188,7 @@ function useTabs(): Tab[] {
         menu: [...parts.map((p): Item => ({ href: `/app${p.path}`, label: p.label, sub: p.state.label, tone: p.state.tone })), "-", { href: "/app/settings", label: "All settings" }],
       },
     ];
-  }, [devices, network, services, items, settings, pveHosts]);
+  }, [devices, network, services, items, settings, pveHosts, backupsRed]);
 }
 
 function TabMenu({ tab, current }: { tab: Tab; current: boolean }) {

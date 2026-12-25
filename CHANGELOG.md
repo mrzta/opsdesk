@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Backups
+
+- A new Backups page keeps encrypted copies of Docker stacks, chosen folders on your Linux servers and OpsDesk itself on a different machine. Nothing is backed up until you add a backup.
+- Restore a whole copy or single files from the same page, into a new folder or back in place. A copy is test-restored every week, and you get an alert when a backup fails or is late.
+- It is in the website, the Windows app and the Android app (under More).
+
 ### Bug hunt, part 3: signing in and stacks
 
 - Windows app: a PC can finish joining the VPN, and keeps its connection to OpsDesk, when OpsDesk has its own web address.

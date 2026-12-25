@@ -33,6 +33,10 @@ target-version = "py315"
 line-length = 110
 extend-include = ["bin/opsdesk-vpn-helper"]
 
+# Runs with the python3 of the managed servers, so it keeps to what their oldest one understands.
+[tool.ruff.per-file-target-version]
+"opsdesk/backup_agent.py" = "py39"
+
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "S"]
 ignore = [

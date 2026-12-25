@@ -134,6 +134,7 @@ PAGES = {
     "patch_": "/app/updates",
     "patch_drive": "/app/devices",
     "pve_": "/app/devices",
+    "backup_": "/app/backups",
     "update_available": "/app/settings/version",
 }
 
@@ -141,7 +142,9 @@ PAGES = {
 def page_for(key):
     """The page about an alert with this key."""
     page = next((PAGES[k] for k in sorted(PAGES, key=len, reverse=True) if key.startswith(k)), "/app")
-    return page + "/" + key.partition(":")[2] if key.startswith("service_") else page
+    if key.startswith(("service_", "backup_")) and ":" in key:
+        return page + "/" + key.partition(":")[2]
+    return page
 
 
 def payload(msg):

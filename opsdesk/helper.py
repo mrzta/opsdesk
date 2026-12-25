@@ -2244,6 +2244,219 @@ def cmd_backup_create(args):
     out_write(data)
 
 
+BACKUP_FULL_RE = re.compile(r"^backup-full-\d{8}-\d{6}-[0-9a-f]{12}\.tar\Z")
+BACKUP_FULL_MAX_AGE = 6 * 3600
+HOW_TO_RESTORE_TEXT = """\
+How to restore this full OpsDesk VPN backup into a fresh Docker install
+=======================================================================
+
+This archive contains:
+  - etc/wireguard/          WireGuard keys, server config and device profiles
+  - etc/opsdesk-vpn/        VPN server settings and domain/certificate settings
+  - var/lib/opsdesk-vpn/    Admin account, settings and databases (history.db)
+
+Steps
+-----
+1. On the new Linux server, install Docker and Docker Compose.
+2. Put your compose.yaml (or compose.host.yaml) and .env (with HOST_IP=...) in
+   a folder, for example /opt/opsdesk.
+3. If your old install kept its encryption key as a Docker secret (master.key
+   next to .env, used with compose.secrets.yaml), copy that same master.key
+   next to .env on the new server.
+4. Create the state volume (or stop OpsDesk if it was already started):
+     docker compose down
+     docker volume create opsdesk-state
+5. Copy this archive to the new server and extract its three folders into place:
+     sudo tar -xpf opsdesk-full.tar -C / etc/wireguard etc/opsdesk-vpn
+     docker run --rm -v opsdesk-state:/target -v "$PWD":/backup:ro alpine \\
+       sh -c 'cd /target && tar -xpf /backup/opsdesk-full.tar --strip-components=3 var/lib/opsdesk-vpn'
+6. Start OpsDesk:
+     docker compose up -d
+7. Check the logs to confirm WireGuard, DNS and the web interface started cleanly:
+     docker compose logs opsdesk
+8. If this server has a new network card or IP address, open Network -> VPN server
+   in OpsDesk and check the public address.
+"""
+
+
+def _backup_full_skip_dir(name):
+    return name in ("backups", "cache", "caches", "__pycache__", "logs")
+
+
+def _backup_full_skip_file(name):
+    if name.startswith(("ssh-", ".opsdesk-vpn-")):
+        return True
+    if BACKUP_FULL_RE.match(name):
+        return True
+    if name.endswith((".tmp", ".log", ".db-wal", ".db-shm", ".db-journal")):
+        return True
+    return ".log." in name
+
+
+def _sqlite_backup_to_temp(src_path):
+    """Copy a SQLite database safely using the backup API into a temp file in STATE_DIR."""
+    import sqlite3
+
+    tmp_path = os.path.join(STATE_DIR, ".backup-full-db-%s.tmp" % os.urandom(6).hex())
+    src_uri = "file:%s?mode=ro" % urllib.parse.quote(src_path, safe="/")
+    src = None
+    dst = None
+    try:
+        src = sqlite3.connect(src_uri, uri=True, timeout=30)
+        dst = sqlite3.connect(tmp_path, timeout=30)
+        src.backup(dst)
+        dst.commit()
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_path)
+        raise
+    finally:
+        if dst is not None:
+            with contextlib.suppress(Exception):
+                dst.close()
+        if src is not None:
+            with contextlib.suppress(Exception):
+                src.close()
+    return tmp_path
+
+
+def _prune_backup_full_files():
+    now = time.time()
+    with contextlib.suppress(OSError):
+        for fn in os.listdir(STATE_DIR):
+            if not BACKUP_FULL_RE.match(fn):
+                continue
+            p = os.path.join(STATE_DIR, fn)
+            with contextlib.suppress(OSError):
+                st = os.lstat(p)
+                if stat.S_ISREG(st.st_mode) and now - st.st_mtime > BACKUP_FULL_MAX_AGE:
+                    os.unlink(p)
+
+
+def cmd_backup_full(_):
+    """Stream an uncompressed full backup tar to a root-owned 0640 file in STATE_DIR
+    readable by the web user, and print its path as JSON."""
+    _prune_backup_full_files()
+    ids = web_user_owner()
+    web_gid = ids[1] if ids else (os.stat(STATE_DIR).st_gid if os.path.isdir(STATE_DIR) else 0)
+    name = "backup-full-%s-%s.tar" % (time.strftime("%Y%m%d-%H%M%S"), os.urandom(6).hex())
+    tar_path = os.path.join(STATE_DIR, name)
+    now = int(time.time())
+    fd = os.open(tar_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o640)
+    try:
+        os.fchown(fd, ROOT_OWNER[0], web_gid)
+        os.fchmod(fd, 0o640)
+        with os.fdopen(fd, "wb") as out:
+            fd = -1
+            with tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT) as tar:
+                guide = HOW_TO_RESTORE_TEXT.encode("utf-8")
+                ti = tarfile.TarInfo("HOW-TO-RESTORE.txt")
+                ti.size, ti.mode, ti.mtime = len(guide), 0o644, now
+                ti.uid = ti.gid = 0
+                ti.uname = ti.gname = "root"
+                tar.addfile(ti, io.BytesIO(guide))
+
+                roots = (
+                    (WGDIR, "etc/wireguard"),
+                    ("/etc/opsdesk-vpn", "etc/opsdesk-vpn"),
+                    (STATE_DIR, "var/lib/opsdesk-vpn"),
+                )
+                for src_root, arc_root in roots:
+                    if not os.path.isdir(src_root) or os.path.islink(src_root):
+                        continue
+                    for dirpath, dirnames, filenames in os.walk(src_root, followlinks=False):
+                        dirnames[:] = sorted(
+                            d
+                            for d in dirnames
+                            if not _backup_full_skip_dir(d) and not os.path.islink(os.path.join(dirpath, d))
+                        )
+                        rel_dir = os.path.relpath(dirpath, src_root)
+                        arc_dir = arc_root if rel_dir == "." else os.path.join(arc_root, rel_dir)
+                        try:
+                            dst = os.lstat(dirpath)
+                        except OSError:
+                            continue
+                        if stat.S_ISDIR(dst.st_mode):
+                            dti = tarfile.TarInfo(arc_dir)
+                            dti.type = tarfile.DIRTYPE
+                            dti.mode = dst.st_mode & 0o7777
+                            dti.uid, dti.gid = dst.st_uid, dst.st_gid
+                            dti.mtime = int(dst.st_mtime)
+                            tar.addfile(dti)
+                        for fn in sorted(filenames):
+                            if _backup_full_skip_file(fn):
+                                continue
+                            fp = os.path.join(dirpath, fn)
+                            try:
+                                fst = os.lstat(fp)
+                            except OSError:
+                                continue
+                            if not stat.S_ISREG(fst.st_mode):
+                                continue
+                            arc_name = os.path.join(arc_dir, fn)
+                            if fn.endswith(".db"):
+                                tmp_db = _sqlite_backup_to_temp(fp)
+                                try:
+                                    tst = os.lstat(tmp_db)
+                                    fti = tarfile.TarInfo(arc_name)
+                                    fti.size = tst.st_size
+                                    fti.mode = fst.st_mode & 0o7777
+                                    fti.uid, fti.gid = fst.st_uid, fst.st_gid
+                                    fti.mtime = int(fst.st_mtime)
+                                    with open(tmp_db, "rb") as dbf:
+                                        tar.addfile(fti, dbf)
+                                finally:
+                                    with contextlib.suppress(OSError):
+                                        os.unlink(tmp_db)
+                            else:
+                                try:
+                                    rfd = os.open(fp, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+                                except OSError:
+                                    continue
+                                with os.fdopen(rfd, "rb") as rf:
+                                    rfst = os.fstat(rf.fileno())
+                                    if not stat.S_ISREG(rfst.st_mode):
+                                        continue
+                                    fti = tarfile.TarInfo(arc_name)
+                                    fti.size = rfst.st_size
+                                    fti.mode = rfst.st_mode & 0o7777
+                                    fti.uid, fti.gid = rfst.st_uid, rfst.st_gid
+                                    fti.mtime = int(rfst.st_mtime)
+                                    tar.addfile(fti, rf)
+            out.flush()
+            os.fsync(out.fileno())
+        size = os.lstat(tar_path).st_size
+    except BaseException as e:
+        if fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+        with contextlib.suppress(OSError):
+            os.unlink(tar_path)
+        if isinstance(e, Exception):
+            die("full backup failed: %s" % e, 1)
+        raise
+    print(json.dumps({"path": tar_path, "size": size}))
+
+
+def cmd_backup_full_clear(args):
+    """Delete a staged full backup tar created by backup-full."""
+    raw = args[0] if len(args) == 1 else ""
+    if raw.startswith("path="):
+        raw = raw[5:]
+    if not raw or os.path.dirname(raw) != STATE_DIR or not BACKUP_FULL_RE.match(os.path.basename(raw)):
+        die("bad full backup path")
+    try:
+        st = os.lstat(raw)
+    except FileNotFoundError:
+        print(json.dumps({"ok": True}))
+        return
+    if not stat.S_ISREG(st.st_mode):
+        die("refusing to remove non-regular file")
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(raw)
+    print(json.dumps({"ok": True}))
+
+
 def cmd_backup_stage(_):
     """Read an uploaded archive from stdin, validate it, keep it root-only for the
     confirm step and print the preview."""
@@ -8171,6 +8384,8 @@ CMDS = {
     "status": cmd_status,
     "restart": cmd_restart,
     "backup-create": cmd_backup_create,
+    "backup-full": cmd_backup_full,
+    "backup-full-clear": cmd_backup_full_clear,
     "secrets-seal": cmd_secrets_seal,
     "server-init": cmd_server_init,
     "server-save": cmd_server_save,
@@ -8264,6 +8479,8 @@ MUTATING = {
     "server-dns-apply",
     # Backups read a consistent state; restores and staged uploads change files.
     "backup-create",
+    "backup-full",
+    "backup-full-clear",
     "secrets-seal",
     "server-init",
     "server-save",

@@ -11,6 +11,7 @@ import "./views/files/fm.css";
 import "./views/security/security.css";
 import "./views/network/domains/domains.css";
 import "./views/network/online.css";
+import "./views/backups/backups.css";
 import "./style.css";
 import "./theme.css";
 import "./ui.css";

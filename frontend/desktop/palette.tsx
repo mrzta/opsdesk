@@ -29,6 +29,7 @@ const PAGES: { label: string; hint: string; path: string }[] = [
   { label: "Passwords", hint: "The vault", path: "/passwords" },
   { label: "Devices", hint: "Phones, laptops and servers", path: "/devices" },
   { label: "Files", hint: "Machines and cloud storage (S3)", path: "/files" },
+  { label: "Backups", hint: "Encrypted copies of stacks, folders and OpsDesk", path: "/backups" },
   { label: "Activity", hint: "What happened and when", path: "/activity" },
   { label: "Logs", hint: "Server and app log lines", path: "/activity/logs" },
   { label: "Settings", hint: "Alerts, signing in and integrations", path: "/settings" },

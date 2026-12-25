@@ -1302,3 +1302,33 @@ Four slides on the Overview (`frontend/src/views/dash/carousel.tsx`). It never m
   someone has the page open. The browser contacts nobody but OpsDesk until a headline is opened.
 - **Countries** (`opsdesk/geo.py`): looked up in a file that is built into the image (`packaging/make-countries.py`, public-domain data). No
   address is sent anywhere. It says where an address is registered, which is not always where the person is.
+
+## Backups
+
+`services/backup_plans.py` and `core/backup_plans.py` (`backup_plans.*`) manage encrypted backups of
+Docker stacks, folders on managed Linux servers, and OpsDesk itself, each kept on another physical
+disk. Windows PCs (`transport == "app"`) are never offered.
+
+- **Tables**: `backup_places`, `backup_plans`, `backup_runs` and `backup_meta` in `history.db`.
+  `backup_plans.view` reads only from the database, so it stays fast; free space and used bytes are
+  saved after each run, and unprotected stacks come from the stored server inventory.
+- **Recovery key**: 24 random bytes encoded in 8 groups of 5 unambiguous characters (no `0`/`O`/`1`/`I`/`l`),
+  made at the first `place_add` and sealed with `secretbox` under purpose `backup_plans.key`. Showing
+  it (`backup_plans.key`) or downloading an OpsDesk copy (`GET /api/v1/files/backup-plans/<plan id>/<copy>`)
+  requires recent confirmation (`core.passkeys.require_confirmed`). It is never logged, stored in run
+  requests, placed in alerts or sent to AI helpers.
+- **How work runs**: the web process never runs a backup, check or restore. It inserts a `waiting` row
+  in `backup_runs` and touches `$STATE/backup-now`. `docker/jobs.sh` runs `app.py backups` every 300 s
+  for due schedules and within 5 s when `$STATE/backup-now` exists. A lock file (`backups.lock`) keeps
+  jobs from overlapping; up to two runs proceed at once, at most one per place, with a 12-hour limit.
+  Runs still marked `running` when a new job starts become `stopped` with "OpsDesk restarted while it
+  ran" and are retried once.
+- **Relay**: `backup_runner.BackupRunner` opens SSH to source and place and joins their streams so no
+  machine holds a key to another and the place runs append-only. Demo mode (`backend == "fake"`) swaps
+  in `services/demo_backups.DemoBackupRunner` with seeded places, plans, history and live progress.
+- **Stopping a stack**: while a stack is stopped to copy changes or restore in place, host monitoring
+  maintenance is set (which also quiets `HealingService`) and is always undone in a `finally` block.
+  OpsDesk's own stack can never be stopped for a backup.
+- **Alerts**: `backup_failed`, `backup_late` and `backup_check` are all on by default, said once, and
+  open `/app/backups/<plan id>`. `backup_failed` fires after the one retry; `backup_late` fires when
+  no good copy exists for twice the interval plus 6 hours.

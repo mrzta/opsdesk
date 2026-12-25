@@ -66,14 +66,22 @@ morning() { # only when the collector saw the morning summary is due: a start of
   rm -f "$STATE/morning"
   opsdesk-as-web "$APP/venv/bin/python" app.py morning
 }
+backup_now() { # when a backup, check or restore was just queued: start it within 5 s
+  [ -e "$STATE/backup-now" ] || return 0
+  rm -f "$STATE/backup-now"
+  opsdesk-as-web "$APP/venv/bin/python" app.py backups
+}
 if [ "${1:-}" = alert-causes ]; then alert_causes; exit; fi
 if [ "${1:-}" = morning ]; then morning; exit; fi
+if [ "${1:-}" = backup-now ]; then backup_now; exit; fi
 if [ "${1:-}" = cert-renew ]; then cert_renew; exit; fi
 
 # The collector gets long enough for slow mail or webhooks; its loop never runs two at once.
 every collect 20 60 600 opsdesk-as-web "$APP/venv/bin/python" app.py collect-history &
 every server-updates 60 300 600 opsdesk-as-web "$APP/venv/bin/python" app.py collect-patching &
 every cves 240 300 3600 nice -n 15 opsdesk-as-web "$APP/venv/bin/python" app.py cves-refresh &
+every backups 120 300 43200 opsdesk-as-web "$APP/venv/bin/python" app.py backups &
+every backup-now 25 5 43200 "$0" backup-now &
 every heal 45 30 900 opsdesk-as-web "$APP/venv/bin/python" app.py heal &
 every alert-causes 25 5 300 "$0" alert-causes &
 every morning 25 5 300 "$0" morning &

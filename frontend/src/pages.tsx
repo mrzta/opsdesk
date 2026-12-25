@@ -16,6 +16,7 @@ const DevicesView = page(() => import("./views/devices").then((m) => m.DevicesVi
 const DockerView = page(() => import("./views/docker").then((m) => m.DockerView));
 const ProxmoxView = page(() => import("./views/proxmox/web").then((m) => m.ProxmoxView));
 const FilesView = page(() => import("./views/files").then((m) => m.FilesView));
+const BackupsView = page(() => import("./views/backups").then((m) => m.BackupsView));
 const VaultView = page(() => import("./views/vault").then((m) => m.VaultView));
 const SettingsView = page(() => import("./views/settings/route").then((m) => m.SettingsView));
 const NetworkView = page(() => import("./views/network").then((m) => m.NetworkView));
@@ -27,7 +28,7 @@ const MadeStacks = page(() => import("./views/docker/made").then((m) => m.MadeSt
 
 /** Pages that lay themselves out over the whole width. */
 export const isWide = (path: string) =>
-  ["/", "/devices", "/devices/map", "/settings", "/settings/security/opsdesk", "/activity", "/activity/logs"].includes(path) || /^\/(updates|ask|apps\/made|network|devices\/proxmox)(\/|$)/.test(path);
+  ["/", "/devices", "/devices/map", "/settings", "/settings/security/opsdesk", "/activity", "/activity/logs"].includes(path) || /^\/(updates|ask|backups|apps\/made|network|devices\/proxmox)(\/|$)/.test(path);
 
 // Addresses that moved, old -> new: links in messages already sent to a phone must keep working.
 const MOVED: [RegExp, string][] = [
@@ -93,6 +94,7 @@ function Route({ path }: { path: string }) {
   }
   if (path === "/network" || path.startsWith("/network/")) return <NetworkView part={path.slice("/network/".length)} />;
   if (path === "/passwords") return <VaultView />;
+  if (path === "/backups" || path.startsWith("/backups/")) return <BackupsView path={path} />;
   if (path === "/files" || path.startsWith("/files/")) return <FilesView path={path} />;
   if (path === "/activity") return <TimelineView />;
   if (path === "/activity/logs") return <LogsView />;
