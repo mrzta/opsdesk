@@ -233,6 +233,13 @@ def install(app):
             sent = request.form.get("csrf") or request.headers.get("X-CSRF-Token", "")
             good = session.get("csrf", "")
             if not good or not hmac.compare_digest(sent.encode(), good.encode()):
+                if request.endpoint == "auth.login":
+                    # A sign-in page left open outlives its cookie: answer with a fresh form, not a dead end.
+                    from opsdesk.web.blueprints.auth import login_page
+
+                    return login_page(
+                        400, stale=True, error="This page was open for too long. Enter your password again."
+                    )
                 abort(400, "CSRF token missing or invalid")
 
     @app.after_request

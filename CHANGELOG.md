@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Signing in
+
+- A sign-in screen that was left open for a long time works again. It kept saying "This sign-in page is out of date" until the app was closed; now it renews itself and signs you in at once.
+
 ### Backups
 
 - Choosing the whole server (/) as a folder is refused at once, with what to choose instead. It could be saved before, and then every backup failed.

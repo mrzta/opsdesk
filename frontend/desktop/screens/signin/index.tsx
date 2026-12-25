@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Fingerprint, KeyRound, ShieldCheck, UserPlus } from "lucide-preact";
 import { getPasskey, noPasskeys, passkeyError } from "../../../src/passkey";
-import { ask, OldServer, passkeyOptions, passkeySignIn, said, setupToken, type Answer } from "./data";
+import { ask, OldServer, Stale, passkeyOptions, passkeySignIn, said, setupToken, type Answer } from "./data";
 import { failText } from "../../../src/crash";
 import { APP_NAME } from "../../../src/brand";
 import "./signin.css";
@@ -64,8 +64,21 @@ export function SignIn({ onDone }: { onDone: () => void }) {
     }
   }
 
+  /** Send once more with a new token when the screen was open longer than its old one lasted. */
+  async function fresh(page: string, work: () => Promise<Answer>): Promise<Answer> {
+    try {
+      return await work();
+    } catch (e) {
+      if (!(e instanceof Stale)) throw e;
+      const a = await ask(page);
+      if (a.next) return a; // the password step has expired too: back to it
+      csrf.current = a.csrf ?? "";
+      return work();
+    }
+  }
+
   async function send(path: string, form: Record<string, string>) {
-    const a = await ask(path, csrf.current, form);
+    const a = await fresh(path, () => ask(path, csrf.current, form));
     if (a.csrf) csrf.current = a.csrf;
     if (a.next) return follow(a.next);
     setError(said(a) || (a.valid === false ? "That setup link is not right, or it has been used." : "Could not sign in."));
@@ -88,7 +101,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
 
   const passkey = () =>
     void run(async () => {
-      const made = await passkeyOptions(csrf.current);
+      const made = await fresh("/login", () => passkeyOptions(csrf.current));
       if (!made.ok || !made.publicKey) return setError(said(made) || "Passkey sign-in is not available here.");
       let credential;
       try {

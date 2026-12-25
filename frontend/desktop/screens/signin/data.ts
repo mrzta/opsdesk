@@ -10,6 +10,8 @@ export type Answer = {
   publicKey?: Record<string, unknown>;
   /** First setup: the link's code is good. */
   valid?: boolean;
+  /** The form's token had expired; nothing was tried. */
+  stale?: boolean;
   /** Sign-in: there is no account yet, a passkey works here, or the address where it does. */
   no_admin?: boolean;
   passkeys?: boolean;
@@ -18,6 +20,13 @@ export type Answer = {
 
 /** A server from before these screens answers with its pages instead. */
 export class OldServer extends Error {}
+
+/** The screen was open so long that its token and cookie expired: nothing was tried, a fresh token is needed. */
+export class Stale extends Error {
+  constructor() {
+    super("This sign-in page is out of date. Try again.");
+  }
+}
 
 export async function ask(path: string, csrf = "", form?: Record<string, string>, json?: unknown): Promise<Answer> {
   const headers: Record<string, string> = { Accept: "application/json" };
@@ -43,9 +52,10 @@ export async function ask(path: string, csrf = "", form?: Record<string, string>
   // The server only redirects these requests when it is used at another address (its name, not this IP).
   if (r.type === "opaqueredirect") throw new Error("This server is used at another address. Change the server address in the app.");
   const body = (await r.json().catch(() => null)) as Answer | null;
+  if (body?.stale) throw new Stale();
   if (body) return body;
   if (r.ok) throw new OldServer();
-  if (r.status === 400) throw new Error("This sign-in page is out of date. Try again.");
+  if (r.status === 400) throw new Stale();
   if (r.status === 429) throw new Error("Too many tries. Wait a minute, then try again.");
   throw new Error(r.status >= 500 ? "The server ran into a problem. Try again in a moment." : "The server refused this. Try again, or reload the app.");
 }

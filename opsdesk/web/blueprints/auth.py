@@ -202,7 +202,7 @@ def require_login():
 
 # The Windows app's own sign-in screen uses the very routes of the pages below and only asks for the
 # answer as data, so every check, limit and log line is the same for both.
-APP_FIELDS = ("error", "valid", "no_admin", "passkeys", "passkeys_at")  # never a token or a name
+APP_FIELDS = ("error", "stale", "valid", "no_admin", "passkeys", "passkeys_at")  # never a token or a name
 
 
 def _wants_data():

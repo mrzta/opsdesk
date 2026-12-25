@@ -81,6 +81,15 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
     assert post_checked > 8 and fake.calls == []
     assert authed.post("/logout", data={"csrf": "é€"}).status_code == 400
     assert authed.post("/logout", data={}, headers={"X-CSRF-Token": "é€"}).status_code == 400
+    # A sign-in screen left open longer than its cookie gets a new token, in the page and in the app
+    late = app_mod.app.test_client()
+    page = late.post("/login", data={"csrf": tok, "username": "admin", "password": PASSWORD})
+    assert page.status_code == 400 and "open for too long" in page.get_data(as_text=True) and csrf_of(page)
+    late = app_mod.app.test_client()
+    told = late.post("/login", headers={"Accept": "application/json", "X-CSRF-Token": tok}).get_json()
+    assert told["stale"] and not told["ok"]
+    again = {"csrf": told["csrf"], "username": "admin", "password": PASSWORD}
+    assert late.post("/login", data=again).status_code == 302
     assert (
         authed.open(
             "/api/v1/ops/security.end_all_sessions",
