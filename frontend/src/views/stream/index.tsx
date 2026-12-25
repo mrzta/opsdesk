@@ -63,6 +63,11 @@ export function StreamHero({ needs }: { needs: number }) {
   now.day = day;
   now.more = more;
   now.narrow = narrow;
+  useEffect(() => {
+    // The drawing's memory of a device goes when the device does.
+    const there = new Set(data.devices.map((device) => device.id));
+    for (const id of now.known.keys()) if (!there.has(id)) now.known.delete(id);
+  }, [data.devices]);
 
   function draw(time: number, step: number) {
     if (!canvas.current || !now.layout || !now.colours) return;

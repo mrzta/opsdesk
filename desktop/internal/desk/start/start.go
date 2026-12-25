@@ -60,7 +60,7 @@ type Message struct {
 	Address string
 }
 
-// ParseMessage accepts only a ready or connect message, with no extra or duplicate fields.
+// ParseMessage accepts only a ready, cancel or connect message, with no extra or duplicate fields.
 func ParseMessage(raw string) (Message, error) {
 	if raw == "" || len(raw) > MaxMessage {
 		return Message{}, errors.New("bad message")
@@ -111,7 +111,7 @@ func ParseMessage(raw string) (Message, error) {
 	}
 	msg := Message{Action: action}
 	switch action {
-	case "ready":
+	case "ready", "cancel":
 		if len(fields) != 1 {
 			return Message{}, errors.New("unexpected field")
 		}

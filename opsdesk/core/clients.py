@@ -755,6 +755,17 @@ def disable_client(ctx: OpContext, inp: ClientNameInput) -> ClientActionResult:
     return ClientActionResult(name=inp.name, action="disable")
 
 
+def _end_access(ctx: OpContext, name: str) -> list[str]:
+    """End a removed device's invite links and app tokens; a warning when that could not be saved."""
+    try:
+        ctx.container.invites.revoke_client(name)
+        ctx.container.app_tokens.revoke_device(name)
+    except OSError as e:
+        ctx.log_action("remove", name, result="error: links or app tokens stayed: %s" % e)
+        return ["The invite link or connected app of %s could not be turned off." % name]
+    return []
+
+
 def _stop_managing(ctx: OpContext, address: str) -> None:
     """A removed device is not a managed server any more. Its history stays."""
     patching = ctx.container.patching
@@ -794,12 +805,12 @@ def remove_client(ctx: OpContext, inp: RemoveClientInput) -> ClientActionResult:
         raise CoreError("helper_failed", "Could not remove %s: %s" % (inp.name, e), status=502) from e
     ctx.log_action("remove", inp.name)
     ctx.drop_state("client:%s" % inp.name)
-    ctx.container.invites.revoke_client(inp.name)
+    left = _end_access(ctx, inp.name)
     ctx.container.clientmeta.forget(inp.name)
     _stop_managing(ctx, address)
     from opsdesk.core.online import switch_off_removed
 
-    warnings = switch_off_removed(ctx, address)
+    warnings = left + switch_off_removed(ctx, address)
     maybe_zone_reconcile(ctx.container)
     return ClientActionResult(name=inp.name, action="remove", warnings=warnings)
 
@@ -1197,17 +1208,23 @@ def bulk_clients(ctx: OpContext, inp: BulkClientsInput) -> BulkClientsResult:
         ctx.log_action(action_label, name)
         forget_client_caches(name)
         any_changed = True
-        if verb in ("off", "remove"):
-            ctx.container.invites.revoke_client(name)
-            revoke_reveal = True
         done: dict[str, Any] = {"name": name, "ok": True, "error": ""}
+        if verb in ("off", "remove"):
+            revoke_reveal = True
+        if verb == "off":
+            try:
+                ctx.container.invites.revoke_client(name)
+            except OSError as e:
+                ctx.log_action("disable", name, result="error: invite link stayed: %s" % e)
+                done = {"name": name, "ok": False, "error": "Disabled, but its invite link still works."}
         if verb == "remove":
+            left = _end_access(ctx, name)
             ctx.container.clientmeta.forget(name)
             address = str(existing[name].get("ip") or "")
             _stop_managing(ctx, address)
             from opsdesk.core.online import switch_off_removed
 
-            warnings = switch_off_removed(ctx, address)
+            warnings = left + switch_off_removed(ctx, address)
             if warnings:
                 done["warnings"] = warnings
         results.append(done)

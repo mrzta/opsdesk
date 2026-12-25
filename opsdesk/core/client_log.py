@@ -13,6 +13,7 @@ import threading
 from dataclasses import dataclass
 
 from opsdesk.core.context import OpContext
+from opsdesk.core.logs import mask
 from opsdesk.core.registry import operation
 from opsdesk.core.stores import logs_store
 from opsdesk.logging_setup import mask_codes
@@ -41,8 +42,9 @@ class ReportErrorResult:
 
 
 def _clean(text: object, most: int) -> str:
-    """One line: control characters (line breaks too) become spaces, codes in links are masked."""
-    return mask_codes(_CONTROL.sub(" ", str(text or "")[: most * 2])).strip()[:most]
+    """One line: control characters (line breaks too) become spaces; codes in links and every secret the
+    central log hides are masked here too, as this also goes to the container log."""
+    return mask_codes(_CONTROL.sub(" ", mask(str(text or "")[: most * 2]))).strip()[:most]
 
 
 def _allowed(key: str, now: float) -> bool:

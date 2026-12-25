@@ -291,6 +291,7 @@ class ExitTest {
         full = true
         exits.load(api, ME, vpn)
         assertEquals(true, now.pendingConfirm?.fromServer)
+        assertEquals("Allow", now.pendingConfirm?.yes) // not "Choose paris": the server already has
         assertEquals(0, vpn.applied.get())
         exits.dismissConfirm()
         // A no to something the person chose is not a no, or a yes, to the server.

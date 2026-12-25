@@ -137,6 +137,41 @@ function emit(...changed: Slice[]) {
   for (const [l, uses] of listeners) if (uses.some((u) => changed.includes(u))) l();
 }
 
+/** A map filled from a full list and kept by the stream. What the stream says while a list is on its way
+ * is newer than that list, and a list asked earlier never replaces one asked later. */
+function liveMap<V extends { id: string }>(map: Map<string, V>) {
+  const waiting = new Set<Map<string, V | null>>();
+  let asked = 0;
+  let got = 0;
+  const put = (id: string, value: V | null) => void (value ? map.set(id, value) : map.delete(id));
+  return {
+    change(id: string, value: V | null) {
+      put(id, value);
+      for (const since of waiting) since.set(id, value);
+    },
+    /** null: a newer list is already in. */
+    async fill<R>(ask: () => Promise<R>, rows: (res: R) => V[]): Promise<R | null> {
+      const turn = ++asked;
+      const since = new Map<string, V | null>();
+      waiting.add(since);
+      try {
+        const res = await ask();
+        if (turn < got) return null;
+        got = turn;
+        map.clear();
+        for (const row of rows(res)) map.set(row.id, row);
+        for (const [id, value] of since) put(id, value);
+        return res;
+      } finally {
+        waiting.delete(since);
+      }
+    },
+  };
+}
+const liveDevices = liveMap(devices);
+const liveAttention = liveMap(attention);
+let headlines = 0; // how many the stream has sent
+
 let loading: Promise<void> | null = null;
 
 /** Read the devices. Everyone who asks at the same moment gets the one answer. */
@@ -147,10 +182,9 @@ export function load(): Promise<void> {
 
 async function loadNow() {
   try {
-    const res = await read<{ devices: Device[]; time: number }>("devices.list");
+    const res = await liveDevices.fill(() => read<{ devices: Device[]; time: number }>("devices.list"), (r) => r.devices);
+    if (!res) return;
     skewMs = res.time * 1000 - Date.now();
-    devices.clear();
-    for (const d of res.devices) devices.set(d.id, d);
     loaded = true;
     error = "";
   } catch (e) {
@@ -162,11 +196,14 @@ async function loadNow() {
 export async function loadAttention() {
   attentionWanted = true;
   try {
-    const res = await read<{ items: AttentionItem[]; headline: AttentionHeadline; time: number }>("attention.list");
+    const before = headlines;
+    const res = await liveAttention.fill(
+      () => read<{ items: AttentionItem[]; headline: AttentionHeadline; time: number }>("attention.list"),
+      (r) => r.items,
+    );
+    if (!res) return;
     skewMs = res.time * 1000 - Date.now();
-    attention.clear();
-    for (const item of res.items) attention.set(item.id, item);
-    headline = res.headline;
+    if (before === headlines) headline = res.headline;
     attentionLoaded = true;
     attentionError = "";
   } catch (e) {
@@ -197,13 +234,16 @@ export async function loadNetwork() {
   emit("network");
 }
 
+const liveServices = liveMap(services);
 export async function loadServices() {
   servicesWanted = true;
   try {
-    const res = await read<{ services: Service[]; slow_ms: number; time: number }>("network.services");
+    const res = await liveServices.fill(
+      () => read<{ services: Service[]; slow_ms: number; time: number }>("network.services"),
+      (r) => r.services,
+    );
+    if (!res) return;
     skewMs = res.time * 1000 - Date.now();
-    services.clear();
-    for (const s of res.services) services.set(s.id, s);
     slowMs = res.slow_ms;
     servicesLoaded = true;
     servicesError = "";
@@ -294,9 +334,30 @@ export function onHello(fn: () => void) {
   helloHooks.push(fn);
 }
 
+const HIDDEN_MS = 30_000;
+let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+const busyJobs = new Set<string>();
+
+/** A tab hidden for a while closes its live link: the server keeps only a few per sign-in, and more tabs
+ * would keep taking them from each other. Shown again, it connects and reads the lists afresh. */
+function restWhenHidden() {
+  clearTimeout(hiddenTimer);
+  if (!document.hidden) return;
+  hiddenTimer = setTimeout(() => {
+    if (busyJobs.size) return restWhenHidden(); // a job's end is said only once: stay for it
+    clearTimeout(retryTimer);
+    es?.close();
+    streamState = "connecting";
+    downSince = 0;
+    emit("stream");
+  }, HIDDEN_MS);
+}
+
 function connect() {
   clearTimeout(retryTimer);
   es?.close();
+  busyJobs.clear();
+  restWhenHidden();
   const url = "/api/stream" + (watched ? `?host=${encodeURIComponent(watched)}` : "");
   es = new EventSource(url);
   if (streamState === "live") downSince = Date.now();
@@ -337,28 +398,30 @@ function connect() {
   });
   on("device", (ev) => {
     const d = JSON.parse((ev as MessageEvent).data) as Device;
-    devices.set(d.id, d);
+    liveDevices.change(d.id, d);
     emit("devices");
   });
   on("device_removed", (ev) => {
-    devices.delete(JSON.parse((ev as MessageEvent).data).id);
+    liveDevices.change(JSON.parse((ev as MessageEvent).data).id, null);
     emit("devices");
   });
   on("attention", (ev) => {
     const item = JSON.parse((ev as MessageEvent).data) as AttentionItem;
-    attention.set(item.id, item);
+    liveAttention.change(item.id, item);
     emit("attention");
   });
   on("attention_removed", (ev) => {
-    attention.delete(JSON.parse((ev as MessageEvent).data).id);
+    liveAttention.change(JSON.parse((ev as MessageEvent).data).id, null);
     emit("attention");
   });
   on("attention_headline", (ev) => {
     headline = JSON.parse((ev as MessageEvent).data) as AttentionHeadline;
+    headlines++;
     emit("attention");
   });
   on("network", (ev) => {
     network = JSON.parse((ev as MessageEvent).data) as NetworkRecord;
+    networkGot = ++networkAsked; // an answer still on its way is older than this
     networkError = "";
     clearNetworkWait();
     cacheVpn(network);
@@ -366,11 +429,11 @@ function connect() {
   });
   on("service", (ev) => {
     const s = JSON.parse((ev as MessageEvent).data) as Service;
-    services.set(s.id, s);
+    liveServices.change(s.id, s);
     emit("services");
   });
   on("service_removed", (ev) => {
-    services.delete(JSON.parse((ev as MessageEvent).data).id);
+    liveServices.change(JSON.parse((ev as MessageEvent).data).id, null);
     emit("services");
   });
   on("alerts", (ev) => {
@@ -380,10 +443,15 @@ function connect() {
   on("job", (ev) => {
     const j = JSON.parse((ev as MessageEvent).data) as Job;
     jobs.set(j.id, j);
+    // The AI audit says `running`, the other jobs `state`.
+    if (j.running || (j as { state?: string }).state === "running") busyJobs.add(j.id);
+    else busyJobs.delete(j.id);
     emit("jobs");
   });
   on("job_removed", (ev) => {
-    jobs.delete(JSON.parse((ev as MessageEvent).data).id);
+    const { id } = JSON.parse((ev as MessageEvent).data) as { id: string };
+    jobs.delete(id);
+    busyJobs.delete(id);
     emit("jobs");
   });
   on("activity", () => {
@@ -425,6 +493,7 @@ export function reconnectNow() {
 
 addEventListener("online", () => es && reconnectNow());
 document.addEventListener("visibilitychange", () => {
+  restWhenHidden();
   if (!document.hidden && es && es.readyState === EventSource.CLOSED) reconnectNow();
 });
 

@@ -601,7 +601,10 @@ func vpnState(in Input, now int64) (VPNView, string) {
 		v.Internet, v.InternetSub = "Not protected", "The protection rules are not in place"
 		return v, "rules_refused"
 	}
-	if st.Phase != "idle" && !active {
+	// Disconnected while the key question is open: it is off, and Connect goes on with it.
+	// Server is only known once this PC has a connection of its own.
+	off := st.Phase == "undecided" && !st.Want && st.Server != ""
+	if st.Phase != "idle" && !active && !off {
 		if st.Want {
 			v.State, v.Tone, v.Dot = "reconnecting", "warn", "warn"
 			v.Title = "Reconnecting..."
@@ -612,10 +615,14 @@ func vpnState(in Input, now int64) (VPNView, string) {
 			v.Primary, v.PrimaryAction = "Disconnect", "disconnect"
 			v.Internet, v.InternetSub = "Reconnecting", "The VPN is being brought back"
 		} else {
-			v.State, v.Tone, v.Dot = "switching_off", "idle", ""
-			v.Title = "Switching off..."
-			v.Line = "Disconnecting the VPN."
-			v.Internet, v.InternetSub = "Not through the VPN", "Disconnecting"
+			// Want stays false until a first setup is through: nobody is disconnecting.
+			v.State, v.Tone, v.Dot = "setting_up", "idle", ""
+			v.Title = "Setting up the VPN..."
+			v.Line = Clean(st.Message, maxText)
+			if v.Line == "" {
+				v.Line = "This can take a minute."
+			}
+			v.Internet, v.InternetSub = "Not protected yet", "Setting up"
 		}
 		v.Data = bytesText(st.Rx) + " / " + bytesText(st.Tx)
 		return v, v.State

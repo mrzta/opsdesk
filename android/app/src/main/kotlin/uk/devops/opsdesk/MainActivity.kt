@@ -317,6 +317,7 @@ class MainActivity : ComponentActivity(), DeskWindow {
     /** Once, after the first sign-in: before that there is nothing to be told about. */
     private fun askForNotes() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || app.store.askedNotes) return
+        if (PhonePrefs(this).notificationPermissionAsked) return // already asked on "This phone"
         app.store.askedNotes = true
         val notes = Manifest.permission.POST_NOTIFICATIONS
         if (ContextCompat.checkSelfPermission(this, notes) != PackageManager.PERMISSION_GRANTED) permission.launch(notes)

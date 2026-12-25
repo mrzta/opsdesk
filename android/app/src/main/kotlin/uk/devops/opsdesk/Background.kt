@@ -80,7 +80,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 } else {
                     // Android wants to ask, and nobody is looking: the app offers it when it is opened.
                     val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
-                    context.packageManager.packageInstaller.abandonSession(id)
+                    if (id >= 0) context.packageManager.packageInstaller.abandonSession(id)
                     app.updater.idle()
                 }
             }
@@ -103,8 +103,9 @@ class RestoreReceiver : BroadcastReceiver() {
         val pending = goAsync()
         context.app.scope.launch {
             try {
-                context.app.vpn.restore()
+                // First: Android ends a receiver after about 10 seconds, and starting the VPN can take longer.
                 RestoreJob.ifNeeded(context)
+                context.app.vpn.restore()
             } finally {
                 WidgetVpnProvider.updateAll(context)
                 pending.finish()

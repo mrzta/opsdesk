@@ -169,7 +169,10 @@ class AppTokenStore:
                     hit["last_ip"] = clean_ip
                     dirty = True
                 if dirty:
-                    self._write(rows)
+                    try:
+                        self._write(rows)
+                    except OSError as e:  # only "last used": the app still gets in
+                        log.warning("cannot note when a connected app was last used: %s", e)
                 return {
                     "id": str(hit.get("id") or ""),
                     "name": str(hit.get("name") or ""),
@@ -226,6 +229,22 @@ class AppTokenStore:
             if removed_name is not None:
                 self._write(kept)
             return removed_name
+
+    def full(self) -> bool:
+        return len(self.listing()) >= MAX_TOKENS
+
+    def revoke_device(self, device: str, name: str = "", keep: str = "") -> int:
+        """Revoke the device's tokens (only those called `name`, if given), but not `keep`."""
+        with self._lock:
+            rows = self._read()
+            kept = [
+                r
+                for r in rows
+                if r.get("device") != device or (name and r.get("name") != name) or r.get("id") == keep
+            ]
+            if len(kept) < len(rows):
+                self._write(kept)
+            return len(rows) - len(kept)
 
     def revoke_all(self) -> int:
         with self._lock:

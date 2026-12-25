@@ -30,6 +30,7 @@ KEEP_DAYS = 30
 KEEP_SECS = KEEP_DAYS * 86400
 MAX_LINES = 100000
 PRUNE_BATCH = 2000
+REOPEN_SECS = 30.0  # between tries to open a database that could not be opened
 PRUNE_BATCHES = 200  # per call: keeps a busy collect from holding the lock too long
 RATE_LINES = 3000
 RATE_WINDOW = 600.0
@@ -83,7 +84,18 @@ class LogsStore:
         self._rate_lock = threading.Lock()
         self._rate: dict[str, collections.deque[tuple[float, int]]] = {}
         self.db: Any = None
+        self._closed = False
+        self._tried = time.monotonic()
         self._open()
+
+    def _ready(self):
+        """True when the database is open. A locked or full disk passes: try again, now and then."""
+        if self.db is None and not self._closed:
+            with self._lock:
+                if self.db is None and time.monotonic() - self._tried >= REOPEN_SECS:
+                    self._tried = time.monotonic()
+                    self._open()
+        return self.db is not None
 
     def _warn(self, exc):
         warn_once(
@@ -143,6 +155,7 @@ class LogsStore:
                 return
 
     def close(self):
+        self._closed = True
         db = getattr(self, "db", None)
         if db is not None:
             with contextlib.suppress(Exception):
@@ -174,7 +187,7 @@ class LogsStore:
         cutoff = now - KEEP_SECS
         limit_future = now + 3600.0
         accepted = repeated = 0
-        if self.db is None:
+        if not self._ready():
             if strict:
                 raise OSError("the logs database is not open")
             return len(items), 0
@@ -243,7 +256,7 @@ class LogsStore:
         """Drop lines older than 30 days and lines beyond `max_lines`, in small batches."""
         now = float(time.time() if now is None else now)
         cutoff = now - KEEP_SECS
-        if self.db is None:
+        if not self._ready():
             return 0
         removed = 0
         try:
@@ -281,7 +294,7 @@ class LogsStore:
 
     # ---------------------------------------------------------- querying
     def count(self):
-        if self.db is None:
+        if not self._ready():
             return 0
         try:
             with self._lock:
@@ -302,7 +315,7 @@ class LogsStore:
         limit=100,
     ):
         empty = {"lines": [], "more": False, "apps": [], "devices": [], "total": 0}
-        if self.db is None:
+        if not self._ready():
             return empty
         try:
             limit = max(1, min(int(limit or 100), 200))
@@ -329,7 +342,8 @@ class LogsStore:
             pargs = list(args)
             if before and int(before) > 0:
                 # From that line's place in the list: a PC may send old lines late, with a higher id.
-                row = self.db.execute("SELECT at FROM logs WHERE id=?", (int(before),)).fetchone()
+                with self._lock:  # the connection is shared between threads
+                    row = self.db.execute("SELECT at FROM logs WHERE id=?", (int(before),)).fetchone()
                 if row is None:
                     pwhere.append("id < ?")
                     pargs.append(int(before))
@@ -385,7 +399,7 @@ class LogsStore:
 
     # ---------------------------------------------------------- kv state (system.log offset)
     def state_get(self, key, default=""):
-        if self.db is None:
+        if not self._ready():
             return default
         try:
             with self._lock:
@@ -396,7 +410,7 @@ class LogsStore:
             return default
 
     def _set_state(self, values):
-        if self.db is None:
+        if not self._ready():
             return
         try:
             with self._lock, self.db:

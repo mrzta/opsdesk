@@ -296,10 +296,56 @@ def _point(
     }
     changes.append({"do": "create", "record": record})
     made = _change(ctx, zone, changes)
-    rid = next((str(r.get("id")) for r in made["changes"] if r.get("do") == "create" and r.get("id")), "")
-    if not rid:
-        rid = next((str(r["id"]) for r in made["records"] if r.get("name") == full and r.get("id")), "")
+    rid = _created_id(made, full)
     return {"zone": zone, "id": rid, "name": full, "type": kind, "content": public_host}, ""
+
+
+def _created_id(made: dict[str, Any], full: str) -> str:
+    rid = next((str(r.get("id")) for r in made["changes"] if r.get("do") == "create" and r.get("id")), "")
+    return rid or next((str(r["id"]) for r in made["records"] if r.get("name") == full and r.get("id")), "")
+
+
+def _put_back(ctx: OpContext, made: dict[str, Any], previous: dict[str, Any]) -> dict[str, Any]:
+    """`made` took the place of `previous` and the save failed: give the name its earlier record again, in
+    one step, so that it is never left without one."""
+    zone, full = str(previous["zone"]), str(previous["name"])
+    recs = _cached_records(ctx, zone, True)["records"]
+    rec = next((r for r in recs if r.get("id") == made["id"]), None)
+    changes = [{"do": "delete", "id": rec["id"], "before": _same_record(rec)}] if rec else []
+    record = {"type": previous["type"], "name": full, "content": previous["content"]}
+    changes.append({"do": "create", "record": {**record, "ttl": 1, "proxied": False, "comment": COMMENT}})
+    return {**previous, "id": _created_id(_change(ctx, zone, changes), full)}
+
+
+def follow_public_address(ctx: OpContext) -> list[str]:
+    """The server's public address changed: the records OpsDesk made follow it, while public access is on.
+    Warnings only: the new address is saved already."""
+    warnings: list[str] = []
+    try:
+        store = ctx.container.online
+        with store.lock:
+            data = store.load()
+            mine = [s for s in data["sites"] if s.get("on") and s.get("dns")]
+            if not data["enabled"] or not mine:
+                return []
+            public_host = str(_status(ctx).get("public_host") or "")
+            zones = _cloudflare_names(ctx)
+            for s in mine:
+                try:
+                    point, warn = _point(ctx, s, public_host, zones)
+                except CoreError as e:
+                    point, warn = None, "%s.%s: %s" % (s["name"], s["zone"], e.message)
+                if warn:
+                    warnings.append(warn)
+                if point and point != s["dns"]:
+                    s["dns"] = point
+                    store.put(data)  # at once: this id is what makes the record OpsDesk's own
+    except Exception as e:  # noqa: BLE001 - the address is saved; this must not undo or fail that
+        log.warning("DNS records after a new public address: %s: %s", type(e).__name__, str(e)[:200])
+        warnings.append("The DNS records of your sites could not be updated. Save each site again.")
+    for text in warnings:
+        _log(ctx, "online_save", "-", "error: %s" % text[:200], why="address")
+    return warnings
 
 
 def _drop(ctx: OpContext, dns: dict[str, Any] | None) -> str:
@@ -762,9 +808,23 @@ def _save(ctx: OpContext, inp: SaveInput) -> tuple[SaveResult, str]:
     store.put(data)
     try:
         warnings += _apply(ctx, data)
-    except CoreError:
+    except CoreError as e:
         store.put(old)
-        if made:
+        if made and previous and previous.get("name") == full:  # _point removed the earlier record
+            try:
+                restored = _put_back(ctx, made, previous)
+                lost = ""
+            except (CoreError, KeyError) as again:
+                restored = made  # the new record stays, and stays known as OpsDesk's own
+                lost = " The earlier DNS record could not be put back: %s" % getattr(again, "message", again)
+            kept = store.copy()
+            for s in kept["sites"]:
+                if s["id"] == site["id"]:
+                    s["dns"] = restored
+            store.put(kept)
+            if lost:
+                raise CoreError(e.code, e.message + lost, status=e.status) from e
+        elif made:
             _drop(ctx, made)
         raise
     if previous and previous != site["dns"] and previous != made:

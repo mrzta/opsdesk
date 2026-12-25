@@ -3,7 +3,7 @@
 import ipaddress
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from opsdesk.container import Container
@@ -598,6 +598,7 @@ class ServerSaveInput:
 class ServerSaveResult:
     profiles_changed: list[str]
     port_note: str = ""
+    warnings: list[str] = field(default_factory=list)
 
 
 @operation(
@@ -620,4 +621,9 @@ def server_settings_save(ctx: OpContext, inp: ServerSaveInput) -> ServerSaveResu
     ctx.log_action("server_settings", result="ok", host=inp.host, port=inp.port)
     c.helper_client.invalidate()
     c.status.drop()
-    return ServerSaveResult(profiles_changed=res["profiles_changed"], port_note=port_mismatch(c))
+    from opsdesk.core.online import follow_public_address
+
+    warnings = follow_public_address(ctx)
+    return ServerSaveResult(
+        profiles_changed=res["profiles_changed"], port_note=port_mismatch(c), warnings=warnings
+    )

@@ -1273,12 +1273,13 @@ def test_logging_error_handlers_and_degradation(app_mod, tmp_path, monkeypatch, 
         hdr = {"X-CSRF-Token": session_csrf(c)}
         url, report = (
             "/api/v1/ops/client.report_error",
-            {"where": "page", "message": "one\ntwo /act/abcdefghijkl"},
+            {"where": "page", "message": "one\ntwo /act/abcdefghijkl password=hunter2xyz"},
         )
         assert c.post(url, json=report).status_code in (400, 403)
         assert all(c.post(url, json=report, headers=hdr).get_json()["ok"] for _ in range(22))
         lines = [x.getMessage() for x in caplog.records if x.name == "opsdesk.client"]
-        assert len(lines) == 20 and "\n" not in lines[0] and "abcdefghijkl" not in lines[0]
+        assert len(lines) == 20 and "\n" not in lines[0]
+        assert "abcdefghijkl" not in lines[0] and "hunter2xyz" not in lines[0]
 
         logs = c.get("/api/v1/ops/logs.list").get_json()["result"]
         assert logs["total"] == 20 and logs["lines"]

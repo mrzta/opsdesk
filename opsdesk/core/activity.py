@@ -139,6 +139,11 @@ def expire_due_clients(container: Container, now: int, snap: dict[str, Any]) -> 
             except HelperError as e:
                 degraded(log, "client expiry", e)
                 continue
+        try:
+            c.invites.revoke_client(name)  # or the link hands out a profile that cannot connect
+        except OSError as e:
+            degraded(log, "client expiry", e)
+            continue  # not marked expired yet: tried again next time
         c.clientmeta.mark_expired(name, now)
         c.actionlog.record(
             "expire",

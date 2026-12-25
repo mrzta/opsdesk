@@ -2111,7 +2111,8 @@ def cmd_server_save(args):
         new["KEEPALIVE"] = "" if opts["keepalive"] in ("", "0") else opts["keepalive"]
     if "allowed" in opts:
         try:
-            nets = [str(ipaddress.ip_network(t.strip(), strict=False)) for t in opts["allowed"].split(",")]
+            asked = "" if "%" in opts["allowed"] else opts["allowed"]  # see valid_upstream
+            nets = [str(ipaddress.ip_network(t.strip(), strict=False)) for t in asked.split(",")]
         except ValueError:
             die("Full-tunnel traffic must be networks separated by commas, such as 0.0.0.0/0, ::/0")
         new["CLIENT_ALLOWED_IPS"] = ", ".join(nets)
@@ -3045,7 +3046,9 @@ def cmd_links_check(_):
     if st.get("links") or st.get("exits"):
         seen = link_seen()
         link_knock(st)  # the answer counts at the next look
-        if exits_home(st, seen) != seen["home"]:
+        # A node that was off while the network was applied has no link now: only applying brings it back.
+        gone = any(link_dev(ln["slot"]) not in seen for ln in active_links(st).values())
+        if gone or exits_home(st, seen) != seen["home"]:
             apply_network(st)
         else:
             route_lans(st, seen)
@@ -3235,6 +3238,8 @@ def cmd_client_allowed(args):
     """client-allowed NAME NET[,NET...]: make the saved profile say what the machine really uses."""
     if len(args) != 2 or not valid_name(args[0]):
         die("usage: client-allowed NAME NET[,NET...]")
+    if "%" in args[1]:  # see valid_upstream
+        die("bad network: an address with a % sign is not accepted")
     try:
         nets = [str(ipaddress.ip_network(t.strip(), strict=False)) for t in args[1].split(",") if t.strip()]
     except ValueError as e:
@@ -3357,6 +3362,9 @@ def cmd_net_apply(args):
         after["lan_subnet"] = private_lan()
         if not after["lan_subnet"]:
             die("this server has no private network of its own, so there is no LAN to reach")
+    # A new LAN subnet replaces the old one in the profiles that had it, or it would stay for good.
+    old = before["lan_subnet"] if before["lan_access"] and before["lan_subnet"] != after["lan_subnet"] else ""
+    had = [c["name"] for c in split_clients(before) if c["has_lan"]] if old else []
     save_net_state(after)
     # Split-client AllowedIPs rewrites follow the LAN toggle.
     changed = []
@@ -3374,6 +3382,10 @@ def cmd_net_apply(args):
         for c in split_clients(after):
             if c["has_lan"] and set_client_lan(c["name"], after["lan_subnet"], False):
                 changed.append(c["name"])
+    for name in had:  # after the new one is in, so that AllowedIPs is never empty
+        moved = bool(after["lan_access"] and not exact) and set_client_lan(name, after["lan_subnet"], True)
+        if (set_client_lan(name, old, False) or moved) and name not in changed:
+            changed.append(name)
     apply_network(after)
     net_log(net_summary(before), net_summary(after), "clients=%s" % (",".join(changed) or "-"))
     out = net_status_dict()
@@ -4427,7 +4439,8 @@ def valid_upstream(text):
     """An upstream DNS server: an IP address, optionally with #port (dnsmasq's syntax)."""
     host, _, port = (text or "").strip().partition("#")
     try:
-        ip = ipaddress.ip_address(host)
+        # anything may follow "%" in an IPv6 address, new lines too, and this goes into a config file
+        ip = ipaddress.ip_address("" if "%" in host else host)
     except ValueError:
         die("bad upstream DNS server %r (want an IP address, optionally #port)" % text[:60])
     if ip.is_loopback or ip.is_unspecified:
@@ -5347,7 +5360,7 @@ def atomic_write_new(path, content, mode=0o644):
 
 def _valid_zone_ip(text, allow_v6=False):
     try:
-        ip = ipaddress.ip_address((text or "").strip())
+        ip = ipaddress.ip_address("" if "%" in (text or "") else (text or "").strip())  # see valid_upstream
     except ValueError:
         die("bad IP address %r" % text)
     if isinstance(ip, ipaddress.IPv4Address):

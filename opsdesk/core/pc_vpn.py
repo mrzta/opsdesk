@@ -67,6 +67,10 @@ def pc_confirm(ctx: OpContext, device: str, key: str, token_id: str) -> None:
         ctx.log_action("pc_key_confirm", device, result="refused: %s" % e.message)
         raise
     c.app_tokens.keep(token_id)
+    try:  # this PC has the device's key now: the tokens of earlier connections have no use left
+        c.app_tokens.revoke_device(device, "PC %s" % device, keep=token_id)
+    except OSError as e:
+        log.warning("cannot revoke the earlier app tokens of %s: %s", device, e)
 
     def same_device(meta: dict[str, Any]) -> None:  # its name, type and tunnel stay
         if device in meta:
@@ -85,6 +89,9 @@ def pc_join(ctx: OpContext, code: str, key: str) -> dict[str, Any]:
         raise CoreError("rate_limited", "Too many attempts. Try again in ten minutes.", status=429)
     if not KEY.fullmatch(key):
         raise CoreError("invalid_input", "That is not a WireGuard public key.", status=400)
+    if c.app_tokens.full():  # said before the code is used up
+        ctx.log_action("pc_join", result="refused: too many connected apps")
+        raise CoreError("limit_reached", "Too many connected apps. Revoke one in OpsDesk first.", status=409)
     device = c.pc_vpn.use_code(code)
     if not device or not c.accounts.totp_enabled():
         ctx.log_action("pc_join", result="refused")

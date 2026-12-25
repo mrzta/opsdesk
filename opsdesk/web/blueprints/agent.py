@@ -81,7 +81,7 @@ def stream():
                     still = manage_access.device_for_hash(c, tok_hash, ip) if valid else None
                     if still != device:
                         break
-                if now - started > 8 * 3600:
+                if now - started > 8 * 3600 and not conn.jobs:  # never cuts a terminal or a transfer
                     break
         finally:
             c.agents.disconnect(conn)

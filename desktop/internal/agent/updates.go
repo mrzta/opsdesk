@@ -136,6 +136,7 @@ func (a *Agent) checkUpdatesSend(ctx context.Context, asked, send bool) (winupd.
 	rec = winupd.Normalize(rec)
 	a.recordMu.Lock()
 	a.lastRecord, a.haveRecord = rec, true
+	a.scans++
 	a.recordMu.Unlock()
 	if send {
 		if err := a.postUpdates(ctx, rec); err != nil {
@@ -184,25 +185,23 @@ func (a *Agent) postUpdates(ctx context.Context, rec winupd.Record) error {
 func (a *Agent) postInstallStatus(ctx context.Context, present bool, st *winupd.Progress) error {
 	a.recordMu.Lock()
 	sig := fmt.Sprintf("%v|%s|%d|%d|%s|%s|%v|%d|%d", present, st.State, st.Done, st.Total, st.Error, st.Warning, st.Reboot, st.Started, st.Finished)
-	if sig == a.lastStatusSig {
+	// Without a record of this run there is nothing to add the progress to: an empty one would
+	// replace what the server has. The first check carries the progress.
+	if sig == a.lastStatusSig || !a.haveRecord {
 		a.recordMu.Unlock()
 		return nil
 	}
-	rec := a.lastRecord
-	if !a.haveRecord {
-		rec = winupd.Record{Checked: time.Now().Unix(), OK: true}
-	}
+	a.lastRecord.App, a.lastRecord.CanInstall, a.lastRecord.Install = core.Version, present, st
+	a.lastRecord = winupd.Normalize(a.lastRecord)
+	rec, scans := a.lastRecord, a.scans
 	a.recordMu.Unlock()
-	rec.App = core.Version
-	rec.CanInstall = present
-	rec.Install = st
-	rec = winupd.Normalize(rec)
 	if err := a.postUpdates(ctx, rec); err != nil {
 		return err
 	}
 	a.recordMu.Lock()
-	a.lastRecord, a.haveRecord = rec, true
-	a.lastStatusSig = sig
+	if scans == a.scans { // else a newer record came meanwhile: the next poll sends that one again
+		a.lastStatusSig = sig
+	}
 	a.recordMu.Unlock()
 	return nil
 }

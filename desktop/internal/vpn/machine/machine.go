@@ -168,8 +168,11 @@ func (m *Machine) Start() error {
 	case Confirming: // the server may or may not have confirmed
 		m.s.Phase = Undecided
 	}
-	if m.s.Backup != nil { // a change on trial was never proven
+	// A change on trial was never proven. That is no refusal, so the next sync may try it again.
+	// While disconnected it was not tried at all: it keeps its trial for the next Connect.
+	if m.s.Backup != nil && m.s.Want {
 		m.revert()
+		m.s.Refused = nil
 	}
 	m.protect(false) // before the server is even looked for
 	return m.save()
@@ -179,6 +182,9 @@ func (m *Machine) Start() error {
 func (m *Machine) up(p Profile) error {
 	m.since, m.lookup, m.lookups = m.Now(), m.Now(), 0
 	m.target = &p.Settings
+	if m.s.Current != nil && p.Settings.Server == m.s.Current.Settings.Server {
+		m.place = 0 // the saved address is the one being tried
+	}
 	m.protect(false)
 	err := m.Engine.Up(p)
 	m.running = err == nil
@@ -315,6 +321,14 @@ func (m *Machine) restoring() {
 }
 
 func (m *Machine) undecided() {
+	// Disconnected: neither key is tried, and the question stays open until Connect.
+	if m.s.Current != nil && !m.s.Want {
+		if m.running {
+			m.down()
+		}
+		m.deadline, m.trying = time.Time{}, false
+		return
+	}
 	alone := m.s.Current == nil && m.s.Old == nil // a new PC: there is no old side to go back to
 	if m.deadline.IsZero() || m.Now().After(m.deadline) {
 		m.turns++
@@ -366,6 +380,7 @@ func (m *Machine) accept() {
 	p := final(*m.s.New)
 	agreed := p.Settings
 	m.s.Current, m.s.Agreed, m.s.New, m.s.Phase = &p, &agreed, nil, Active
+	m.s.Backup = nil // these settings were just tested
 	m.s.Want, m.s.Imported, m.s.Back, m.s.Refused = true, false, nil, nil
 	m.say("Connected with this PC's own key.")
 	_ = m.save()
@@ -431,11 +446,20 @@ func (m *Machine) active() {
 			m.Log("the server answers at its other address, which is used from now on")
 			_ = m.save()
 		}
-		if m.s.Backup != nil && (m.s.Current.Settings.Check == "" || m.answers(m.s.Current.Settings)) {
+		if m.s.Backup == nil {
+			return
+		}
+		proven := m.s.Current.Settings.Check == "" || m.answers(m.s.Current.Settings)
+		late := now.Sub(m.since) > ConfirmTime
+		// A new server address that shakes hands stays: going back to the old one could cut the VPN.
+		if proven || late && m.s.Current.Settings.Server != m.s.Backup.Server {
 			m.s.Backup = nil
 			_ = m.save()
+			return
 		}
-		return
+		if !late {
+			return
+		}
 	}
 	if m.s.Backup != nil && now.Sub(m.since) > ConfirmTime {
 		m.say("The server's new settings did not work, so the ones before are used again.")
@@ -543,7 +567,8 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		}
 		m.restore("The server refused the new key.")
 	case wire.OpApply:
-		if m.s.Phase != Active || m.s.Backup != nil {
+		// While disconnected nothing is on trial yet, so a newer change may take its place.
+		if m.s.Phase != Active || m.s.Backup != nil && m.s.Want {
 			return fail(errBusy)
 		}
 		if err := r.Settings.Validate(); err != nil {
@@ -573,7 +598,7 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		if n.Server != cur.Server {
 			next.Back = &cur.Server
 		}
-		if !quiet {
+		if !quiet && next.Backup == nil { // the last proven settings stay the way back
 			next.Backup = &cur
 		}
 		next.Current = &Profile{Private: m.s.Current.Private, Settings: n}
@@ -606,17 +631,22 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		}
 		m.start(*m.s.Current)
 	case wire.OpUp, wire.OpDown:
-		if m.s.Phase != Active {
+		// An open key question must not keep a PC with its own connection from disconnecting.
+		open := m.s.Phase == Undecided && m.s.Current != nil
+		if m.s.Phase != Active && !open {
 			return fail(errBusy)
 		}
 		m.s.Want, m.message = r.Op == wire.OpUp, ""
 		if err := m.save(); err != nil {
 			m.message = "The choice could not be saved, so a restart forgets it."
 		}
-		if m.s.Want {
-			m.start(*m.s.Current)
-		} else {
+		switch {
+		case !m.s.Want:
 			m.down()
+		case open:
+			m.deadline, m.trying = time.Time{}, false // the next tick tries the new key
+		default:
+			m.start(*m.s.Current)
 		}
 	case wire.OpBlock:
 		m.s.Block = r.On

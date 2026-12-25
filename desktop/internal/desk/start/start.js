@@ -66,6 +66,7 @@
   });
   change.addEventListener("click", () => {
     busy = false;
+    post("cancel");
     showIdle();
     input.focus();
     input.select();

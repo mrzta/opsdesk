@@ -18,7 +18,10 @@ data class PendingExitConfirm(
     val warning: String,
     /** The server asks this; nobody on this phone chose it. */
     val fromServer: Boolean = false,
-)
+) {
+    val title get() = if (fromServer) "Send all traffic through the VPN?" else "Switch to $label?"
+    val yes get() = if (fromServer) "Allow" else "Choose $label"
+}
 
 data class ExitUiState(
     val loading: Boolean = false,

@@ -198,6 +198,7 @@ def test_dns_server_blocklists_config_pause_and_stats(tmp_path, capsys):
             ({"upstreams": ["127.0.0.1"]}, "ask this server itself"),
             ({"upstreams": ["dns.example"]}, "bad upstream"),
             ({"upstreams": []}, "at least one"),
+            ({"upstreams": ["fe80::1%lo\nconf-dir=tmp"]}, "bad upstream"),  # would add a line
             ({"lists": ["http://plain.example/list.txt"]}, "https://"),
             ({"lists": ["file:///etc/shadow"]}, "https://"),
             ({"allow": ["not a domain"]}, "allowlist"),

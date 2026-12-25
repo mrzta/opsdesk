@@ -194,6 +194,8 @@ def install(app):
             if request.content_length is not None and request.content_length > limit:
                 abort(413, "The log report is too large.")
             return
+        if not limit and request.endpoint == "api_v1.run_any" and session.get("user"):
+            limit = 1024 * 1024  # "select all" sends every chosen file or DNS record in one call
         if limit:
             request.max_content_length = limit
 

@@ -519,13 +519,14 @@ def test_online_sites_dns_rollback_and_refusals(helper_mod, tmp_path, monkeypatc
     calls: list[tuple[str, Any]] = []
     records: list[dict[str, Any]] = []
     fail = {"apply": False}
+    public = {"host": "vpn.example.org"}
 
     def helper(command, *args, input=None, timeout=0):
         body: Any = json.loads(input) if input else None
         calls.append((command, body))
         out: dict[str, Any] = {"ok": True}
         if command == "online-status":
-            out |= {"public_host": "vpn.example.org", "port": 45000, "zones": ["int.example.org"]}
+            out |= {"public_host": public["host"], "port": 45000, "zones": ["int.example.org"]}
             out["problems"] = []
         elif command == "online-apply" and fail["apply"]:
             out = {"ok": False, "error": {"code": "x", "message": "Caddy refused the settings."}}
@@ -620,7 +621,16 @@ def test_online_sites_dns_rollback_and_refusals(helper_mod, tmp_path, monkeypatc
     refused("helper_failed", name="gallery")
     assert [s["name"] for s in container.online.load()["sites"]] == ["photos"]
     assert [r["name"] for r in records] == ["photos.example.org", "blog.example.org"]
+    # A new public address: a failed edit keeps the old record, and saving the address moves it.
+    public["host"] = "new.example.org"
+    refused("helper_failed", id=made.id)
+    mine = {r["name"]: r for r in records}["photos.example.org"]
+    assert mine["content"] == "vpn.example.org"
+    assert container.online.load()["sites"][0]["dns"]["id"] == mine["id"]
     fail["apply"] = False
+    assert online.follow_public_address(ctx) == []
+    moved = {r["name"]: r.get("content") for r in records}
+    assert moved == {"photos.example.org": "new.example.org", "blog.example.org": "1.2.3.4"}
     nas = save(name="nas", host_id="other", address="192.168.1.9")
     assert [b for c, b in calls if c == "online-apply"][-1]["sites"][1]["address"] == "192.168.1.9"
     online.remove(ctx, online.RemoveInput(id=nas.id))

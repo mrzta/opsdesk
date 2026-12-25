@@ -109,6 +109,9 @@ export function LogsView() {
   const atTopRef = useRef(true);
   const epochRef = useRef(0);
   const loadSeqRef = useRef(0);
+  const seenRef = useRef(0); // the highest id the server has answered with
+  const gapRef = useRef<boolean | null>(null); // set: the waiting lines replace the list; says if there are older ones
+  const listRef = useRef(0); // goes up when the list is replaced
 
   useEffect(() => setTyped(q), [q]);
   useEffect(() => {
@@ -157,11 +160,15 @@ export function LogsView() {
     setLoadingOlder(false);
     setMore(false);
     setOpen(null);
+    seenRef.current = 0;
+    gapRef.current = null;
+    pendingRef.current = [];
     const input = { app, device, level, q, limit: 100 };
     void read<LogsResult>("logs.list", input).then(
       (result) => {
         if (epochRef.current !== epoch || loadSeqRef.current !== loadSeq) return;
         const next = newest(result.lines);
+        seenRef.current = highest(next);
         setLines(next);
         linesRef.current = next;
         setPending([]);
@@ -180,30 +187,49 @@ export function LogsView() {
     );
   }, [filterKey, reload]);
 
+  // Puts the waiting lines on screen: added to the list, or in its place when there would be a hole.
+  const take = (waiting: LogLine[]) => {
+    const older = gapRef.current;
+    const next = older === null ? newest([...waiting, ...linesRef.current]) : waiting;
+    if (older !== null) {
+      gapRef.current = null;
+      listRef.current++;
+      setMore(older);
+      setLoadingOlder(false);
+    }
+    pendingRef.current = [];
+    setPending([]);
+    linesRef.current = next;
+    setLines(next);
+  };
+
   const ready = !loading && !failed;
   useEffect(() => {
     if (!ready) return;
     const epoch = epochRef.current;
     const timer = setInterval(() => {
       if (document.visibilityState !== "visible") return;
-      const after = Math.max(highest(linesRef.current), highest(pendingRef.current));
-      void read<LogsResult>("logs.list", { app, device, level, q, after, limit: 200 }).then(
-        (result) => {
+      const after = Math.max(seenRef.current, highest(linesRef.current), highest(pendingRef.current));
+      const ask = (from: Record<string, number>) => read<LogsResult>("logs.list", { app, device, level, q, limit: 200, ...from });
+      // More new lines than one answer holds would leave a hole: then take the newest afresh.
+      void ask({ after }).then(async (result) => ({ result, fresh: result.more ? await ask({}) : null })).then(
+        ({ result, fresh }) => {
           if (epochRef.current !== epoch) return;
           setDevices(result.devices ?? []);
           setKeptDays(result.kept_days || 30);
           setTotal(result.total);
-          const incoming = newest(result.lines);
-          if (atTopRef.current) {
-            const next = newest([...pendingRef.current, ...incoming, ...linesRef.current]);
+          seenRef.current = Math.max(after, highest(result.lines), highest(fresh?.lines ?? []));
+          if (fresh) {
+            gapRef.current = fresh.more;
             pendingRef.current = [];
-            setPending([]);
-            linesRef.current = next;
-            setLines(next);
+          }
+          const incoming = newest((fresh ?? result).lines);
+          const waiting = newest([...pendingRef.current, ...incoming]);
+          if (atTopRef.current) {
+            take(waiting);
           } else if (incoming.length) {
-            const combined = newest([...pendingRef.current, ...incoming]);
-            pendingRef.current = combined;
-            setPending(combined);
+            pendingRef.current = waiting;
+            setPending(waiting);
           }
         },
         () => {
@@ -219,13 +245,9 @@ export function LogsView() {
     replaceSearch(next);
   };
 
-  const showPending = () => {
-    const next = newest([...pendingRef.current, ...linesRef.current]);
-    pendingRef.current = [];
-    setPending([]);
-    linesRef.current = next;
-    setLines(next);
-  };
+  const showPending = () => take(pendingRef.current);
+  const shownIds = new Set(lines.map((line) => line.id));
+  const unseen = pending.filter((line) => !shownIds.has(line.id)).length;
 
   const showOlder = () => {
     if (loadingOlder || lines.length === 0) return;
@@ -233,9 +255,10 @@ export function LogsView() {
     setLoadingOlder(true);
     setOlderFailed("");
     const epoch = epochRef.current;
+    const list = listRef.current;
     void read<LogsResult>("logs.list", { app, device, level, q, before, limit: 200 }).then(
       (result) => {
-        if (epochRef.current !== epoch) return;
+        if (epochRef.current !== epoch || listRef.current !== list) return;
         const next = newest([...linesRef.current, ...result.lines]);
         linesRef.current = next;
         setLines(next);
@@ -291,9 +314,9 @@ export function LogsView() {
         />
       </div>
 
-      {pending.length > 0 && (
+      {unseen > 0 && (
         <button type="button" class="logs-new" onClick={showPending}>
-          {pending.length} new {pending.length === 1 ? "line" : "lines"}
+          {unseen} new {unseen === 1 ? "line" : "lines"}
         </button>
       )}
 

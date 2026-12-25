@@ -24,6 +24,7 @@ type ControllerOptions struct {
 	Logf           func(format string, a ...any)
 	OnReady        func()
 	OnConnect      func(address string)
+	OnCancel       func()
 	OnAway         func(origin, reason string, retry bool)
 	OnDesktop      func()
 	OnFailed       func(reason string)

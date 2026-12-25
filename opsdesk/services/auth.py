@@ -462,7 +462,10 @@ class SessionStore:
             e = data.get(self._key(sid))
             if e and (now - e["seen"] >= self.TOUCH_EVERY or e["ip"] != ip):
                 e["seen"], e["ip"] = now, ip
-                self._write(data)
+                try:
+                    self._write(data)
+                except OSError as err:  # a full disk must not close the pages that can free space
+                    log.warning("cannot note when a browser was last seen: %s", err)
 
     def confirm(self, sid):
         """This browser's user has just shown it is them."""

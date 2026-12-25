@@ -71,6 +71,10 @@ def test_ai_settings_redaction_and_providers(tmp_path, monkeypatch):
     )
     for secret in ("SECRET_PRIVATE", "PSK_SECRET", "SPUB", "vpn.example.net", "wg add", "AbCdEf123456"):
         assert secret not in red
+    body = "b3BlbnNzaC1rZXktdjE" * 4
+    pem = ["-----BEGIN OPENSSH PRIVATE KEY-----", body, "QUJD", "-----END OPENSSH PRIVATE KEY-----"]
+    for hidden in (redact_text("key: " + "\n".join(pem)), str(redact_obj(pem)), str(redact_obj(pem[1:]))):
+        assert body not in hidden and "QUJD" not in hidden
     obj = redact_obj(
         {
             "clients": [{"name": "phone", "pubkey": "PUB1", "endpoint": "203.0.113.5:51000"}],

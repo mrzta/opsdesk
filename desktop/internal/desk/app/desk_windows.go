@@ -90,6 +90,7 @@ func (d *Desk) controllerOptions() ControllerOptions {
 		Logf:           d.logf,
 		OnReady:        d.onReady,
 		OnConnect:      d.onConnect,
+		OnCancel:       func() { d.probeGen.Add(1) }, // "Change": stop trying the old address
 		OnAway:         d.onPageAway,
 		OnDesktop:      d.onDesktop,
 		OnFailed:       d.onControllerFailed,
@@ -280,11 +281,11 @@ func (d *Desk) checkAddress(gen uint64, raw string) {
 
 func (d *Desk) useServer(origin string) {
 	if d.settings.Address != origin {
-		previous := d.settings.Address
-		d.settings.Address = origin
+		previous := d.settings
+		d.settings.Address, d.settings.SignedIn = origin, false // signing in was to the other server
 		if err := d.saveSettings(); err != nil {
 			d.logf("settings could not be saved: %v", err)
-			d.settings.Address = previous
+			d.settings = previous
 			d.showStart(origin, "The address could not be saved. Try again.")
 			return
 		}
@@ -494,7 +495,7 @@ func (d *Desk) SetAddress(raw string) {
 	if err != nil || origin == d.settings.Address {
 		return
 	}
-	d.settings.Address = origin
+	d.settings.Address, d.settings.SignedIn = origin, false
 	if err := d.saveSettings(); err != nil {
 		d.logf("settings could not be saved: %v", err)
 		return

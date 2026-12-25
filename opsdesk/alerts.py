@@ -438,29 +438,83 @@ def load_state(path):
 
 def queue_messages(state, queue, messages):
     """Add to the outbox of one job. Call inside locked(), then save the state."""
-    state.setdefault("outbox", []).extend(
-        {"id": secrets.token_hex(8), "queue": queue, "message": m} for m in messages
-    )
+    box = state.get("outbox") or []
+    for m in messages:
+        # A failed message still waiting is out of date once it is said again, or the alert has cleared.
+        box = [
+            x
+            for x in box
+            if not (
+                x.get("queue") == queue
+                and x.get("tries")
+                and x["message"].get("key") == m.get("key")
+                and (x["message"].get("kind") != m.get("kind") or x["message"] == m)
+            )
+        ]
+        box.append({"id": secrets.token_hex(8), "queue": queue, "message": m})
+    state["outbox"] = box
+
+
+RETRY_WAITS = (60, 300, 900, 3600)  # seconds after each failed try; the last one repeats
+RETRY_FOR = 86400
+
+
+def _after_failure(entry, failed, now):
+    """The outbox entry kept for another try at the destinations in `failed`, or None to give up."""
+    since = entry.get("since") or int(now)
+    if now - since >= RETRY_FOR:
+        log.warning("gave up sending an alert after a day (%s)", entry["message"].get("key", "?"))
+        return None
+    tries = int(entry.get("tries") or 0) + 1
+    kept = {**entry, "tries": tries, "since": since}
+    kept["next"] = int(now) + RETRY_WAITS[min(tries, len(RETRY_WAITS)) - 1]
+    if failed:
+        kept["to"] = failed
+    return kept
 
 
 def send_queued(path, queue, send, now):
     """Send what waits in one job's outbox with send(message) -> results, outside the state lock.
+    A destination that failed is tried again later; where it worked it is not sent twice.
     Returns the results. Only one sender per queue at a time."""
     deliveries: list[dict] = []
+    tried: set = set()
+    down: set = set()  # destinations that failed in this run: their old messages wait for the next one
     with file_lock("%s.send-%s.lock" % (path, queue)):
         while True:
             with locked(path):
                 waiting = load_state(path).get("outbox") or []
-            entry = next((e for e in waiting if e.get("queue") == queue), None)
-            if entry is None:
+            due = [
+                e
+                for e in waiting
+                if e.get("queue") == queue and e.get("id") not in tried and e.get("next", 0) <= now
+            ]
+            if not due:
                 return deliveries
+            entry = min(due, key=lambda e: bool(e.get("tries")))  # new alerts before retries
+            tried.add(entry.get("id"))
+            to = entry.get("to")
+            if to and set(to) <= down:
+                continue  # one timeout a run is enough for a dead destination
             try:
-                deliveries += send(entry["message"])
+                results = send({**entry["message"], "retry_to": to} if to else dict(entry["message"]))
+                failed = [r["destination"].split(":")[0] for r in results if not r["ok"]]
+                again = bool(failed)
+                down.update(failed)
             except Exception as e:  # noqa: BLE001 - one message that cannot be sent never blocks the rest
                 log.warning("an alert could not be sent: %s: %s", type(e).__name__, str(e)[:200])
+                results, failed, again = [], to, True
+            deliveries += results
+            kept = _after_failure(entry, failed, now) if again else None
             with locked(path):
                 state = load_state(path)
-                state["outbox"] = [x for x in state.get("outbox") or [] if x.get("id") != entry["id"]]
+                box = []
+                for x in state.get("outbox") or []:
+                    if x.get("id") != entry["id"]:
+                        box.append(x)
+                    elif kept:
+                        box.append(kept)
+                state["outbox"] = box
                 if deliveries:
                     state["last_delivery"] = {"ts": int(now), "results": deliveries}
                 save_json(path, state)
@@ -586,7 +640,7 @@ def send_to_destinations(settings, msg, only=""):
     as {destination, ok: False, detail} so the collector keeps running."""
     results = []
     for name in enabled_destinations(settings):
-        if only and name != only:
+        if (only and name != only) or name not in (msg.get("retry_to") or [name]):
             continue
         started = time.monotonic()
         try:
@@ -607,7 +661,8 @@ def send_to_destinations(settings, msg, only=""):
                 str(e)[:200],
             )
             results.append({"destination": name, "ok": False, "detail": _failure(e, settings[name])})
-    if msg.get("kind") == "alert" and not msg.get("quiet") and settings.get("path"):
+    first = not msg.get("retry_to")
+    if first and msg.get("kind") == "alert" and not msg.get("quiet") and settings.get("path"):
         # docker/jobs.sh looks for the likely cause next; the alert did not wait for it
         with contextlib.suppress(OSError), open(os.path.join(os.path.dirname(settings["path"]), CAUSES), "w"):
             pass

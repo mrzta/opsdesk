@@ -56,6 +56,7 @@ type State struct {
 	Changing  int   // file changes running
 	Jobs      int   // all jobs running, terminals too
 	PowerAt   int64 // unix time of a restart/shutdown asked from the server, 0: none
+	PowerOff  bool  // PowerAt is a shutdown, not a restart
 }
 
 // VPN is the protection the app's VPN has in place.
@@ -91,6 +92,7 @@ type Agent struct {
 	lastRecord    winupd.Record
 	haveRecord    bool
 	lastStatusSig string
+	scans         int // records read so far, under recordMu
 	refusals      atomic.Int32
 }
 
@@ -551,8 +553,7 @@ func (a *Agent) hello(context.Context, *job) (any, string, error) {
 
 func (a *Agent) power(_ context.Context, j *job) (any, string, error) {
 	if j.Op == "power.cancel" {
-		a.change(func(s *State) { s.PowerAt = 0 })
-		return map[string]any{}, "", a.Sys.CancelPower()
+		return map[string]any{}, "", a.CancelPower()
 	}
 	in, err := input[struct {
 		Delay int `json:"delay"`
@@ -568,10 +569,8 @@ func (a *Agent) power(_ context.Context, j *job) (any, string, error) {
 	if err := a.Sys.Power(j.Op == "power.restart", in.Delay); err != nil {
 		return nil, "", err
 	}
-	if j.Op == "power.restart" {
-		at := time.Now().Add(time.Duration(in.Delay) * time.Second).Unix()
-		a.change(func(s *State) { s.PowerAt = at })
-	}
+	at := time.Now().Add(time.Duration(in.Delay) * time.Second).Unix()
+	a.change(func(s *State) { s.PowerAt, s.PowerOff = at, j.Op == "power.shutdown" })
 	return map[string]any{"delay": in.Delay}, fmt.Sprintf("in %ds", in.Delay), nil
 }
 

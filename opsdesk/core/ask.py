@@ -6,6 +6,7 @@ is not hidden in a report."""
 
 import logging
 import secrets
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -23,6 +24,8 @@ log = logging.getLogger(__name__)
 MOST_AT_ONCE = 2
 JUST_ASKED_SECS = 5  # a question is stored a moment before its job starts
 _stopped: set[str] = set()  # turns the admin stopped; their answer is dropped when it comes
+_doing: set[tuple[str, str, int]] = set()  # offered buttons being run right now
+_doing_lock = threading.Lock()
 
 
 def ask_store(c: Container, chat_id: str = "") -> AskStore:
@@ -294,6 +297,20 @@ def stop(ctx: OpContext, inp: AskTurnInput) -> AskMessage:
     errors=("not_found", "action_failed", "busy"),
 )
 def fix(ctx: OpContext, inp: AskTurnInput) -> AskMessage:
+    # One run of a button at a time: two quick taps must not both see it as not done yet.
+    key = (inp.id, inp.turn, inp.n)
+    with _doing_lock:
+        if key in _doing:
+            raise CoreError("busy", "That is being done already.", status=409)
+        _doing.add(key)
+    try:
+        return _do_fix(ctx, inp)
+    finally:
+        with _doing_lock:
+            _doing.discard(key)
+
+
+def _do_fix(ctx: OpContext, inp: AskTurnInput) -> AskMessage:
     c = ctx.container
     fixes = _turn(c, inp).get("fixes") or []
     if not 0 <= inp.n < len(fixes):

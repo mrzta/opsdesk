@@ -8,9 +8,14 @@ import android.os.Build
 import java.io.File
 import java.io.IOException
 import java.net.URL
+import java.io.OutputStream
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -91,12 +96,20 @@ class Updater(private val context: Context, private val store: SessionStore) {
             val file = File(context.cacheDir, "update.apk")
             try {
                 val from = "$SERVER/$REPO/releases/download/${release.tag}"
-                val apk = get("$from/${release.apk}", APK_MAX)
+                // Straight to the file: the whole app in memory can be more than an older phone allows.
+                val job = currentCoroutineContext()
+                val digest = MessageDigest.getInstance("SHA-256")
+                DigestOutputStream(file.outputStream(), digest).use {
+                    fetch("$from/${release.apk}", APK_MAX, it) { job.ensureActive() }
+                }
                 val sums = String(get("$from/SHA256SUMS", FEED_MAX))
-                if (!matches(apk, sums, release.apk)) throw IOException("The download is damaged. Try again later.")
-                file.writeBytes(apk)
+                if (!matches(digest.digest(), sums, release.apk)) throw IOException("The download is damaged. Try again later.")
                 requireNewer(file)
+                job.ensureActive() // Android stopped the job meanwhile: not now
                 if (still()) commit(file) else idle()
+            } catch (e: CancellationException) {
+                idle()
+                throw e
             } catch (e: IOException) {
                 context.app.log.error("update", "Version ${release.version} was not installed: ${e.message}")
                 failed(e.message)
@@ -131,36 +144,47 @@ class Updater(private val context: Context, private val store: SessionStore) {
             params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("app", 0, file.length()).use { out ->
-                file.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("app", 0, file.length()).use { out ->
+                    file.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                val answer = Intent(context, UpdateReceiver::class.java).setAction(UpdateReceiver.RESULT)
+                // Mutable: Android adds the result to it.
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                session.commit(PendingIntent.getBroadcast(context, id, answer, flags).intentSender)
             }
-            val answer = Intent(context, UpdateReceiver::class.java).setAction(UpdateReceiver.RESULT)
-            // Mutable: Android adds the result to it.
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-            session.commit(PendingIntent.getBroadcast(context, id, answer, flags).intentSender)
+        } catch (e: Exception) {
+            // Not left behind: Android allows only so many, and each keeps its copy of the app.
+            runCatching { installer.abandonSession(id) }
+            throw e
         }
     }
 
-    private fun get(url: String, max: Int): ByteArray {
+    private fun get(url: String, max: Int): ByteArray =
+        java.io.ByteArrayOutputStream().also { fetch(url, max, it) }.toByteArray()
+
+    /** [going] is asked between the pieces, and throws to stop the download. */
+    private fun fetch(url: String, max: Int, out: OutputStream, going: () -> Unit = {}) {
         val conn = URL(url).openConnection() as HttpsURLConnection
         try {
             conn.connectTimeout = Api.TIMEOUT_MS
             conn.readTimeout = Api.TIMEOUT_MS
             conn.setRequestProperty("User-Agent", "OpsDesk VPN for Android")
             if (conn.responseCode != 200) throw IOException("The release page answered with an error (${conn.responseCode}).")
-            return conn.inputStream.use { input ->
-                val out = java.io.ByteArrayOutputStream()
+            conn.inputStream.use { input ->
                 val buffer = ByteArray(64 * 1024)
+                var size = 0L
                 while (true) {
+                    going()
                     val n = input.read(buffer)
                     if (n < 0) break
+                    size += n
+                    if (size > max) throw IOException("The download is too large.")
                     out.write(buffer, 0, n)
-                    if (out.size() > max) throw IOException("The download is too large.")
                 }
-                out.toByteArray()
             }
         } finally {
             conn.disconnect()
@@ -214,9 +238,10 @@ class Updater(private val context: Context, private val store: SessionStore) {
         private fun known(version: String?): Release? =
             version?.takeIf { newer(it, BuildConfig.VERSION_NAME) }?.let { Release(it, file(it)) }
 
-        fun matches(file: ByteArray, sums: String, name: String): Boolean {
+        /** Whether [sha256] is what the checksums say about [name]. */
+        fun matches(sha256: ByteArray, sums: String, name: String): Boolean {
             val want = sums.lines().map { it.trim().split(Regex("\\s+\\*?"), 2) }.firstOrNull { it.size == 2 && it[1] == name }
-            val got = MessageDigest.getInstance("SHA-256").digest(file).joinToString("") { "%02x".format(it) }
+            val got = sha256.joinToString("") { "%02x".format(it) }
             return want != null && want[0].equals(got, ignoreCase = true)
         }
     }

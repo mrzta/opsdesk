@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Bug hunt, part 2: all of OpsDesk
+
+- Selecting hundreds of files or DNS records and deleting, moving or changing them works. It was refused as too large.
+- Resetting the password without naming the user keeps your user name, two-factor sign-in and passkeys.
+- An exit node that was switched off and on again comes back by itself, also after OpsDesk restarted in between.
+- An alert that could not be sent is tried again for a day, only where it failed.
+- AI: private keys in logs are removed before anything is sent, and a button pressed twice does its work once.
+- Security: a vulnerability is no longer hidden because another package with it is unimportant, and Ubuntu packages are no longer counted as not covered.
+- Files: two files with the same name from different folders both arrive when copied to a bucket.
+- Invite links stop working when their device expires, and connections of a removed device end with it. A failed save is no longer shown as done.
+- When the server's public address changes, the DNS records OpsDesk made for your sites follow it.
+- A full disk no longer closes the pages that can free space.
+- Logs show no gap after a tab was hidden, a terminal open in two tabs stays in one of them, and many open tabs no longer disconnect each other.
+- Windows app: Disconnect works while the VPN's key is being changed, and a shutdown asked from OpsDesk can be cancelled like a restart.
+- Windows app: the VPN page fits narrow and zoomed windows, the window keeps its size on a second screen, "Download profile" downloads, and "Try again" keeps the page you were on.
+- Windows app: a server that is away for a moment no longer counts as signed in, and notifications about several alerts disappear with them.
+- Android app: updates need less memory and stop when Android says so, and the VPN starts more reliably after an update of the app.
+
 ### Bug hunt, part 1: the vault and restarts
 
 - Passwords: when another device changed the vault, OpsDesk says so again and offers "Merge & save". It said that the server was not answering.

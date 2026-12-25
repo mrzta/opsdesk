@@ -62,7 +62,12 @@ class Vpn(private val context: Context, private val store: SessionStore, private
     override val phone = state.asStateFlow()
 
     init {
-        scope.launch { state.drop(1).collect { WidgetVpnProvider.updateAll(context) } }
+        // Only when the widget would look different: the byte counts change every two seconds and are not on it.
+        scope.launch {
+            state.drop(1)
+                .distinctUntilChangedBy { WidgetLogic.describe(it, null, false, System.currentTimeMillis()) }
+                .collect { WidgetVpnProvider.updateAll(context) }
+        }
         scope.launch(Dispatchers.IO) { state.distinctUntilChangedBy(ShortcutLogic::vpnLabel).collect { Shortcuts.update(context) } }
         // The widget also shows the exit node, wherever that was changed.
         scope.launch {
@@ -306,7 +311,12 @@ class Vpn(private val context: Context, private val store: SessionStore, private
                     "Could not apply the new VPN settings: $why " + if (back) "Your previous settings were kept." else "The VPN is off."
                 }
             } else {
-                store.saveVpn(client, settings)
+                try {
+                    store.saveVpn(client, settings)
+                } catch (e: ApiError) {
+                    log.error("vpn", "The new settings could not be saved")
+                    return@withContext e.message
+                }
                 store.vpnWanted = wasWanted
                 state.update {
                     it.copy(

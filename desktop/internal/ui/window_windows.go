@@ -119,12 +119,6 @@ type windowHost struct {
 	deskZoom       float64 // the full app's page zoom; 0 is not known yet
 }
 
-const (
-	deskSideCSS = 204 // .dk-side width in frontend/desktop/shell.css
-	deskTopCSS  = 50  // .dk-searchbar height
-	deskFootCSS = 24  // .sh-status height
-)
-
 func deskLocalDir() string {
 	local := os.Getenv("LOCALAPPDATA")
 	if local == "" {
@@ -315,8 +309,9 @@ func (h *windowHost) layoutVisible(visible bool) {
 		at := func(css float64, most int32) int32 {
 			return max(0, min(most, int32(math.Ceil(css*zoom*float64(dpi)/96))))
 		}
-		x, y := at(deskSideCSS, w), at(deskTopCSS, ht)
-		foot := at(deskFootCSS, ht-y)
+		side, top, bottom := paneInsets(float64(w) * 96 / (zoom * float64(dpi)))
+		x, y := at(side, w), at(top, ht)
+		foot := at(bottom, ht-y)
 		h.placePane(x, y, w-x, ht-y-foot)
 		h.ctrl.SetVisible(visible)
 	case deskapp.ViewFull:
@@ -443,15 +438,8 @@ func workAreaFor(r rect32) rect32 {
 }
 
 func clampPlace(p placementFile) placementFile {
-	wa := primaryWorkArea()
 	if p.W <= 0 || p.H <= 0 {
 		p.W, p.H = 900, 640
-	}
-	if p.W > wa.Right-wa.Left {
-		p.W = wa.Right - wa.Left
-	}
-	if p.H > wa.Bottom-wa.Top {
-		p.H = wa.Bottom - wa.Top
 	}
 	r := rect32{p.X, p.Y, p.X + p.W, p.Y + p.H}
 	work := workAreaFor(r)
@@ -569,6 +557,20 @@ func savePlacement(h *windowHost) {
 	}
 	if err := writeFile(path, data); err != nil {
 		appLog("window: its size and place were not saved: %v", err)
+	}
+}
+
+// rememberNormal keeps the size and place to come back to after being maximized.
+func (h *windowHost) rememberNormal() {
+	if maximized, _, _ := isZoomedProc.Call(h.hwnd); maximized != 0 {
+		return
+	}
+	if iconic, _, _ := isIconicProc.Call(h.hwnd); iconic != 0 {
+		return
+	}
+	var r rect32
+	if ok, _, _ := getWindowRectProc.Call(h.hwnd, uintptr(unsafe.Pointer(&r))); ok != 0 {
+		h.normal = r
 	}
 }
 
@@ -943,6 +945,7 @@ func windowHostProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 			h.layoutVisible(false)
 		} else {
 			h.layoutVisible(true)
+			h.rememberNormal()
 		}
 		return 0
 	case wmMove:
@@ -952,14 +955,7 @@ func windowHostProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 		if h.desk != nil {
 			h.desk.Moved()
 		}
-		if maximized, _, _ := isZoomedProc.Call(hwnd); maximized == 0 {
-			if iconic, _, _ := isIconicProc.Call(hwnd); iconic == 0 {
-				var r rect32
-				if ok, _, _ := getWindowRectProc.Call(hwnd, uintptr(unsafe.Pointer(&r))); ok != 0 {
-					h.normal = r
-				}
-			}
-		}
+		h.rememberNormal()
 		return 0
 	case wmExitSizeMove:
 		savePlacement(h)
@@ -1216,7 +1212,9 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 			restartClient(state)
 		}
 		if h := state.win; h != nil {
-			if h.desk != nil {
+			if h.desk != nil && h.deskMode == deskapp.ModeOffline {
+				h.desk.PostDesktop(`{"reconnect":true}`) // the open page stays, with what is typed in it
+			} else if h.desk != nil {
 				h.revealed = true
 				if h.deskMode != deskapp.ModeSignedOut { // the sign-in page is already there
 					h.desk.Retry()

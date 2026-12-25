@@ -148,6 +148,7 @@ class ClientMeta:
             os.replace(tmp, path)
         except OSError as e:
             log.warning("cannot write %s: %s", path, e)
+            raise
 
     def load(self):
         """{name: {"tunnel": "full"|"split", "source": "added"|"guessed"|"set", "pubkey", "updated"}}."""
@@ -161,14 +162,19 @@ class ClientMeta:
             if isinstance(host, str) and isinstance(name, str) and name.strip()
         }
 
-    def update(self, change):
+    def update(self, change, must_save=False):
         """Read, change and atomically rewrite the file (0600); returns the new mapping. Best
-        effort: if the state directory cannot be written, pages still work without the record."""
+        effort, so pages still work when the state directory cannot be written, except with
+        `must_save` (what somebody typed): then the OSError reaches them."""
         with self._lock:
             doc = self._read_doc()
             meta = doc["clients"]
             change(meta)
-            self._write_doc(doc)
+            try:
+                self._write_doc(doc)
+            except OSError:
+                if must_save:
+                    raise
             return meta
 
     def update_places(self, change):
@@ -222,7 +228,7 @@ class ClientMeta:
             entry["updated"] = stamp
             meta[name] = entry
 
-        return self.update(apply)
+        return self.update(apply, must_save=True)
 
     def set_details(self, name, note=None, owner=None, display_name=None, now=None):
         """Save the one-line note, owner and display name (each at most TEXT_MAX characters)."""
@@ -243,7 +249,7 @@ class ClientMeta:
             entry["updated"] = stamp
             meta[name] = entry
 
-        return self.update(apply)
+        return self.update(apply, must_save=True)
 
     def forget(self, name):
         self.update(lambda m: m.pop(name, None))
@@ -259,7 +265,7 @@ class ClientMeta:
             entry["expired_at"] = 0
             entry["updated"] = stamp
 
-        return self.update(apply)
+        return self.update(apply, must_save=True)
 
     def set_usage_cap(self, name, cap_bytes, now=None):
         """Set (or clear, with 0) a client's optional monthly data cap in bytes."""
@@ -273,7 +279,7 @@ class ClientMeta:
             entry["monthly_cap_bytes"] = cap
             entry["updated"] = stamp
 
-        return self.update(apply)
+        return self.update(apply, must_save=True)
 
     def mark_expired(self, name, now=None):
         """Record that the collector switched this client off at its expiry (once)."""

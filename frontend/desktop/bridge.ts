@@ -146,6 +146,7 @@ export function useThisPhone(): string {
 
 /** Ask the program to open the host VPN, highlighting the entry at once. */
 export function openVpnSection() {
+  if (!hasHost()) return; // a browser has no program to answer
   pressed = "vpn";
   refresh();
   sendToHost({ action: "vpn" });
@@ -153,6 +154,7 @@ export function openVpnSection() {
 
 /** Ask the program to open host settings, highlighting Settings at once. */
 export function openPcSection() {
+  if (!hasHost()) return;
   pressed = "pc";
   refresh();
   sendToHost({ action: "vpn", open: "pc" });

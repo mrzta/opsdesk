@@ -61,6 +61,14 @@ func (a announced) prune(open []core.Alert, now time.Time) (over []string) {
 	return over
 }
 
+// grouped records that a note about several is up, so that it is taken away with its alerts.
+// One about three or fewer must not hold back a later, larger group, so it gets no time.
+func (a announced) grouped(id string) {
+	if _, ok := a[id]; id == manyAlerts && !ok {
+		a[id] = announcement{open: true}
+	}
+}
+
 // trayNote is the notification for the alerts nobody has been told about yet. id is the
 // toast's own id, and ids are what to mark once it is shown.
 func (a announced) trayNote(fresh []core.Alert, now time.Time) (note Notification, id string, ids []string, ok bool) {

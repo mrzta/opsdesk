@@ -116,6 +116,22 @@ def test_alert_buttons_snooze_and_fix(tmp_path, monkeypatch):
         # The next run sends what was left, once, and what was tapped meanwhile stays.
         assert len(alertmod.send_queued(path, "activity", slow, now)) == 1
         assert alertmod.send_queued(path, "activity", slow, now) == []
+
+        # Only the destination that failed is tried again, after a wait, and not for ever.
+        asked: list = []
+
+        def half(m):
+            asked.append(m.get("retry_to"))
+            to = m.get("retry_to") or ["ntfy", "smtp"]
+            return [{"destination": d, "ok": d == "smtp", "detail": ""} for d in to]
+
+        with alertmod.locked(path):
+            saved = alertmod.load_state(path)
+            alertmod.queue_messages(saved, "retry", [msg])
+            alertmod.save_json(path, saved)
+        for at in (now, now + 1, now + 60, now + 90000, now + 99000):
+            alertmod.send_queued(path, "retry", half, at)
+        assert asked == [None, ["ntfy"], ["ntfy"]] and not alertmod.load_state(path)["outbox"]
         kept = json.loads(Path(path).read_text())["conditions"]
         assert op(authed, "alerts.open", id=key)["alert"]["snoozed"] == kept[key]["snoozed"] > now
         assert alertmod.evaluate(down, kept, now + 3500, cooldown=60)[0] == []

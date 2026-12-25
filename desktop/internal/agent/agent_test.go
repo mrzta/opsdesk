@@ -281,6 +281,10 @@ func TestJobsAndFiles(t *testing.T) {
 		t.Fatal(r)
 	}
 	s.result("j3")
+	// Before the first check there is no record: an empty one must not replace the server's.
+	if err := (&Agent{}).postInstallStatus(context.Background(), true, &winupd.Progress{State: "done"}); err != nil {
+		t.Fatal(err)
+	}
 
 	s.down["w1"] = [][]byte{[]byte("new "), []byte("content")}
 	s.job("w1", "files.write", map[string]any{"path": `C:\a.txt`, "size": 11})

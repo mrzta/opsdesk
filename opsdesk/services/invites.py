@@ -121,6 +121,7 @@ class InviteStore:
                 raise
         except OSError as e:
             log.warning("cannot write %s: %s", path, e)
+            raise  # or a link would look revoked or used up while it still works
 
     # --------------------------------------------------------------- records
     def get(self, invite_id):

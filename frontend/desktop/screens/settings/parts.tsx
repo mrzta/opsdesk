@@ -8,7 +8,7 @@ import { loadAlerts, useAlerts, useTick } from "../../../src/store";
 import { loadSettings } from "../../../src/settings-store";
 import type { AlertsRecord, RulesForm } from "../../../src/types";
 import { openPage } from "../../nav";
-import { openPcSection } from "../../bridge";
+import { openPcSection, useHost } from "../../bridge";
 import "./phone-settings.css";
 
 function runAction(setBusy: (v: boolean) => void, setError: (v: string) => void, setNote: (v: string) => void, fn: () => Promise<unknown>, note = "Saved.", done?: () => void) {
@@ -104,6 +104,7 @@ async function sendTest(destination: string) {
 
 function PushDestination({ alert, busy, setBusy, setError, setNote }: PartProps) {
   const devices = alert.destinations.push.devices;
+  const host = useHost();
   async function remove(id: string, name: string) {
     runAction(setBusy, setError, setNote, () => call("alerts.push_remove", { id }), `${name} gets no more notifications.`);
   }
@@ -112,7 +113,7 @@ function PushDestination({ alert, busy, setBusy, setError, setNote }: PartProps)
       <div class="st-rowline">
         <div><strong>Notifications</strong><small>{devices.length ? `${devices.length} phone or browser subscription${devices.length === 1 ? "" : "s"}` : "On this phone or browser"}</small></div>
         {devices.length > 0 && <button type="button" class="dk-btn" disabled={busy} onClick={() => runAction(setBusy, setError, setNote, () => sendTest("push"), "Test sent. It should arrive in a few seconds.")}>Send test</button>}
-        <button type="button" class="dk-btn" disabled={busy} onClick={() => openPcSection()}>Manage</button>
+        {host.vpn && <button type="button" class="dk-btn" disabled={busy} onClick={() => openPcSection()}>Manage</button>}
       </div>
       {devices.map((d) => (
         <div class="st-rowline st-push-device" key={d.id}>

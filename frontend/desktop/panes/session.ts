@@ -97,6 +97,8 @@ export function startSession(t: Terminal, hostId: string, heard: Heard, transfor
         }
         finish(`The session ended${why && why !== "closed" ? `: ${why}` : "."}`);
       });
+      // finish() also keeps closing this pane from ending a shell that is in use elsewhere.
+      es.addEventListener("taken", () => finish("This session is now open in another window or tab."));
       es.onerror = () => (es!.readyState === EventSource.CLOSED ? finish("The session ended.") : heard.note("Reconnecting…"));
     },
     (e) => finish(said(e, "No connection to OpsDesk.")),

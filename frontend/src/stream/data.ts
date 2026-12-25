@@ -37,6 +37,9 @@ export function useStreamData() {
       return () => { live = false; };
     }
     setHistoryError("");
+    // Devices that are gone, or have no VPN name any more, take their history with them.
+    const kept = new Set(clients.map((device) => device.id));
+    setHistories((old) => Object.fromEntries(Object.entries(old).filter(([id]) => kept.has(id))));
     let index = 0;
     const next = () => {
       if (!live || index >= clients.length) return;

@@ -85,6 +85,35 @@ _LONG_HEX = re.compile(r"\b[0-9a-fA-F]{40,}\b")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _IPV4 = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])")
 
+# A private key in PEM form (RSA, OpenSSH, PGP ...): the whole block, or all that follows when it is cut off.
+_PEM_BEGIN = r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+_PEM_END = r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+_PEM = re.compile(_PEM_BEGIN + r".*?(?:" + _PEM_END + r"|\Z)", re.S)
+# A long line of base64 on its own: the body of a key whose first line is not in sight.
+_BASE64_LINE = re.compile(
+    r"(?<![^\s\"'])(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[a-z])(?=[A-Za-z0-9+/]*\d)"
+    r"[A-Za-z0-9+/]{60,}={0,2}(?![^\s\"'\\])"
+)
+_KEY_LINES = 120  # longer than any private key
+
+
+def redact_lines(lines):
+    """Text that comes line by line: every line of a private-key block is hidden, not only its first."""
+    out: list[str] = []
+    left = 0
+    for line in lines:
+        if re.search(_PEM_BEGIN, line):
+            left = _KEY_LINES
+        elif re.search(_PEM_END, line) and not left:
+            # The log starts inside a key: go back over its body (the last line of it may be short).
+            i, least = len(out) - 1, 4
+            while i >= 0 and re.search(r"(?:^|\s)[A-Za-z0-9+/]{%d,}={0,2}\s*$" % least, out[i]):
+                out[i], i, least = REDACTED, i - 1, 40
+            left = 1
+        out.append(REDACTED if left else line)
+        left = 0 if re.search(_PEM_END, line) else max(0, left - 1)
+    return out
+
 
 def _public_address(match):
     try:
@@ -95,7 +124,8 @@ def _public_address(match):
 
 def redact_log(text):
     """One log line, or what someone typed: secrets, email addresses and visitors' addresses removed."""
-    text = _ANY_CREDS.sub(lambda m: m.group(1) + REDACTED + "@", str(text))
+    text = _BASE64_LINE.sub(REDACTED, _PEM.sub(REDACTED, str(text)))  # before a rule cuts the marker
+    text = _ANY_CREDS.sub(lambda m: m.group(1) + REDACTED + "@", text)
     text = _ASSIGNED.sub(lambda m: m.group(1) + REDACTED, text)
     text = _COOKIE.sub(lambda m: m.group(1) + REDACTED, text)
     text = _QUERY.sub(lambda m: m.group(1) + REDACTED, text)
@@ -109,6 +139,7 @@ def redact_text(text):
     """Redact secrets and host-identifying connection details from one string."""
     if not isinstance(text, str):
         text = str(text)
+    text = _PEM.sub(REDACTED, text)  # before the key-name rules cut its first line off
     text = _KV_LINE.sub(lambda m: m.group(1) + REDACTED, text)
     text = _KV_JSON.sub(lambda m: m.group(1) + '"' + REDACTED + '"', text)
     text = _WG_KEY.sub(REDACTED, text)
@@ -134,6 +165,8 @@ def redact_obj(value):
                 out[key] = redact_obj(item)
         return out
     if isinstance(value, (list, tuple)):
+        if all(isinstance(v, str) for v in value):
+            value = redact_lines(value)
         return [redact_obj(v) for v in value]
     if isinstance(value, str):
         return redact_text(value)

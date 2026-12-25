@@ -231,8 +231,10 @@ def test_core_clients_operations_work_without_flask(app_mod: Any, fake: Any) -> 
     # A removed device is not a managed server any more, one at a time or in bulk.
     store = app_mod.container.patching.store
     store.add_app_host("laptop", "10.8.0.4")
+    app_mod.container.app_tokens.create("PC laptop", 365, "manage", "laptop")  # goes with the device
     bulk = execute("clients.bulk", ctx, BulkClientsInput(action="remove", names=("laptop",), confirm="1"))
     assert bulk.results[0]["ok"] and store.host_by_address("10.8.0.4") is None
+    assert not app_mod.container.app_tokens.listing()
     store.add_app_host("laptop", "10.8.0.4")
     removed = execute("clients.remove", ctx, RemoveClientInput(name="laptop", confirm="laptop"))
     assert store.host_by_address("10.8.0.4") is None

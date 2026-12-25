@@ -17,6 +17,18 @@ import (
 
 const maxMenuRunes = 80
 
+// paneInsets is what the full app's page keeps free around the VPN page, in CSS px, for a page of
+// this width: frontend/desktop shell.css, depth.css (the side menu's margin) and phone-frame.css.
+func paneInsets(width float64) (side, top, foot float64) {
+	switch {
+	case width <= 600: // the phone frame: a tools row above, the bar below
+		return 0, 52, 64
+	case width <= 900: // icons only
+		return 12 + 58, 50, 24
+	}
+	return 12 + 204, 50, 24
+}
+
 // stripControl removes NUL and every other control character.
 func stripControl(s string) string {
 	var b strings.Builder

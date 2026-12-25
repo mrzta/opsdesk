@@ -119,13 +119,13 @@ class WidgetExitActivity : ComponentActivity() {
                     }
                     pendingConfirm != null -> AlertDialog(
                         onDismissRequest = { if (!exitState.changing) exitController.dismissConfirm() },
-                        title = { Text("Switch to ${pendingConfirm.label}?") },
+                        title = { Text(pendingConfirm.title) },
                         text = { Text(pendingConfirm.warning) },
                         confirmButton = {
                             TextButton(
                                 onClick = { runChange(pendingConfirm.node) },
                                 enabled = !exitState.changing,
-                            ) { Text("Choose ${pendingConfirm.label}") }
+                            ) { Text(pendingConfirm.yes) }
                         },
                         dismissButton = {
                             TextButton(

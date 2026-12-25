@@ -249,6 +249,10 @@ func (c *Controller) messageReceived(_, args uintptr) uintptr {
 		switch msg.Action {
 		case "ready":
 			c.postStartState()
+		case "cancel":
+			if c.opts.OnCancel != nil {
+				c.opts.OnCancel()
+			}
 		case "connect":
 			if c.opts.OnConnect != nil {
 				c.opts.OnConnect(msg.Address)

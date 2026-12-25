@@ -534,6 +534,13 @@ def _uncovered_facts(server, installed, known_sources):
     }
 
 
+def _ubuntu_data(entry, codename):
+    """{source: {cve: ...}} from a stored Ubuntu list (wrapped, or bare as older ones were)."""
+    if isinstance(entry, dict) and (entry.get("key") == "ubuntu:%s" % codename or "coverage" in entry):
+        entry = entry.get("data") or {}
+    return entry if isinstance(entry, dict) else {}
+
+
 def match_server(server, lists, feeds, now):
     """Match one server dict (from CvesService.server_context) to parsed lists."""
     rows: list[dict[str, Any]] = []
@@ -552,8 +559,6 @@ def match_server(server, lists, feeds, now):
     kernel_elsewhere = _kernel_elsewhere(server, installed)
 
     def add(cve, package, installed_ver, fixed, sev, label, state, link, fixable, state_label="", note=""):
-        if cve in unimportant:
-            return
         rows.append(
             _row(
                 cve=cve,
@@ -636,13 +641,7 @@ def match_server(server, lists, feeds, now):
                     else:
                         add(cve, source, installed_ver, "", sev, label, "no_fix", link, False)
     elif os_name == "ubuntu":
-        entry = (lists.get("ubuntu") or {}).get(codename) or {}
-        if isinstance(entry, dict) and (entry.get("key") == "ubuntu:%s" % codename or "coverage" in entry):
-            ub = entry.get("data") or {}
-        else:
-            ub = entry
-        if not isinstance(ub, dict):
-            ub = {}
+        ub = _ubuntu_data((lists.get("ubuntu") or {}).get(codename) or {}, codename)
         for source, installed_ver in installed.items():
             ev = ub.get(source)
             if not ev:
@@ -719,7 +718,7 @@ def match_server(server, lists, feeds, now):
         "attacked": len({r["cve"] for r in rows if r["attacked"]}),
         "no_fix": len({r["cve"] for r in rows if r["state"] == "no_fix"}),
         "restart": len({r["cve"] for r in rows if r["state"] == "restart"}),
-        "unimportant": len(unimportant),
+        "unimportant": len(unimportant - cves),  # one package's low rating never hides another's
         "undetermined": len(undetermined),
     }
     return rows, totals
@@ -851,7 +850,9 @@ def match_one(server, lists, feeds, eol_products, now):
     if server.get("os") == "debian":
         known_sources = set(((lists.get("debian") or {}).get("data") or {}).keys())
     elif server.get("os") == "ubuntu":
-        known_sources = set(((lists.get("ubuntu") or {}).get(server.get("codename") or "") or {}).keys())
+        code = server.get("codename") or ""
+        entry = (lists.get("ubuntu") or {}).get(code) or {}
+        known_sources = set(_ubuntu_data(entry, code).keys())
     uncovered = (
         _uncovered_facts(server, installed, known_sources)
         if server.get("ok")

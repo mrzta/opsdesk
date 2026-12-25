@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from opsdesk.ai.audit import FIX_PAGES, AuditRunner, _truncate
 from opsdesk.ai.providers import ProviderError
-from opsdesk.ai.redaction import redact_log
+from opsdesk.ai.redaction import redact_lines, redact_log
 from opsdesk.ai.store import _atomic_json, locked
 from opsdesk.ai.tools import TOOL_SPECS, Toolbox, _msg, _pick, _trim
 from opsdesk.formatting import abs_time
@@ -289,7 +289,9 @@ class AskToolbox(Toolbox):
             raise ValueError("No container named %s on %s." % (name, host["name"]))
         # The newest lines matter most, and a result is cut at the end: keep them.
         out, room = [], 6500
-        for at, text in reversed(got.get("lines") or []):
+        lines_got = got.get("lines") or []
+        texts = redact_lines([str(text) for _, text in lines_got])  # a private key spans many lines
+        for (at, _), text in reversed(list(zip(lines_got, texts, strict=True))):
             line = "%s %s" % (str(at)[:19], redact_log(_trim(text, 400)))
             room -= len(line.encode()) + 4
             if room < 0:

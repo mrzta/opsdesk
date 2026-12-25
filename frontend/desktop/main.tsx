@@ -14,7 +14,8 @@ import { setMode } from "../src/mode";
 import { startNotify } from "./notify";
 import { startBusy } from "./busy";
 import { startTransfers } from "../src/transfers";
-import { clearHostSection, sendToHost } from "./bridge";
+import { clearHostSection, hearFromHost, sendToHost } from "./bridge";
+import { reconnectNow } from "../src/store";
 import { Boundary } from "../src/boundary";
 import { startCrashReports } from "../src/crash";
 import { currentScheme, loadServerScheme, onSchemeChange } from "../src/scheme";
@@ -49,32 +50,49 @@ function App() {
     return onSchemeChange((id) => sayScheme(id));
   }, []);
   useEffect(() => {
+    let again: ReturnType<typeof setTimeout> | undefined;
+    let done = false;
     const out = () => {
+      done = true;
+      clearTimeout(again);
       setSignedIn(false);
       saySession(false);
     };
     addEventListener(SIGNED_OUT, out);
-    // A server that never answers must not leave an empty window: after 45 s the screens say so themselves.
-    const stop = new AbortController();
-    const timer = setTimeout(() => stop.abort(), 45_000);
     // The screens are inside the app, so a slow server does not keep them away; without a session the sign-in page follows.
     const soon = setTimeout(() => setSignedIn((was) => was ?? true), 2_500);
-    fetch("/api/v1/session", { credentials: "same-origin", signal: stop.signal })
-      .then(
-        async (r) => {
-          const next = r.status !== 401;
-          if (r.ok) setNoVpn((await r.json().catch(() => null))?.vpn_ready === false);
-          setSignedIn((was) => (next ? was ?? true : false));
-          saySession(next);
-        },
-        () => {
-          setSignedIn((was) => was ?? true); // no answer: the screens say so themselves
+    // The program is told only what the server has really said: until then this asks again.
+    const askLater = () => {
+      setSignedIn((was) => was ?? true); // no answer: the screens say so themselves
+      if (!done) again = setTimeout(ask, 5_000);
+    };
+    const ask = () => {
+      // A request that never ends must not stop the asking.
+      const stop = new AbortController();
+      const timer = setTimeout(() => stop.abort(), 45_000);
+      fetch("/api/v1/session", { credentials: "same-origin", signal: stop.signal })
+        .then(async (r) => {
+          if (done) return;
+          if (r.status === 401) return out();
+          if (!r.ok) return askLater();
+          setNoVpn((await r.json().catch(() => null))?.vpn_ready === false);
+          setSignedIn((was) => was ?? true);
           saySession(true);
-        },
-      )
-      .finally(() => (clearTimeout(timer), clearTimeout(soon)));
-    return () => (removeEventListener(SIGNED_OUT, out), clearTimeout(timer), clearTimeout(soon));
+        }, askLater)
+        .finally(() => (clearTimeout(timer), clearTimeout(soon)));
+    };
+    ask();
+    return () => {
+      done = true;
+      removeEventListener(SIGNED_OUT, out);
+      clearTimeout(again);
+      clearTimeout(soon);
+    };
   }, []);
+  // "Try again" on the VPN page while this page is open: reconnect, and keep what is on it.
+  useEffect(() => hearFromHost((m) => {
+    if ((m as { reconnect?: unknown }).reconnect === true) reconnectNow();
+  }), []);
   useEffect(() => {
     if (signedIn) void loadServerScheme();
   }, [signedIn]);

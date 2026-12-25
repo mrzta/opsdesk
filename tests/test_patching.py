@@ -356,6 +356,11 @@ def _cves_checks(tmp_path, monkeypatch):
     assert "CVE-2026-4444" not in by_cve and servers[0]["totals"]["unimportant"] == 1
     assert servers[0]["totals"]["undetermined"] == 1
     assert items[0]["cve"] == "CVE-2026-1111"  # attacked first
+    urgencies = ("unimportant", "medium")
+    low, medium = ({"releases": {"trixie": {"status": "open", "urgency": u}}} for u in urgencies)
+    split = {"openssl": {"CVE-2026-0001": low}, "glibc": {"CVE-2026-0001": medium}}
+    rows, split_totals = cmatch.match_server(srv_ctx, {"debian": {"data": split}}, {}, 100)
+    assert [r["package"] for r in rows] == ["glibc"] and split_totals["unimportant"] == 0
     assert servers[0]["totals"] == {
         "open": 5,
         "fixable": 1,

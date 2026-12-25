@@ -20,6 +20,7 @@ private keys). Log command names, exception types and truncated messages.
 
 import atexit
 import contextlib
+import fcntl
 import logging
 import os
 import queue
@@ -150,9 +151,14 @@ def append_system_log(text, path=None, max_bytes=SYSTEM_LOG_MAX):
         if not stat.S_ISREG(st.st_mode):
             return False
         if st.st_size + len(data) > max_bytes and st.st_size > 0:
+            # The helper and the jobs both write here. Only the one holding the file's lock moves it, and
+            # only while it is still that file: a second move would overwrite the older copy.
+            with contextlib.suppress(OSError):  # not waited for: the next line rotates instead
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if os.lstat(path).st_ino == st.st_ino:
+                    os.replace(path, path + ".1")
             os.close(fd)
             fd = -1
-            os.replace(path, path + ".1")
             fd = os.open(path, flags, 0o640)
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode):

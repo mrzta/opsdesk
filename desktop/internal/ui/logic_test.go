@@ -146,6 +146,14 @@ func checkNotificationOnce(t *testing.T) {
 	if _, _, _, ok := told.trayNote(four, now.Add(manyWindow)); !ok {
 		t.Fatal("a later group was lost")
 	}
+	few := announced{}
+	_, id, ids, _ := few.trayNote(four[:2], now)
+	few.mark(now, ids...)
+	few.grouped(id)
+	larger := []core.Alert{{ID: "g"}, {ID: "h"}, {ID: "i"}, {ID: "j"}}
+	if _, _, _, ok := few.trayNote(larger, now); !ok || len(few.prune(nil, now.Add(unseenLimit))) != 3 {
+		t.Fatal("a note about two must go with them and not hold back a larger group")
+	}
 	for path, place := range map[string]string{
 		"/app": "#/", "/app/devices/web-1": "#/m/web-1", "/app/devices/host-3/health": "#/m/host-3",
 		"/app/updates?server=db": "#/m/db", "/app/security": "#/", "/app/devices/a%20b": "#/", "": "#/",

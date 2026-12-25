@@ -173,6 +173,13 @@ export default function Screen({ id, name, onEnd }: { id: string; name: string; 
         finish("Session ended");
       }
     });
+    es.addEventListener("taken", () => {
+      // Not ended: the shell runs on, in the tab that has it now.
+      over = true;
+      es.close();
+      t.options.disableStdin = true;
+      setNote("Open in another tab. Reload this page to use it here.");
+    });
     es.onerror = () => (es.readyState === EventSource.CLOSED ? finish("Session ended") : setNote("Reconnecting…"));
     return () => {
       over = true;

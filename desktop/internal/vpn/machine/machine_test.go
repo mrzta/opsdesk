@@ -384,6 +384,46 @@ func TestEveryday(t *testing.T) {
 			t.Fatal("not connected again")
 		}
 	})
+	t.Run("open questions never trap the person", func(t *testing.T) {
+		w := connected(t)
+		mtu := func(n int) func(*wire.Request) { return changed(func(s *wire.Settings) { s.MTU = n }) }
+		w.must(wire.OpApply, changed(func(s *wire.Settings) { s.Check = "10.8.0.1:1" }))
+		if w.run(2 * time.Minute); w.up.Settings.Check != check {
+			t.Fatal("settings that only shake hands were kept")
+		}
+		w.must(wire.OpApply, mtu(1300))
+		w.restart() // before the trial is over: not a refusal
+		w.must(wire.OpApply, mtu(1300))
+		if w.run(3 * time.Second); w.up.Settings.MTU != 1300 {
+			t.Fatal("an interrupted trial was taken as a refusal")
+		}
+
+		w.must(wire.OpDown, nil)
+		w.must(wire.OpApply, mtu(1350))
+		w.must(wire.OpApply, mtu(1280))
+		w.restart()
+		w.must(wire.OpUp, nil)
+		if w.run(3 * time.Second); w.up.Settings.MTU != 1280 {
+			t.Fatal("settings from while disconnected were lost")
+		}
+
+		w.confirmed = false
+		w.begin()
+		w.run(3 * time.Second)
+		w.silent = true // the confirmation is lost
+		w.run(2 * time.Minute)
+		w.must(wire.OpDown, nil)
+		w.restart()
+		if w.run(2 * time.Minute); w.up != nil || !w.rules.None() {
+			t.Fatal("Disconnect did not hold while the key was in question")
+		}
+		w.confirmed, w.silent = true, false
+		w.must(wire.OpUp, nil)
+		w.run(2 * time.Minute)
+		if s := w.must(wire.OpStatus, nil); s.Phase != Active || !s.Connected {
+			t.Fatalf("%+v", s)
+		}
+	})
 	t.Run("protection", func(t *testing.T) {
 		on := func(r *wire.Request) { r.On = true }
 		w := connected(t)

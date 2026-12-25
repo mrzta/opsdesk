@@ -241,7 +241,11 @@ func applyAgentStates(state *appState) {
 			if mins < 1 {
 				mins = 1
 			}
-			showBalloon(state, "Restart asked from "+brand.This.Name, fmt.Sprintf("This PC restarts in about %d min%s. To cancel it, open %s, This PC's VPN.", mins, map[bool]string{true: "", false: "utes"}[mins == 1], brand.This.Name), "")
+			title, does := "Restart asked from ", "restarts"
+			if s.PowerOff {
+				title, does = "Shutdown asked from ", "shuts down"
+			}
+			showBalloon(state, title+brand.This.Name, fmt.Sprintf("This PC %s in about %d min%s. To cancel it, open %s, This PC's VPN.", does, mins, map[bool]string{true: "", false: "utes"}[mins == 1], brand.This.Name), "")
 		}
 		m.shown = s
 	}
@@ -913,7 +917,7 @@ func showFullMenu(state *appState, why string) {
 		}
 		appendMenuItem(menu, MF_STRING|MF_DISABLED|MF_GRAYED, 0, activity)
 		if state.manage.shown.PowerAt > time.Now().Unix() {
-			appendMenuItem(menu, MF_STRING, 9014, "Cancel restart")
+			appendMenuItem(menu, MF_STRING, 9014, "Cancel restart or shutdown")
 		}
 		appendMenuItem(menu, MF_STRING, 9008, "Stop managing")
 	}
@@ -971,7 +975,7 @@ func cancelPower(state *appState) {
 			if err != nil {
 				showBalloon(state, "Restart not cancelled", err.Error(), "")
 			} else {
-				showBalloon(state, "Restart cancelled", "The restart asked from "+brand.This.Name+" was cancelled.", "")
+				showBalloon(state, "Cancelled", "What "+brand.This.Name+" asked for was cancelled: this PC stays on.", "")
 			}
 		})
 	}()
@@ -1093,6 +1097,7 @@ func showNotification(state *appState, alerts []core.Alert) {
 	}
 	notify(state, "alerts", id, note.Title, note.Body, note.Path)
 	state.announced.mark(time.Now(), ids...)
+	state.announced.grouped(id)
 }
 
 func showBalloon(state *appState, title, body, path string) {

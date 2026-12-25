@@ -99,7 +99,10 @@ func TestBuildViewStates(t *testing.T) {
 		}, "blocked", "Internet blocked until the VPN is back", ""},
 		{"connecting", func(in *Input) { in.VPN.Connected = false }, "connecting", "Connecting...", ""},
 		{"reconnecting", func(in *Input) { in.VPN.Phase = "restoring" }, "reconnecting", "Reconnecting...", ""},
-		{"switching_off", func(in *Input) { in.VPN.Phase = "restoring"; in.VPN.Want = false }, "switching_off", "Switching off...", ""},
+		{"setting_up", func(in *Input) { in.VPN.Phase = "testing"; in.VPN.Want = false }, "setting_up", "Setting up the VPN...", ""},
+		{"off_undecided", func(in *Input) {
+			in.VPN.Phase, in.VPN.Want, in.VPN.Server = "undecided", false, "vpn.example.com:51820"
+		}, "off", "Not protected", ""},
 		{"noserver", func(in *Input) { in.HasToken = false; in.Settings.Address = ""; in.VPN = nil }, "noserver", "Not set up", ""},
 		{"forgotten", func(in *Input) { in.HasToken = false; in.Settings.Address = "" }, "connected", "Protected", "Not connected to OpsDesk"},
 		{"not_setup", func(in *Input) { in.VPN = nil }, "not_setup", "Not set up", ""},

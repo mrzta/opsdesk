@@ -461,6 +461,12 @@ def test_s3_explorer(tmp_path):
         assert skip["skipped"] == 3 and "d/x.txt" in keys("bkt-one")
         pasted(c, **to, move=True, on_conflict="replace")
         assert not {"a.txt", "d/x.txt"} & set(keys("bkt-one"))
+        # Two files with one name, from two folders: both arrive.
+        one = {**paste, "dest_kind": "s3", "dest_cid": cid}
+        other = {**one, "bucket": "bkt-two", "dest_bucket": "bkt-one"}
+        pasted(c, **other, items=["in/d/x.txt"], dest_path="more/")
+        pasted(c, **one, items=["more/x.txt", "d - Copy/x.txt"], dest_path="both/")
+        assert {"both/x.txt", "both/x (2).txt"} <= set(keys("bkt-one"))
 
         two = {"kind": "s3", "cid": cid, "bucket": "bkt-two"}
         assert op(c, "files.rename", **two, item="in/d/", name="docs")["item"] == "in/docs/"

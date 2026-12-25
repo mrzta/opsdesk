@@ -144,7 +144,13 @@ def set_password_cli(argv, config: Config | None = None):
             container.auth.sessions.end_all()
         print("All signed-in browsers were signed out.")
         return
-    user = argv[0] if argv else "admin"
+    if any(a.startswith("-") for a in argv):
+        sys.exit("unknown option. Use --disable-2fa, --remove-passkeys, --web-on or a username")
+    admin = container.accounts.load() or {}
+    user = argv[0] if argv else admin.get("user", "admin")
+    if admin and user != admin.get("user") and (admin.get("totp") or admin.get("passkeys")):
+        print("This renames '%s' to '%s' and removes its two-factor sign-in and passkeys."
+              % (admin.get("user"), user))  # fmt: skip
     pw = getpass.getpass("New password for %s: " % user)
     if getpass.getpass("Repeat: ") != pw:
         sys.exit("passwords do not match")

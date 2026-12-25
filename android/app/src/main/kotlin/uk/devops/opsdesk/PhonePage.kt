@@ -521,9 +521,9 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
     // Before switching split -> all traffic, or picking an exit node that does not answer.
     exitState.pendingConfirm?.let { confirm ->
         Ask(
-            title = "Switch to ${confirm.label}?",
+            title = confirm.title,
             text = confirm.warning,
-            yes = "Choose ${confirm.label}",
+            yes = confirm.yes,
             onYes = { launchExitChange(confirm.node) },
             onClose = exitController::dismissConfirm,
         )

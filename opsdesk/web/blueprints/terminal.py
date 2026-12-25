@@ -44,6 +44,11 @@ def output(sid):
                 yield "event: ping\ndata: {}\n\n"
             elif item is not None:
                 yield "id: %d\ndata: %s\n\n" % (item[0], base64.b64encode(item[1]).decode())
+        else:
+            # The watch stopped by itself with the shell running: a newer viewer has it. A page that
+            # reconnected would take it back, and the two would go on like that.
+            if not term.ended:
+                yield "event: taken\ndata: {}\n\n"
         if term.ended:
             yield "event: end\ndata: %s\n\n" % json.dumps({"why": term.reason})
 

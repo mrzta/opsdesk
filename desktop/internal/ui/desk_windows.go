@@ -105,7 +105,7 @@ func syncDeskAddress(state *appState, raw string) {
 		}
 		return
 	}
-	current.Address = origin
+	current.Address, current.SignedIn = origin, false // signing in was to the other server
 	if err := deskstore.Save(path, current); err != nil {
 		state.logf("desk settings could not be saved: %v", err)
 		return

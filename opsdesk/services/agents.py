@@ -395,6 +395,8 @@ class AgentHub:
                 job.cond.wait(0.5)
             if job.state != "pending":
                 raise AgentError("already_used", "That job is no longer waiting for data.", 409)
+            if seq != job.in_seq:  # the same piece, sent again, got in while this one waited
+                raise AgentError("bad_sequence", "Pieces must arrive in order, starting at 0.", 409)
             job.incoming += data
             job.in_seq += 1
             job.cond.notify_all()

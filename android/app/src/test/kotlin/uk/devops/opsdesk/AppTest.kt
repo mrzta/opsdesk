@@ -1,6 +1,7 @@
 package uk.devops.opsdesk
 
 import java.net.InetAddress
+import java.security.MessageDigest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.tls.HandshakeCertificates
@@ -151,11 +152,12 @@ class AppTest {
     @Test
     fun `a download must match its own line of the checksums`() {
         val abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        val file = "abc".toByteArray()
+        val sha = { text: String -> MessageDigest.getInstance("SHA-256").digest(text.toByteArray()) }
+        val file = sha("abc")
         assertTrue(Updater.matches(file, "$abc  app.apk\n", "app.apk"))
         assertTrue(Updater.matches(file, "00  other.apk\r\n$abc *app.apk\r\n", "app.apk"))
         assertFalse(Updater.matches(file, "$abc  other.apk\n", "app.apk"))
-        assertFalse(Updater.matches("abd".toByteArray(), "$abc  app.apk\n", "app.apk"))
+        assertFalse(Updater.matches(sha("abd"), "$abc  app.apk\n", "app.apk"))
         assertFalse(Updater.matches(file, "", "app.apk"))
     }
 

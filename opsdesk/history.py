@@ -95,12 +95,20 @@ CREATE TABLE IF NOT EXISTS monitor_settings (key TEXT PRIMARY KEY, value TEXT NO
 CREATE TABLE IF NOT EXISTS machine_maintenance (
   host_id TEXT PRIMARY KEY, until INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '');
 """
+
+
 # v3: an alert can be snoozed, and keeps what it said for its page.
-MONITORING_V3_SCHEMA = """
-ALTER TABLE machine_alert_state ADD COLUMN snoozed INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE machine_alert_state ADD COLUMN text TEXT NOT NULL DEFAULT '';
-"""
-MONITORING_MIGRATIONS = ((1, MACHINE_SCHEMA), (2, MONITORING_V2_SCHEMA), (3, MONITORING_V3_SCHEMA))
+def monitoring_v3(db):
+    """Like services_v2: the other process may have added a column already, or an update stopped half way."""
+    for column in ("snoozed INTEGER NOT NULL DEFAULT 0", "text TEXT NOT NULL DEFAULT ''"):
+        try:
+            db.execute("ALTER TABLE machine_alert_state ADD COLUMN %s" % column)
+        except sqlite3.OperationalError as e:
+            if "duplicate column" not in str(e):
+                raise
+
+
+MONITORING_MIGRATIONS = ((1, MACHINE_SCHEMA), (2, MONITORING_V2_SCHEMA), (3, monitoring_v3))
 
 # Service checks ("Services" page): definitions, the latest result, and per-minute results
 # rolled up as counts per hour (for the 24 h uptime and future history views).

@@ -205,6 +205,13 @@ def plan_paste(ctx: OpContext, inp: S3PasteInput) -> dict[str, Any] | S3PasteRes
     elif taken and inp.on_conflict == "keep":
         used.update(d for _, d, _ in pairs)
         pairs = [(s, _free(dst, dest_bucket, d, used) if d in taken else d, n) for s, d, n in pairs]
+    # Two chosen files with one name (from different folders) must not land on one key.
+    used.update(d for _, d, _ in pairs)
+    landed: set[str] = set()
+    for i, (s, d, n) in enumerate(pairs):
+        if d in landed and not d.endswith("/"):
+            pairs[i] = (s, _free(dst, dest_bucket, d, used), n)
+        landed.add(pairs[i][1])
     # A folder that still holds skipped files keeps its marker on a move.
     keep = [s for s, _, _ in pairs if s.endswith("/") and any(k.startswith(s) for k in skipped)]
     return {

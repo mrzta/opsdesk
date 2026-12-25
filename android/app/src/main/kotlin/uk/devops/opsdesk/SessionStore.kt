@@ -18,7 +18,7 @@ import javax.crypto.spec.GCMParameterSpec
  * VPN settings. The last two are encrypted with a key that never leaves the phone's keystore. The password
  * is never kept.
  */
-class SessionStore(context: Context) {
+class SessionStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("server", Context.MODE_PRIVATE)
 
     val address: String? get() = prefs.getString("address", null)
@@ -31,7 +31,16 @@ class SessionStore(context: Context) {
 
     var cookie: String?
         get() = secret("session")
-        set(value) = prefs.edit { putString("session", value?.let(::seal)) }
+        set(value) {
+            val sealed = try {
+                value?.let(::seal)
+            } catch (_: GeneralSecurityException) {
+                notKept() // and the old one goes: it is not this session
+            } catch (_: ProviderException) {
+                notKept()
+            }
+            prefs.edit { putString("session", sealed) }
+        }
 
     /** The screens' colours, for the first moment before they are drawn. */
     var scheme: String?
@@ -51,10 +60,20 @@ class SessionStore(context: Context) {
         get() = prefs.getBoolean("vpn_on", false)
         set(value) = prefs.edit { putBoolean("vpn_on", value) }
 
-    fun saveVpn(client: String?, settings: String?) = prefs.edit {
-        putString("vpn_client", client)
-        putString("vpn", settings?.let(::seal))
-        putBoolean("vpn_on", false)
+    /** Throws [ApiError], and keeps what was there, when the phone's keystore fails. */
+    fun saveVpn(client: String?, settings: String?) {
+        val sealed = try {
+            settings?.let(::seal)
+        } catch (_: GeneralSecurityException) {
+            throw ApiError(NOT_KEPT)
+        } catch (_: ProviderException) {
+            throw ApiError(NOT_KEPT)
+        }
+        prefs.edit {
+            putString("vpn_client", client)
+            putString("vpn", sealed)
+            putBoolean("vpn_on", false)
+        }
     }
 
     var updateChecked: Long
@@ -73,6 +92,11 @@ class SessionStore(context: Context) {
         null // the keystore itself fails: this is read when the app starts, and must not end it
     } catch (_: IllegalArgumentException) {
         null
+    }
+
+    private fun notKept(): String? {
+        context.app.log.error("sign-in", "The phone could not save the sign-in")
+        return null
     }
 
     @Synchronized
@@ -107,5 +131,6 @@ class SessionStore(context: Context) {
         const val ALIAS = "session"
         const val CIPHER = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
+        const val NOT_KEPT = "This phone could not save the VPN settings. Restart the phone and try again."
     }
 }

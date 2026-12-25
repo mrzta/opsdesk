@@ -55,7 +55,7 @@ export function ClientFlow({ kind }: { kind: "phone" | "pc" }) {
           <img class="ad-qr" src={`/api/v1/files/clients/${n}/qr.svg`} alt={`QR code for ${done.name}`} width={210} height={210} />
           <div class="ad-resultactions">
             <p>Scan the QR code in the WireGuard app.</p>
-            <a class="dk-btn" href={`/api/v1/files/clients/${n}/config`}><Download size={16} aria-hidden="true" /> Download profile</a>
+            <a class="dk-btn" href={`/api/v1/files/clients/${n}/config`} download><Download size={16} aria-hidden="true" /> Download profile</a>
             {link && <><p>One-time invite link. Works for 24 hours. The device must be able to open this address:</p><code class="ad-code">{link}</code><CopyButton text={link} label="Copy link" /></>}
             <a class="dk-btn" href={`/app/devices/${n}`}>Open {done.name}</a>
           </div>
