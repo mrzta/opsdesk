@@ -83,7 +83,7 @@ export function SetupFlow({
         <PlanForm
           places={places}
           prefill={{ place_id: placeId }}
-          submitLabel="Next"
+          submitLabel="Save and go on"
           onPlacesChanged={setPlaces}
           onSaved={(newPlanId) => {
             setPlanId(newPlanId);

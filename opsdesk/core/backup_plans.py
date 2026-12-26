@@ -95,6 +95,35 @@ def look(ctx: OpContext, inp: LookInput) -> LookResult:
 
 
 @dataclass(frozen=True)
+class SuggestInput:
+    host_id: str
+    plan_id: str = ""
+
+
+@dataclass(frozen=True)
+class SuggestResult:
+    items: list[dict[str, Any]]
+    remade: list[str]
+    place_disks: dict[str, Any]
+
+
+@operation(
+    "backup_plans.suggest",
+    mode="read",
+    summary="Folders on one managed Linux server that are worth a backup, with their size (up to 45 s).",
+    input_type=SuggestInput,
+    output_type=SuggestResult,
+    errors=("not_found", "unreachable"),
+)
+def suggest(ctx: OpContext, inp: SuggestInput) -> SuggestResult:
+    try:
+        got = ctx.container.backup_plans.suggest(inp.host_id, inp.plan_id)
+    except BackupError as e:
+        raise _raise(e) from e
+    return SuggestResult(items=got["items"], remade=got["remade"], place_disks=got["place_disks"])
+
+
+@dataclass(frozen=True)
 class HistoryInput:
     plan_id: str = ""
 

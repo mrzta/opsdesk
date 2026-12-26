@@ -395,6 +395,10 @@ def _is_inside(path: str, parents: list[str]) -> bool:
     return False
 
 
+def _path_excludes(plan: dict[str, Any]) -> list[str]:
+    return [x for x in _json_list(plan["exclude"]) if x.startswith("/") and x != "/"]
+
+
 def _json_list(raw: Any) -> list[str]:
     if isinstance(raw, list):
         return [str(x) for x in raw]
@@ -788,6 +792,26 @@ class BackupPlansService:
             "disks": list(got.get("disks") or []),
             "tools": bool(got.get("tools")),
         }
+
+    def suggest(self, host_id: str, plan_id: str = "") -> dict[str, Any]:
+        """Folders on a server worth a backup, and which ones another backup already copies."""
+        host = self._linux_host(host_id)
+        places = {str(p["path"]): str(p["id"]) for p in self.store.places() if p["host_id"] == host["id"]}
+        got = self._call(host, "suggest", {"places": list(places)}, timeout=150)
+        plans = [
+            p
+            for p in self.store.plans()
+            if p["host_id"] == host["id"] and p["id"] != plan_id and p["kind"] != "opsdesk"
+        ]
+        items = [dict(i) for i in got.get("items") or []]
+        for item in items:
+            item["plan"] = ""
+            for p in plans:
+                paths = [x for x in _json_list(p["paths"]) if x != "/"]  # such a backup never ran
+                if _is_inside(item["path"], paths) and not _is_inside(item["path"], _path_excludes(p)):
+                    item["plan"], item["pick"] = str(p["name"]), False
+        disks = {places[path]: list(d) for path, d in (got.get("places") or {}).items() if path in places}
+        return {"items": items, "remade": list(got.get("remade") or []), "place_disks": disks}
 
     # ------------------------------------------------------------ places CRUD
     def place_add(self, host_id: str, path: str) -> dict[str, Any]:

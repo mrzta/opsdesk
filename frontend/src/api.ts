@@ -42,7 +42,7 @@ const SLOW_READS = new Set([
   "patching.dryrun", "files.search", "files.size", "files.list", "security.cves", "services.find_apps", "mounts.browse",
   "mounts.plan", "mounts.drives", "docker.logs", "proxmox.task_log", "proxmox.content", "dns.lookup", "services.dns_lookup",
   "security.lookup", "registry.repo", "ai.report", "ai.report_markdown", "backups.preview", "home.look",
-  "backup_plans.look", "backup_plans.list", "backup_plans.copies",
+  "backup_plans.look", "backup_plans.suggest", "backup_plans.list", "backup_plans.copies",
 ]);
 // Writes that run for minutes on purpose: updates, AI, backups, machines being set up, certificates.
 const LONG_WRITES = /^(patching|proxmox|ai|ask|explain|agent|backups|backup_plans|mounts|docker\.stack|registry|online|cloudflare|domains|server|files\.(paste|upload)|dns\.lists_update|updates|security\.(ai_|fix)|services\.(try|find_apps|check))/;

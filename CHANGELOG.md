@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Backups
+
+- Adding a backup goes step by step: what, which folders, where and when, and a last look before saving.
+- OpsDesk looks at the server and suggests which folders to back up, with their size. Settings, personal files, scripts, websites and the data of Docker apps are ticked. Docker's own storage, logs, caches and the backups themselves are left out.
+- A folder with a database at work in it is not ticked, and says why. One click makes a Docker stack backup of that app instead, which stops it briefly so the copy is good.
+- A place on the same disk as the folders cannot be chosen, and it says so when the first copy may not fit.
+- A backup that still has the whole server (/) as its folder opens at the folders, with the suggestions ticked.
+
 ### Removing a machine
 
 - Messages about a machine go away on Home as soon as it is removed. They could stay for up to 30 seconds.

@@ -1323,6 +1323,10 @@ disk. Windows PCs (`transport == "app"`) are never offered.
   jobs from overlapping; up to two runs proceed at once, at most one per place, with a 12-hour limit.
   Runs still marked `running` when a new job starts become `stopped` with "OpsDesk restarted while it
   ran" and are retried once.
+- **Suggested folders** (`backup_plans.suggest`, `op_suggest` in `backup_agent.py`): what the wizard ticks. It looks at the usual
+  spots that exist, the mounts of every container and the mounted disks, and weighs them for up to 45 s; it reads names and sizes,
+  never contents. Folders listed on their own (`leave`), the places on that server, Docker's storage and caches go into the plan's
+  `exclude`. A database file of a running app unticks its folder: that app belongs in a stack backup, which stops it.
 - **Relay**: `backup_runner.BackupRunner` opens SSH to source and place and joins their streams so no
   machine holds a key to another and the place runs append-only. Demo mode (`backend == "fake"`) swaps
   in `services/demo_backups.DemoBackupRunner` with seeded places, plans, history and live progress.

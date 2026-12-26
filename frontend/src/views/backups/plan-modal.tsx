@@ -1,20 +1,32 @@
-// Add or change a backup plan. Also used as step 2 of first-time setup.
-import { Plus, Trash2 } from "lucide-preact";
-import { useEffect, useState } from "preact/hooks";
+// The wizard to add or change a backup: what, which folders, where and when, and a last look.
+// Also used as step 2 of first-time setup.
+import { Plus } from "lucide-preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { call, read } from "../../api";
 import { ask } from "../../modal";
 import { useDevices } from "../../store";
-import { backupErr, fmtSize, linuxServers, loadBackups, unprotectedStacks } from "./data";
-import { pickFolder } from "./folder-picker";
+import { backupErr, fmtKeep, fmtSchedule, fmtSize, linuxServers, loadBackups, unprotectedStacks } from "./data";
+import { chosenSize, FoldersStep, leftOut } from "./plan-folders";
 import { openAddPlace } from "./place-modal";
-import type { LookResult, Place, Plan, PlanEvery, PlanFormInput, PlanKind, PlanSaveResult } from "./types";
+import type { LookResult, Place, Plan, PlanEvery, PlanFormInput, PlanKind, PlanSaveResult, SuggestResult } from "./types";
 import { WEEKDAYS } from "./types";
 
 const KINDS: { id: PlanKind; title: string; hint: string }[] = [
   { id: "stack", title: "Docker stack", hint: "One app: its settings and all of its data." },
-  { id: "folders", title: "Folders", hint: "Chosen folders on one Linux server." },
+  { id: "folders", title: "Folders", hint: "OpsDesk looks at a server and suggests what to copy." },
   { id: "opsdesk", title: "OpsDesk itself", hint: "Settings, devices, keys and backup plans." },
 ];
+
+type Step = "what" | "folders" | "stack" | "where" | "check";
+const STEP_TITLE: Record<Step, string> = {
+  what: "What to back up",
+  folders: "Which folders",
+  stack: "Which stack",
+  where: "Where and when",
+  check: "Check and save",
+};
+const stepsFor = (kind: PlanKind): Step[] => (kind === "opsdesk" ? ["what", "where", "check"] : ["what", kind === "stack" ? "stack" : "folders", "where", "check"]);
+const isRoot = (path: string) => /^\/+$/.test(path);
 
 export type PlanPrefill = {
   host_id?: string;
@@ -63,8 +75,17 @@ export function PlanForm({
   const [nameTouched, setNameTouched] = useState(!!editing);
   const [hostId, setHostId] = useState(startHost);
   const [stack, setStack] = useState(editing?.stack || prefill?.stack || "");
-  const [paths, setPaths] = useState<string[]>(editing?.paths ?? []);
-  const [newPath, setNewPath] = useState("");
+  const [paths, setPaths] = useState<string[]>((editing?.paths ?? []).filter((p) => !isRoot(p)));
+  const hadRoot = !!editing?.paths.some(isRoot);
+  // A saved backup opens at its overview, unless it cannot work as it is.
+  const [step, setStep] = useState<Step>(editing ? (hadRoot ? "folders" : "check") : prefill?.stack ? "stack" : "what");
+  const [seenAll, setSeenAll] = useState(!!editing && !hadRoot);
+  const [found, setFound] = useState<SuggestResult | null>(null);
+  const [finding, setFinding] = useState(false);
+  const [findErr, setFindErr] = useState("");
+  const [again, setAgain] = useState(0);
+  const [skipRemade, setSkipRemade] = useState(!editing || hadRoot);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [stop, setStop] = useState(editing ? editing.stop : true);
   const [placeId, setPlaceId] = useState(editing?.place_id || prefill?.place_id || places[0]?.id || "");
   const [every, setEvery] = useState<PlanEvery>(editing?.every || "day");
@@ -151,26 +172,70 @@ export function PlanForm({
     });
   }
 
-  function addFolder(raw: string) {
-    const cleaned = raw.trim();
-    if (!cleaned) return;
-    if (!cleaned.startsWith("/")) {
-      setErr("Folder paths must start with /.");
-      return;
-    }
-    if (/^\/+$/.test(cleaned)) {
-      setErr("The whole server (/) cannot be chosen as one folder. Choose folders inside it, such as /etc or /home.");
-      return;
-    }
+  // Look at the server once its folders are asked for; what fits is ticked unless there was a choice already.
+  const findHere = kind === "folders" && step === "folders" && !!hostId;
+  const foundFor = useRef("");
+  useEffect(() => {
+    if (!findHere || foundFor.current === hostId) return;
+    let alive = true;
+    setFound(null);
+    setFinding(true);
+    setFindErr("");
+    read<SuggestResult>("backup_plans.suggest", { host_id: hostId, plan_id: editing?.id ?? "" }).then(
+      (r) => {
+        if (!alive) return;
+        foundFor.current = hostId;
+        setFound(r);
+        setFinding(false);
+        if (!editing || hadRoot) setPaths((prev) => (prev.length ? prev : r.items.filter((i) => i.pick).map((i) => i.path)));
+        else setSkipRemade(r.remade.length > 0 && r.remade.every((x) => editing.exclude.includes(x)));
+        if (editing) {
+          // What the wizard left out before is worked out again from the ticks.
+          const ours = new Set([...r.remade, ...r.items.flatMap((i) => i.leave)]);
+          setExtraExcludeText(editing.exclude.filter((x) => !ours.has(x)).join("\n"));
+        }
+      },
+      (e) => {
+        if (!alive) return;
+        setFindErr(backupErr(e));
+        setFinding(false);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [findHere, hostId, again]);
+
+  const steps = stepsFor(kind);
+  const size = chosenSize(found, paths);
+  const place = localPlaces.find((p) => p.id === placeId);
+  /** The place is on a disk the chosen folders are on, too: both would be gone at once. */
+  const sameDisk = (id: string) =>
+    kind === "folders" && !!found?.items.some((i) => paths.includes(i.path) && i.disk.some((d) => found.place_disks[id]?.includes(d)));
+
+  function go(to: Step) {
     setErr("");
-    setPaths((prev) => (prev.includes(cleaned) ? prev : [...prev, cleaned]));
-    setNewPath("");
+    setStep(to);
+    if (to === "check") setSeenAll(true);
+    requestAnimationFrame(() => heading.current?.focus());
   }
 
-  async function browseFolder() {
-    if (!selectedServer) return;
-    const picked = await pickFolder(selectedServer, newPath.trim() || "/");
-    if (picked) addFolder(picked);
+  /** What is missing in a step, or "". */
+  function missing(at: Step): string {
+    if (at === "what" && kind !== "opsdesk" && !hostId) return "Choose a server.";
+    if (at === "stack" && !stack) return "Choose a Docker stack.";
+    if (at === "folders" && !paths.length) return "Choose at least one folder.";
+    if (at === "where" && !placeId) return "Choose where the copies should go.";
+    if (at === "where" && sameDisk(placeId)) return "The copies would be on the same disk as the folders. If it dies, both are gone. Choose another place.";
+    return "";
+  }
+
+  function next() {
+    const why = missing(step);
+    if (why) return setErr(why);
+    // Going back to one step from the overview leads straight to the overview again, when nothing else is missing.
+    const open = steps.find((s) => missing(s));
+    go(seenAll ? open ?? "check" : steps[steps.indexOf(step) + 1]);
   }
 
   async function addAnotherPlace() {
@@ -186,32 +251,23 @@ export function PlanForm({
 
   async function submit(e: Event) {
     e.preventDefault();
+    if (step !== "check") return next();
     setErr("");
     const cleanedName = name.trim();
     if (!cleanedName) {
       setErr("Give this backup a name.");
       return;
     }
-    if (!placeId) {
-      setErr("Choose where the copies should go.");
-      return;
-    }
-    if (kind !== "opsdesk" && !hostId) {
-      setErr("Choose a server.");
-      return;
-    }
-    if (kind === "stack" && !stack) {
-      setErr("Choose a Docker stack.");
-      return;
-    }
-    if (kind === "folders" && paths.length === 0) {
-      setErr("Add at least one folder to back up.");
+    const open = steps.find((s) => missing(s));
+    if (open) {
+      go(open);
+      setErr(missing(open));
       return;
     }
     const extraExcludes = parseLines(extraExcludeText);
     const exclude = kind === "stack"
       ? [...new Set([...excludedStackPaths, ...extraExcludes])]
-      : extraExcludes;
+      : kind === "folders" ? leftOut(found, paths, extraExcludes, skipRemade) : [];
     const input: PlanFormInput = {
       id: editing?.id ?? "",
       name: cleanedName,
@@ -242,14 +298,22 @@ export function PlanForm({
   }
 
   const stackPaths = selectedStack?.paths ?? [];
+  const leaves = kind === "folders" ? leftOut(found, paths, parseLines(extraExcludeText), skipRemade) : excludedStackPaths;
+  const num = steps.indexOf(step) + 1;
 
   return (
     <form class="bk-form" onSubmit={submit}>
-      {err && <p class="bk-err" role="alert">{err}</p>}
+      <div class="bk-wiz-head">
+        <h3 ref={heading} tabIndex={-1}>{STEP_TITLE[step]}</h3>
+        <span>Step {num} of {steps.length}</span>
+        <svg class="bk-wiz-bar" viewBox="0 0 100 3" preserveAspectRatio="none" aria-hidden="true">
+          <rect width={(100 * num) / steps.length} height="3" />
+        </svg>
+      </div>
 
-      {!editing && (
+      {step === "what" && (
+        <>
         <div class="field">
-          <span>What</span>
           <div class="bk-choices" role="group" aria-label="What to back up">
             {KINDS.map((k) => (
               <button
@@ -257,8 +321,11 @@ export function PlanForm({
                 type="button"
                 class="bk-choice"
                 aria-pressed={kind === k.id}
-                disabled={busy}
-                onClick={() => setKind(k.id)}
+                disabled={busy || !!editing}
+                onClick={() => {
+                  setKind(k.id);
+                  setSeenAll(false);
+                }}
               >
                 <strong>{k.title}</strong>
                 <small>{k.hint}</small>
@@ -266,13 +333,10 @@ export function PlanForm({
             ))}
           </div>
         </div>
-      )}
 
-      {kind === "opsdesk" && (
-        <p>OpsDesk copies its own settings, devices, keys and backup plans as one encrypted file.</p>
-      )}
-
-      {kind !== "opsdesk" && (
+          {kind === "opsdesk" ? (
+            <p>OpsDesk copies its own settings, devices, keys and backup plans as one encrypted file.</p>
+          ) : (
         <label class="field">
           <span>Machine</span>
           <select
@@ -282,6 +346,10 @@ export function PlanForm({
               setHostId(e.currentTarget.value);
               setStack("");
               setExcludedStackPaths([]);
+              setPaths([]);
+              setFound(null);
+              foundFor.current = "";
+              setNameTouched(false);
             }}
           >
             {servers.length === 0 && <option value="">No Linux servers available</option>}
@@ -292,9 +360,11 @@ export function PlanForm({
             ))}
           </select>
         </label>
+          )}
+        </>
       )}
 
-      {kind === "stack" && (
+      {step === "stack" && (
         <>
           {looking && <p class="bk-muted" role="status">Looking for Docker stacks…</p>}
           {lookErr && <p class="bk-err" role="alert">{lookErr}</p>}
@@ -309,7 +379,7 @@ export function PlanForm({
                   setExcludedStackPaths([]);
                 }}
               >
-                {look.stacks.length === 0 && <option value="">None on this machine. Choose Folders above, or another machine.</option>}
+                {look.stacks.length === 0 && <option value="">None on this machine. Go back and choose Folders, or another machine.</option>}
                 {look.stacks.map((s) => (
                   <option key={s.name} value={s.name}>
                     {s.name}{s.own ? " (OpsDesk itself)" : ""} · {s.running}/{s.total} running
@@ -366,69 +436,32 @@ export function PlanForm({
         </>
       )}
 
-      {kind === "folders" && (
-        <div class="field">
-          <span>Folders</span>
-          {paths.length > 0 && (
-            <ul class="bk-paths" aria-label="Chosen folders">
-              {paths.map((p) => (
-                <li key={p}>
-                  <span>{p}</span>
-                  <button
-                    type="button"
-                    class="xbtn"
-                    aria-label={`Remove ${p}`}
-                    disabled={busy}
-                    onClick={() => setPaths((prev) => prev.filter((x) => x !== p))}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div class="bk-inline">
-            <input
-              type="text"
-              value={newPath}
-              onInput={(e) => setNewPath(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addFolder(newPath);
-                }
-              }}
-              placeholder="/var/lib/my-folder"
-              autoComplete="off"
-              spellcheck={false}
-              disabled={busy}
-            />
-            <button type="button" class="bt" disabled={busy || !selectedServer} onClick={() => void browseFolder()}>
-              Browse…
-            </button>
-            <button type="button" class="bt" disabled={busy || !newPath.trim()} onClick={() => addFolder(newPath)}>
-              <Plus size={14} aria-hidden="true" /> Add
-            </button>
-          </div>
-        </div>
+      {step === "folders" && (
+        <FoldersStep
+          server={selectedServer}
+          found={found}
+          looking={finding}
+          error={findErr}
+          retry={() => setAgain((n) => n + 1)}
+          paths={paths}
+          setPaths={setPaths}
+          hadRoot={hadRoot}
+          busy={busy}
+          skipRemade={skipRemade}
+          setSkipRemade={setSkipRemade}
+          extra={extraExcludeText}
+          setExtra={setExtraExcludeText}
+          asStack={editing ? undefined : (name) => {
+            setKind("stack");
+            setStack(name);
+            setSeenAll(false);
+            go("stack");
+          }}
+        />
       )}
 
-      <label class="field">
-        <span>Name</span>
-        <input
-          type="text"
-          value={name}
-          onInput={(e) => {
-            setNameTouched(true);
-            setName(e.currentTarget.value);
-          }}
-          placeholder="For example: Photos or Nextcloud"
-          autoComplete="off"
-          required
-          disabled={busy}
-        />
-      </label>
-
+      {step === "where" && (
+        <>
       <div class="field">
         <span>Where</span>
         <div class="bk-inline">
@@ -436,7 +469,7 @@ export function PlanForm({
             {localPlaces.length === 0 && <option value="">No place added yet</option>}
             {localPlaces.map((pl) => (
               <option key={pl.id} value={pl.id}>
-                {pl.host_name}: {pl.path} ({fmtSize(pl.free)} free)
+                {pl.host_name}: {pl.path} ({sameDisk(pl.id) ? "same disk, not possible" : `${fmtSize(pl.free)} free`})
               </option>
             ))}
           </select>
@@ -470,10 +503,11 @@ export function PlanForm({
         </label>
       </div>
 
-      <p class="bk-hint">Keep {daily} daily, {weekly} weekly, {monthly} monthly copies.</p>
-
-      <details class="bk-more">
-        <summary>More options</summary>
+          {place && kind === "folders" && size.bytes > place.free && (
+            <p class="bk-warnbox">These folders are {fmtSize(size.bytes)}, and this place has {fmtSize(place.free)} free. The first copy may not fit.</p>
+          )}
+          <details class="bk-more">
+            <summary>Copies to keep: {fmtKeep({ daily, weekly, monthly })}</summary>
         <div class="bk-keep">
           <label class="field">
             <span>Daily</span>
@@ -488,28 +522,67 @@ export function PlanForm({
             <input type="number" min="0" max="120" value={monthly} onInput={(e) => setMonthly(Number(e.currentTarget.value))} disabled={busy} />
           </label>
         </div>
-        {kind !== "opsdesk" && (
-          <label class="field">
-            <span>Leave out (one folder or pattern on each line)</span>
-            <textarea
-              rows={3}
-              value={extraExcludeText}
-              onInput={(e) => setExtraExcludeText(e.currentTarget.value)}
-              placeholder="*.tmp&#10;/var/cache"
-              disabled={busy}
-            />
-          </label>
-        )}
-      </details>
+          </details>
+        </>
+      )}
 
+      {step === "check" && (
+        <>
+      <label class="field">
+        <span>Name</span>
+        <input
+          type="text"
+          value={name}
+          onInput={(e) => {
+            setNameTouched(true);
+            setName(e.currentTarget.value);
+          }}
+          placeholder="For example: Photos or Nextcloud"
+          autoComplete="off"
+          required
+          disabled={busy}
+        />
+      </label>
+
+          <dl class="bk-sum">
+            {steps.slice(0, -1).filter((s) => !editing || s !== "what").map((s) => (
+              <div key={s}>
+                <dt>{s === "what" ? "What" : s === "where" ? "Where and when" : s === "stack" ? "Stack" : "Folders"}</dt>
+                <dd>
+                  {s === "what" && (kind === "opsdesk" ? "OpsDesk itself" : `${kind === "stack" ? "A Docker stack" : "Folders"} on ${selectedServer?.name ?? "a server"}`)}
+                  {s === "stack" && `${stack}${selectedStack?.own || !stop ? "" : ", stopped briefly while the last changes are copied"}`}
+                  {s === "folders" && (
+                    <>
+                      <span class="bk-mono">{paths.join(", ")}</span>
+                      {size.bytes > 0 && ` (${size.more ? "more than " : "about "}${fmtSize(size.bytes)})`}
+                    </>
+                  )}
+                  {s === "where" && (
+                    <>
+                      {place ? `${place.host_name}: ${place.path}` : "No place chosen"}
+                      <br />
+                      {fmtSchedule({ every, weekday, at })}. Keeps {fmtKeep({ daily, weekly, monthly })} copies.
+                    </>
+                  )}
+                  {(s === "folders" || s === "stack") && leaves.length > 0 && <small>Leaves out <span class="bk-mono">{leaves.join(", ")}</span></small>}
+                </dd>
+                <button type="button" class="linkish" disabled={busy} aria-label={`Change: ${STEP_TITLE[s]}`} onClick={() => go(s)}>Change</button>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
+
+      {err && <p class="bk-err" role="alert">{err}</p>}
       <div class="bk-actions">
         {onCancel && (
-          <button type="button" class="bt" disabled={busy} onClick={onCancel}>
-            Cancel
-          </button>
+          <button type="button" class="bt bk-wiz-cancel" disabled={busy} onClick={onCancel}>Cancel</button>
         )}
-        <button type="submit" class="btn" disabled={busy || !placeId}>
-          {busy ? "Saving…" : submitLabel || (editing ? "Save changes" : "Save backup")}
+        {num > 1 && !(editing && (step === "check" || num === 2)) && (
+          <button type="button" class="bt" disabled={busy} onClick={() => go(steps[num - 2])}>Back</button>
+        )}
+        <button type="submit" class="btn" disabled={busy || (step === "folders" && finding)}>
+          {busy ? "Saving…" : step === "check" ? submitLabel || (editing ? "Save changes" : "Save backup") : "Next"}
         </button>
       </div>
     </form>

@@ -115,6 +115,33 @@ export type LookResult = {
   tools: boolean;
 };
 
+/** A folder worth a backup, found on the server. */
+export type Suggested = {
+  path: string;
+  group: "system" | "docker" | "disk";
+  about: string;
+  stack: string;
+  name: string;
+  bytes: number;
+  files: number;
+  /** Not everything was counted in time. */
+  partial: boolean;
+  /** A database at work in it: a copy taken meanwhile may not come back. */
+  db: string;
+  pick: boolean;
+  /** Folders in it that are listed on their own, or never copied. */
+  leave: string[];
+  disk: string[];
+  /** The backup that already copies it. */
+  plan: string;
+};
+
+export type SuggestResult = {
+  items: Suggested[];
+  remade: string[];
+  place_disks: Record<string, string[]>;
+};
+
 export type CopyItem = {
   id: string;
   time: number;

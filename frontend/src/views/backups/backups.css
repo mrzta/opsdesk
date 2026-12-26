@@ -342,6 +342,27 @@
 .bk-check-row strong { font-family: var(--mono); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
 .bk-check-row small { font-size: 12px; color: var(--soft); }
 
+/* The wizard */
+.bk-wiz-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 8px 12px; }
+.bk-wiz-head h3 { margin: 0; font-size: 16px; font-weight: 600; outline: none; }
+.bk-wiz-head > span { font-size: 13px; color: var(--soft); }
+.bk-wiz-bar { grid-column: 1 / -1; display: block; width: 100%; height: 3px; border-radius: 2px; background: var(--track); }
+.bk-wiz-bar rect { fill: var(--accent); }
+.bk-wiz-cancel { margin-right: auto; }
+.bk-found { display: grid; gap: 4px; min-width: 0; }
+.bk-found h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--soft); }
+.bk-form .bk-found ul { list-style: none; margin: 0; padding: 0; max-height: none; overflow: visible; border-top: 1px solid var(--line); }
+.bk-found li { border-bottom: 1px solid var(--line); }
+.bk-found .bk-check-row { border-bottom: 0; }
+.bk-form .bk-dbnote { margin: 0 0 8px 28px; font-size: 13px; color: var(--warn); }
+.bk-form .bk-total { color: var(--ink); font-weight: 600; }
+.bk-sum { margin: 0; border-top: 1px solid var(--line); }
+.bk-sum > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.bk-sum dt { grid-column: 1; font-size: 12.5px; color: var(--soft); }
+.bk-sum dd { grid-column: 1; margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.bk-sum dd small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--soft); }
+.bk-sum button { grid-column: 2; grid-row: 1 / span 2; align-self: center; min-height: 44px; font-size: 14px; }
+
 .bk-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .bk-inline > input, .bk-inline > select { flex: 1 1 180px; min-width: 0; }
 .bk-paths { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

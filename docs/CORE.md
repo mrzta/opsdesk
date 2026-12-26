@@ -101,6 +101,7 @@ uv run python scripts/gen-core-docs.py
 | `backup_plans.run` | write | `id: str` | `not_found`, `key_not_saved`, `busy` | Queue a backup run for one plan right now. |
 | `backup_plans.save` | write | `name: str`, `kind: str`, `host_id: str`, `place_id: str`, `id?: str`, `stack?: str`, `paths?: list[str]`, `exclude?: list[str]`, `stop?: bool`, `every?: str`, `weekday?: int`, `at?: str`, `daily?: int`, `weekly?: int`, `monthly?: int` | `same_disk`, `not_found`, `unreachable`, `bad_path`, `invalid_input` | Create or update a backup plan for a Docker stack, folders or OpsDesk itself. |
 | `backup_plans.stop_run` | write | `run_id: int` | `not_found` | Ask a waiting or running backup, check or restore job to stop. |
+| `backup_plans.suggest` | read | `host_id: str`, `plan_id?: str` | `not_found`, `unreachable` | Folders on one managed Linux server that are worth a backup, with their size (up to 45 s). |
 | `backup_plans.view` | read | — | — | Overview of backup places, plans, running jobs, recovery key state and unprotected stacks. |
 | `backups.create` | read | — | `helper_failed` | Create and return a compressed backup archive of server configuration and state. |
 | `backups.discard` | write | `backup_id: str` | `invalid_id` | Discard a staged uploaded backup without making any changes. |

@@ -101,6 +101,36 @@ _STACKS: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
+
+def _spot(path: str, about: str, size: int, group: str = "system", **more: Any) -> dict[str, Any]:
+    base = {"stack": "", "name": "", "partial": False, "db": "", "pick": group != "disk", "leave": []}
+    return {"path": path, "about": about, "group": group, "bytes": size, "files": 1200, **base, **more}
+
+
+_SPOTS: dict[str, list[dict[str, Any]]] = {
+    "nas": [
+        _spot("/etc", "Settings of the server and its programs", 9 * MIB),
+        _spot("/home", "Personal files of everyone with an account", 2400 * MIB),
+        _spot("/root", "Files of the administrator", 3 * MIB),
+        _spot("/srv", "Data this server keeps for others", 640 * MIB, leave=[
+              "/srv/backups", "/srv/media/library", "/srv/stacks/immich", "/srv/stacks/media",
+              "/srv/stacks/nextcloud"]),
+        _spot("/usr/local/bin", "Scripts and programs added by hand", 12 * MIB),
+        _spot("/var/spool/cron", "Scheduled tasks", 4096),
+        _spot("/srv/stacks/immich", "App folder", 96 * GIB, "docker", stack="immich", name="immich"),
+        _spot("/srv/media/library", "Data", 840 * GIB, "docker", stack="media", name="media", partial=True),
+        _spot("/srv/stacks/media", "App folder", 310 * MIB, "docker", stack="media", name="media"),
+        _spot("/srv/stacks/nextcloud", "App folder", 41 * GIB, "docker", stack="nextcloud", name="nextcloud"),
+        _spot("/var/lib/docker/volumes/nextcloud_db/_data", "Data", 780 * MIB, "docker", stack="nextcloud",
+              name="nextcloud", db="PostgreSQL", pick=False),
+    ],
+}  # fmt: skip
+_DEFAULT_SPOTS = [
+    _spot("/etc", "Settings of the server and its programs", 7 * MIB),
+    _spot("/home", "Personal files of everyone with an account", 350 * MIB),
+    _spot("/root", "Files of the administrator", 1 * MIB),
+]
+
 _DEFAULT_DISKS = [
     {"mount": "/", "fstype": "ext4", "size": 100 * GIB, "free": 60 * GIB, "disk": ["sda"]},
 ]
@@ -207,6 +237,13 @@ class DemoBackupRunner:
                 "tools": True,
                 "disks": _disks_for(host),
                 "stacks": [dict(s) for s in _STACKS.get(name, [])],
+            }
+        if op == "suggest":
+            items = [dict(i) for i in _SPOTS.get(name, _DEFAULT_SPOTS)]
+            return {
+                "items": [dict(i, disk=_match_mount(host, i["path"])["disk"]) for i in items],
+                "remade": [".cache", "node_modules"],
+                "places": {str(p): _match_mount(host, str(p))["disk"] for p in req.get("places") or []},
             }
         if op == "tools":
             return {"restic": "0.20.0", "rclone": "v1.76.1"}

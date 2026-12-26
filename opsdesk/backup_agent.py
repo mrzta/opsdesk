@@ -1280,6 +1280,231 @@ def op_look(_req: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# ------------------------------------------------------------------ suggest
+SUGGEST_SECS = 45.0
+# Where a server keeps what cannot be installed again, and what to say about it.
+SPOTS = (
+    ("/etc", "Settings of the server and its programs"),
+    ("/home", "Personal files of everyone with an account"),
+    ("/root", "Files of the administrator"),
+    ("/opt", "Apps installed by hand"),
+    ("/srv", "Data this server keeps for others"),
+    ("/usr/local/bin", "Scripts and programs added by hand"),
+    ("/usr/local/etc", "Settings of programs added by hand"),
+    ("/var/www", "Websites"),
+    ("/var/spool/cron", "Scheduled tasks"),
+    ("/var/mail", "Mailboxes"),
+    ("/var/vmail", "Mailboxes"),
+    ("/var/lib/mysql", "Databases"),
+    ("/var/lib/postgresql", "Databases"),
+    ("/var/lib/mongodb", "Databases"),
+)
+# Comes back with an installation, or is worth nothing later.
+REMADE_ROOTS = (
+    "/bin", "/boot", "/lib", "/lib64", "/sbin", "/snap", "/tmp", "/usr", "/var/cache",  # noqa: S108 - only left out, never written to
+    "/var/lib/containerd", "/var/lib/docker", "/var/log", "/var/tmp",  # noqa: S108
+)  # fmt: skip
+REMADE_NAMES = ("node_modules", "__pycache__", ".cache")
+# Mounted into a container these say nothing about the app: far more than its own data is in them.
+TOO_BROAD = frozenset(
+    {"/", "/etc", "/home", "/media", "/mnt", "/opt", "/root", "/srv", "/usr/local", "/var", "/var/lib"}
+)
+DB_FILES = {"PG_VERSION": "PostgreSQL", "ibdata1": "MariaDB or MySQL", "WiredTiger": "MongoDB"}
+
+
+def _within(path: str, root: str) -> bool:
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def _outermost(paths: Any) -> list[str]:
+    out: list[str] = []
+    for p in sorted(set(paths)):
+        if not any(_within(p, o) for o in out):
+            out.append(p)
+    return out
+
+
+def _weigh(root: str, leave: set[str], deadline: float) -> dict[str, Any]:
+    """The size of a folder without `leave` and what can be made again, and any database in it."""
+    got: dict[str, Any] = {"bytes": 0, "files": 0, "partial": False, "db": "", "names": set(), "caches": []}
+    todo = [root]
+    while todo:
+        if time.monotonic() >= deadline:
+            got["partial"] = True
+            break
+        cur = todo.pop()
+        try:
+            if stat.S_ISREG(os.lstat(cur).st_mode):  # only the root itself: a single mounted file
+                got["bytes"] += os.lstat(cur).st_size
+                got["files"] += 1
+                continue
+            with os.scandir(cur) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        names = {e.name for e in entries}
+        if "CACHEDIR.TAG" in names and cur != root:
+            got["caches"].append(cur)
+            continue
+        for marker, kind in DB_FILES.items():
+            if marker in names:
+                got["db"] = got["db"] or kind
+        for e in entries:
+            try:
+                st = e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                got["bytes"] += st.st_size
+                got["files"] += 1
+            elif stat.S_ISDIR(st.st_mode) and e.path not in leave:
+                if e.name in REMADE_NAMES:
+                    got["names"].add(e.name)
+                else:
+                    todo.append(e.path)
+    return got
+
+
+def _docker_data() -> tuple[list[dict[str, Any]], list[str]]:
+    """What containers keep on this server, by app, and where Docker keeps its own storage."""
+    docker = _docker_bin()
+    if not docker:
+        return [], []
+    apps = [
+        {"stack": s["name"], "name": s["name"], "running": s["running"] > 0, "paths": s["paths"]}
+        for s in _list_stacks()
+        if not s["own"]  # OpsDesk has a backup of its own
+    ]
+    env = _clean_env()
+    rc, out, _ = _run_capture([docker, "ps", "-aq", "--no-trunc"], env=env, timeout=30.0)
+    ids = [i for i in out.decode("utf-8", "replace").split() if CONTAINER_ID_RE.match(i)] if rc == 0 else []
+    if ids:
+        rc, out, _ = _run_capture([docker, "inspect", "--", *ids], env=env, timeout=30.0)
+        with contextlib.suppress(ValueError):
+            for c in json.loads(out.decode("utf-8", "replace")) if rc == 0 else []:
+                labels = (c.get("Config") or {}).get("Labels") or {}
+                if labels.get("com.docker.compose.project") or (
+                    labels.get("org.opencontainers.image.title") == OWN_TITLE
+                ):
+                    continue
+                paths = [
+                    {
+                        "path": posixpath.normpath(str(m["Source"])),
+                        "kind": m.get("Type"),
+                        "name": m.get("Name"),
+                    }
+                    for m in c.get("Mounts") or []
+                    if m.get("Type") in ("bind", "volume")
+                    and not _skip_mount_path(str(m.get("Source") or ""))
+                ]
+                running = bool((c.get("State") or {}).get("Running"))
+                name = str(c.get("Name") or "").lstrip("/")
+                apps.append({"stack": "", "name": name, "running": running, "paths": paths})
+    rc, out, _ = _run_capture([docker, "info", "--format", "{{.DockerRootDir}}"], env=env, timeout=30.0)
+    root = out.decode("utf-8", "replace").strip() if rc == 0 else ""
+    return apps, [posixpath.normpath(root)] if root.startswith("/") and root != "/" else []
+
+
+def op_suggest(req: dict[str, Any]) -> dict[str, Any]:
+    """Folders worth a backup, from what is really on this server. Reads names and sizes, never contents."""
+    raw = req.get("places")
+    places = _check_paths(raw) if raw else []
+    deadline = time.monotonic() + SUGGEST_SECS
+    mounts = _read_mounts()
+    away = [
+        mp for _src, mp, fs in mounts if fs in NETWORK_FS or fs in ("fuse.sshfs", "fuse.rclone")
+    ]  # kept on another machine already
+    apps, docker_root = _docker_data()
+    never = [*places, *away, *REMADE_ROOTS, *docker_root]
+
+    def junk(path: str) -> bool:
+        return any(_within(path, n) for n in never)
+
+    found: dict[str, dict[str, Any]] = {}
+    for path, about in SPOTS:
+        if (
+            os.path.isdir(path)
+            and not os.path.islink(path)
+            and not any(_within(path, p) for p in places + away)
+        ):
+            found[path] = {"group": "system", "about": about, "stack": "", "name": "", "live": True}
+    for app in apps:
+        for m in app["paths"]:
+            path = m["path"]
+            real = os.path.isdir(path) or os.path.isfile(path)
+            if not real or path in TOO_BROAD or path in found or _within(path, "/etc"):
+                continue
+            if m["kind"] != "volume" and junk(path):
+                continue
+            if any(_within(path, p) for p in places + away):
+                continue
+            loose = m["kind"] == "volume" and re.match(r"^[0-9a-f]{64}\Z", str(m.get("name") or ""))
+            found[path] = {
+                "group": "docker",
+                "about": "App folder" if m["kind"] == "compose" else "Data",
+                "stack": app["stack"],
+                "name": app["name"],
+                "live": app["running"],
+                "loose": bool(loose),  # a volume nobody named: usually scratch space
+            }
+    # Of one app only the outermost folder: its settings folder often has the data in it.
+    docker = _outermost(p for p, i in found.items() if i["group"] == "docker")
+    found = {p: i for p, i in found.items() if i["group"] == "system" or p in docker}
+    for d in _list_disks():
+        mp = d["mount"]
+        if mp in TOO_BROAD or mp in found or junk(mp) or any(_within(mp, p) for p in docker):
+            continue
+        if not os.path.isdir(mp) or _within(mp, "/etc"):  # inside a container single files are mounted too
+            continue
+        if d["fstype"] in NETWORK_FS or d["fstype"] == "vfat" or mp in away:
+            continue
+        found[mp] = {
+            "group": "disk",
+            "about": "Everything on this disk",
+            "stack": "",
+            "name": "",
+            "live": False,
+        }
+
+    order = {"system": 0, "docker": 1, "disk": 2}
+    todo = sorted(found, key=lambda p: (order[found[p]["group"]], found[p]["name"].lower(), p))
+    items: list[dict[str, Any]] = []
+    names: set[str] = set()
+    caches: list[str] = []
+    for n, path in enumerate(todo):
+        i = found[path]
+        inside = _outermost(p for p in [*found, *never] if p != path and _within(p, path))
+        now = time.monotonic()
+        share = max(0.0, deadline - now) / (len(todo) - n) * 2  # most folders need far less than their part
+        w = _weigh(path, set(inside), min(deadline, now + share))
+        if not w["files"] and not w["partial"]:
+            continue
+        names |= w["names"]
+        caches += w["caches"]
+        whole_db = bool(w["db"]) and (i["group"] == "docker" or i["about"] == "Databases")
+        items.append(
+            {
+                "path": path,
+                "group": i["group"],
+                "about": i["about"],
+                "stack": i["stack"],
+                "name": i["name"],
+                "bytes": w["bytes"],
+                "files": w["files"],
+                "partial": w["partial"],
+                "db": w["db"] if i["live"] else "",
+                "pick": i["group"] != "disk" and not i.get("loose") and not (whole_db and i["live"]),
+                "leave": [p for p in inside if os.path.exists(p)],
+                "disk": _disks_for_existing_path(path, mounts),
+            }
+        )
+    return {
+        "items": items,
+        "remade": sorted(names) + [c for c in sorted(set(caches)) if not re.search(r"[\\*?\[\]]", c)][:20],
+        "places": {p: _disks_for_existing_path(p, mounts) for p in places if os.path.exists(p)},
+    }
+
+
 # ------------------------------------------------------------------ local place ops
 def _restic_base(restic_bin: str, path: str) -> list[str]:
     _ensure_private_dir(CACHE_DIR)
@@ -2462,6 +2687,7 @@ def op_restore(req: dict[str, Any]) -> None:
 # ------------------------------------------------------------------ main
 JSON_OPS = {
     "look": op_look,
+    "suggest": op_suggest,
     "tools": op_tools,
     "disks": op_disks,
     "size": op_size,

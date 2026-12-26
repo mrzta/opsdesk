@@ -196,7 +196,34 @@ esac
     # Encrypted backup plans: key gate, same-disk guard, retry-once alert, stop flag and unprotected stacks.
     agent = (Path(__file__).resolve().parent.parent / "opsdesk" / "backup_agent.py").read_text()
     ast.parse(agent, feature_version=(3, 9))  # it runs with the python3 of the managed servers
+    from opsdesk import backup_agent
     from opsdesk.services.backup_plans import BackupError
+
+    # Folders to suggest: what is really there, without a backup place, caches or a running app's database.
+    top = tmp_path / "top"
+    files = {"etc/hosts": 10, "home/me/a": 100, "home/me/node_modules/x": 5000, "home/me/build/x": 5000,
+             "home/me/build/CACHEDIR.TAG": 1, "srv/own": 7, "srv/copies/x": 5000, "srv/wiki/compose.yaml": 20,
+             "srv/db/PG_VERSION": 3, "usb/x": 50}  # fmt: skip
+    for name, size in files.items():
+        (top / name).parent.mkdir(parents=True, exist_ok=True)
+        (top / name).write_text("x" * size)
+    (top / "opt").mkdir()
+    at = lambda name: str(top / name)  # noqa: E731
+    parts = [{"path": at(p), "kind": k, "name": p} for p, k in (("srv/wiki", "compose"), ("srv/db", "bind"))]
+    parts.append({"path": at("srv/copies"), "kind": "bind", "name": "copies"})
+    with monkeypatch.context() as m:
+        m.setattr(backup_agent, "SPOTS", [(at(p), p) for p in ("etc", "home", "opt", "srv")])
+        m.setattr(backup_agent, "REMADE_ROOTS", ())
+        m.setattr(backup_agent, "_docker_data", lambda: (
+            [{"stack": "wiki", "name": "wiki", "running": True, "paths": parts}], []))  # fmt: skip
+        m.setattr(backup_agent, "_list_disks", lambda: [{"mount": at("usb"), "fstype": "ext4"}])
+        said = backup_agent.op_suggest({"places": [at("srv/copies")]})
+    assert [(i["path"], i["bytes"], i["pick"], i["db"]) for i in said["items"]] == [
+        (at("etc"), 10, True, ""), (at("home"), 100, True, ""), (at("srv"), 7, True, ""),
+        (at("srv/db"), 3, False, "PostgreSQL"), (at("srv/wiki"), 20, True, ""),
+        (at("usb"), 50, False, "")]  # fmt: skip
+    assert said["items"][2]["leave"] == [at("srv/copies"), at("srv/db"), at("srv/wiki")]
+    assert said["remade"] == ["node_modules", at("home/me/build")] and at("srv/copies") in said["places"]
 
     bp = c.backup_plans
     monkeypatch.setattr(bp, "clock", Clock)
@@ -213,6 +240,9 @@ esac
     class FakeRunner:
         def call(self, h, what, req, timeout=60):
             bp_calls.append((h["name"], what))
+            if what == "suggest":
+                return {"items": [{"path": p, "pick": True} for p in ("/etc", "/srv/wiki")],
+                        "places": {p: ["sda"] for p in req["places"]}}  # fmt: skip
             if what == "look":
                 return {
                     "tools": True,
@@ -335,6 +365,10 @@ esac
     for bad in ("/", "/proc/1", "//"):
         refused = {"name": "All", "kind": "folders", "host_id": bk_host["id"], "place_id": pl_other}
         assert "hoose" in op(authed, "backup_plans.save", 400, paths=[bad], **refused)
+    # Suggestions know the disk of a place on the same server, and what another backup copies already.
+    ask_for = {"host_id": bk_host["id"]}
+    offer = op(authed, "backup_plans.suggest", **ask_for)
+    assert [i["pick"] for i in offer["items"]] == [True, True] and offer["place_disks"] == {pl_same: ["sda"]}
     # First plan saves before the key is saved, but cannot run until key_saved.
     plan_id = op(
         authed,
@@ -346,6 +380,9 @@ esac
         stop=True,
         place_id=pl_other,
     )["id"]
+    offer = op(authed, "backup_plans.suggest", **ask_for)["items"]
+    assert [(i["plan"], i["pick"]) for i in offer] == [("", True), ("Wiki", False)]
+    assert op(authed, "backup_plans.suggest", plan_id=plan_id, **ask_for)["items"][1]["pick"]
     assert "recovery key" in op(authed, "backup_plans.run", 409, id=plan_id)
     key_text = op(authed, "backup_plans.key")["key"]
     assert len(key_text.split("-")) == 8 and all(ch not in key_text for ch in "0O1Il")
