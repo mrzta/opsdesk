@@ -1,4 +1,5 @@
 """Exit nodes and LANs offered by managed servers, and which device uses which exit (Flask-free).
+Public VPN providers are exit nodes too: see vpn_providers.
 
 The two are independent: a node can offer either or both, and a device keeps its LAN access whatever
 exit it uses. This server is never listed as an exit: going out here is what a full tunnel does.
@@ -18,6 +19,7 @@ from opsdesk.core.context import OpContext
 from opsdesk.core.errors import CoreError
 from opsdesk.core.registry import operation
 from opsdesk.core.server import net_status
+from opsdesk.core.vpn_providers import notes
 from opsdesk.errors import HelperError
 
 log = logging.getLogger(__name__)
@@ -196,9 +198,10 @@ def links_list(ctx: OpContext, _inp: LinksInput) -> LinksResult:
     c, st = ctx.container, _status(ctx)
     managed = managed_names(c)
     split = {x["name"] for x in net_status(c).get("split_clients") or []}
+    why = notes(c)  # a public VPN that could not be connected again
     known = [str(x["name"]) for x in c.status.snapshot().get("clients") or []]
     return LinksResult(
-        nodes=list(st["nodes"]),
+        nodes=[{**n, "problem": why.get(n["name"], "")} for n in st["nodes"]],
         exits=dict(st["exits"]),
         lans=list(st["lans"]),
         own=list(st["own"]),

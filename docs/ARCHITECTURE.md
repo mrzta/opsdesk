@@ -125,6 +125,11 @@ The two are independent. State: `links`, `exits` and `exit_home` in `network.jso
 - **Choosing**: `ip rule` 5180 (`iif wg0 lookup main suppress_prefixlength 0`: the VPN and LANs always win) and
   5181 (`from <device> lookup 51900+slot`). That table ends in `unreachable`, so an exit that is down means no
   internet, never this server's. IPv6 of such a device is blocked.
+- **Public VPN providers** (`core/vpn_providers.py`, `services/pia.py`) are links with `provider` set: this server is a customer,
+  with the provider's address, key and server (`provider-set`, keys on stdin). They are no device here, new connections from
+  them are dropped (`_provider_closed()`), and everything else above applies. Private Internet Access is used through its public
+  API, with the account sealed in `vpn-providers.json`. The minute collector connects again when one stops answering
+  (`renew_lost()`), with a new key; a refused account is not tried again for six hours.
 - **DNS**: see "DNS of an exit node" under "DNS for VPN clients". It follows the same list of devices (`exit_ways()`).
 - **Order of a change** (`apply_network`): the filter chain first, which closes the exit a device leaves; then the links; then the
   exits' dnsmasqs; then the DNS rules; the 5181 rules last. So a device's traffic never leaves through an exit while its DNS does

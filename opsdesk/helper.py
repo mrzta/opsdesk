@@ -747,6 +747,8 @@ def cmd_add(args):
         die("profile must be full or split")
     if client_exists(name) or os.path.exists(os.path.join(CONFDIR, name + ".conf")):
         die("client already exists")
+    if name in (load_net_state().get("links") or {}):
+        die("an exit node already has that name")
     if args[1] == "split":
         settings()  # validate split settings before creating anything
     files, home_copy = _client_files(name), _home_profile(name)
@@ -1281,7 +1283,7 @@ def kept_on_restore(arc):
 def backup_content_ok(arc, data):
     """The strict content check for the files that have one."""
     if arc.startswith("links/"):
-        return bool(re.fullmatch(rb"[A-Za-z0-9+/]{43}=\n?", data))
+        return bool(re.fullmatch(rb"[A-Za-z0-9+/]{43}=(\n[A-Za-z0-9+/]{43}=)?\n?", data))
     if arc in ONLINE_ARCS:
         try:
             got = json.loads(data.decode("utf-8"))
@@ -2865,6 +2867,9 @@ def _forget_connections(source, *more):
 # peer by destination, so the main interface cannot send some devices' internet to one of its peers.
 # Devices are chosen by policy routing. Networks this server knows (the VPN, LANs) always win over an
 # exit, and an exit that is down means no internet for its devices, never this server's by surprise.
+#
+# A public VPN provider is a link too, with `provider` set: this server is an ordinary customer there, with
+# the address, key and server the provider gave. It is no device here, and nothing may come in from it.
 LINK_PREFIX = "opsx"
 LINK_TABLE = 51900  # + slot; also the link's UDP port, inside the VPN
 LINK_PREF = 5180
@@ -2886,12 +2891,13 @@ def link_ips(slot):
 
 
 def active_links(st):
-    """{node: link} for nodes that still exist, are enabled and offer something, with their VPN address."""
-    now = {c["name"]: c for c in clients() if c["enabled"]}
+    """{node: link} for nodes that still exist, are enabled and offer something, with their VPN address
+    ("" for a public VPN provider, which has none)."""
+    now = {c["name"]: c["ip"] for c in clients() if c["enabled"]}
     return {
-        name: {**ln, "ip": now[name]["ip"]}
+        name: {**ln, "ip": "" if ln.get("provider") else now[name]}
         for name, ln in sorted((st.get("links") or {}).items(), key=lambda kv: kv[1]["slot"])
-        if name in now and ln.get("pub") and (ln.get("exit") or ln.get("lans"))
+        if (name in now or ln.get("provider")) and ln.get("pub") and (ln.get("exit") or ln.get("lans"))
     }
 
 
@@ -3017,7 +3023,7 @@ def link_key(slot):
         if r.returncode != 0:
             die("could not make a key: %s" % r.stderr.strip()[:200])
         _write_root_file(path, r.stdout.strip() + "\n")
-    return _read_text(path).strip()
+    return _read_text(path).split("\n")[0].strip()
 
 
 def _wg_stdin(args, text):
@@ -3058,7 +3064,7 @@ def link_knock(st):
     for ln in active_links(st).values():
         with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, link_dev(ln["slot"]).encode())
-            s.sendto(b"", (link_ips(ln["slot"])[1], 9))
+            s.sendto(b"", (ln["ask"] if ln.get("provider") else link_ips(ln["slot"])[1], 9))
 
 
 def _save_link_seen(seen):
@@ -3108,6 +3114,29 @@ def lan_carriers(st, seen):
     return out
 
 
+def _provider_closed(dev):
+    """INPUT: only answers come in from a provider. Its link carries every address, this server's own too."""
+    return ["-i", dev, "-m", "conntrack", "--ctstate", "NEW,INVALID", "-j", "DROP"]
+
+
+def _provider_link(dev, ln):
+    """This server as a customer of a public VPN provider. Closed before it is up; its keys go on stdin."""
+    slot = ln["slot"]
+    if not rule_present("filter", "INPUT", _provider_closed(dev)):
+        _ipt("filter", ["-I", "INPUT", "1", *_provider_closed(dev)], check=True)
+    lines = ["[Interface]", "PrivateKey = " + link_key(slot), "ListenPort = %d" % (LINK_TABLE + slot)]
+    lines += ["[Peer]", "PublicKey = " + ln["pub"]]
+    psk = (_read_text(os.path.join(LINK_KEYS, "%d.key" % slot)) or "").split("\n")[1:2]
+    lines += ["PresharedKey = " + k for k in psk if k]
+    lines += ["AllowedIPs = 0.0.0.0/0", "Endpoint = " + ln["endpoint"], "PersistentKeepalive = 25"]
+    _wg_stdin(["syncconf", dev, "/dev/stdin"], "\n".join(lines) + "\n")
+    shown = _ip_json("-4", "addr", "show", "dev", dev)
+    has = [a.get("local") for x in shown for a in x.get("addr_info") or []]
+    if has != [ln["address"]]:  # one only: with an old one beside it, traffic could still leave from that
+        _ip("-4", "addr", "flush", "dev", dev, check=False)
+        _ip("-4", "addr", "add", ln["address"] + "/32", "dev", dev)
+
+
 def apply_links(st):
     """Idempotently make the kernel match `links`: the links themselves and the offered LANs. A link that
     goes away leaves its devices' routing table closed, so they are not let out here."""
@@ -3119,19 +3148,26 @@ def apply_links(st):
     keep = {link_dev(ln["slot"]) for ln in links.values()}
     for dev in old - keep:
         _ip("link", "del", dev, check=False)
+        if rule_present("filter", "INPUT", _provider_closed(dev)):
+            _ipt("filter", ["-D", "INPUT", *_provider_closed(dev)])
     mtu = next((int(x.get("mtu", 1420)) for x in _ip_json("link", "show") if x.get("ifname") == IFACE), 1420)
     for ln in links.values():
         dev, port = link_dev(ln["slot"]), str(LINK_TABLE + ln["slot"])
         if dev not in have:
             _ip("link", "add", dev, "type", "wireguard")
-        for peer in run([WG, "show", dev, "peers"], timeout=20).stdout.split():
-            if peer != ln["pub"]:
-                run([WG, "set", dev, "peer", peer, "remove"], timeout=20)
-        _wg_stdin(["set", dev, "listen-port", port, "private-key", "/dev/stdin", "peer", ln["pub"],
-                   "allowed-ips", "0.0.0.0/0", "endpoint", "%s:%s" % (ln["ip"], port),
-                   "persistent-keepalive", "20"], link_key(ln["slot"]) + "\n")  # fmt: skip
-        _ip("-4", "addr", "replace", link_ips(ln["slot"])[0] + "/30", "dev", dev)
-        _ip("link", "set", dev, "mtu", str(max(1280, mtu - 80)), "up")
+        size = max(1280, mtu - 80)  # a node's link runs inside the VPN connection it already has
+        if ln.get("provider"):
+            size = 1420
+            _provider_link(dev, ln)
+        else:
+            for peer in run([WG, "show", dev, "peers"], timeout=20).stdout.split():
+                if peer != ln["pub"]:
+                    run([WG, "set", dev, "peer", peer, "remove"], timeout=20)
+            _wg_stdin(["set", dev, "listen-port", port, "private-key", "/dev/stdin", "peer", ln["pub"],
+                       "allowed-ips", "0.0.0.0/0", "endpoint", "%s:%s" % (ln["ip"], port),
+                       "persistent-keepalive", "20"], link_key(ln["slot"]) + "\n")  # fmt: skip
+            _ip("-4", "addr", "replace", link_ips(ln["slot"])[0] + "/30", "dev", dev)
+        _ip("link", "set", dev, "mtu", str(size), "up")
         # replies come from addresses that normally live elsewhere
         with contextlib.suppress(OSError), open("/proc/sys/net/ipv4/conf/%s/rp_filter" % dev, "w") as f:
             f.write("2")
@@ -3141,7 +3177,7 @@ def apply_links(st):
             _ip("-4", "route", "del", "default", "dev", dev, "table", port, check=False)
         for way in (
             ["-o", dev, "-j", "TCPMSS", "--clamp-mss-to-pmtu"],
-            ["-i", dev, "-j", "TCPMSS", "--set-mss", str(max(1280, mtu - 80) - 40)],
+            ["-i", dev, "-j", "TCPMSS", "--set-mss", str(size - 40)],
         ):
             rule = [*way[:2], "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", *way[2:]]
             if not rule_present("mangle", "FORWARD", rule):
@@ -3229,6 +3265,8 @@ def links_status():
             {
                 "name": name,
                 "exit": bool(ln.get("exit")),
+                "provider": str(ln.get("provider") or ""),  # a public VPN, not one of your servers
+                "place": str(ln.get("place") or ""),
                 "lans": list(ln["lans"]),
                 "alive": link_alive(seen, ln["slot"]),
                 "lost": link_lost(seen, ln["slot"]),
@@ -3345,6 +3383,76 @@ def cmd_link_set(args):
     if not (link["exit"] or lans):  # only now: putting the link back would have needed its key
         with contextlib.suppress(FileNotFoundError):
             os.unlink(os.path.join(LINK_KEYS, "%d.key" % link["slot"]))
+    print(json.dumps(links_status()))
+
+
+def _provider_name(args):
+    name = args[0] if args else ""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", name):
+        die("invalid name")
+    if client_exists(name):
+        die("a device already has that name")
+    link = (load_net_state().get("links") or {}).get(name)
+    if link and not link.get("provider"):
+        die("a server already has that name")
+    return name
+
+
+def cmd_provider_set(args):
+    """NAME, JSON on stdin {"provider", "place", "key", "psk", "pub", "endpoint", "address", "ask"}: go out
+    through a public VPN provider as this customer. Without "key" the saved one stays."""
+    name, st, new = _provider_name(args), load_net_state(), json.loads(stdin_read(16384))
+    links = st.setdefault("links", {})
+    slot = (links.get(name) or {}).get("slot") or next(
+        (i for i in range(1, LINK_MAX + 1) if i not in {ln["slot"] for ln in links.values()}), 0
+    )
+    key_re = r"[A-Za-z0-9+/]{43}="
+    keys = [str(new.get(k) or "") for k in ("key", "psk")]
+    if not re.fullmatch(key_re, str(new.get("pub"))) or any(k and not re.fullmatch(key_re, k) for k in keys):
+        die("the provider's keys are not valid")
+    if not slot or not (keys[0] or name in links):
+        die("no room for another exit" if not slot else "the private key is missing")
+    host, _, port = str(new.get("endpoint")).rpartition(":")
+    vpn = ipaddress.ip_network(wg_subnet(), strict=False)
+    try:
+        ips = (host, new.get("address"), new.get("ask"))
+        host, address, ask = (str(ipaddress.IPv4Address(x)) for x in ips)
+    except ValueError:
+        die("the provider's addresses are not valid")
+    if ipaddress.ip_address(address) in vpn:
+        die("the provider gives an address that this VPN already uses")
+    links[name] = {
+        "slot": slot, "exit": True, "lans": [], "pub": str(new["pub"]),
+        "endpoint": "%s:%s" % (host, _valid_port(port)), "address": address, "ask": ask,
+        "provider": str(new.get("provider") or "")[:20] or "file", "place": str(new.get("place") or "")[:60],
+    }  # fmt: skip
+    path = os.path.join(LINK_KEYS, "%d.key" % slot)
+    before = _read_text(path)
+    if keys[0]:
+        os.makedirs(LINK_KEYS, 0o700, exist_ok=True)
+        _write_root_file(path, "\n".join(k for k in keys if k) + "\n")
+    try:
+        _change_exits(st)
+    except BaseException:
+        if before:
+            _write_root_file(path, before)
+            with contextlib.suppress(Exception, SystemExit):
+                apply_network(load_net_state())
+        elif keys[0]:
+            os.unlink(path)
+        raise
+    print(json.dumps(links_status()))
+
+
+def cmd_provider_remove(args):
+    """NAME: stop using a provider. Its devices go out through this server again."""
+    name, st = _provider_name(args), load_net_state()
+    link = (st.get("links") or {}).pop(name, None) or die("no such provider")
+    st["exits"] = {d: n for d, n in (st.get("exits") or {}).items() if n != name}
+    st["exit_home"] = [d for d in st.get("exit_home") or [] if d in st["exits"]]
+    _change_exits(st)
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(os.path.join(LINK_KEYS, "%d.key" % link["slot"]))
     print(json.dumps(links_status()))
 
 
@@ -8484,6 +8592,8 @@ CMDS = {
     "link-prepare": cmd_link_prepare,
     "link-set": cmd_link_set,
     "exit-set": cmd_exit_set,
+    "provider-set": cmd_provider_set,
+    "provider-remove": cmd_provider_remove,
     "domains-status": cmd_domains_status,
     "domain-add": cmd_domain_add,
     "domain-set": cmd_domain_set,
@@ -8553,6 +8663,8 @@ MUTATING = {
     "link-prepare",
     "link-set",
     "exit-set",
+    "provider-set",
+    "provider-remove",
     "domain-add",
     "domain-set",
     "domain-key",
@@ -15905,6 +16017,74 @@ def _mounts_packages(pkgs, steps):
     return missing
 
 
+# -- a file server this app installs answers on the VPN address only. One that was already here is the
+#    owner's own setup and stays as it is.
+MOUNTS_NOT_NEEDED = {"rpcbind": ("rpcbind.service", "rpcbind.socket"), "nfs-common": ("rpc-statd.service",)}
+
+
+def _mounts_installed(pkg):
+    rc, out, _err = _mounts_cmd(["dpkg-query", "-W", "-f=${Status}", pkg], timeout=30)
+    return rc == 0 and "install ok installed" in out
+
+
+def _mounts_no_rpc(steps):
+    """NFS 4 needs neither rpcbind nor statd, which would listen on every address: masked before the
+    packages bring them, unless they are in use here already."""
+    units = [u for pkg, names in MOUNTS_NOT_NEEDED.items() if not _mounts_installed(pkg) for u in names]
+    if units:
+        _mounts_must(["systemctl", "mask", *units], "switching off " + ", ".join(units))
+        steps.append("switched off " + ", ".join(units))
+
+
+def _mounts_own_address(dest_ip):
+    """(address, interface) this server uses towards the destination."""
+    out = _mounts_must(["ip", "-4", "-o", "route", "get", dest_ip], "finding the VPN address", timeout=10)
+    found = re.search(r"\bdev (\S+).*?\bsrc ([0-9.]+)", out)
+    if not found:
+        raise _MountsStepError("could not find this server's address on the VPN")
+    return _mounts_ip(found[2]), found[1]
+
+
+def _mounts_after_vpn(service, dev, more=""):
+    """The service starts after the VPN, or its address is not there yet to listen on."""
+    unit = "wg-quick@%s.service" % dev
+    order = "[Unit]\nWants=%s\nAfter=%s\n" % (unit, unit) if MOUNTS_UNIT_RE.match(unit) else ""
+    if order or more:
+        path = os.path.join(MOUNTS_UNIT_DIR, service + ".d", "opsdesk-vpn.conf")
+        _mounts_write(path, "# OpsDesk VPN: shares are for the VPN only.\n" + order + more)
+
+
+def _mounts_nfs_vpn_only(dest_ip, steps):
+    ip, dev = _mounts_own_address(dest_ip)
+    _mounts_no_rpc(steps)
+    conf = os.path.join(os.path.dirname(MOUNTS_EXPORTS_DIR), "nfs.conf.d", "opsdesk-vpn-only.conf")
+    _mounts_write(
+        conf, "# OpsDesk VPN: shares are for the VPN only.\n[nfsd]\nhost=%s\nvers3=n\nvers4=y\n" % ip
+    )
+    _mounts_after_vpn("nfs-server.service", dev)
+    # mountd opens ports for NFS 2 and 3 on every address, also when the server itself speaks only 4.
+    only4 = "[Service]\nExecStart=\nExecStart=/usr/sbin/rpc.mountd -N 2 -N 3\n"
+    _mounts_after_vpn("nfs-mountd.service", "", only4)
+    _mounts_must(["systemctl", "daemon-reload"], "systemctl daemon-reload")
+    steps.append("the NFS server listens on %s only" % ip)
+
+
+def _mounts_smb_vpn_only(dest_ip, steps):
+    ip, dev = _mounts_own_address(dest_ip)
+    text = _mounts_read(MOUNTS_SMB_CONF)
+    only = "   interfaces = 127.0.0.1 %s\n   bind interfaces only = yes\n   disable netbios = yes\n" % ip
+    new, n = re.subn(
+        r"(?im)^\[global\][^\n]*\n", lambda m: m[0] + "   # OpsDesk VPN: the VPN only\n" + only, text, count=1
+    )
+    _mounts_backup(MOUNTS_SMB_CONF)
+    _mounts_write(MOUNTS_SMB_CONF, new if n else "[global]\n" + only + text)
+    _mounts_after_vpn("smbd.service", dev)
+    _mounts_must(["systemctl", "daemon-reload"], "systemctl daemon-reload")
+    _mounts_cmd(["systemctl", "disable", "--now", "nmbd"])
+    _mounts_must(["systemctl", "restart", "smbd"], "restarting Samba")
+    steps.append("Samba listens on %s only" % ip)
+
+
 # -- firewall on the source: one rule per mount, removable by its tag
 def _mounts_fw_rule(mount_id, ip, port):
     return ["-s", ip, "-p", "tcp", "--dport", str(port), "-m", "comment", "--comment",
@@ -16007,7 +16187,12 @@ def cmd_mount_apply_source(_):
     steps, notes, out = [], [], {"ok": True}
     meta = {"protocol": protocol, "packages": [], "firewall": {}, "lines": []}
     try:
+        fresh = not _mounts_installed(MOUNTS_PACKAGES[protocol][0][0])
+        if fresh and protocol == "nfs":  # before it is installed: Debian starts it at once
+            _mounts_nfs_vpn_only(dest_ip, steps)
         meta["packages"] = _mounts_packages(MOUNTS_PACKAGES[protocol][0], steps)
+        if fresh and protocol == "cifs":
+            _mounts_smb_vpn_only(dest_ip, steps)
         if why := _mounts_real_refusal(path, True):  # again, right before it is shared
             raise _MountsStepError(why)
         if protocol == "nfs":
@@ -16171,6 +16356,8 @@ def cmd_mount_apply_dest(_):
     meta = {"protocol": protocol, "packages": [], "created_dir": False, "permanent": permanent,
             "unit": "", "fstab": "", "fstab_line": "", "credentials": cred}  # fmt: skip
     try:
+        if protocol == "nfs":
+            _mounts_no_rpc(steps)
         meta["packages"] = _mounts_packages(MOUNTS_PACKAGES[protocol][1], steps)
         if not exists:
             try:

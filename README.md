@@ -5,7 +5,7 @@ with a website, a Windows app and an Android app to look after the VPN, your dev
 
 ![Home: the VPN is on, with live traffic to each device](site/html/img/home.jpg)
 
-- **VPN:** add a device with a QR code, a file or an invite link. Exit nodes, private DNS with ad blocking, internal names.
+- **VPN:** add a device with a QR code, a file or an invite link. Exit nodes (your own servers, or a public VPN such as Private Internet Access), private DNS with ad blocking, internal names.
 - **Windows app:** the VPN built in, DNS leak protection, an optional kill switch, notifications. Updates itself.
 - **Android app:** opens like a VPN app, with a widget, a Quick Settings tile and Android Auto outside the VPN. Updates itself.
 - **Servers:** health, updates, files, a terminal, Docker and Proxmox. Linux servers are reached over SSH, without an agent.

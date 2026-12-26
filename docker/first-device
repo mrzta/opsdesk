@@ -1,0 +1,95 @@
+#!/usr/lib/opsdesk-vpn/venv/bin/python -I
+"""For the installer, on a new server with a public address: makes the VPN and its first device, and prints
+that device's settings as one code to paste into the OpsDesk app.
+
+  opsdesk-first-device make <public address>   then restart the container
+  opsdesk-first-device code
+
+The code holds the device's private key and the fingerprint of this server's certificate. Until there is an
+admin account, that device, known by its VPN address, may create it without the setup link
+(web/blueprints/auth.py). desktop/internal/vpn/wire/code.go reads the code."""
+
+import base64
+import configparser
+import hashlib
+import os
+import ssl
+import subprocess
+import sys
+
+STATE = os.environ.get("OPSDESK_VPN_STATE", "/var/lib/opsdesk-vpn")
+HELPER = "/usr/lib/opsdesk-vpn/bin/opsdesk-vpn-helper"
+NAME = "first-device"
+MARK = os.path.join(STATE, NAME)
+PREFIX = "OPSDESK1"
+
+
+def helper(*args):
+    r = subprocess.run([HELPER, *args], capture_output=True, text=True, timeout=300)
+    if r.returncode:
+        raise SystemExit(r.stderr.strip()[-300:] or "%s failed" % args[0])
+    return r.stdout
+
+
+def route():
+    out = subprocess.run(
+        ["ip", "-4", "route", "show", "default"], capture_output=True, text=True
+    ).stdout.split()
+    return out[out.index("dev") + 1] if "dev" in out else "eth0"
+
+
+def make(host):
+    if os.path.exists(os.path.join(STATE, "admin.json")) or os.path.exists("/etc/opsdesk-vpn/server.conf"):
+        raise SystemExit("this server is already set up")
+    helper("server-init", "host=" + host, "lan=" + route())
+    for cmd in ("net-apply", "dns-setup"):  # the VPN works without them; the interface says what is missing
+        try:
+            helper(cmd)
+        except SystemExit as e:
+            print("warning: %s: %s" % (cmd, e), file=sys.stderr)
+    helper("add", NAME, "split")
+    address = profile()["Interface"]["Address"].split("/")[0]
+    with open(MARK, "w") as f:
+        f.write(address + "\n")
+    # Made anew at the next start, for the VPN address too.
+    for name in ("cert.pem", "key.pem"):
+        os.unlink(os.path.join(STATE, "tls", name))
+
+
+def profile():
+    conf = configparser.ConfigParser(delimiters="=", interpolation=None)
+    conf.optionxform = str
+    conf.read_string(helper("conf", NAME))
+    return conf
+
+
+def pack(conf, cert_der, web):
+    """The keys and the fingerprint as they are, the rest as lines, four bytes to notice a cut-off copy."""
+    me, server = conf["Interface"], conf["Peer"]
+    raw = b"".join(
+        base64.b64decode(k) for k in (me["PrivateKey"], server["PresharedKey"], server["PublicKey"])
+    )
+    raw += hashlib.sha256(cert_der).digest()
+    lines = (server["Endpoint"], me["Address"], server["AllowedIPs"], me.get("DNS", ""), web)
+    raw += "\n".join(x.replace(" ", "") for x in lines).encode()
+    raw += hashlib.sha256(raw).digest()[:4]
+    return PREFIX + base64.b32encode(raw).decode().rstrip("=")
+
+
+def code():
+    with open(os.path.join(STATE, "tls", "cert.pem")) as f:
+        cert = ssl.PEM_cert_to_DER_cert(
+            f.read().split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----\n"
+        )
+    with open("/run/opsdesk.bind") as f:
+        web = f.read().split()[-1]
+    print(pack(profile(), cert, "https://%s:%s" % (web, os.environ.get("OPSDESK_VPN_PORT") or "8090")))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["make"] and len(sys.argv) == 3:
+        make(sys.argv[2])
+    elif sys.argv[1:] == ["code"]:
+        code()
+    else:
+        raise SystemExit(__doc__)

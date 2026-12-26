@@ -3,11 +3,14 @@
 package app
 
 import (
+	"crypto/x509"
+	"encoding/pem"
 	"runtime"
 	"unsafe"
 
 	"wintray/internal/desk/bridge"
 	"wintray/internal/desk/nav"
+	"wintray/internal/desk/probe"
 	"wintray/internal/desk/start"
 	"wintray/internal/webview"
 )
@@ -219,7 +222,11 @@ func (c *Controller) certificateError(_, args uintptr) uintptr {
 		return 0
 	}
 	uri := webview.ComString(args, 4) // GetRequestUri
-	webview.Vcall(args, 7, 1)         // PutAction(CANCEL): never offer to ignore it
+	if c.accepted(args, uri) {
+		webview.Vcall(args, 7, 0) // PutAction(ALWAYS_ALLOW)
+		return 0
+	}
+	webview.Vcall(args, 7, 1) // PutAction(CANCEL): never offer to ignore it
 	c.logf("refused navigation %s (certificate not trusted)", nav.PathOnly(uri))
 	const reason = "The server's certificate is not trusted."
 	if c.opts.OnAway != nil && c.origin != "" {
@@ -228,6 +235,28 @@ func (c *Controller) certificateError(_, args uintptr) uintptr {
 		c.ShowStart(c.origin, reason)
 	}
 	return 0
+}
+
+// accepted says whether this is the server's own certificate that the person accepted before.
+func (c *Controller) accepted(args uintptr, uri string) bool {
+	if c.opts.Pin == nil || c.origin == "" || !nav.SameOrigin(c.origin, uri) {
+		return false
+	}
+	pin := c.opts.Pin(c.origin)
+	if pin == "" {
+		return false
+	}
+	var cert uintptr
+	if hr := webview.Vcall(args, 5, uintptr(unsafe.Pointer(&cert))); webview.HRFailed(hr) || cert == 0 { // GetServerCertificate
+		return false
+	}
+	defer webview.Vcall(cert, webview.SlotRelease)
+	block, _ := pem.Decode([]byte(webview.ComString(cert, 9))) // ToPemEncoding
+	if block == nil {
+		return false
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	return err == nil && probe.Accepted(leaf, pin)
 }
 
 func (c *Controller) messageReceived(_, args uintptr) uintptr {

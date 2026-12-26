@@ -61,6 +61,8 @@ WireGuard's own Windows library and signed driver. How it works and who may do w
   one-time code (15 minutes, one use) into the app. This only works where the PC can open that address. If it
   cannot, choose **Import a file** and pick the WireGuard `.conf` you were given; once the app has a token that
   may manage this PC, the file's key is replaced by one the PC made itself.
+- **New server**: paste the code its installer showed (`OPSDESK1...`) as the one-time code and leave the address empty. It holds the
+  VPN's settings, the server's address and its certificate (`docker/first-device` makes it, `internal/vpn/wire/code.go` reads it).
 - **PC that uses the WireGuard app**: with a token that may manage this PC, the setup window opens by itself after
   installing. **Not now** is remembered; **Use this app for the VPN...** in the menu
   opens it at any time. While the PC is offline the window waits and goes on by itself. The old tunnel is stopped, the new one tested for 30 seconds, and only then made final. If

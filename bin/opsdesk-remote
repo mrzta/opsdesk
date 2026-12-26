@@ -7190,6 +7190,74 @@ def _mounts_packages(pkgs, steps):
     return missing
 
 
+# -- a file server this app installs answers on the VPN address only. One that was already here is the
+#    owner's own setup and stays as it is.
+MOUNTS_NOT_NEEDED = {"rpcbind": ("rpcbind.service", "rpcbind.socket"), "nfs-common": ("rpc-statd.service",)}
+
+
+def _mounts_installed(pkg):
+    rc, out, _err = _mounts_cmd(["dpkg-query", "-W", "-f=${Status}", pkg], timeout=30)
+    return rc == 0 and "install ok installed" in out
+
+
+def _mounts_no_rpc(steps):
+    """NFS 4 needs neither rpcbind nor statd, which would listen on every address: masked before the
+    packages bring them, unless they are in use here already."""
+    units = [u for pkg, names in MOUNTS_NOT_NEEDED.items() if not _mounts_installed(pkg) for u in names]
+    if units:
+        _mounts_must(["systemctl", "mask", *units], "switching off " + ", ".join(units))
+        steps.append("switched off " + ", ".join(units))
+
+
+def _mounts_own_address(dest_ip):
+    """(address, interface) this server uses towards the destination."""
+    out = _mounts_must(["ip", "-4", "-o", "route", "get", dest_ip], "finding the VPN address", timeout=10)
+    found = re.search(r"\bdev (\S+).*?\bsrc ([0-9.]+)", out)
+    if not found:
+        raise _MountsStepError("could not find this server's address on the VPN")
+    return _mounts_ip(found[2]), found[1]
+
+
+def _mounts_after_vpn(service, dev, more=""):
+    """The service starts after the VPN, or its address is not there yet to listen on."""
+    unit = "wg-quick@%s.service" % dev
+    order = "[Unit]\nWants=%s\nAfter=%s\n" % (unit, unit) if MOUNTS_UNIT_RE.match(unit) else ""
+    if order or more:
+        path = os.path.join(MOUNTS_UNIT_DIR, service + ".d", "opsdesk-vpn.conf")
+        _mounts_write(path, "# OpsDesk VPN: shares are for the VPN only.\n" + order + more)
+
+
+def _mounts_nfs_vpn_only(dest_ip, steps):
+    ip, dev = _mounts_own_address(dest_ip)
+    _mounts_no_rpc(steps)
+    conf = os.path.join(os.path.dirname(MOUNTS_EXPORTS_DIR), "nfs.conf.d", "opsdesk-vpn-only.conf")
+    _mounts_write(
+        conf, "# OpsDesk VPN: shares are for the VPN only.\n[nfsd]\nhost=%s\nvers3=n\nvers4=y\n" % ip
+    )
+    _mounts_after_vpn("nfs-server.service", dev)
+    # mountd opens ports for NFS 2 and 3 on every address, also when the server itself speaks only 4.
+    only4 = "[Service]\nExecStart=\nExecStart=/usr/sbin/rpc.mountd -N 2 -N 3\n"
+    _mounts_after_vpn("nfs-mountd.service", "", only4)
+    _mounts_must(["systemctl", "daemon-reload"], "systemctl daemon-reload")
+    steps.append("the NFS server listens on %s only" % ip)
+
+
+def _mounts_smb_vpn_only(dest_ip, steps):
+    ip, dev = _mounts_own_address(dest_ip)
+    text = _mounts_read(MOUNTS_SMB_CONF)
+    only = "   interfaces = 127.0.0.1 %s\n   bind interfaces only = yes\n   disable netbios = yes\n" % ip
+    new, n = re.subn(
+        r"(?im)^\[global\][^\n]*\n", lambda m: m[0] + "   # OpsDesk VPN: the VPN only\n" + only, text, count=1
+    )
+    _mounts_backup(MOUNTS_SMB_CONF)
+    _mounts_write(MOUNTS_SMB_CONF, new if n else "[global]\n" + only + text)
+    _mounts_after_vpn("smbd.service", dev)
+    _mounts_must(["systemctl", "daemon-reload"], "systemctl daemon-reload")
+    _mounts_cmd(["systemctl", "disable", "--now", "nmbd"])
+    _mounts_must(["systemctl", "restart", "smbd"], "restarting Samba")
+    steps.append("Samba listens on %s only" % ip)
+
+
 # -- firewall on the source: one rule per mount, removable by its tag
 def _mounts_fw_rule(mount_id, ip, port):
     return ["-s", ip, "-p", "tcp", "--dport", str(port), "-m", "comment", "--comment",
@@ -7292,7 +7360,12 @@ def cmd_mount_apply_source(_):
     steps, notes, out = [], [], {"ok": True}
     meta = {"protocol": protocol, "packages": [], "firewall": {}, "lines": []}
     try:
+        fresh = not _mounts_installed(MOUNTS_PACKAGES[protocol][0][0])
+        if fresh and protocol == "nfs":  # before it is installed: Debian starts it at once
+            _mounts_nfs_vpn_only(dest_ip, steps)
         meta["packages"] = _mounts_packages(MOUNTS_PACKAGES[protocol][0], steps)
+        if fresh and protocol == "cifs":
+            _mounts_smb_vpn_only(dest_ip, steps)
         if why := _mounts_real_refusal(path, True):  # again, right before it is shared
             raise _MountsStepError(why)
         if protocol == "nfs":
@@ -7456,6 +7529,8 @@ def cmd_mount_apply_dest(_):
     meta = {"protocol": protocol, "packages": [], "created_dir": False, "permanent": permanent,
             "unit": "", "fstab": "", "fstab_line": "", "credentials": cred}  # fmt: skip
     try:
+        if protocol == "nfs":
+            _mounts_no_rpc(steps)
         meta["packages"] = _mounts_packages(MOUNTS_PACKAGES[protocol][1], steps)
         if not exists:
             try:

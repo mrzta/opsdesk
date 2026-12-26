@@ -83,7 +83,7 @@ There is no Android release workflow; release by hand:
 1. Check out the newest `main`. The version is that of the server and the Windows app for that commit; the
    release command works it out, so there is nothing to raise.
 2. Build the signed release APK.
-3. On Gitea (`opsdesk.releaseServer` / `opsdesk.releaseRepo`), add a release (not draft, not
+3. On GitHub (`opsdesk.releaseServer` / `opsdesk.releaseRepo`), add a release (not draft, not
    pre-release) with the tag `android-v<version>` and titled "OpsDesk VPN for Android <version>".
 4. Upload the APK as `OpsDesk-VPN-<version>.apk` and its `SHA256SUMS`
    (`sha256sum OpsDesk-VPN-<version>.apk > SHA256SUMS`).

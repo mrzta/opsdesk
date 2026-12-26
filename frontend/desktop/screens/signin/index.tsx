@@ -174,10 +174,10 @@ export function SignIn({ onDone }: { onDone: () => void }) {
         {step === "setup" && (
           <>
             <p class="si-note">
-              Create the admin account. Paste the setup link from the server's log; <code>docker compose logs opsdesk</code> prints it again.
+              {page.setup_ready ? "You are connected. Create your account to finish." : <>Create the admin account. Paste the setup link from the server's log; <code>docker compose logs opsdesk</code> prints it again.</>}
             </p>
             <form key="setup" onSubmit={submit("/setup")}>
-              <label>Setup link<input name="token" autoComplete="off" autocapitalize="off" autoCorrect="off" spellcheck={false} inputMode="url" enterKeyHint="next" required autoFocus /></label>
+              {!page.setup_ready && <label>Setup link<input name="token" autoComplete="off" autocapitalize="off" autoCorrect="off" spellcheck={false} inputMode="url" enterKeyHint="next" required autoFocus /></label>}
               <label>User name<input name="username" defaultValue="admin" autoComplete="username" autocapitalize="off" autoCorrect="off" spellcheck={false} inputMode="text" enterKeyHint="next" required pattern="[A-Za-z0-9_.\-]{1,32}" maxLength={32} /></label>
               <label>Password<input name="password" type="password" autoComplete="new-password" autocapitalize="off" autoCorrect="off" spellcheck={false} enterKeyHint="next" required minLength={10} /></label>
               <label>Password again<input name="confirm" type="password" autoComplete="new-password" autocapitalize="off" autoCorrect="off" spellcheck={false} enterKeyHint="done" required minLength={10} /></label>

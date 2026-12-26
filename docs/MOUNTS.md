@@ -207,6 +207,8 @@ OpsDesk owns only the lines between its markers:
   (INPUT drops by default): a oneshot unit `opsdesk-mount-<id>-fw.service`
   inserts the rule at every boot and deletes it on stop, so nothing has to save
   the host's whole ruleset. With no firewall: add none and say so in the plan.
+  A file server this installs listens on the VPN address only (NFS 4 without rpcbind, statd and the old
+  mount ports; Samba with `bind interfaces only`). One that was already there is left alone.
 
 ## Samba (source = server, destination = client)
 

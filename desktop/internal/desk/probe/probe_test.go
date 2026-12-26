@@ -2,6 +2,8 @@ package probe
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net"
 	"net/http"
@@ -27,6 +29,13 @@ func TestCheckOKAndNotOpsDesk(t *testing.T) {
 	defer good.Close()
 	if f := check(context.Background(), good.URL, good.Client().Transport); f != nil {
 		t.Fatalf("good server = %v", f)
+	}
+	sum := sha256.Sum256(good.Certificate().Raw)
+	if f := Check(context.Background(), good.URL, strings.ToUpper(hex.EncodeToString(sum[:]))); f != nil {
+		t.Fatalf("the accepted certificate = %v", f)
+	}
+	if f := Check(context.Background(), good.URL, strings.Repeat("ab", 32)); f == nil || f.Kind != BadCertificate {
+		t.Fatalf("another certificate = %v", f)
 	}
 
 	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

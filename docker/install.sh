@@ -117,11 +117,14 @@ fi
 
 echo "Starting ..."
 docker compose --progress quiet up -d || go_back "The container did not start"
-for _ in $(seq 60); do
-  state=$(docker inspect -f '{{.State.Health.Status}}' opsdesk 2>/dev/null || true)
-  [ "$state" != healthy ] || break
-  sleep 2
-done
+wait_healthy() {
+  for _ in $(seq 60); do
+    state=$(docker inspect -f '{{.State.Health.Status}}' opsdesk 2>/dev/null || true)
+    [ "$state" != healthy ] || break
+    sleep 2
+  done
+}
+wait_healthy
 if [ "$state" != healthy ]; then
   docker compose logs --tail 30 opsdesk >&2
   go_back "The container did not start (see above)"
@@ -132,9 +135,28 @@ docker exec opsdesk rm -f /var/lib/opsdesk-vpn/.moving
 if [ -f /etc/opsdesk-vpn/server.conf ]; then
   systemctl disable "wg-quick@$(sed -n 's/^INTERFACE=//p' /etc/opsdesk-vpn/server.conf | tr -d '"')" >/dev/null 2>&1 || true
 fi
+# A new server with a public address: its page is not on the internet, so the first device gets its VPN here.
+code=""
+if [ -n "$first" ] && [ -z "$moving" ] && [ "$file" = compose.yaml ] && grep -q '^WEB_IP=127.0.0.1' .env; then
+  if docker exec opsdesk opsdesk-first-device make "$(sed -n 's/^HOST_IP=//p' .env | tail -n1)"; then
+    docker restart opsdesk >/dev/null
+    wait_healthy
+    code=$(docker exec opsdesk opsdesk-first-device code) || code=""
+  fi
+fi
 port=$(sed -n 's/^OPSDESK_VPN_PORT=//p' .env | tr -d '"' | tail -n1)
 link=$(docker compose logs --no-log-prefix opsdesk 2>/dev/null | grep -oE 'https://[^ ]+/setup\?token=[0-9a-f]+' | tail -n1 || true)
-if docker exec opsdesk test -f /var/lib/opsdesk-vpn/admin.json; then
+if [ -n "$code" ]; then
+  echo
+  echo "OpsDesk is running, and its VPN is ready for your first device."
+  echo "Install the OpsDesk app on your PC (https://opsdesk.tools), choose Connect and paste this code:"
+  echo
+  echo "$code"
+  echo
+  echo "The app then opens OpsDesk, where you create your account. Whoever has the code can do that: keep it to yourself."
+  echo "To see it again: docker exec opsdesk opsdesk-first-device code"
+  echo "Your provider's firewall must let UDP port $(sed -n 's/^VPN_PORT=//p' .env | tail -n1 | grep . || echo 51820) in."
+elif docker exec opsdesk test -f /var/lib/opsdesk-vpn/admin.json; then
   web=$(sed -n 's/^WEB_IP=//p' .env | tail -n1)
   [ -n "$web" ] || web=$(sed -n 's/^HOST_IP=//p' .env | tail -n1)
   [ "$file" = compose.yaml ] || web=$(docker exec opsdesk cut -d' ' -f1 /run/opsdesk.bind)
@@ -143,7 +165,7 @@ else
   echo "OpsDesk is running. Create your admin account here (the link works once):"
   echo "  $link"
 fi
-if grep -q '^WEB_IP=127.0.0.1' .env; then
+if [ -z "$code" ] && grep -q '^WEB_IP=127.0.0.1' .env; then
   echo "This server has a public address, so the page opens on the server itself only. On your computer run:"
   echo "  ssh -L ${port:-8090}:127.0.0.1:${port:-8090} root@$(sed -n 's/^HOST_IP=//p' .env | tail -n1)"
   echo "and keep that open. Once your computer is on the VPN, use the VPN address instead."

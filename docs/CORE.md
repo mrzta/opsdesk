@@ -218,6 +218,9 @@ uv run python scripts/gen-core-docs.py
 | `jobs.list` | read | — | — | Long work (app installs, reboots, mounts, transfers) with its state; live as `job` events. |
 | `links.list` | read | — | `helper_failed` | Exit nodes, LANs offered by managed servers, and which device uses which exit. |
 | `links.node_facts` | read | `name: str` | `not_managed`, `remote_failed` | What a managed server could offer: its internet connection, and the private networks it is on. |
+| `links.provider_add` | write | `kind: str`, `place?: str`, `username?: str`, `password?: str`, `name?: str`, `file?: str` | `bad_file`, `invalid_input`, `provider_failed`, `helper_failed` | Add a public VPN provider as an exit node, with an account or with its WireGuard file. |
+| `links.provider_places` | read | — | `provider_failed` | The places Private Internet Access offers, and whether an account is saved. |
+| `links.provider_remove` | write | `name: str` | `helper_failed` | Remove a public VPN provider; its devices go out through this server again. |
 | `links.set_exit` | write | `device: str`, `node?: str`, `fallback?: bool \| None` | `not_found`, `is_server`, `helper_failed` | Send one device's internet out through an exit node, or (no node) through this server again. |
 | `links.set_node` | write | `name: str`, `exit?: bool`, `lans?: tuple[str, ...]` | `not_managed`, `remote_failed`, `helper_failed` | Choose what a managed server offers VPN devices: its internet connection, its LANs, or nothing. |
 | `local.browse` | read | `path?: str` | `not_found`, `invalid_input` | List a folder under the server's files folder. |

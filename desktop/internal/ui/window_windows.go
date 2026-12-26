@@ -20,6 +20,7 @@ import (
 
 	"wintray/brand"
 	"wintray/internal/core"
+	"wintray/internal/desk/address"
 	deskapp "wintray/internal/desk/app"
 	"wintray/internal/desk/bridge"
 	"wintray/internal/safe"
@@ -690,6 +691,12 @@ func (h *windowHost) startDesk() error {
 				h.layout()
 				sendDeskUpdate(state)
 			})
+		},
+		Pin: func(origin string) string {
+			if saved, err := address.Parse(state.settings.Address); err != nil || saved != origin {
+				return ""
+			}
+			return state.settings.PinSHA256
 		},
 		OnAddress: func(origin string) {
 			post(state, func() {

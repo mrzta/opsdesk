@@ -29,6 +29,7 @@ type Options struct {
 	OnMode       func(mode Mode, line string)
 	OnPlace      func()
 	OnAddress    func(origin string)
+	Pin          func(origin string) string // SHA-256 of the certificate the person accepted for it, or ""
 	RunLater     func(func())
 	Scheme       string
 	OnZoom       func(factor float64)
@@ -92,6 +93,7 @@ func (d *Desk) controllerOptions() ControllerOptions {
 		OnConnect:      d.onConnect,
 		OnCancel:       func() { d.probeGen.Add(1) }, // "Change": stop trying the old address
 		OnAway:         d.onPageAway,
+		Pin:            d.pin,
 		OnDesktop:      d.onDesktop,
 		OnFailed:       d.onControllerFailed,
 		OnGone:         d.onEngineGone,
@@ -211,9 +213,9 @@ func (d *Desk) onReady() {
 		}
 	}
 	d.openServer(origin)
-	gen := d.probeGen.Add(1)
+	gen, pin := d.probeGen.Add(1), d.pin(origin)
 	d.goSafe("server check", func() {
-		failure := checkServer(origin)
+		failure := checkServer(origin, pin)
 		if failure == nil {
 			return
 		}
@@ -230,10 +232,18 @@ func (d *Desk) onReady() {
 	}, nil)
 }
 
-func checkServer(origin string) *probe.Failure {
+// pin is asked on the UI thread, where the settings live.
+func (d *Desk) pin(origin string) string {
+	if d.opts.Pin == nil {
+		return ""
+	}
+	return d.opts.Pin(origin)
+}
+
+func checkServer(origin, pin string) *probe.Failure {
 	ctx, cancel := context.WithTimeout(context.Background(), probe.Timeout+5*time.Second)
 	defer cancel()
-	return probe.Check(ctx, origin)
+	return probe.Check(ctx, origin, pin)
 }
 
 func (d *Desk) goSafe(what string, f func(), onPanic func()) {
@@ -245,15 +255,18 @@ func (d *Desk) goSafe(what string, f func(), onPanic func()) {
 }
 
 func (d *Desk) onConnect(raw string) {
-	gen := d.probeGen.Add(1)
-	d.goSafe("address check", func() { d.checkAddress(gen, raw) }, func() {
+	gen, pin := d.probeGen.Add(1), ""
+	if origin, err := address.Parse(raw); err == nil {
+		pin = d.pin(origin)
+	}
+	d.goSafe("address check", func() { d.checkAddress(gen, raw, pin) }, func() {
 		if gen == d.probeGen.Load() && d.ctrl != nil {
 			d.showStart(raw, "The address could not be checked. Try again.")
 		}
 	})
 }
 
-func (d *Desk) checkAddress(gen uint64, raw string) {
+func (d *Desk) checkAddress(gen uint64, raw, pin string) {
 	origin, err := address.Parse(raw)
 	if err != nil {
 		d.post(func() {
@@ -265,7 +278,7 @@ func (d *Desk) checkAddress(gen uint64, raw string) {
 		})
 		return
 	}
-	failure := checkServer(origin)
+	failure := checkServer(origin, pin)
 	d.post(func() {
 		if gen != d.probeGen.Load() || d.ctrl == nil {
 			return
@@ -319,13 +332,14 @@ func (d *Desk) serverAway(origin, reason string, retry bool) {
 		return
 	}
 	d.showStart(origin, notAnswering)
+	pin := d.pin(origin)
 	d.goSafe("server retry", func() {
 		for n := 0; ; n++ {
 			time.Sleep(retryPause(n))
 			if gen != d.probeGen.Load() || !d.alive.Load() {
 				return
 			}
-			failure := checkServer(origin)
+			failure := checkServer(origin, pin)
 			if failure == nil {
 				d.post(func() {
 					if gen != d.probeGen.Load() || d.ctrl == nil {

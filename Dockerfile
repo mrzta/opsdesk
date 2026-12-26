@@ -106,11 +106,12 @@ COPY docker/jobs.sh /usr/local/bin/opsdesk-jobs
 COPY docker/online.sh /usr/local/bin/opsdesk-online
 COPY docker/systemctl /usr/bin/systemctl
 COPY docker/as-web /usr/local/bin/opsdesk-as-web
+COPY docker/first-device /usr/local/bin/opsdesk-first-device
 COPY docker/healthcheck.py /usr/local/lib/opsdesk-healthcheck.py
 COPY docker/fetch.py /usr/local/lib/opsdesk-fetch.py
 COPY docker/iptables-auto /usr/local/lib/opsdesk-iptables-auto
 # Compiled here once: the background jobs start Python several times a minute, and the image is read-only.
-RUN chmod 0755 /usr/bin/systemctl /usr/local/bin/opsdesk-as-web /usr/local/bin/opsdesk-entrypoint /usr/local/bin/opsdesk-jobs /usr/local/bin/opsdesk-online /usr/local/bin/opsdesk-vpn-passwd bin/* \
+RUN chmod 0755 /usr/bin/systemctl /usr/local/bin/opsdesk-as-web /usr/local/bin/opsdesk-first-device /usr/local/bin/opsdesk-entrypoint /usr/local/bin/opsdesk-jobs /usr/local/bin/opsdesk-online /usr/local/bin/opsdesk-vpn-passwd bin/* \
  && chmod 0755 /usr/local/lib/opsdesk-iptables-auto \
  && for n in iptables iptables-save iptables-restore ip6tables ip6tables-save ip6tables-restore; do \
       ln -sf /usr/local/lib/opsdesk-iptables-auto /usr/bin/$n; done \

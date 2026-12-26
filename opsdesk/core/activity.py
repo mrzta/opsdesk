@@ -10,7 +10,7 @@ from opsdesk import alerts as alertmod
 from opsdesk import history as histmod
 from opsdesk.container import Container
 from opsdesk.core import actions as core_actions
-from opsdesk.core import sealing
+from opsdesk.core import sealing, vpn_providers
 from opsdesk.core.clients import ONLINE_SECS
 from opsdesk.core.context import OpContext
 from opsdesk.core.links import link_troubles
@@ -594,6 +594,10 @@ def collect_history(ctx: OpContext) -> CollectResult:
 
     deliveries: list[dict[str, Any]] = alertmod.send_queued(path, "activity", send, now)
     sealing.seal_all(c)
+    try:
+        vpn_providers.renew_lost(c, now)
+    except Exception as e:  # noqa: BLE001 - must never break collection
+        degraded(log, "public VPN", e)
     return CollectResult(
         events=emitted,
         expired=expired_now,

@@ -299,6 +299,12 @@ func TestSetupWindow(t *testing.T) {
 		t.Fatal("a used code is tried again")
 	}
 
+	// The code of a new server: two steps, then the account.
+	m = setupModel{Kind: fromFile, Code: true, Page: pageDone}
+	if v = m.View(); len(v.Steps) != 2 || v.Main != "Create your account" || m.Press(btnMain) != actClose {
+		t.Fatalf("new server: %+v", v)
+	}
+
 	for want, s := range map[string]*wire.Settings{
 		"All internet traffic.":  homeSettings("0.0.0.0/1", "128.0.0.0/1"),
 		"All internet traffic. ": homeSettings("::/0"),

@@ -334,7 +334,10 @@ def plan(
             "systemctl reload smbd",
         ],  # fmt: skip
         "firewall": ("allow %s from %s" % (fw_port, dst_ip)) if source_firewall else "",
-        "firewall_note": "" if source_firewall else "no firewall on the source: no rule added",
+        "firewall_note": ""
+        if source_firewall
+        else "no firewall on the source: no rule added. "
+        "A file server installed for this listens on the VPN address only",
         "firewall_tag": "opsdesk-mount-" + mount_id if source_firewall else "",
         "samba_user": samba_user,
     }

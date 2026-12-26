@@ -117,7 +117,14 @@ func hasToken(state *appState) bool {
 func (r *setupRun) do(state *appState, act setupAction) {
 	switch act {
 	case actClose:
+		account := r.m.Code && r.m.Page == pageDone
 		r.close(state)
+		if account {
+			showWindow(state)
+			if state.win != nil && state.win.desk != nil {
+				state.win.desk.Retry() // the page may have been waiting for the VPN
+			}
+		}
 		return
 	case actNotNow:
 		state.settings.NoVPNSetup = true
@@ -268,6 +275,13 @@ func (r *setupRun) certificate(state *appState, yes bool) {
 func (r *setupRun) submit(state *appState) {
 	address, secret := strings.TrimSpace(r.win.typed(idAddress)), strings.TrimSpace(r.win.typed(idCode))
 	r.m.Problem = ""
+	if wire.IsCode(address) { // pasted in the first field
+		address, secret = "", address
+	}
+	if wire.IsCode(secret) {
+		r.newServer(state, secret)
+		return
+	}
 	if address == "" || secret == "" {
 		r.m.Problem = "Type both the server address and the one-time code or app token."
 		return
@@ -278,6 +292,28 @@ func (r *setupRun) submit(state *appState) {
 	r.typed.Address, r.m.Address, r.secret = address, address, secret
 	r.connect(state)
 }
+
+// newServer takes the code that a new server's installer showed: a VPN file, the server's address and its
+// certificate in one. There is no account yet, so no token follows.
+func (r *setupRun) newServer(state *appState, code string) {
+	if hasVPN(state.vpn.status) {
+		r.m.Problem = "This PC already has a VPN in this app. Remove it first, then paste the code."
+		return
+	}
+	s, private, address, cert, err := wire.ParseCode(code)
+	if err != nil {
+		r.m.Problem = sentence(err.Error())
+		return
+	}
+	r.win.forget()
+	r.conf, r.private = s, private
+	r.typed.Address, r.typed.PinSHA256, r.m.Address = address, cert, address
+	r.m.Kind, r.m.Page, r.m.At, r.m.Code, r.m.Back = fromFile, pageReady, stepInstalled, true, true
+	r.m.Route, r.m.Agreed = s, nil
+}
+
+// hasVPN says whether the service already runs a connection of this app.
+func hasVPN(st *wire.Status) bool { return st != nil && st.Phase != "" && st.Phase != "idle" }
 
 // connect tries the typed address. A code is only sent once the certificate is trusted.
 func (r *setupRun) connect(state *appState) {
@@ -618,6 +654,14 @@ func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func(
 		}
 		r.imported, r.private, r.m.Final = true, "", false
 		r.m.Agreed = s
+		if r.m.Code {
+			if err := saveServer(state, r.typed); err != nil {
+				r.m.Problem = sentence("The VPN works, but the server's address could not be saved. " + err.Error())
+			}
+			r.m.Page = pageDone
+			r.show(state)
+			return
+		}
 		if hasToken(state) {
 			r.do(state, r.m.Look())
 			return
@@ -674,6 +718,18 @@ func restartClient(state *appState) {
 	if token, err := state.vault.Load(state.settings.Address); err == nil && token != "" {
 		startClient(state, token)
 	}
+}
+
+// saveServer keeps the address and certificate of a new server, and opens it in the app's window.
+func saveServer(state *appState, to core.Settings) error {
+	settings := state.settings
+	settings.Address, settings.PinSHA256, settings.Manage = to.Address, to.PinSHA256, false
+	if err := core.SaveSettings(settings); err != nil {
+		return err
+	}
+	state.settings = settings
+	syncDeskAddress(state, settings.Address)
+	return nil
 }
 
 // saveConnection keeps an address and token that work and connects with them. Managing needs a

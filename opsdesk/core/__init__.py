@@ -66,6 +66,7 @@ from opsdesk.core import update_advice as _update_advice  # noqa: F401 - registe
 from opsdesk.core import updates as _updates  # noqa: F401 - register update operations
 from opsdesk.core import uploads as _uploads  # noqa: F401 - register uploads in pieces
 from opsdesk.core import vault as _vault  # noqa: F401 - register zero-knowledge vault operations
+from opsdesk.core import vpn_providers as _vpn_providers  # noqa: F401 - register public VPN exits
 from opsdesk.core import web_interface as _web_interface  # noqa: F401 - register the web interface switch
 from opsdesk.core.context import OpContext
 from opsdesk.core.errors import CoreError

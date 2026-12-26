@@ -166,6 +166,8 @@ def test_mounts_helper_ops_and_rollback(tmp_path):
                 if argv[1] == "install":
                     self.installed.update(a for a in argv[2:] if not a.startswith("-") and "::" not in a)
                 return 0, "", ""
+            if name == "ip" and "route" in argv:
+                return 0, "10.8.0.2 dev wg0 src 10.8.0.10 uid 0\n", ""
             if name == "ufw":
                 return 1, "", "not installed"
             if name == "iptables":
@@ -288,6 +290,19 @@ def test_mounts_helper_ops_and_rollback(tmp_path):
             },
         )
         assert out["meta"]["firewall"] == {"kind": "iptables", "ip": "10.8.0.2", "port": 2049}
+        # A server installed for this answers on the VPN address only, from its first start.
+        assert "host=10.8.0.10\nvers3=n" in (etc / "nfs.conf.d" / "opsdesk-vpn-only.conf").read_text()
+        assert (
+            "After=wg-quick@wg0.service"
+            in (etc / "systemd" / "nfs-server.service.d" / "opsdesk-vpn.conf").read_text()
+        )
+        assert (
+            "rpc.mountd -N 2 -N 3"
+            in (etc / "systemd" / "nfs-mountd.service.d" / "opsdesk-vpn.conf").read_text()
+        )
+        words = [c[:2] for c in fake.calls]
+        assert words.index(["systemctl", "mask"]) < words.index(["apt-get", "install"])
+        (etc / "nfs.conf.d" / "opsdesk-vpn-only.conf").unlink()  # a server that was here is left alone
         assert ["exportfs", "-ra"] in fake.calls and (
             etc / "systemd" / "opsdesk-mount-m-1a2b3c4d-fw.service"
         ).exists()
@@ -305,6 +320,7 @@ def test_mounts_helper_ops_and_rollback(tmp_path):
                 },
             )
         assert not (etc / "exports.d" / "opsdesk-m-22222222.exports").exists()
+        assert not (etc / "nfs.conf.d" / "opsdesk-vpn-only.conf").exists()
         fake.fail.pop("exportfs")
 
         fake.input_policy = "-P INPUT ACCEPT"
@@ -342,10 +358,17 @@ def test_mounts_helper_ops_and_rollback(tmp_path):
             "mount-remove-source",
             {"id": "m-44444444", "protocol": "cifs", "firewall": out_s["meta"]["firewall"]},
         )
-        assert (etc / "smb.conf").read_text() == smb_before and [
-            "userdel",
-            "opsdesk-m-44444444",
-        ] in fake.calls
+        smb_now = (etc / "smb.conf").read_text()
+        only = "interfaces = 127.0.0.1 10.8.0.10\n   bind interfaces only = yes\n   disable netbios = yes\n"
+        assert smb_now.startswith("[global]\n") and only in smb_now
+        assert (
+            smb_now.replace("   # OpsDesk VPN: the VPN only\n   " + only, "") == smb_before
+            and [
+                "userdel",
+                "opsdesk-m-44444444",
+            ]
+            in fake.calls
+        )
 
         # Dest apply (permanent NFS + remove, failure rollback, one-off CIFS, refusals, mount-check)
         dreq = lambda dest, **over: {  # noqa: E731
@@ -448,6 +471,8 @@ class FakeSys:
             if argv[1] == "install":
                 self.installed.update(a for a in argv[2:] if not a.startswith("-") and "::" not in a)
             return 0, "", ""
+        if name == "ip" and "route" in argv:
+            return 0, "10.8.0.2 dev wg0 src 10.8.0.10 uid 0\n", ""
         if name == "ufw":
             return 1, "", "ufw: not installed"
         if name == "iptables":

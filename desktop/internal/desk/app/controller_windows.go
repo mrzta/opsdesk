@@ -26,6 +26,7 @@ type ControllerOptions struct {
 	OnConnect      func(address string)
 	OnCancel       func()
 	OnAway         func(origin, reason string, retry bool)
+	Pin            func(origin string) string // an accepted certificate's SHA-256, or ""
 	OnDesktop      func()
 	OnFailed       func(reason string)
 	OnGone         func()

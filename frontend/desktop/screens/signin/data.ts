@@ -14,6 +14,8 @@ export type Answer = {
   stale?: boolean;
   /** Sign-in: there is no account yet, a passkey works here, or the address where it does. */
   no_admin?: boolean;
+  /** This is the first device of a new server: it needs no setup link. */
+  setup_ready?: boolean;
   passkeys?: boolean;
   passkeys_at?: string;
 };

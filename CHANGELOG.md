@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **A public VPN as an exit node.** Sign in to Private Internet Access with your own account and choose a place, or use the
+  WireGuard file of another provider (Mullvad, Proton and others). Your server connects to it, and it appears next to your
+  other exit nodes for every device; nothing is installed on the devices. If it drops, those devices have no internet until
+  OpsDesk has connected it again, or use this server meanwhile if you chose that. Under Network, VPN, Exit nodes.
+- **A new server on the internet: one code, and your PC is in.** The installer makes the VPN and shows one code. Paste it
+  into the Windows app and you are connected; the app then opens OpsDesk, where you create your account. No SSH tunnel, no
+  file to copy, no setup link.
+- **Windows app:** its window now opens a new server that still has its own certificate, once you have accepted that
+  certificate. Before, it stopped with "not trusted".
+
+### Shared folders between servers
+
+- When OpsDesk installs file sharing on a server, it listens on the VPN address only. On a server with a public address and no firewall it could be reached from the internet before, although only the chosen server could open the folder. File sharing that was already set up is left as it is.
+
 ### Devices
 
 - Remove stands out in the warning color in the list under a device's Settings.

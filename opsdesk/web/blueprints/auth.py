@@ -66,6 +66,20 @@ def read_setup_token():
         return ""
 
 
+def first_device_path():
+    return container().config.path("first-device")
+
+
+def from_first_device():
+    """Whether this request comes through the VPN from the device the installer made (docker/first-device).
+    WireGuard ties that address to its key, so it may create the account without the setup link."""
+    try:
+        with open(first_device_path()) as f:
+            return f.read().strip() == (request.remote_addr or "-")
+    except OSError:
+        return False
+
+
 PENDING_SECS = 300  # time allowed between the password and the second-factor code
 
 
@@ -202,7 +216,15 @@ def require_login():
 
 # The Windows app's own sign-in screen uses the very routes of the pages below and only asks for the
 # answer as data, so every check, limit and log line is the same for both.
-APP_FIELDS = ("error", "stale", "valid", "no_admin", "passkeys", "passkeys_at")  # never a token or a name
+APP_FIELDS = (
+    "error",
+    "stale",
+    "valid",
+    "no_admin",
+    "setup_ready",
+    "passkeys",
+    "passkeys_at",
+)  # never a token or a name
 
 
 def _wants_data():
@@ -242,7 +264,7 @@ def first_run():
     if c.accounts.load() is not None:
         return _go(url_for("auth.login"))
     expected = read_setup_token()
-    given = request.values.get("token", "")
+    given = request.values.get("token", "") or (expected if from_first_device() else "")
     valid = bool(expected) and hmac.compare_digest(given.encode(), expected.encode())
     if request.method == "GET":
         return _page("first_run.html", valid=valid, token=given if valid else "")
@@ -268,6 +290,8 @@ def first_run():
         return again(str(e).capitalize() + ".")
     with contextlib.suppress(OSError):
         os.unlink(setup_token_path())
+    with contextlib.suppress(OSError):
+        os.unlink(first_device_path())
     admin = c.accounts.load()
     start_session(admin)
     log_action("first_run", admin=user)
@@ -283,6 +307,7 @@ def login_page(status=200, **values):
         "login.html",
         status,
         no_admin=c.accounts.load() is None,
+        setup_ready=c.accounts.load() is None and from_first_device(),
         passkeys=here,
         passkeys_at="" if here else at,
         **values,

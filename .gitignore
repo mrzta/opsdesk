@@ -6,6 +6,7 @@ secret_key
 *.pem
 *.key
 *.crt
+!opsdesk/services/pia-ca.crt
 *_priv
 *_pub
 *_psk

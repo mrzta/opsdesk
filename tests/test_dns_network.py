@@ -840,6 +840,46 @@ def _exit_dns(h, sub, mp, apply_network):
         assert not running and not os.listdir(h.DNS_EXIT_DIR), "no exit in use: no dnsmasq for it"
 
 
+def _public_vpn(h, sub, mp, go):
+    """A provider is an exit without being a device. It was tried with real tunnels in network namespaces."""
+    good = {
+        "provider": "pia", "place": "UK", "key": "K" * 43 + "=", "psk": "S" * 43 + "=", "pub": "P" * 43 + "=",
+        "endpoint": "203.0.113.9:1337", "address": "10.20.30.40", "ask": "10.0.0.243",
+    }  # fmt: skip
+
+    def put(name, **change):
+        mp.setattr(h, "stdin_read", lambda n: json.dumps({**good, **change}).encode())
+        return go("provider-set", name)
+
+    for name, change, why in (
+        ("phone", {}, "a device already"),
+        ("uk", {}, "a device already"),
+        ("PIA-UK", {"address": "10.8.0.77"}, "already uses"),
+        ("PIA-UK", {"key": ""}, "key is missing"),
+        ("PIA-UK", {"endpoint": "203.0.113.9:1337\nPostUp = x"}, "port"),
+        ("PIA-UK", {"pub": "x"}, "not valid"),
+    ):
+        mp.setattr(h, "client_exists", lambda n: n in ("phone", "uk"))
+        with pytest.raises(h.HelperFailed, match=why):
+            put(name, **change)
+    node = next(n for n in put("PIA-UK")["nodes"] if n["name"] == "PIA-UK")
+    assert (node["provider"], node["exit"], node["place"]) == ("pia", True, "UK")
+    key = sub / "links" / "4.key"
+    assert key.read_text().split() == [good["key"], good["psk"]] and key.stat().st_mode & 0o777 == 0o600
+    assert good["key"] not in (sub / "network.json").read_text() and h.backup_content_ok(
+        "links/4.key", key.read_bytes()
+    )
+    assert go("exit-set", "phone", "PIA-UK")["exits"]["phone"] == "PIA-UK"
+    assert put("PIA-UK", key="", psk="", endpoint="203.0.113.10:1337") and "K" in key.read_text(), "key kept"
+    with mp.context() as m, pytest.raises(h.HelperFailed, match="busy"):  # the old key comes back too
+        m.setattr(h, "apply_network", lambda st: h.die("iptables is busy"))
+        put("PIA-UK", key="N" * 43 + "=")
+    assert good["key"] in key.read_text()
+    gone = go("provider-remove", "PIA-UK")
+    assert "phone" not in gone["exits"] and not key.exists()
+    go("exit-set", "phone", "uk", "home")
+
+
 def test_exit_nodes_and_offered_lans(tmp_path):
     """Which rules let which device out where. The tunnels themselves were tried in network namespaces."""
     with open_helper(tmp_path, "links") as (h, sub, mp):
@@ -861,7 +901,7 @@ def test_exit_nodes_and_offered_lans(tmp_path):
         routes: list[dict[str, Any]] = []
         mp.setattr(h, "_ip_json", lambda *a: routes)
         alive = {1: True, 2: True, 3: True}
-        mp.setattr(h, "link_alive", lambda seen, slot: alive[slot])
+        mp.setattr(h, "link_alive", lambda seen, slot: alive.get(slot, True))
 
         def go(*args):
             return json.loads(h.call(list(args)))
@@ -981,6 +1021,7 @@ def test_exit_nodes_and_offered_lans(tmp_path):
             m.setattr(h, "exit_dns_apply", lambda *a: None)
             go("links-check")
         assert sent == [(b"opsx%d" % n, "198.18.240.%d" % (n * 4 + 2)) for n in (1, 2, 3)]
+        _public_vpn(h, sub, mp, go)
 
         _exit_dns(h, sub, mp, real_apply)
 

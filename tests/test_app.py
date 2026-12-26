@@ -23,6 +23,8 @@ import pytest
 from conftest import PASSWORD, ROOT, csrf_of, login, op, open_app, session_csrf, signed_in
 
 from opsdesk.container import Container
+from opsdesk.core import vpn_providers
+from opsdesk.core.errors import CoreError
 from opsdesk.core.links import exit_address
 from opsdesk.errors import HelperError
 from opsdesk.logging_setup import configure_logging, resolve_level
@@ -45,6 +47,72 @@ CANON = "https://homeserver.int.demo.example:8090"
 
 
 # ------------------------------------------------ 2. Auth gates, CSRF, headers, modes, first-run & canonical
+def _public_vpn(app_mod):
+    """The account is kept sealed, a lost connection is made again, and a refused account is left alone."""
+    conf = "[Interface]\nPrivateKey = %s\nAddress = fd00::2/128, 10.64.1.2/32\nDNS = 10.64.0.1\nPostUp = id\n"
+    peer = "[Peer]\nPublicKey = %s\nAllowedIPs = 0.0.0.0/0,::/0\nEndpoint = vpn.example.test:51820\n"
+    private, public = vpn_providers.new_key()
+    text = conf % private + peer % public
+    got = vpn_providers.read_file(text)
+    assert got == {"key": private, "psk": "", "pub": public, "address": "10.64.1.2", "ask": "10.64.0.1",
+                   "host": "vpn.example.test", "port": "51820"}  # fmt: skip
+    for bad in (conf % private, text + peer % public, text.replace("0.0.0.0/0", "10.0.0.0/8"), "x" * 9000):
+        with pytest.raises(CoreError, match="not a WireGuard file"):
+            vpn_providers.read_file(bad)
+
+    sent: list[tuple[str, dict]] = []
+    status: dict = {"nodes": []}
+
+    def helper(command, *args, input=None):
+        if command == "provider-set":
+            sent.append((args[0], json.loads(input)))
+            status["nodes"] = [{"name": args[0], "provider": "pia", "lost": 0}]
+        return status
+
+    state = Path(app_mod.container.config.state)
+    c = types.SimpleNamespace(
+        config=types.SimpleNamespace(state=str(state), backend="helper", path=lambda n: str(state / n)),
+        helper_client=types.SimpleNamespace(json=helper),
+        status=types.SimpleNamespace(snapshot=lambda: {"clients": [{"name": "phone"}]}),
+    )
+    logged: list = []
+    ctx = types.SimpleNamespace(
+        container=c, drop_state=lambda *a: None, log_action=lambda *a, **k: logged.append((a, k))
+    )
+    tries: list[str] = []
+
+    def connect(user, password, place, pub):
+        tries.append(password)
+        if password == "changed":
+            raise vpn_providers.pia.PiaError("refused", True)
+        return {
+            "pub": pub,
+            "endpoint": "203.0.113.9:1",
+            "address": "10.1.1.1",
+            "ask": "10.0.0.1",
+            "place": "UK A",
+        }
+
+    add = vpn_providers.ProviderAddInput(kind="pia", place="uk", username="p1", password="s3cret-word")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(vpn_providers.pia, "connect", connect)
+        assert vpn_providers.provider_add(cast("Any", ctx), add).name == "PIA-UK-A"
+        file = state / "vpn-providers.json"
+        assert "s3cret-word" not in file.read_text() + repr(logged) and file.stat().st_mode & 0o777 == 0o600
+        assert vpn_providers.renew_lost(cast("Any", c), 1000) == [], "it answers"
+        status["nodes"][0]["lost"] = 500
+        assert vpn_providers.renew_lost(cast("Any", c), 1000) == ["PIA-UK-A"] and len(sent) == 2
+        assert sent[0][1]["key"] != sent[1][1]["key"], "a new key each time"
+        status["nodes"][0]["lost"] = 500
+        assert vpn_providers.renew_lost(cast("Any", c), 1060) == [], "not again within five minutes"
+        mp.setattr(vpn_providers, "_account", lambda *a: ("p1", "changed"))
+        for now in (2000, 3000):
+            assert vpn_providers.renew_lost(cast("Any", c), now) == []
+        assert tries.count("changed") == 1 and vpn_providers.notes(cast("Any", c)) == {"PIA-UK-A": "refused"}
+        vpn_providers.provider_remove(cast("Any", ctx), vpn_providers.ProviderRemoveInput("PIA-UK-A"))
+        assert json.loads(file.read_text()) == {"links": {}}, "the account goes with the last one"
+
+
 def test_route_auth_csrf_headers_first_run_and_canonical(
     app_mod, authed, fake, tmp_path, monkeypatch, caplog
 ):
@@ -458,6 +526,8 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
     assert me_resp.get_json()["result"]["me"]["device"] == "phone"
     assert me_resp.get_json()["result"]["me"]["choices"] == ["gate"]
     assert me_resp.get_json()["result"]["me"]["can_set_exit"] is True
+
+    _public_vpn(app_mod)
 
     # Central log: a look token cannot send, exit/manage can, and the token's device wins.
     log_body = {
@@ -1206,8 +1276,15 @@ def test_signin_sessions_lockout_and_2fa_lifecycle(tmp_path, capsys):
         assert "s3tup" not in r.get_data(as_text=True)
         r = c.post("/setup", data={**new, "token": "s3tup-code", "confirm": "x"}, headers=head)
         assert r.status_code == 400 and r.get_json()["error"] == "The passwords don't match."
-        r = c.post("/setup", data={**new, "token": "s3tup-code"}, headers=head)
-        assert r.get_json()["next"] == "/" and signed_in(c)
+        # The device the installer made, known by its VPN address, needs no link; any other still does
+        mark = pathlib.Path(am.config.path("first-device"))
+        mark.write_text("10.9.0.2\n")
+        assert first["setup_ready"] is False
+        assert c.post("/setup", data=new, headers=head).status_code == 403
+        mark.write_text("127.0.0.1\n")
+        assert c.get("/login", headers=want).get_json()["setup_ready"] is True
+        r = c.post("/setup", data=new, headers=head)
+        assert r.get_json()["next"] == "/" and signed_in(c) and not mark.exists()
         assert c.post("/setup", data=new, headers={**want, "X-CSRF-Token": session_csrf(c)}).get_json() == {
             "ok": True,
             "next": "/login",
@@ -1230,6 +1307,7 @@ def test_signin_sessions_lockout_and_2fa_lifecycle(tmp_path, capsys):
                 "ok": False,
                 "error": "Invalid username or password.",
                 "no_admin": False,
+                "setup_ready": False,
                 "passkeys": False,
                 "passkeys_at": "",
             }

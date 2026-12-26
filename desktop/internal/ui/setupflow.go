@@ -156,6 +156,7 @@ type setupModel struct {
 	Late    bool         // the old connection may still start with Windows
 	SawOld  bool         // there is a WireGuard connection that was replaced
 	FileKey bool         // finished, but still with the key from the file
+	Code    bool         // the settings came as the code of a new server, not as a file
 	Service *wire.Status // what the service said last
 	tries   int
 }
@@ -169,6 +170,9 @@ func (m *setupModel) steps() []setupStep {
 		}
 	case fromFile:
 		ids = []stepID{stepInstalled, stepFile, stepConnected, stepKey, stepTested}
+		if m.Code {
+			ids = ids[:2]
+		}
 	}
 	now := stepWaiting
 	switch m.Page {
@@ -180,6 +184,9 @@ func (m *setupModel) steps() []setupStep {
 	out, state := make([]setupStep, len(ids)), stepDone
 	for i, id := range ids {
 		out[i] = setupStep{Text: stepTexts[id], State: state}
+		if id == stepFile && m.Code {
+			out[i].Text = "Connected to your server"
+		}
 		switch {
 		case m.Page == pageDone:
 			if m.FileKey && (id == stepKey || id == stepTested) {
@@ -207,7 +214,7 @@ func (m *setupModel) View() setupView {
 	switch m.Page {
 	case pageInput:
 		v.Fields, v.Main = true, "Connect"
-		v.Text = "In " + server + ", open the page of this PC, press + and choose \"Connect with the app\". Type the address and the one-time code you see there. An app token works too."
+		v.Text = "In " + server + ", open the page of this PC, press + and choose \"Connect with the app\". Type the address and the one-time code you see there. An app token works too.\n\nNew server? Paste the code its installer showed as the code, and leave the address empty."
 		if m.Kind == fromFile {
 			v.Text = "The VPN runs with your file. Now type the server's address inside the VPN and an app token. This PC then makes its own key, and you can delete the file."
 		} else {
@@ -237,6 +244,9 @@ func (m *setupModel) View() setupView {
 		v.Main = "Set up the VPN"
 		if m.Kind == fromFile {
 			v.Text, v.Main = "The app connects with your file. Windows asks once for permission.", "Connect"
+			if m.Code {
+				v.Text = "The code is right. The app now connects to your server."
+			}
 		}
 	case pageWorking:
 		v.Default = btnSecond
@@ -276,6 +286,9 @@ func (m *setupModel) View() setupView {
 			if m.Late {
 				v.Text += "\n\nThe old connection may still start with Windows. The app keeps trying to switch that off."
 			}
+		case m.Code:
+			v.Heading, v.Main = "Connected to your server", "Create your account"
+			v.Text = "The last step is your account, in the app's own window."
 		case m.FileKey:
 			v.Text = "It uses the key from your file, so keep that file private. With a token that may manage this PC, it gets a key of its own."
 		default:
@@ -350,6 +363,9 @@ func (m *setupModel) oldText() string {
 	case oldSilent:
 		return "The old connection was started again, but " + brand.This.Name + " has not answered through it yet. If it stays away, switch it on in the WireGuard app."
 	case oldTrying:
+		if m.Code {
+			return "The VPN stays on and keeps trying. Check that the provider's firewall lets the VPN's UDP port in."
+		}
 		return "The VPN stays on and keeps trying. Check your internet connection, and that the file is right."
 	case oldOpen:
 		return "The app tries the new and the old connection in turn until one works. This can take some minutes."
@@ -407,7 +423,7 @@ func (m *setupModel) Press(button int) setupAction {
 			return actNo
 		case pageReady:
 			if m.Kind == fromFile && m.Back {
-				m.Kind, m.Page, m.Back = newPC, pageInput, false
+				m.Kind, m.Page, m.Back, m.Code = newPC, pageInput, false, false
 				return actNone
 			}
 			if m.Auto {

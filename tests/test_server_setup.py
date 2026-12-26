@@ -1,7 +1,11 @@
 """This machine as a WireGuard server: created once and changed from the interface."""
 
+import base64
+import importlib.machinery
 import json
 import re
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -59,3 +63,17 @@ def test_changing_settings_updates_every_profile(tmp_path):
             h.call(["server-save", "port=52000"])
         assert files() == before
         assert h.SERVER["PORT"] == "51999" and h.load_server()["PORT"] == "51999"
+
+        # The code for a new server's first device (docker/first-device); the Go side reads the same file
+        root = Path(__file__).parents[1]
+        loader = importlib.machinery.SourceFileLoader("first_device", str(root / "docker/first-device"))
+        first = types.ModuleType("first_device")
+        mp.setattr(sys, "dont_write_bytecode", True)
+        loader.exec_module(first)
+        text = (
+            "[Interface]\nPrivateKey = %s\nAddress = 10.9.0.2/24\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = %s\n"
+            "PresharedKey = %s\nEndpoint = 203.0.113.9:51820\nAllowedIPs = 10.9.0.0/24, 192.168.1.0/24\n"
+        ) % tuple(base64.b64encode(bytes([n]) * 32).decode() for n in (1, 2, 3))
+        mp.setattr(first, "helper", lambda *a: text)
+        want = (root / "desktop/internal/vpn/wire/testdata/code.txt").read_text()
+        assert first.pack(first.profile(), b"certificate", "https://10.9.0.1:8090") + "\n" == want

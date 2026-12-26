@@ -4,8 +4,10 @@ package probe
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net"
@@ -43,9 +45,34 @@ func (f *Failure) Error() string { return f.Reason }
 
 var errCrossHost = errors.New("redirect to another host")
 
-// Check asks <origin>/login once and reports nil when it answers like OpsDesk.
-func Check(ctx context.Context, origin string) *Failure {
-	return check(ctx, origin, nil)
+// Check asks <origin>/login once and reports nil when it answers like OpsDesk. pin is the SHA-256 of a
+// certificate that the person accepted for this server: then exactly that one is trusted too.
+func Check(ctx context.Context, origin, pin string) *Failure {
+	f := check(ctx, origin, nil)
+	if f == nil || f.Kind != BadCertificate || pin == "" {
+		return f
+	}
+	return check(ctx, origin, pinned(pin))
+}
+
+func pinned(pin string) *http.Transport {
+	return &http.Transport{Proxy: nil, DisableKeepAlives: true, TLSClientConfig: &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		InsecureSkipVerify: true, // the certificate itself is compared instead
+		VerifyConnection: func(s tls.ConnectionState) error {
+			if len(s.PeerCertificates) == 0 || !Accepted(s.PeerCertificates[0], pin) {
+				return x509.UnknownAuthorityError{}
+			}
+			return nil
+		},
+	}}
+}
+
+// Accepted says whether this is the certificate with that SHA-256, and still valid today.
+func Accepted(cert *x509.Certificate, pin string) bool {
+	sum, now := sha256.Sum256(cert.Raw), time.Now()
+	return strings.EqualFold(hex.EncodeToString(sum[:]), strings.ReplaceAll(pin, ":", "")) &&
+		!now.Before(cert.NotBefore) && !now.After(cert.NotAfter)
 }
 
 func check(ctx context.Context, origin string, transport http.RoundTripper) *Failure {

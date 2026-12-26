@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"net"
+	"os"
 	"strings"
 	"testing"
 )
@@ -91,6 +92,28 @@ func TestMessages(t *testing.T) {
 		if _, err := PipeSecurity(group); err == nil {
 			t.Errorf("%q may use the pipe", group)
 		}
+	}
+}
+
+// testdata/code.txt is also what tests/test_server_setup.py expects docker/first-device to make.
+func TestParseCode(t *testing.T) {
+	data, err := os.ReadFile("testdata/code.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := strings.TrimSpace(string(data))
+	s, private, address, cert, err := ParseCode(" " + strings.ToLower(code[:90]) + "\r\n " + code[90:])
+	if err != nil || private == s.PresharedKey || s.PresharedKey == s.Server.PublicKey || s.Server.Endpoint != "203.0.113.9:51820" ||
+		s.Addresses[0] != "10.9.0.2/24" || s.DNS[0] != "10.9.0.1" || s.Full() || address != "https://10.9.0.1:8090" || len(cert) != 64 {
+		t.Fatal(s, address, cert, err)
+	}
+	for _, bad := range []string{"", CodePrefix, code[:len(code)-1], code[8:], strings.Replace(code, code[20:22], "ZZ", 1)} {
+		if _, _, _, _, err := ParseCode(bad); err == nil {
+			t.Errorf("%.20q accepted", bad)
+		}
+	}
+	if !IsCode(code[:30]) || IsCode("ABCD-EFGH-JKLM-NPQR") {
+		t.Error("IsCode")
 	}
 }
 
