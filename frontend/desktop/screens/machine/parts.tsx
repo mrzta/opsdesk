@@ -15,6 +15,7 @@ export type Item = {
   title: string;
   sub?: string;
   tone?: Tone;
+  danger?: boolean; // takes something away: its name stands out in the warning color
   fix?: Action;
   menu?: Action[];
   del?: Action; // what the Delete key does
@@ -219,7 +220,7 @@ export function Split({ items, label, empty, top, closed = [] }: { items: Item[]
                 {!hidden && (
                   <div
                     data-id={item.id}
-                    class={`mt-row${current === item ? " on" : ""}`}
+                    class={`mt-row${current === item ? " on" : ""}${item.danger ? " danger" : ""}`}
                     role="option"
                     aria-selected={current === item}
                     tabIndex={tabStop === item ? 0 : -1}

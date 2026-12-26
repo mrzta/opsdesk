@@ -209,6 +209,7 @@ export function Settings({ device, detail, reload }: SectionProps) {
       ? [{
           id: "remove",
           title: "Remove",
+          danger: true,
           del: stop ?? drop,
           menu: [stop, drop].filter((a) => !!a),
           detail: () => (

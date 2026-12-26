@@ -1106,7 +1106,9 @@ def test_signin_sessions_lockout_and_2fa_lifecycle(tmp_path, capsys):
         wrong = "000000" if _now_code(am) != "000000" else "111111"
         r = c.post("/login/2fa", data={"csrf": tok, "code": wrong})
         assert r.status_code == 401 and b"not right" in r.data
-        assert c.post("/login/2fa", data={"csrf": tok, "code": _now_code(am)}).status_code == 401
+        # The code used last, by its step: "the code of now" may be a new one by this time.
+        burned = totp_code(totp_secret, am.accounts.load()["totp"]["last_step"])
+        assert c.post("/login/2fa", data={"csrf": tok, "code": burned}).status_code == 401
         nxt = _now_code(am, 1)
         r = c.post("/login/2fa", data={"csrf": tok, "code": nxt})
         assert r.status_code == 302 and r.headers["Location"] == "/app/terminal?host=h1"

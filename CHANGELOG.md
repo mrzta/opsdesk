@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Devices
+
+- Remove stands out in the warning color in the list under a device's Settings.
+
 ### Backups
 
 - Adding a backup goes step by step: what, which folders, where and when, and a last look before saving.
