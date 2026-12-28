@@ -21,6 +21,7 @@ import (
 	"github.com/mrzta/opsdesk/internal/history"
 	"github.com/mrzta/opsdesk/internal/invites"
 	"github.com/mrzta/opsdesk/internal/passkey"
+	"github.com/mrzta/opsdesk/internal/status"
 )
 
 // Mode distinguishes read-only operations from state-changing ones.
@@ -53,6 +54,7 @@ type OpContext struct {
 	Challenges     *passkey.Challenges
 	PCs            *PCStore
 	Providers      *Providers
+	Status         *status.Service
 	AppToken       *apptokens.Token // the app that asks; nil for a person
 	CallerIP       string
 	CallerUser     string

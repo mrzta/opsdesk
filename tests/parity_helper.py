@@ -9,11 +9,37 @@ from conftest import FakeHelper
 
 from opsdesk.errors import HelperError
 
+MORE = {
+    "server-init": {
+        "address": "10.9.0.1",
+        "port": 51999,
+        "behind_router": True,
+        "firewall_opened": True,
+    },
+    "server-save": {"profiles_changed": ["phone"]},
+    "domain-set": {"zone": "lab.example.test"},
+    "domain-key": {"zone": "lab.example.test"},
+    "domain-remove": {"zone": "lab.example.test"},
+    "cert-files": {"zone": "lab.example.test", "cert": "CERT", "key": "KEY"},
+}
+
 
 class ParityHelper(FakeHelper):
+    def __init__(self) -> None:
+        super().__init__()
+        self.zone_status["zone"] = "int.demo.example"
+        self.zone_status["records"] = [
+            {"domain": "phone.int.demo.example", "answer": "10.8.0.2", "kind": "A", "source": "auto"},
+            {"domain": "nas.int.demo.example", "answer": "192.168.0.50", "kind": "A", "source": "manual"},
+        ]
+
     def __call__(self, *args: str, input: bytes | None = None, **more: Any) -> Any:  # noqa: A002
         if args[0] in self.fail:
             raise HelperError(self.fail[args[0]])
+        if args[0] in MORE:
+            return json.dumps(MORE[args[0]])
+        if args[0] == "server-settings":  # Docker passes on another port
+            return json.dumps({**json.loads(super().__call__(*args)), "published_port": "51999"})
         st: Any = self.links_status
         names = [n["name"] for n in st["nodes"]]
         if args[0] == "provider-set":
@@ -46,6 +72,9 @@ class ParityHelper(FakeHelper):
 
 def shown(argv: list[str], stdin: bytes | None) -> list[str]:
     """A call as it is compared: what a public VPN is given on stdin too, with its random keys masked."""
+    if argv and argv[0] in ("dns-server-save", "cert-settings-save", "domain-add", "domain-key"):
+        text = (stdin or b"").decode()
+        return [*argv, json.dumps(json.loads(text), sort_keys=True) if text.startswith("{") else text]
     if argv and argv[0] == "provider-set":
         text = json.dumps(json.loads(stdin or b"{}"), sort_keys=True)
         return [*argv, re.sub(r"[A-Za-z0-9+/]{43}=", "<a key>", text)]

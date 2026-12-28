@@ -146,6 +146,7 @@ class Side:
                 "data:image/svg+xml;base64,"
             ):  # a QR code: qrencode is a stand-in, see QRENCODE
                 value = "svg: " + base64.b64decode(value.split(",", 1)[1]).decode("utf-8", "replace")
+            value = re.sub(r"enc:v1:[A-Za-z0-9+/]+=*", "<sealed>", value)
             for k in sorted(self.known, key=len, reverse=True):
                 value = value.replace(k, self.known[k])
             return value

@@ -728,6 +728,7 @@ def _run_security_parity(go_bin: Path, tmp_path: Path, diffs: list[str], matchin
         token = {"result.token": ("app token", "token"), "result.app.id": ("app id", "token id")}
         op("app_tokens.create", new, learn=token)
         exit_token = {"result.token": ("exit token", "token"), "result.app.id": ("exit id", "token id")}
+        time.sleep(1.1)  # the list is sorted by the second they were made
         op("app_tokens.create", {**new, "scope": "exit", "device": "phone"}, case="exit", learn=exit_token)
         op("app_tokens.list", case="two more")
         op("app_tokens.revoke", {"id": "tok-00000000"}, case="unknown", status=404)

@@ -133,6 +133,10 @@ func New(cfg config.Config, hc helper.Client) *Server {
 	core.RegisterLinks(reg)
 	core.RegisterProviders(reg)
 	core.RegisterAppStatus(reg)
+	core.RegisterDNS(reg)
+	core.RegisterDomains(reg)
+	core.RegisterServer(reg)
+	core.RegisterNetwork(reg)
 
 	if hc != nil {
 		if _, alreadyCached := hc.(*helper.CachedClient); !alreadyCached {
@@ -382,7 +386,6 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			// Match Python auth.py:134: /api/agent/* is checked BEFORE manage+2FA 401
 			// and returns 403 "This token cannot manage a PC." on refusal.
 			if strings.HasPrefix(path, "/api/agent/") {
-				w.Header().Set("Vary", "Cookie")
 				if scope != "manage" || !s.totpEnabled() {
 					writeV1Error(w, http.StatusForbidden, "forbidden", "This token cannot manage a PC.")
 					return
@@ -461,6 +464,9 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			if !s.Config.WebInterfaceOn() && isWebInterfaceBlocked(r) {
 				s.renderWebOff(w)
 				return
+			}
+			if strings.HasPrefix(path, "/i/") || strings.HasPrefix(path, "/login") || path == "/pc/join" { // the session counts there
+				w.Header().Set("Vary", "Cookie")
 			}
 			next.ServeHTTP(w, r)
 			return
@@ -757,6 +763,7 @@ func (s *Server) opCtx(r *http.Request) core.OpContext {
 		Challenges:     &s.challenges,
 		PCs:            s.pcs,
 		Providers:      s.providers,
+		Status:         s.Status,
 		AppToken:       tok,
 		CallerIP:       ip,
 		CallerUser:     callerUser,

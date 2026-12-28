@@ -23,7 +23,7 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) (core.OpContext,
 	for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "Forwarded", "Via"} {
 		unknownProxy = unknownProxy || r.Header.Get(h) != ""
 	}
-	unknownProxy = unknownProxy && !proxy.IsTrusted(r.RemoteAddr, s.Config.TrustedProxies)
+	unknownProxy = unknownProxy && !proxy.IsTrusted(proxy.StripPort(r.RemoteAddr), s.Config.TrustedProxies)
 	if r.Header.Get(deviceHeader) == "1" && !unknownProxy {
 		if name := core.DeviceAt(r.Context(), op, op.CallerIP); name != "" {
 			op.CallerUser, op.AppToken = "device:"+name, core.DeviceToken(name)

@@ -296,6 +296,114 @@ def exits_refused(both: Both) -> None:
     both.op("links.list", case="as before")
 
 
+DNS_CHANGES: list[tuple[str, dict[str, Any]]] = [
+    ("dns.fix_stale", {}),
+    ("dns.check", {"servers": [" 9.9.9.9 ", "", "1.1.1.1"], "test_name": " "}),
+    ("dns.save", {"dns1": " 9.9.9.9 ", "dns2": "1.1.1.1", "override": True}),
+    ("dns.rewrite", {"clients": ["phone", "nas"]}),
+    ("dns.zone_enable", {"zone": " Int.Demo.Example. "}),
+    ("dns.zone_disable", {}),
+    ("dns.zone_reconcile", {}),
+    ("dns.zone_add_record", {"name": " nas ", "answer": "192.168.0.50", "rtype": "a"}),
+    ("dns.zone_delete_record", {"name": "nas", "answer": "192.168.0.50"}),
+    ("dns.zone_update_record", {"name": "NAS", "new_answer": "192.168.0.51"}),
+    ("dns.zone_apply_client_dns", {"clients": ["phone"], "split_clients": ["nas"]}),
+    ("dns.server_save", {"part": "upstreams", "upstreams": ["9.9.9.9"]}),
+    ("dns.lists_update", {}),
+    ("dns.lookup", {"name": " ads.example.com "}),
+    ("dns.pause", {"choice": "60"}),
+    ("dns.allow_site", {"name": " Shop.Example. "}),
+]
+
+
+def dns(both: Both) -> None:
+    op = both.op
+    op("network.summary", case="before")
+    for op_id, body in DNS_CHANGES:
+        op(op_id, body)
+    op("dns.check", {"servers": []}, case="none")
+    op("dns.rewrite", {"clients": []}, case="none", status=400)
+    op("dns.rewrite", {"clients": ["phone", "a b"]}, case="bad name", status=400)
+    op("dns.zone_enable", case="no zone given")
+    op("dns.zone_delete_record", {"name": "nas"}, case="any answer")
+    for case, body in {
+        "no such record": {"name": "tv"},
+        "no name": {"name": ""},
+        "automatic": {"name": "phone"},
+        "other answer": {"name": "nas", "answer": "192.168.0.9"},
+    }.items():
+        op("dns.zone_update_record", body, case=case, status=404)
+    op("dns.zone_update_record", {"name": "nas", "rtype": "a"}, case="nothing new")
+    op("dns.zone_apply_client_dns", case="no devices")
+    op("dns.zone_apply_client_dns", {"clients": ["a b"]}, case="bad name", status=400)
+    block = {"part": "blocking", "blocking": True, "lists": ["https://example.org/l"]}
+    op("dns.server_save", block, case="blocking")
+    op("dns.server_save", {"part": "allow"}, case="allow nothing")
+    op("dns.server_save", {"part": "x"}, case="unknown part", status=400)
+    op("dns.pause", {"choice": "resume"}, case="resume")
+    op("dns.pause", {"choice": "7"}, case="unknown", status=400)
+    op("dns.allow_site", {"name": " . "}, case="no name", status=400)
+
+
+def dns_refused(both: Both) -> None:
+    for op_id, body in DNS_CHANGES:
+        both.op(op_id, body, case="refused")
+    both.op("network.summary", case="nothing answers")
+
+
+def dns_half(both: Both) -> None:
+    both.op("dns.zone_update_record", {"name": "nas", "new_name": "tv"}, case="half done", status=502)
+    both.op("dns.zone_apply_client_dns", {"clients": ["phone"]}, case="half done", status=502)
+
+
+SERVER_CHANGES: list[tuple[str, dict[str, Any]]] = [
+    ("server.restart", {"ack": True}),
+    ("server.dns_apply", {}),
+    ("server.cert_renew", {}),
+    ("server.cert_settings_save", {"email": " a@example.com ", "token": " cf-token "}),
+    ("server.cert_token_test", {}),
+    ("server.settings", {}),
+    ("server.setup", {"host": " vpn.example.net ", "lan_interface": "eth0", "subnet": "10.9.0.0/24"}),
+    ("server.settings_save", {"host": "vpn.example.net ", "port": "51820", "keepalive": "25"}),
+    ("network.apply", {"lan_access": True, "client_to_client": True, "split_clients": ["nas"]}),
+    ("network.test_host", {"host": " 192.168.1.50 ", "port": "445"}),
+    ("network.adopt_c2c", {"ack": True}),
+    ("domains.list", {}),
+    ("domains.add", {"domain": " Lab.Example.Test. ", "token": " cf-token "}),
+    ("domains.set", {"domain": "lab.example.test", "devices": True}),
+    ("domains.set_key", {"domain": "lab.example.test", "token": "cf-token"}),
+    ("domains.certificate", {"domain": "lab.example.test"}),
+    ("domains.certificate_files", {"domain": "lab.example.test"}),
+    ("domains.remove", {"domain": "lab.example.test"}),
+]
+
+
+def server(both: Both) -> None:
+    op = both.op
+    for op_id, body in SERVER_CHANGES:
+        op(op_id, body)
+    op("server.restart", case="not confirmed", status=400)
+    op("server.cert_settings_save", {"clear_token": True}, case="cleared")
+    op("server.cert_settings_save", case="kept")
+    apply = {"lan_access": False, "client_to_client": False}
+    op("network.apply", {**apply, "split_clients": ["a b"]}, case="bad name", status=400)
+    op("network.apply", {**apply, "lan_subnet": " 203.0.113.0/24 ", "exact": True}, case="all off")
+    op("network.adopt_c2c", case="not confirmed", status=400)
+    op("domains.add", {"domain": "x.test", "no_certificate": True, "devices": True}, case="no key")
+    op("domains.set", {"domain": "x.test"}, case="off")
+    op("network.summary")
+
+
+def server_refused(both: Both) -> None:
+    for op_id, body in SERVER_CHANGES:
+        both.op(op_id, body, case="refused")
+    both.op("network.summary", case="nothing answers")
+
+
+def _busy(*commands: str) -> dict[str, Any]:
+    return {"fail_map": {c: "it is busy" for c in commands}}
+
+
 def pages(both: Both) -> None:
     """What is no operation: the app's page, static files, a device's files and what is not there."""
     ask = both.ask
@@ -474,6 +582,26 @@ AREAS: dict[str, tuple[Any, dict[str, Any]]] = {
     "refused": (devices_refused, {"fail_map": REFUSED}),
     "exits": (exits, {"backend": "fake"}),
     "exits refused": (exits_refused, {"fail_map": {"client-allowed": "it is busy"}}),
+    "dns": (dns, {}),
+    "dns refused": (
+        dns_refused,
+        _busy(
+            *("dns-fix-stale", "dns-check", "dns-save", "dns-rewrite", "dns-server-save", "dns-lists-update"),
+            *("dns-lookup", "dns-pause", "zone-enable", "zone-disable", "zone-reconcile", "zone-add"),
+            *("zone-delete", "zone-status", "dns-status", "dns-server-status", "server-dns-status"),
+        ),
+    ),
+    "dns half done": (dns_half, _busy("zone-delete", "dns-rewrite")),
+    "server": (server, {}),
+    "server refused": (
+        server_refused,
+        _busy(
+            *("restart", "server-dns-apply", "cert-renew", "cert-settings-save", "cert-token-test"),
+            *("server-settings", "server-init", "server-save", "net-apply", "net-test-host"),
+            *("net-adopt-c2c", "domains-status", "domain-add", "domain-set", "domain-key", "cert-files"),
+            *("domain-remove", "status", "info", "net-status"),
+        ),
+    ),
     "pages": (pages, {}),
     "pcs": (pcs, {}),
     "passkeys": (passkeys, {"canonical": ORIGIN}),

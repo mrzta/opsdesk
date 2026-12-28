@@ -119,6 +119,13 @@ func (s *Service) Status(ctx context.Context) map[string]any {
 	return st
 }
 
+// Remember keeps an answer to "status" that somebody else asked for.
+func (s *Service) Remember(st map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.statAt, s.statData = s.now(), st
+}
+
 // DropStatus clears the cached status response.
 func (s *Service) DropStatus() {
 	s.mu.Lock()
