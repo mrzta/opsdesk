@@ -160,6 +160,19 @@ print("READY", flush=True)
 srv.serve_forever()
 """
 
+# `python app.py collect-history`, but asking the stand-in helper even when the tests run as root.
+PY_JOB_SCRIPT = r"""
+import json, os
+from opsdesk.adapters.helper import SocketHelper
+from opsdesk.core import OpContext
+from opsdesk.core.collect import collect
+from opsdesk.web.factory import create_app
+
+app = create_app(helper=SocketHelper(os.environ["OPSDESK_HELPER_SOCKET"]))
+with app.app_context():
+    print(json.dumps(collect(OpContext(container=app.extensions["opsdesk"]))))
+"""
+
 
 def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -481,7 +494,7 @@ def _start_pair(
         "job": {
             "go": ([str(go_bin), "collect-history"], {**go_env, "OPSDESK_VPN_BACKEND": "system"}),
             "py": (
-                [sys.executable, "app.py", "collect-history"],
+                [sys.executable, "-c", PY_JOB_SCRIPT],
                 {
                     k: v.replace(str(go_state), str(py_state)).replace(str(go_sock), str(py_sock))
                     for k, v in {**go_env, "OPSDESK_VPN_BACKEND": "system"}.items()

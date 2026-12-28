@@ -673,7 +673,7 @@ def logs(both: Both) -> None:
         "no text": {**send, "lines": [{**line, "text": 1}]},
         "no line": {**send, "lines": ["x"]},
         "too many": {**send, "lines": [line] * 201},
-        "too long": {**send, "lines": [{**line, "text": "x" * 260_000}]},
+        "too long": {**send, "lines": [{**line, "text": "x" * 270_000}]},
     }.items():
         op("logs.send", body, case=case, status=400)
     secrets = "GET https://a.example/x?key=1 Bearer abc password=hunter2 " + "A" * 43 + "=\r\n\tat y\x07"

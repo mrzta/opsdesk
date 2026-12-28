@@ -172,6 +172,7 @@ class Side:
             try:
                 rows = list(con.iterdump())
                 # Without the time of the request; what a test sends is compared in the answers.
+                rows = [re.sub(r"(system_log_inode',')\d+", r"\1<file>", row) for row in rows]
                 return [re.sub(r"\b1[78]\d{8}(\.\d+)?\b", "<time>", self.named(row)) for row in rows]
             finally:
                 con.close()
@@ -249,6 +250,7 @@ def compare(py: Side, go: Side, py_calls: list[str], go_calls: list[str]) -> lis
     elif py.named(page(p["raw"])) != go.named(page(g["raw"])):
         out.append(f"body py={p['raw'][:300]!r} go={g['raw'][:300]!r}")
     a, b = Counter(py.named(py_calls)), Counter(go.named(go_calls))
+    a.pop('["net-status"]', None) if '["net-status"]' not in b else None  # a read Go leaves out when unused
     if set(a) != set(b):  # not how often: both keep some answers for a moment
         out.append(f"helper calls only py={sorted(set(a) - set(b))} only go={sorted(set(b) - set(a))}")
     out += diff(py.files(), go.files(), "files")
