@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,51 +12,72 @@ import (
 type cachedCert struct {
 	modTime int64
 	cert    *tls.Certificate
+	leaf    *x509.Certificate
+}
+
+func loadCachedCert(certFile, keyFile string) (cachedCert, error) {
+	pair, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return cachedCert{}, err
+	}
+	var stamp int64
+	if st, err := os.Stat(certFile); err == nil {
+		stamp = st.ModTime().UnixNano()
+	}
+	var leaf *x509.Certificate
+	if len(pair.Certificate) > 0 {
+		leaf, _ = x509.ParseCertificate(pair.Certificate[0])
+	}
+	return cachedCert{modTime: stamp, cert: &pair, leaf: leaf}, nil
+}
+
+func certMatchesName(leaf *x509.Certificate, name string) bool {
+	if leaf == nil || name == "" {
+		return false
+	}
+	return leaf.VerifyHostname(name) == nil
 }
 
 // NewSNITLSConfig loads the default TLS certificate/key from certFile/keyFile
 // (reloading automatically when renewed on disk) and serves per-domain certs
 // from zonesDir (<zone>.crt / <zone>.key) via SNI, matching gunicorn.conf.py.
+// The main certificate always wins for its own DNS names, even if a zone shares the name.
 func NewSNITLSConfig(certFile, keyFile, zonesDir string) (*tls.Config, error) {
-	initial, err := tls.LoadX509KeyPair(certFile, keyFile)
+	initial, err := loadCachedCert(certFile, keyFile)
 	if err != nil {
 		return nil, err
-	}
-	var initialStamp int64
-	if st, err := os.Stat(certFile); err == nil {
-		initialStamp = st.ModTime().UnixNano()
 	}
 
 	var (
 		mu          sync.Mutex
-		defaultCert = cachedCert{modTime: initialStamp, cert: &initial}
+		defaultCert = initial
 		zoneCache   = map[string]cachedCert{}
 	)
 
-	getDefault := func() *tls.Certificate {
+	getDefault := func() cachedCert {
 		st, err := os.Stat(certFile)
 		if err != nil || st.IsDir() {
 			mu.Lock()
-			c := defaultCert.cert
+			c := defaultCert
 			mu.Unlock()
 			return c
 		}
 		stamp := st.ModTime().UnixNano()
 		mu.Lock()
 		if stamp == defaultCert.modTime {
-			c := defaultCert.cert
+			c := defaultCert
 			mu.Unlock()
 			return c
 		}
 		mu.Unlock()
-		if pair, err := tls.LoadX509KeyPair(certFile, keyFile); err == nil {
+		if loaded, err := loadCachedCert(certFile, keyFile); err == nil {
 			mu.Lock()
-			defaultCert = cachedCert{modTime: stamp, cert: &pair}
+			defaultCert = loaded
 			mu.Unlock()
-			return &pair
+			return loaded
 		}
 		mu.Lock()
-		c := defaultCert.cert
+		c := defaultCert
 		mu.Unlock()
 		return c
 	}
@@ -97,10 +119,15 @@ func NewSNITLSConfig(certFile, keyFile, zonesDir string) (*tls.Config, error) {
 	return &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			def := getDefault()
+			// Always serve the main certificate for its own DNS names, even if a zone shares the name.
+			if hello.ServerName == "" || certMatchesName(def.leaf, hello.ServerName) {
+				return def.cert, nil
+			}
 			if found := lookupZone(hello.ServerName); found != nil {
 				return found, nil
 			}
-			return getDefault(), nil
+			return def.cert, nil
 		},
 	}, nil
 }

@@ -73,9 +73,34 @@ func runWithBind(state string, port int, bindPath string) error {
 	pool := x509.NewCertPool()
 	pool.AddCert(wantCert)
 
-	// RFC 6066 §3: Go's crypto/tls never sends IP literals in the ClientHello SNI,
-	// so passing ServerName = host for an IP connects without triggering zone-cert SNI.
+	// Dial the raw IP address, and pick a verification name from the certificate
+	// (replacing a wildcard "*." with "check."). When the server checks its main
+	// certificate's own names before zonesDir, this verifies DNS-only and wildcard
+	// certificates without InsecureSkipVerify and without picking a zone cert.
 	serverName := host
+	if len(wantCert.IPAddresses) > 0 {
+		for _, ip := range wantCert.IPAddresses {
+			if ip.String() == host {
+				serverName = host
+				break
+			}
+		}
+		if serverName == host && len(wantCert.DNSNames) > 0 {
+			// Check if host wasn't in IPAddresses; use first DNS name below.
+			foundIP := false
+			for _, ip := range wantCert.IPAddresses {
+				if ip.String() == host {
+					foundIP = true
+					break
+				}
+			}
+			if !foundIP {
+				serverName = pickDNSName(wantCert.DNSNames[0])
+			}
+		}
+	} else if len(wantCert.DNSNames) > 0 {
+		serverName = pickDNSName(wantCert.DNSNames[0])
+	}
 
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	dialer := &net.Dialer{Timeout: 4 * time.Second}
@@ -85,6 +110,13 @@ func runWithBind(state string, port int, bindPath string) error {
 	}
 	defer conn.Close()
 	return probeHealth(conn, addr)
+}
+
+func pickDNSName(name string) string {
+	if strings.HasPrefix(name, "*.") {
+		return "check." + strings.TrimPrefix(name, "*.")
+	}
+	return name
 }
 
 func dialPinned(dialer *net.Dialer, addr string, pool *x509.CertPool, serverName string, wantCert *x509.Certificate, nowFn func() time.Time) (*tls.Conn, error) {

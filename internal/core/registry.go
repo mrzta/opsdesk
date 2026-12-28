@@ -12,6 +12,7 @@ import (
 
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/helper"
+	"github.com/mrzta/opsdesk/internal/history"
 )
 
 // Mode distinguishes read-only operations from state-changing ones.
@@ -24,9 +25,14 @@ const (
 
 // OpContext carries dependencies passed to every core operation.
 type OpContext struct {
-	Config   config.Config
-	Helper   helper.Client
-	Snapshot func(ctx context.Context) (map[string]any, error)
+	Config         config.Config
+	Helper         helper.Client
+	Snapshot       func(ctx context.Context) (map[string]any, error)
+	InterfaceSince func(ctx context.Context) int64
+	History        *history.Store
+	Rates          *RateTracker
+	CallerIP       string
+	Now            func() float64
 }
 
 // OpError carries a structured error code and HTTP status matching CoreError.

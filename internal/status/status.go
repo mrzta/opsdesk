@@ -126,3 +126,18 @@ func (s *Service) DropStatus() {
 	s.statAt = time.Time{}
 	s.statData = nil
 }
+
+// InterfaceSince returns the epoch when the WireGuard interface last came up, or 0.
+func (s *Service) InterfaceSince(ctx context.Context) int64 {
+	st := s.Status(ctx)
+	switch v := st["since"].(type) {
+	case float64:
+		return int64(v)
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	default:
+		return 0
+	}
+}

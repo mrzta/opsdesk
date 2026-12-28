@@ -316,8 +316,8 @@ func TestA9_A10_AuthErrorBodiesAndBearerRateLimitAndManage(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+raw)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("manage token with 2FA off = %d, want 401", rec.Code)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"This token cannot manage a PC."`) {
+		t.Fatalf("manage token with 2FA off on /api/agent/* = %d %s, want 403", rec.Code, rec.Body.String())
 	}
 }
 
@@ -491,6 +491,33 @@ func TestDefaultCertReloadsOnRenewal(t *testing.T) {
 	leaf2, _ := x509.ParseCertificate(c2.Certificate[0])
 	if leaf1.SerialNumber.Cmp(leaf2.SerialNumber) == 0 {
 		t.Fatalf("expected renewed cert serial 2, still got %s", leaf2.SerialNumber)
+	}
+}
+
+func TestMainCertWinsOverZoneSameName(t *testing.T) {
+	dir := t.TempDir()
+	zonesDir := filepath.Join(dir, "zones")
+	if err := os.MkdirAll(zonesDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mainCert := filepath.Join(dir, "cert.pem")
+	mainKey := filepath.Join(dir, "key.pem")
+	zoneCert := filepath.Join(zonesDir, "localhost.crt")
+	zoneKey := filepath.Join(zonesDir, "localhost.key")
+	writeSelfSigned(t, mainCert, mainKey, 10)
+	writeSelfSigned(t, zoneCert, zoneKey, 20)
+
+	cfg, err := NewSNITLSConfig(mainCert, mainKey, zonesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := cfg.GetCertificate(&tls.ClientHelloInfo{ServerName: "localhost"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, _ := x509.ParseCertificate(got.Certificate[0])
+	if leaf.SerialNumber.Cmp(big.NewInt(10)) != 0 {
+		t.Fatalf("expected main cert serial 10 to win over zone cert 20, got %s", leaf.SerialNumber)
 	}
 }
 

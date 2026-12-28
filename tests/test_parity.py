@@ -31,6 +31,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = Path(__file__).resolve().parent / "parity_baseline.json"
+APP_VERSION = (ROOT / ".github" / "version").read_text(encoding="utf-8").strip()
 TOTAL_OPS = 92
 PORTED_OPS = ("clients.list", "health.status")
 
@@ -130,6 +131,7 @@ from opsdesk.config import Config
 from opsdesk.web.factory import create_app
 
 hist = os.path.join(state, "history.db")
+version = (root / ".github" / "version").read_text(encoding="utf-8").strip()
 cfg = Config(
     root=root,
     state=state,
@@ -144,7 +146,7 @@ cfg = Config(
     canonical_url="",
     app_port=port,
     helper_socket=sock_path,
-    version="4.1.0",
+    version=version,
 )
 app = create_app(cfg, helper=SocketHelper(sock_path))
 srv = make_server("127.0.0.1", port, app, threaded=True)
@@ -470,6 +472,31 @@ def _stop_pair(pair: dict[str, Any]) -> None:
     pair["stack"].close()
 
 
+def _diff_json(py_val: Any, go_val: Any, path: str = "$") -> list[str]:
+    if type(py_val) is not type(go_val):
+        return [f"{path}: py={py_val!r} go={go_val!r}"]
+    if isinstance(py_val, dict):
+        out: list[str] = []
+        for k in sorted(set(py_val) | set(go_val)):
+            if k not in py_val:
+                out.append(f"{path}.{k}: missing in py (go={go_val[k]!r})")
+            elif k not in go_val:
+                out.append(f"{path}.{k}: missing in go (py={py_val[k]!r})")
+            else:
+                out.extend(_diff_json(py_val[k], go_val[k], f"{path}.{k}"))
+        return out
+    if isinstance(py_val, list):
+        if len(py_val) != len(go_val):
+            return [f"{path}: len py={len(py_val)} go={len(go_val)}"]
+        out = []
+        for i, (pv, gv) in enumerate(zip(py_val, go_val, strict=True)):
+            out.extend(_diff_json(pv, gv, f"{path}[{i}]"))
+        return out
+    if py_val != go_val:
+        return [f"{path}: py={py_val!r} go={go_val!r}"]
+    return []
+
+
 def _compare_pair(
     pair: dict[str, Any],
     diffs: list[str],
@@ -496,10 +523,11 @@ def _compare_pair(
     if pr["json"] is not None or gr["json"] is not None:
         pj = _strip_ignored_for_path(path, pr["json"])
         gj = _strip_ignored_for_path(path, gr["json"])
-        if pj != gj:
-            issues.append(f"json py={pr['raw'][:160]} go={gr['raw'][:160]}")
+        jdiffs = _diff_json(pj, gj)
+        if jdiffs:
+            issues.append("json diffs: " + "; ".join(jdiffs))
     elif pr["raw"] != gr["raw"]:
-        issues.append(f"body py={pr['raw'][:120]!r} go={gr['raw'][:120]!r}")
+        issues.append(f"body py={pr['raw']!r} go={gr['raw']!r}")
 
     extra_go = go_new - py_new
     missing_go = py_new - go_new
@@ -535,7 +563,8 @@ def _compare_v1_ported_entries(pair: dict[str, Any], diffs: list[str]) -> bool:
         if isinstance(op, dict) and op.get("id") in PORTED_OPS
     }
     if py_ops != go_ops:
-        issues.append(f"ported ops mismatch py_keys={sorted(py_ops)} go_keys={sorted(go_ops)}")
+        jdiffs = _diff_json(py_ops, go_ops)
+        issues.append("ported ops mismatch: " + "; ".join(jdiffs))
     if issues:
         diffs.append("api_v1 (ported entries): " + "; ".join(issues))
         return False

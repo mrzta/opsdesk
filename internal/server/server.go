@@ -19,11 +19,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mrzta/opsdesk/internal/actionlog"
 	"github.com/mrzta/opsdesk/internal/apptokens"
 	"github.com/mrzta/opsdesk/internal/auth"
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/core"
 	"github.com/mrzta/opsdesk/internal/helper"
+	"github.com/mrzta/opsdesk/internal/history"
 	"github.com/mrzta/opsdesk/internal/proxy"
 	"github.com/mrzta/opsdesk/internal/status"
 )
@@ -72,8 +74,11 @@ type Server struct {
 	Config         config.Config
 	Helper         helper.Client
 	Status         *status.Service
+	History        *history.Store
+	Rates          *core.RateTracker
 	Registry       *core.Registry
 	AppTokens      *apptokens.Store
+	ActionLog      *actionlog.Logger
 	Sessions       SessionChecker
 	Limiter        *auth.RateLimiter
 	AdminExists    func() bool
@@ -102,15 +107,26 @@ func New(cfg config.Config, hc helper.Client) *Server {
 		}
 	}
 	var tokStore *apptokens.Store
+	var actLog *actionlog.Logger
 	if cfg.State != "" {
 		tokStore = apptokens.NewStore(cfg.AppTokensFile())
+	}
+	if cfg.ActionLog != "" {
+		actLog = &actionlog.Logger{Path: cfg.ActionLog}
+	}
+	var histStore *history.Store
+	if cfg.HistoryDB != "" {
+		histStore = history.New(cfg.HistoryDB)
 	}
 	return &Server{
 		Config:              cfg,
 		Helper:              hc,
 		Status:              status.New(hc),
+		History:             histStore,
+		Rates:               core.NewRateTracker(),
 		Registry:            reg,
 		AppTokens:           tokStore,
+		ActionLog:           actLog,
 		Limiter:             auth.NewRateLimiter(5, 300),
 		Now:                 time.Now,
 		StreamCheckInterval: streamCheck,
@@ -204,7 +220,6 @@ func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
-		h.Add("Vary", "Cookie")
 		if !strings.HasPrefix(r.URL.Path, "/static/") {
 			h.Set("Cache-Control", "no-store")
 		}
@@ -241,6 +256,9 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 				if s.Limiter != nil {
 					s.Limiter.RecordFail(key)
 				}
+				if s.ActionLog != nil {
+					s.ActionLog.Record("app_token", "", ip, "", "failed")
+				}
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired token"})
 				return
 			}
@@ -251,15 +269,10 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			if scope == "" {
 				scope = "look"
 			}
-			// Manage tokens require 2FA to remain enabled.
-			if scope == "manage" && !s.totpEnabled() {
-				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired token"})
-				return
-			}
+			// Match Python auth.py:134: /api/agent/* is checked BEFORE manage+2FA 401
+			// and returns 403 "This token cannot manage a PC." on refusal.
 			if strings.HasPrefix(path, "/api/agent/") {
-				// Python web/manage_access.py: /api/agent/vpn/confirm comes from the spare address
-				// of the new key being tried; the helper checks that address instead.
-				if scope != "manage" {
+				if scope != "manage" || !s.totpEnabled() {
 					writeV1Error(w, http.StatusForbidden, "forbidden", "This token cannot manage a PC.")
 					return
 				}
@@ -269,6 +282,14 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 				}
 				ctx := context.WithValue(r.Context(), ctxAppToken, tok)
 				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+			// Manage tokens on non-agent routes require 2FA to remain enabled.
+			if scope == "manage" && !s.totpEnabled() {
+				if s.ActionLog != nil {
+					s.ActionLog.Record("app_token", "", ip, "", "manage disabled")
+				}
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired token"})
 				return
 			}
 			if !s.appTokenAllowed(r, tok, ip) {
@@ -298,12 +319,27 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			}
 		}
 
+		// Always public health check (Python touches session for Vary: Cookie).
+		if path == "/api/health" {
+			w.Header().Add("Vary", "Cookie")
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// Match Python canonical_redirect before_request: when CanonicalURL is empty,
+		// effective_canonical() reads cert-status (cached 60s via CachedClient).
+		if path != "/api/health" && !strings.HasPrefix(path, "/pc/") && s.Config.CanonicalURL == "" && s.Helper != nil {
+			var cert map[string]any
+			_ = s.Helper.JSON(r.Context(), &cert, "cert-status")
+		}
+
 		// 3. Public paths (including /static/*).
 		if isPublicPath(path) {
 			if !s.Config.WebInterfaceOn() && isWebInterfaceBlocked(r) {
 				http.Error(w, "The web interface is turned off on this server. To turn it back on, run: "+webOffCommand, http.StatusForbidden)
 				return
 			}
+			w.Header().Add("Vary", "Cookie")
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -311,6 +347,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 		// 4. Dev mode with auth explicitly disabled.
 		if s.Config.Auth != "none" {
 			// First run: nothing works until admin.json exists (matching auth.py:206).
+			// Python does NOT emit Vary: Cookie here because session was not read.
 			if !s.adminExists() {
 				if strings.HasPrefix(path, "/api/") {
 					writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no admin account yet"})
@@ -320,6 +357,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 				return
 			}
 			// 5. Require authenticated session BEFORE web_interface_switch (matching Python).
+			w.Header().Add("Vary", "Cookie")
 			if sess == nil {
 				if strings.HasPrefix(path, "/api/") {
 					writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "login required"})
@@ -330,6 +368,8 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			}
 			ctx := context.WithValue(r.Context(), ctxSession, sess)
 			r = r.WithContext(ctx)
+		} else {
+			w.Header().Add("Vary", "Cookie")
 		}
 
 		// 6. 4.1.0 web interface switch: blocks browser HTML pages, /static/app/*,
@@ -339,12 +379,48 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			return
 		}
 
-		next.ServeHTTP(w, r)
-		// Match drop_snapshot_after_post in opsdesk/web/security.py.
-		if r.Method == http.MethodPost && path != "/api/v1/ops/client.report_error" && path != "/api/v1/ops/logs.send" {
-			s.dropCaches()
+		// Point 6: clear caches BEFORE the response bytes go out (not after ServeHTTP finishes).
+		shouldDrop := r.Method == http.MethodPost && path != "/api/v1/ops/client.report_error" && path != "/api/v1/ops/logs.send"
+		if shouldDrop {
+			dw := &dropBeforeWriteWriter{ResponseWriter: w, drop: s.dropCaches}
+			next.ServeHTTP(dw, r)
+			dw.ensureDropped()
+			return
 		}
+		next.ServeHTTP(w, r)
 	})
+}
+
+type dropBeforeWriteWriter struct {
+	http.ResponseWriter
+	drop    func()
+	dropped bool
+}
+
+func (w *dropBeforeWriteWriter) ensureDropped() {
+	if !w.dropped {
+		w.dropped = true
+		if w.drop != nil {
+			w.drop()
+		}
+	}
+}
+
+func (w *dropBeforeWriteWriter) WriteHeader(code int) {
+	w.ensureDropped()
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *dropBeforeWriteWriter) Write(p []byte) (int, error) {
+	w.ensureDropped()
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *dropBeforeWriteWriter) Flush() {
+	w.ensureDropped()
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 func (s *Server) dropCaches() {
@@ -493,20 +569,35 @@ func wantsExactJSON(r *http.Request) bool {
 	return r.Header.Get("Accept") == "application/json"
 }
 
-func (s *Server) opCtx() core.OpContext {
+func (s *Server) opCtx(r *http.Request) core.OpContext {
 	var snapFn func(context.Context) (map[string]any, error)
+	var sinceFn func(context.Context) int64
 	if s.Status != nil {
 		snapFn = s.Status.Snapshot
+		sinceFn = s.Status.InterfaceSince
+	}
+	var ip string
+	if r != nil {
+		ip, _ = r.Context().Value(ctxClientIP).(string)
+	}
+	var nowFn func() float64
+	if s.Now != nil {
+		nowFn = func() float64 { return float64(s.Now().Unix()) }
 	}
 	return core.OpContext{
-		Config:   s.Config,
-		Helper:   s.Helper,
-		Snapshot: snapFn,
+		Config:         s.Config,
+		Helper:         s.Helper,
+		Snapshot:       snapFn,
+		InterfaceSince: sinceFn,
+		History:        s.History,
+		Rates:          s.Rates,
+		CallerIP:       ip,
+		Now:            nowFn,
 	}
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	res := core.HealthStatus(r.Context(), s.opCtx())
+	res := core.HealthStatus(r.Context(), s.opCtx(r))
 	now := s.Now
 	if now == nil {
 		now = time.Now
@@ -665,7 +756,7 @@ func (s *Server) currentStatusPayload(ctx context.Context, tok *apptokens.Token,
 	if s.StreamStatus != nil {
 		return s.StreamStatus(ctx, tok, ip)
 	}
-	health := core.HealthStatus(ctx, s.opCtx())
+	health := core.HealthStatus(ctx, s.opCtx(nil))
 	return map[string]any{
 		"health":  health,
 		"version": s.Config.Version,
@@ -761,7 +852,7 @@ func (s *Server) handleV1PostOp(rp *httputil.ReverseProxy) http.HandlerFunc {
 }
 
 func (s *Server) execAndWrite(w http.ResponseWriter, r *http.Request, opID string, raw json.RawMessage) {
-	result, err := s.Registry.Execute(r.Context(), opID, s.opCtx(), raw)
+	result, err := s.Registry.Execute(r.Context(), opID, s.opCtx(r), raw)
 	if err != nil {
 		if opErr, ok := err.(*core.OpError); ok {
 			status := opErr.Status

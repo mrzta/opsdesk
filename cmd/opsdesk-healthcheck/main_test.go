@@ -124,9 +124,9 @@ func TestHealthcheckTLSVariants(t *testing.T) {
 	}{
 		{"dns and ip SAN", "vpn.local", []string{"vpn.local"}, []net.IP{net.ParseIP("127.0.0.1")}, nb, na, false, false, false},
 		// Without InsecureSkipVerify (CodeQL go/disabled-certificate-check), Go's crypto/tls
-		// requires an IP SAN matching the dialed IP literal.
-		{"cn only refused without IP SAN", "my-server", nil, nil, nb, na, false, true, false},
-		{"wildcard dns refused without IP SAN", "*.example.com", []string{"*.example.com"}, nil, nb, na, false, true, false},
+		// cannot validate a CN-only cert (no SANs at all).
+		{"cn only refused without SAN", "my-server", nil, nil, nb, na, false, true, false},
+		{"wildcard dns accepted via label", "*.example.com", []string{"*.example.com"}, nil, nb, na, false, false, false},
 		{"expired pinned cert with IP SAN", "vpn.local", []string{"vpn.local"}, []net.IP{net.ParseIP("127.0.0.1")}, now.Add(-48 * time.Hour), now.Add(-24 * time.Hour), false, false, false},
 		{"server with zone cert keeps main cert on IP", "vpn.local", []string{"vpn.local"}, []net.IP{net.ParseIP("127.0.0.1")}, nb, na, true, false, false},
 		{"different cert refused", "vpn.local", []string{"vpn.local"}, []net.IP{net.ParseIP("127.0.0.1")}, nb, na, false, true, true},
