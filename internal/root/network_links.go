@@ -315,6 +315,9 @@ func (p *netPlan) joinProvider(l *link) {
 // applyExits points each device at its exit. Order matters: a device's internet is closed off before it is pointed at
 // a link, so nothing leaves through this server in between.
 func (p *netPlan) applyExits() {
+	if p.err != nil {
+		return
+	}
 	for _, d := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(p.home, p.seen.home)))) {
 		here, exit := slices.Contains(p.home, d), p.exits[d]
 		if here == slices.Contains(p.seen.home, d) {

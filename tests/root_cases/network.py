@@ -18,11 +18,25 @@ def kernel(root, tool, fakesys, args):
     import shutil
     import sys
 
+    tool = tool.removesuffix(".own")
     path, line = root + "/kernel.json", " ".join([tool, *args])
     with open(path) as f:
         k = json.load(f)
 
+    def leaves(ip):
+        """A packet from this device to the internet goes out through this server's own card."""
+        for rule in sorted(k["rules"]["-4"], key=lambda r: r["priority"]):
+            routes = k["routes"].get("-4 " + str(rule["table"]), [])
+            if rule["src"] == ip and any(r["dst"] == "default" for r in routes):
+                return False
+        for words in (rule.split() for rule in k["chains"].get("filter OPSDESK-FWD", [])):
+            where = dict(zip(words[::2], words[1::2], strict=False))
+            if where.get("-o") == "eth0" and where["-s"] in (ip, "10.8.0.0/24") and "-d" not in where:
+                return words[-1] == "ACCEPT"
+        return False
+
     def done(out="", refused=""):
+        k["leaked"] += [ip + " after " + line for ip in k["guard"] if leaves(ip)]
         with open(path, "w") as f:
             json.dump(k, f, indent=1)
         sys.stdout.write(out)
@@ -163,6 +177,8 @@ TOOLS = dict.fromkeys(
 )
 TOOLS["dnsmasq"] = "#!/bin/sh\nexit 0\n"
 KERNEL: dict[str, Any] = {
+    "guard": [],  # devices that may not leave through this server
+    "leaked": [],  # those that could, and after which command
     "fail": {},
     "restore": True,
     "chains": {
@@ -183,7 +199,7 @@ KERNEL: dict[str, Any] = {
     "rules": {"-4": [{"priority": 0, "src": "all", "table": "local"}], "-6": []},
 }
 # What nobody reads: which programs and chains there are, and the exits, which links-status says.
-UNREAD = ("iface", "iptables", "docker_user", "fwd_chain", "nat_chain", "c2c_in_wgconf")
+UNREAD: tuple[str, ...] = ("iface", "iptables", "docker_user", "fwd_chain", "nat_chain", "c2c_in_wgconf")
 UNREAD += ("links", "exits", "exit_home")
 
 
@@ -273,6 +289,11 @@ def receives(both: Both, **rx: int) -> None:
     edit(both, "kernel.json", change)
 
 
+def guard(both: Both, *ips: str) -> None:
+    """From now on these devices never leave through this server, not even between two commands."""
+    edit(both, "kernel.json", lambda k: k.update(guard=ips))
+
+
 def later(both: Both, secs: int) -> None:
     """The last look at the links was so long ago."""
 
@@ -336,7 +357,7 @@ def lan_and_each_other(both: Both) -> None:
         "lan=on clients=exact client=router",
         "lan=on lan_subnet=192.168.77.0/24",
         "lan=on lan_subnet=172.16.5.9/20 clients=exact client=nas client=router",
-        "lan=on lan_subnet=172.17.0.0/16 clients=exact client=nas",
+        "lan=on lan_subnet=172.17.0.0/16 clients=exact client=router",
         "c2c=on",
         "c2c=on",
         "lan=off lan_subnet=192.168.1.0/24",
@@ -520,6 +541,7 @@ def exit_lost(both: Both) -> None:
     """phone may go out here while router does not answer, laptop may not."""
     exits(both)
     each(both, "exit-set", "phone router home\nlaptop router block")
+    guard(both, "10.8.0.3")
     both.ask("links-check")
     later(both, 40)
     both.ask("links-check")
@@ -543,6 +565,7 @@ def node_off_or_gone(both: Both) -> None:
     """The devices of an exit that is off or gone are not let out here, unless they chose that."""
     exits(both)
     each(both, "exit-set", "phone router home\nlaptop router")
+    guard(both, "10.8.0.3")
     conf, listed = "etc/wireguard/wg0.conf", "etc/wireguard/configs/clients.txt"
     before = {(s, p): (s.dir / p).read_text() for s in (both.old, both.new) for p in (conf, listed)}
 
@@ -572,11 +595,17 @@ def node_off_or_gone(both: Both) -> None:
 def after_a_restart(both: Both) -> None:
     exits(both)
     each(both, "exit-set", "phone router\nlaptop nas home")
-    lose_cards(both, 1, 2)
-    both.write("kernel.json", json.dumps(KERNEL))
-    both.remove("run/opsdesk-links.json")
-    both.ask("net-apply")
-    both.ask("links-check")
+    for part in ("ip link add opsx1", ""):  # a link that can't be made lets nobody out here either
+        lose_cards(both, 1, 2)
+        both.write("kernel.json", json.dumps(KERNEL))
+        both.remove("run/opsdesk-links.json")
+        guard(both, "10.8.0.2", "10.8.0.3")
+        failing(both, *[part] if part else [], times=-1)
+        both.ask("net-apply")
+        asked = json.loads((both.new.dir / "kernel.json").read_text())["chains"]["nat OPSDESK-DNS"]
+        assert any("-s 10.8.0.2 " in rule and rule.endswith(":10531") for rule in asked)
+        failing(both)
+        both.ask("links-check")
     lose_cards(both, 1)
     both.ask("links-check")
     both.ask("links-check")
@@ -585,6 +614,8 @@ def after_a_restart(both: Both) -> None:
 def exit_refused(both: Both) -> None:
     """Whatever fails, the change is taken back."""
     exits(both)
+    both.ask("exit-set", "phone", "router")
+    guard(both, "10.8.0.2")
     for part, times in (
         ("iptables", 2),
         ("ip link set opsx1", 1),
@@ -750,6 +781,7 @@ def started(scenario):
     def run(both: Both) -> None:
         both.write("kernel.json", json.dumps(KERNEL))
         scenario(both)
+        assert not json.loads((both.new.dir / "kernel.json").read_text())["leaked"]
 
     return run
 

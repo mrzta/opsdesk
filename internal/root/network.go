@@ -42,8 +42,7 @@ const (
 	answersOnly = " -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
 )
 
-// Questions to these stay as they are: a DNS server in a LAN, on a node or on another device keeps working.
-var dnsKeep = []string{
+var notInternet = []string{
 	"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "127.0.0.0/8",
 	"198.18.0.0/15", "224.0.0.0/3",
 }
@@ -133,6 +132,16 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 	}
 	if card != "" && vpn.IsValid() {
 		out, back := fmt.Sprintf("-s %s -i %s -o %s", vpn, p.iface, card), fmt.Sprintf("-i %s -o %s -d %s", card, p.iface, vpn)
+		// Whatever the routes say, a device with an exit has no internet from here. After a start its routes are not there
+		// yet, and they do not come at all when a link can't be made.
+		if len(ways) > 0 {
+			for _, n := range notInternet {
+				fwd = append(fwd, out+" -d "+n+" -j ACCEPT")
+			}
+		}
+		for _, device := range ways {
+			fwd = append(fwd, fmt.Sprintf("-s %s -i %s -o %s -j DROP", p.devices[device].IP, p.iface, card))
+		}
 		fwd = append(fwd, out+" -j ACCEPT", back+answersOnly)
 		nat = append(nat, fmt.Sprintf("-s %s -o %s -j MASQUERADE", vpn, card))
 		if p.st.LANAccess {
@@ -147,7 +156,7 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 		return fwd, nat, nil
 	}
 	// Every device gets this server's DNS, whichever public DNS server it asks. One that goes out through an exit gets
-	// the DNS that asks through that exit.
+	// the DNS that asks through that exit. A DNS server in a LAN, on a node or on another device keeps working.
 	to := func(port int, from string) (out []string) {
 		for _, proto := range []string{"udp", "tcp"} {
 			out = append(out, fmt.Sprintf("-i %s %s-p %s --dport 53 -j DNAT --to-destination %s:%d", p.iface, from, proto, p.vpnIP(), port))
@@ -160,7 +169,7 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 		dns = append(dns, to(port, from+"-d "+p.vpnIP()+" ")...)
 		public = append(public, to(port, from)...)
 	}
-	for _, n := range append([]string{vpn.String()}, dnsKeep...) {
+	for _, n := range append([]string{vpn.String()}, notInternet...) {
 		dns = append(dns, "-d "+n+" -j RETURN")
 	}
 	return fwd, nat, slices.Concat(dns, public, to(53, ""))
@@ -199,14 +208,15 @@ func (c *Call) applyNetwork(st *netState) error {
 	p.setChain("nat", natChain, nat)
 	p.atTop("", first, "-j "+fwdChain)
 	p.atTop("nat", "POSTROUTING", "-j "+natChain)
-	for _, step := range []func(){
-		p.applyLinks, func() { p.err = c.applyExitDNS(st) }, func() { p.moveDNS(dns) }, p.applyExits,
-	} {
-		if p.err == nil {
-			step()
-		}
+	if p.err != nil {
+		return p.err
 	}
-	return p.err
+	p.applyLinks()
+	broken := p.err // the rest is done all the same: a device whose link can't be made must not ask this server's DNS
+	p.err = c.applyExitDNS(st)
+	p.moveDNS(dns)
+	p.applyExits()
+	return cmp.Or(broken, p.err)
 }
 
 func (p *netPlan) moveDNS(rules []string) {
