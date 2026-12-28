@@ -636,7 +636,9 @@ def _compare_state_files(pair: dict[str, Any], diffs: list[str], label: str) -> 
                 continue
             raw = p.read_bytes()
             try:
-                out[rel] = json.dumps(json.loads(raw.decode("utf-8")), sort_keys=True)
+                text = json.dumps(json.loads(raw.decode("utf-8")), sort_keys=True)
+                # The two are asked one after the other, maybe not in the same second.
+                out[rel] = re.sub(r'("last_used": )1[78]\d{8}', r"\1<now>", text)
             except UnicodeDecodeError, ValueError:
                 if rel == "actions.log":
                     lines = [
