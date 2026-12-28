@@ -73,8 +73,16 @@ func TestHealthAndV1Endpoints(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &idx); err != nil {
 		t.Fatal(err)
 	}
-	if !idx.OK || len(idx.Ops) < 6 {
-		t.Fatalf("expected >= 6 migrated ops, got %d", len(idx.Ops))
+	if !idx.OK || len(idx.Ops) < 11 {
+		t.Fatalf("expected >= 11 migrated ops, got %d", len(idx.Ops))
+	}
+
+	// GET /api/v1/stream?once=1 emits ready SSE event
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/stream?once=1", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("unexpected SSE response: status=%d type=%q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 
 	// GET /api/v1/ops/health.status
