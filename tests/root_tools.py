@@ -173,8 +173,10 @@ class Side:
         why = ""
         if r.returncode:  # the last line is the refusal; the ones before are log lines
             why = said.splitlines()[-1] if said else "?"
-            if why.startswith("helper failed:"):  # each language says in its own way that a file is missing
-                why = "helper failed"
+            # Each language says in its own way that a file is missing, and the program has another name.
+            why = re.sub(r"^(helper failed: |usage: opsdesk\S* (helper )?\{).*", r"\1", why).replace(
+                "-vpn-", " "
+            )
         return r.returncode == 0, self.value(r.stdout), why
 
     def calls(self) -> list[str]:
