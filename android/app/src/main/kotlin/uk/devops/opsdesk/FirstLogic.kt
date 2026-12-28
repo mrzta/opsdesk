@@ -66,12 +66,12 @@ object FirstLogic {
 
     fun exitState(row: ExitRow, traffic: TrafficMode): String = when {
         row.tone == Tone.WARN || row.option.node.isNotEmpty() -> when (row.tone) {
-            Tone.OK -> "Exit node, answering"
+            Tone.OK -> if (row.option.direct) "Straight from this phone, not through your server" else "Exit node, answering"
             Tone.BAD -> "Not answering"
             else -> row.state
         }
         traffic == TrafficMode.SPLIT -> "Only your own network uses the VPN"
-        else -> "Out through your own server"
+        else -> "Your server can see the sites you visit"
     }
 
     /** What the server does when the exit node in use stops answering: its own setting for this device. */

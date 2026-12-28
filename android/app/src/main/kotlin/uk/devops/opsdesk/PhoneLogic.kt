@@ -30,6 +30,8 @@ data class ExitNode(
     val alive: Boolean,
     val lostSeconds: Int,
     val devices: List<String>,
+    /** This phone connects there by itself; its traffic does not pass the server. */
+    val direct: Boolean = false,
 ) {
     val reachable: Boolean get() = alive && lostSeconds == 0
 
@@ -80,6 +82,7 @@ data class ExitOption(
     val reachable: Boolean,
     val lost: Boolean,
     val current: Boolean,
+    val direct: Boolean = false,
 )
 
 data class LeakReport(
@@ -218,6 +221,7 @@ object PhoneLogic {
                             alive = o.opt("alive") as? Boolean ?: false,
                             lostSeconds = (o.opt("lost") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
                             devices = devs,
+                            direct = o.opt("direct") as? Boolean ?: false,
                         ),
                     )
                 }
@@ -358,6 +362,7 @@ object PhoneLogic {
                     reachable = n.reachable,
                     lost = n.lostSeconds > 0,
                     current = current == n.name,
+                    direct = n.direct,
                 )
             }
         return list

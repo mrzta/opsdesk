@@ -67,7 +67,7 @@ class ParityTest {
         assertEquals("paris" to false, ParityLogic.exitNow(ExitUiState(lastKnownExit = "paris"), "pixel"))
         assertTrue(ParityLogic.exitLine(state, "pixel", true).contains("not answering"))
         assertEquals("Done", ParityLogic.exitLine(state.copy(snapshot = links.copy(nodes = listOf(node.copy(alive = true, lostSeconds = 0)))), "pixel", true))
-        assertEquals("Sign in to choose another exit node.", ParityLogic.exitLine(state, "pixel", false))
+        assertEquals("Connect to choose another exit node.", ParityLogic.exitLine(state, "pixel", false))
         val last = ParityLogic.exitOptions(ExitUiState(lastKnownExit = "paris"), "pixel")
         assertEquals(listOf("paris"), last.map { it.node })
         assertEquals(listOf(Tone.IDLE), ParityLogic.exitRows(last, TrafficMode.FULL, read = false).map { it.tone })

@@ -116,6 +116,8 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
     var checkingLeaks by remember { mutableStateOf(false) }
 
     val api = host.api()
+    // The exit node is this phone's own choice: nobody has to sign in for it.
+    val exitApi = remember(phone.client, phone.on, phone.connectedSinceMs) { DeviceApi.of(host.vpn, host.server()?.address) }
     val server = host.server()
 
     LaunchedEffect(api, server?.address, server?.pin, seen.reachable) {
@@ -150,13 +152,13 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
     // In the app's own scope: leaving the page must not stop it halfway.
     val readExits: () -> Unit = {
         context.app.scope.launch {
-            exitController.load(host.api(), host.vpn.phone.value.client, host.vpn, allowAutoReload = true)
+            exitController.load(exitApi, host.vpn.phone.value.client, host.vpn, allowAutoReload = true)
             unread = exitController.ui.value.error
         }
     }
 
     // Away from home the server is only there once the VPN is. After that a node can go or come back at any time.
-    LaunchedEffect(phone.client, api, phone.on, phone.answered) {
+    LaunchedEffect(phone.client, exitApi, phone.answered) {
         exitController.seedLastKnown(phone.client)
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
@@ -216,7 +218,7 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
     }
 
     val launchExitChange: (String) -> Unit = { target ->
-        val currentApi = host.api()
+        val currentApi = exitApi
         val client = phone.client
         if (currentApi != null && client != null) {
             context.app.scope.launch { exitController.choose(target, currentApi, client, host.vpn) }
@@ -275,23 +277,13 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                                 HorizontalDivider()
                             }
                         }
-                        if (server != null) Press("Devices and exit nodes", host.open, Modifier.fillMaxWidth())
+                        if (server != null) Press("Manage the server", host.open, Modifier.fillMaxWidth())
                     }
                 }
 
                 pageError?.let { Notice(Tone.BAD, "Not done", it) }
                 pageMessage?.let { Notice(Tone.OK, "Done", it) }
-                if (api == null) {
-                    if (phone.client != null) {
-                        Notice(
-                            null,
-                            "Not connected to OpsDesk",
-                            "The VPN of this phone keeps working with its last settings.",
-                            "Connect to OpsDesk",
-                            signIn,
-                        )
-                    }
-                } else if (seen.status != null && !seen.reachable) {
+                if (api != null && seen.status != null && !seen.reachable) {
                     Notice(
                         Tone.WARN,
                         "OpsDesk server not reachable",
@@ -445,7 +437,7 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
     val client = phone.client
     if (showExits && client != null) {
         val read = exitState.snapshot != null
-        val signedIn = api != null && !exitState.signedOut
+        val reached = exitApi != null && !exitState.signedOut
         val waiting = exitState.changing || exitState.reloadingConfig
         var chose by remember { mutableStateOf(false) }
         // Done: the page itself shows the new exit node. What went wrong stays here to be read.
@@ -456,15 +448,18 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
             rows = ParityLogic.exitRows(ParityLogic.exitOptions(exitState, client), phone.traffic, addresses, read, exitState.changingTo),
             traffic = phone.traffic,
             // What was said about the last change is not true any more once the VPN is off.
-            why = ParityLogic.exitLine(exitState.copy(result = null), client, api != null),
-            bad = ParityLogic.exitBad(exitState, client, api != null),
+            why = ParityLogic.exitLine(exitState.copy(result = null), client, exitApi != null),
+            bad = ParityLogic.exitBad(exitState, client, exitApi != null),
             foot = FirstLogic.whenLost(exitState.snapshot, client),
-            enabled = signedIn && exitState.snapshot?.device(client) != null && !waiting,
+            enabled = reached && exitState.snapshot?.device(client) != null && !waiting,
             onSelect = { if (!it.current && exitController.requestChange(it.node, client, host.vpn)) launchExitChange(it.node) },
             onClose = { showExits = false },
         ) {
-            if (!signedIn) {
-                Press("Sign in", signIn, small = true)
+            if (!phone.on) {
+                Press("Connect", {
+                    showExits = false
+                    connectOrDisconnect()
+                }, small = true)
             } else if (!waiting && (exitState.error != null || (!read && !exitState.loading))) {
                 Press("Try again", readExits, busy = exitState.loading, small = true)
             }
