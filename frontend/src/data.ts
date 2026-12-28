@@ -20,6 +20,8 @@ export type Device = {
   spark: number[];
   spark_peak_h: string;
   expiry: { state: string; label: string };
+  /** The page is open on this device, through the VPN. */
+  this_device?: boolean;
 };
 
 export type Exit = { name: string; exit: boolean; lost: number; provider?: string; place?: string; problem: string; devices: string[] };

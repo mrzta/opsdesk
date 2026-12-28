@@ -44,6 +44,23 @@ def test_clients_life_cycle(authed, fake):
     assert op(authed, "clients.bulk", action="remove", names=[name], confirm="1")["results"][0]["ok"]
 
 
+def test_a_device_never_turns_itself_off(authed, fake):
+    """Turned off through its own VPN, a device could not reach the page to turn itself on again."""
+    phone = {"environ_overrides": {"REMOTE_ADDR": "10.8.0.2"}}
+    head = {"X-CSRF-Token": session_csrf(authed)}
+    rows = authed.get("/api/v1/ops/clients.list", **phone).get_json()["result"]["clients"]
+    assert [r["name"] for r in rows if r["this_device"]] == ["phone"]
+    assert not any(r["this_device"] for r in op(authed, "clients.list")["clients"])
+    fake.calls.clear()
+    r = authed.post("/api/v1/ops/clients.disable", json={"name": "phone"}, headers=head, **phone)
+    assert r.status_code == 409 and r.get_json()["error"]["code"] == "own_device"
+    both = {"action": "disable", "names": ["phone", "nas"]}
+    r = authed.post("/api/v1/ops/clients.bulk", json=both, headers=head, **phone)
+    assert [x["ok"] for x in r.get_json()["result"]["results"]] == [False, True]
+    assert [c for c in fake.calls if c[0] == "off"] == [("off", "nas")]
+    op(authed, "clients.disable", name="phone")  # from anywhere else it still works
+
+
 def test_client_files_and_invites(app_mod, authed):
     client = app_mod.app.test_client()
     name = op(authed, "clients.list")["clients"][0]["name"]

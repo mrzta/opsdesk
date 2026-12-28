@@ -56,7 +56,7 @@ uv run python scripts/gen-core-docs.py
 | `client.report_error` | write | `where: str`, `message: str`, `stack?: str`, `version?: str`, `app?: str` | `invalid_input` | Write an error the interface ran into to the server's log (rate-limited, always ok). |
 | `clients.add` | write | `name: str`, `profile: str`, `expiry?: str`, `at?: str`, `create_invite?: bool` | `invalid_name`, `invalid_profile`, `invalid_expiry`, `helper_failed` | Create a new WireGuard VPN client profile with optional expiry and invite link. |
 | `clients.bulk` | write | `action: str`, `names: tuple[str, ...]`, `expiry?: str`, `at?: str`, `confirm?: str` | `invalid_action`, `empty_selection`, `invalid_expiry`, `confirmation_mismatch` | Run a bulk action (enable, disable, expiry, rewrite-dns, remove) across selected clients. |
-| `clients.disable` | write | `name: str` | `invalid_name`, `helper_failed` | Disable a VPN client and revoke any active invite links. |
+| `clients.disable` | write | `name: str` | `invalid_name`, `own_device`, `helper_failed` | Disable a VPN client and revoke any active invite links; never the one that asks. |
 | `clients.enable` | write | `name: str`, `expiry?: str`, `at?: str` | `invalid_name`, `expired`, `invalid_expiry`, `helper_failed` | Enable a disabled VPN client, updating expiry first if it expired. |
 | `clients.export_csv` | read | `names?: tuple[str, ...]` | `helper_failed` | Export all or selected VPN clients to CSV text. |
 | `clients.get_config` | read | `name: str`, `log_as?: str` | `invalid_name`, `not_found`, `own_key` | Read a client's WireGuard configuration text. |

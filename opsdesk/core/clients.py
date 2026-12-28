@@ -697,18 +697,32 @@ def enable_client(ctx: OpContext, inp: EnableClientInput) -> ClientActionResult:
     return ClientActionResult(name=inp.name, action="enable", expires=expires)
 
 
+OWN_DEVICE = (
+    "You are connected through this device now. Turned off here it loses the VPN, and it cannot turn itself "
+    "on again. To stop using the VPN, disconnect on the device itself."
+)
+
+
+def _asks_from(ctx: OpContext, client: dict[str, Any]) -> bool:
+    """Whether this request comes through the VPN from that very device."""
+    return ctx.ip not in ("", "-") and ctx.ip in (client.get("ip"), client.get("ip6"))
+
+
 @operation(
     "clients.disable",
     mode="write",
-    summary="Disable a VPN client and revoke any active invite links.",
+    summary="Disable a VPN client and revoke any active invite links; never the one that asks.",
     input_type=ClientNameInput,
     output_type=ClientActionResult,
-    errors=("invalid_name", "helper_failed"),
+    errors=("invalid_name", "own_device", "helper_failed"),
 )
 def disable_client(ctx: OpContext, inp: ClientNameInput) -> ClientActionResult:
     if not valid_name(inp.name):
         raise CoreError("invalid_name", "Invalid client name.", status=404)
     try:
+        if _asks_from(ctx, ctx.container.status.find_client(inp.name) or {}):
+            ctx.log_action("disable", inp.name, result="refused: the device that asks")
+            raise CoreError("own_device", OWN_DEVICE, status=409)
         ctx.container.helper("off", inp.name)
     except HelperError as e:
         ctx.log_action("disable", inp.name, result="error: %s" % e)
@@ -1077,6 +1091,10 @@ def bulk_clients(ctx: OpContext, inp: BulkClientsInput) -> BulkClientsResult:
                 continue
             verb, action_label = "on", "enable"
         elif action == "disable":
+            if _asks_from(ctx, existing[name]):
+                ctx.log_action("disable", name, result="refused: the device that asks")
+                results.append({"name": name, "ok": False, "error": OWN_DEVICE})
+                continue
             verb, action_label = "off", "disable"
         else:
             verb, action_label = "remove", "remove"
@@ -1145,6 +1163,8 @@ def get_client_config(ctx: OpContext, inp: GetConfigInput) -> GetConfigResult:
 def list_clients(ctx: OpContext, inp: ListClientsInput) -> ListClientsResult:
     now = float(ctx.container.clock.time() if inp.now is None else inp.now)
     rows = client_list_rows(ctx.container, now=now, with_spark=inp.with_spark)
+    for r in rows:
+        r["this_device"] = _asks_from(ctx, r)
     since = ctx.container.status.interface_since()
     return ListClientsResult(
         clients=rows,
