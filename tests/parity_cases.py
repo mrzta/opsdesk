@@ -3,6 +3,7 @@
 import base64
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -651,6 +652,7 @@ def updates(both: Both) -> None:
             lines += "  more\njob x failed\nhalf"
             (side.state / "system.log").write_text(lines, encoding="utf-8")
         both.jobs("first minute")
+        time.sleep(1.1)  # samples are kept by the second, and Go does both minutes within one
         both.jobs("second minute")
         op("logs.list", case="from the system log")
         op("updates.save_settings", {"token_clear": True}, case="no source")

@@ -170,7 +170,8 @@ class Side:
         if rel.endswith(".db"):
             con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
             try:
-                rows = list(con.iterdump())
+                # The order of saved settings means nothing.
+                rows = sorted(con.iterdump(), key=lambda r: r if r.startswith('INSERT INTO "kv"') else "")
                 # Without the time of the request; what a test sends is compared in the answers.
                 rows = [re.sub(r"(system_log_inode',')\d+", r"\1<file>", row) for row in rows]
                 return [re.sub(r"\b1[78]\d{8}(\.\d+)?\b", "<time>", self.named(row)) for row in rows]
