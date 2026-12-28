@@ -116,6 +116,7 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
     Api("https://$server", null) {
     private var port = 0
     private var certificate = ""
+    @Volatile private var reachable = emptyList<String>() // the exit nodes this phone can go to by itself
 
     override fun settings(client: String): String = link.savedSettings() ?: throw ApiError("The VPN is not set up on this phone.")
 
@@ -123,6 +124,7 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
         if (op != "links.list") throw ApiError("This phone can only choose its own exit node.")
         val me = ask("GET", "/api/v1/device", null).optJSONObject("me") ?: throw ApiError(UNREACHABLE)
         val direct = strings(me, "direct")
+        reachable = direct
         val given = me.optString("exit")
         // One the server still carries although this phone can go there itself, or one that stopped answering.
         val make = given.takeIf { it in direct } ?: link.straight()?.name?.takeIf { link.straightLost() }
@@ -151,6 +153,10 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
         if (op != "links.set_exit") throw ApiError("This phone can only choose its own exit node.")
         val node = input.optString("node")
         if (!straight(node)) {
+            // Never through the server without being told: it was chosen as one that does not see the traffic.
+            if (node in reachable || node == link.straight()?.name) {
+                throw ApiError("The server can't connect this phone straight to $node now. Nothing was changed on this phone.", "exit")
+            }
             if (link.straight() != null) runBlocking { link.goStraight(null) }?.let { throw ApiError(it, "exit") }
         }
         return JSONObject().put("device", input.optString("device")).put("node", node).put("new_config", false)

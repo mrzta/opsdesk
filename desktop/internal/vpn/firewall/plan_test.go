@@ -140,6 +140,23 @@ func TestPlanExit(t *testing.T) {
 	if len(names) != 1 || names[0] != 9 || len(through) != 2 {
 		t.Fatalf("names over %v, traffic over %v", names, through)
 	}
+	r.Home = true
+	home := Rule{}
+	for _, x := range Plan(r, 7, 9) {
+		if x.Name == "Allow devices at home" {
+			home = x
+		}
+	}
+	for _, public := range []string{"1.1.1.1", "100.64.0.1", "172.32.0.1", "192.169.0.1"} {
+		for _, p := range home.To {
+			if p.Contains(netip.MustParseAddr(public)) {
+				t.Fatalf("%s goes around the exit node", public)
+			}
+		}
+	}
+	if len(home.To) == 0 || home.Weight >= 9 || home.V6 {
+		t.Fatalf("%+v", home)
+	}
 	for _, x := range Plan(r, 7, 0) {
 		if x.Name == "Allow the VPN's DNS" {
 			t.Fatal("names go to the server while the exit node is away")

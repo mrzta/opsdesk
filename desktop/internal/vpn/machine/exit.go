@@ -152,12 +152,10 @@ func (m *Machine) setExit(e *wire.Exit) error {
 	return nil
 }
 
-// exitRules hold while the internet goes straight to an exit node.
+// exitRules hold while the internet goes straight to an exit node, whatever the two switches say: a program that
+// picks another network card, a route from somebody else's network and IPv6 all stay in. Only the devices at
+// home are reached outside, and not even those with the kill switch.
 func (m *Machine) exitRules() Rules {
 	e := m.s.Exit.Exit
-	r := Rules{Exit: true, Ranges: e.Networks[:1], Only: m.s.Block || !m.exitAnswers()}
-	if !m.s.LeaksAllowed {
-		r.DNS, r.NoIPv6 = slices.Clone(e.DNS), true
-	}
-	return r
+	return Rules{Exit: true, Ranges: e.Networks[:1], DNS: slices.Clone(e.DNS), NoIPv6: true, Only: true, Home: !m.s.Block}
 }

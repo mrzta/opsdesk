@@ -94,6 +94,15 @@ class DirectExitTest {
         assertEquals("PIA-Belgium", links.exits["pixel"])
         assertEquals(listOf(true, false), links.exitNodes.map { it.direct })
 
+        // It never falls back to the server by itself.
+        says("""{"exit":"PIA-Belgium"}""")
+        try {
+            api.change("links.set_exit", JSONObject().put("device", "pixel").put("node", "PIA-Belgium"))
+            fail("it went through the server")
+        } catch (e: ApiError) {
+            assertEquals(EXIT, phone.exit)
+        }
+
         // One that only the server reaches: this phone's own connection ends.
         says("""{"exit":"office"}""")
         api.change("links.set_exit", JSONObject().put("device", "pixel").put("node", "office"))

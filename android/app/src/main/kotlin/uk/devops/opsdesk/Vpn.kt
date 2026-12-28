@@ -248,6 +248,8 @@ class Vpn(private val context: Context, private val store: SessionStore, private
     override suspend fun goStraight(exit: DirectExit?): String? {
         val client = state.value.client ?: return "The VPN is not set up on this phone."
         val settings = store.vpnSettings ?: return "The VPN is not set up on this phone."
+        // The same one, only made known there again: starting over would let traffic out for a moment.
+        if (exit != null && exit == store.directExit) return null
         return replace(client, settings, exit)
     }
 

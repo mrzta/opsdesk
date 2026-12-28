@@ -283,6 +283,20 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
 
                 pageError?.let { Notice(Tone.BAD, "Not done", it) }
                 pageMessage?.let { Notice(Tone.OK, "Done", it) }
+                if (section != "pc" && phone.on && phone.lockdown == false && remember(phone.connectedSinceMs) { host.vpn.straight() } != null) {
+                    Notice(
+                        Tone.WARN,
+                        "One more step to let nothing out",
+                        "While the VPN starts or switches, Android can let traffic past it for a moment. In Android's VPN settings, open " +
+                            "OpsDesk VPN and turn on Always-on VPN and Block connections without VPN.",
+                        "Open VPN settings",
+                        {
+                            if (!openSettings(context, Intent(Settings.ACTION_VPN_SETTINGS))) {
+                                pageError = "Android's VPN settings could not be opened on this phone."
+                            }
+                        },
+                    )
+                }
                 if (api != null && seen.status != null && !seen.reachable) {
                     Notice(
                         Tone.WARN,

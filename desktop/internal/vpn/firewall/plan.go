@@ -121,6 +121,10 @@ func Plan(r machine.Rules, tunnel, exit uint64) []Rule {
 	if r.IPv6In {
 		add(8, false, Rule{Name: "Block IPv6 outside the VPN", V6: true})
 	}
+	if r.Only && r.Home { // only private addresses: a network that calls itself anything else gets nothing
+		add(5, true, Rule{Name: "Allow devices at home", V4: true, To: addresses([]string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+			"169.254.0.0/16", "224.0.0.0/4", "255.255.255.255"})})
+	}
 	if r.Only {
 		add(0, false, Rule{Name: "Block everything else"})
 	}
