@@ -23,7 +23,7 @@ const (
 	oldBack                      // the server answered through it again
 	oldStarted                   // it was started again, but there is no way to ask through it
 	oldSilent                    // it was started again, but nothing answered yet
-	oldTrying                    // the connection of the person's file is on, without an answer so far
+	oldOff                       // the connection of the person's file did not work, so it is off again
 	oldOpen                      // the service is still finding out which key the server uses
 )
 

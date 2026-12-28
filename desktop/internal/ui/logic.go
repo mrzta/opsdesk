@@ -10,6 +10,8 @@ import (
 
 	"wintray/brand"
 	"wintray/internal/core"
+	"wintray/internal/vpn/machine"
+	"wintray/internal/vpn/wire"
 )
 
 const maxMenuRunes = 80
@@ -126,15 +128,19 @@ type Notification struct {
 	Place string
 }
 
-// OutageNote is what a notification says about this PC's own VPN.
-func OutageNote(news outageNews) Notification {
-	switch news {
-	case outageBlocked:
-		return Notification{Title: "VPN dropped: internet blocked", Body: "The kill switch keeps this PC offline until the VPN is back. It keeps trying.", Place: "#/pc"}
-	case outageBack:
+// OutageNote is what a notification says about this PC's own VPN: the sentence that the window shows too.
+func OutageNote(news outageNews, st *wire.Status) Notification {
+	if news == outageBack {
 		return Notification{Title: "VPN is back", Body: "This PC is connected again.", Place: "#/pc"}
 	}
-	return Notification{Title: "VPN dropped", Body: "The VPN server does not answer this PC. It keeps trying.", Place: "#/pc"}
+	note := Notification{Title: "VPN dropped: internet on hold", Body: machine.NoAnswer, Place: "#/pc"}
+	switch {
+	case st.Exit != "":
+		note.Title, note.Body = cut(st.Exit, 40)+" does not answer", machine.ExitSilent
+	case news != outageBlocked && st.Protection != nil && st.Protection.Partial:
+		note.Title, note.Body = "VPN dropped", machine.NoNetworks
+	}
+	return note
 }
 
 // PlaceFor is the place in the full app a notification click opens: this PC's VPN, else Home.

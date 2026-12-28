@@ -7,23 +7,23 @@ import (
 
 	"wintray/internal/core"
 	"wintray/internal/vpn/wire"
+	"wintray/internal/window"
 )
 
 const (
 	leaksLabel = "DNS leak protection"
-	killLabel  = "Kill switch"
 	leaksNote  = "This PC looks up names only at your server."
-	killNote   = "Close the network at home too: while the VPN is on, printers and other devices there are out of reach."
 	noNames    = "The VPN is down, so names cannot be looked up. Disconnect to use the normal DNS."
 )
 
 // KillPrompt is said before the kill switch goes on.
 func KillPrompt(p *wire.Protection) string {
-	text := killLabel + ": close the network at home too?\n\nWhile the VPN is on, the internet is only reached through it, with or without this. "
+	name, _ := window.KillWords(p)
+	text := "The internet is closed anyway when the VPN drops, with or without this. "
 	if p != nil && p.Partial {
-		text = killLabel + ": block the internet when the VPN drops?\n\nWhile the VPN should be connected but is not, this PC reaches nothing else. Only some networks go through your VPN, so a drop is noticed after up to 3 minutes. From then on everything is blocked until the VPN is back. "
+		text = "Only some networks go through your VPN, so a drop is noticed after up to 3 minutes. From then on this PC reaches nothing else until the VPN is back. "
 	}
-	return text + "Printers, network drives and other devices at home may then be out of reach.\n\n\"Disconnect the VPN\" lifts it, and so does switching it off here."
+	return name + "?\n\n" + text + "Printers, network drives and other devices at home are then out of reach.\n\n\"Disconnect the VPN\" lifts it, and so does switching it off here."
 }
 
 // ProtectionLines are the two lines of the Protection submenu and what is said below them. A tick
@@ -44,23 +44,27 @@ func ProtectionLines(s *wire.Status) (leaks, kill string, notes []string) {
 		return label + " (" + why + ")"
 	}
 	leaks = line(leaksLabel, p.DNS, p.DNSHeld, "not in place")
-	kill = line(killLabel, p.Kill, p.KillHeld, "not in place")
-	if p.DNS && s.Phase != "idle" && len(p.Servers) == 0 {
+	killName, _ := window.KillWords(p)
+	kill = line(killName, p.Kill, p.KillHeld, "not in place")
+	if p.DNS && s.Phase != "idle" && len(p.Servers) == 0 && !s.OnHold() {
 		leaks = leaksLabel + " (not in place)"
 		notes = append(notes, "Your server gives no DNS server")
 	}
 	if p.Problem != "" {
 		notes = append(notes, "Windows refused the rules. Trying again...")
 	}
-	if p.Blocking {
-		notes = append(notes, "The VPN is down: the kill switch blocks the internet")
+	switch {
+	case p.Blocking || s.OnHold():
+		notes = append(notes, "Nothing goes out until the VPN is back")
+	case s.Want && !p.Partial:
+		notes = append(notes, "The internet is closed when the VPN drops")
 	}
 	return leaks, kill, notes
 }
 
 // namesDown reports whether nothing can be looked up because the VPN is down.
 func namesDown(s *wire.Status) bool {
-	return s != nil && s.Want && !s.Connected && s.Protection != nil && s.Protection.DNSHeld
+	return s != nil && s.Want && !s.Connected && s.Protection != nil && s.Protection.DNSHeld && !s.OnHold()
 }
 
 // LeakLine is the one line "Check for leaks" answers with. What was tried counts, not what the
@@ -99,15 +103,18 @@ func LeakLine(s *wire.Status, around, dnsBlocked, ipv6Blocked, ipv6Unknown, name
 		return "Leak: IPv6 goes around the VPN. " + uses
 	case sixthUnknown:
 		return "Other DNS servers are blocked, but IPv6 could not be checked. " + uses
+	case s.OnHold():
+		return "No leak: nothing goes out until the exit node is there."
 	case !ours:
 		return "Other DNS servers are blocked, but Windows does not ask yours first. " + uses
 	case !s.Connected:
 		return "No leak, but the VPN is down, so names cannot be looked up."
 	}
-	text := "No leak found. " + uses + " Others are blocked"
-	if !s.Protection.Partial {
-		text = "No leak found: nothing gets past the VPN. " + uses + " Others are blocked"
+	text := "No leak found: nothing gets past the VPN. "
+	if s.Protection.Partial {
+		text = "Only your own network uses the VPN; websites see your normal address. "
 	}
+	text += uses + " Others are blocked"
 	if s.Protection.IPv6Held {
 		text += ", and so is IPv6 around the VPN"
 	}
@@ -128,21 +135,24 @@ func ExitLine(s *core.Status, vpn *wire.Status) string {
 	if vpn != nil && vpn.Phase == "active" && (!vpn.Want || vpn.Protection != nil && vpn.Protection.Partial) {
 		return "Internet: not through the VPN"
 	}
+	if vpn != nil && vpn.OnHold() {
+		if vpn.Waiting {
+			return "Internet: on hold until your server says where it goes"
+		}
+		return MenuText("Internet: on hold until " + vpn.Exit + " answers")
+	}
 	if s.Me.Exit == "" {
 		return "Internet: through your server"
 	}
 	if vpn != nil && vpn.Exit == s.Me.Exit {
-		if vpn.ExitLost {
-			return MenuText("Internet: through " + s.Me.Exit + ", which does not answer")
-		}
 		return MenuText("Internet: straight to " + s.Me.Exit)
 	}
 	for _, n := range s.Exits.Nodes {
 		if n.Name == s.Me.Exit && n.Exit && n.Lost == 0 {
-			return MenuText("Internet: through " + n.Name)
+			return MenuText("Internet: through your server to " + n.Name)
 		}
 	}
-	return MenuText("Internet: through " + s.Me.Exit + ", which does not answer")
+	return MenuText("Internet: through your server to " + s.Me.Exit + ", which does not answer")
 }
 
 // ExitNews is the notification after a change of the exit node.
@@ -168,6 +178,10 @@ func VPNLine(s *wire.Status, now time.Time) (line, detail string) {
 		return "VPN: changing...", MenuText(s.Message)
 	case !s.Want:
 		return "VPN: disconnected", ""
+	case s.OnHold() && s.Exit != "":
+		return MenuText("VPN: connecting to " + s.Exit + "..."), "Nothing goes out until it is there"
+	case s.OnHold():
+		return "VPN: connecting...", "Nothing goes out until your server says where to"
 	case namesDown(s):
 		return "VPN: connecting...", noNames
 	case !s.Connected:

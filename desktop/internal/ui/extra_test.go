@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"wintray/internal/core"
 	"wintray/internal/payload"
+	"wintray/internal/vpn/machine"
 	"wintray/internal/vpn/wire"
 )
 
@@ -36,10 +38,28 @@ func TestVPNTexts(t *testing.T) {
 	}
 	on := &wire.Protection{DNS: true, DNSHeld: true, Kill: true, KillHeld: true, IPv6Held: true, Servers: []string{"10.8.0.1"}}
 	up := &wire.Status{Phase: "active", Want: true, Connected: true, Protection: on}
-	if a, b, notes := ProtectionLines(up); a != "✓ "+leaksLabel || b != "✓ "+killLabel || notes != nil {
+	if a, b, notes := ProtectionLines(up); a != "✓ "+leaksLabel || b != "✓ Close the home network too" || len(notes) != 1 || !strings.Contains(notes[0], "closed when the VPN drops") {
 		t.Error(a, b, notes)
 	}
+	hold := &wire.Status{Phase: "active", Want: true, Exit: "PIA", Protection: &wire.Protection{DNS: true, DNSHeld: true}}
+	if line, detail := VPNLine(hold, now); line != "VPN: connecting to PIA..." || !strings.HasPrefix(detail, "Nothing goes out") {
+		t.Error(line, detail)
+	}
+	some := &wire.Status{Phase: "active", Want: true, Connected: true, Protection: &wire.Protection{DNS: true, DNSHeld: true, Partial: true, Servers: on.Servers}}
 	down := &wire.Status{Phase: "active", Want: true, Protection: &wire.Protection{DNS: true, DNSHeld: true, Kill: true, KillHeld: true, Blocking: true, Servers: on.Servers}}
+	for want, c := range map[string]struct {
+		news outageNews
+		st   *wire.Status
+	}{
+		"PIA does not answer|" + machine.ExitSilent:               {outageDropped, hold},
+		"VPN dropped: internet on hold|" + machine.NoAnswer:       {outageDropped, down},
+		"VPN dropped|" + machine.NoNetworks:                       {outageDropped, some},
+		"VPN dropped: internet on hold|" + machine.NoAnswer + " ": {outageBlocked, some},
+	} {
+		if n := OutageNote(c.news, c.st); n.Title+"|"+n.Body != strings.TrimSpace(want) {
+			t.Errorf("%q", n.Title+"|"+n.Body)
+		}
+	}
 	if _, detail := VPNLine(down, now); detail != noNames {
 		t.Error(detail)
 	}
@@ -56,7 +76,7 @@ func TestVPNTexts(t *testing.T) {
 			t.Errorf("%s: %s", name, all)
 		}
 	}
-	if !strings.Contains(KillPrompt(&wire.Protection{Partial: true}), "3 minutes") || !strings.Contains(KillPrompt(on), "Printers") {
+	if !strings.Contains(KillPrompt(&wire.Protection{Partial: true}), "3 minutes") || !strings.Contains(KillPrompt(on), "closed anyway when the VPN drops") {
 		t.Error("the kill switch is not explained")
 	}
 	for want, got := range map[string]string{
@@ -67,8 +87,10 @@ func TestVPNTexts(t *testing.T) {
 		"Other DNS servers are blocked, but IPv6 could not be checked.": LeakLine(up, false, true, false, true, false, "10.8.0.1"),
 		"Other DNS servers are blocked, but Windows does not ask yours": LeakLine(up, false, true, true, false, false, "192.168.1.1"),
 		"No leak, but the VPN is down":                                  LeakLine(down, false, true, true, false, false, "10.8.0.1"),
-		"Not protected":                                                 LeakLine(nil, false, false, false, false, false, ""),
-		"Leaks are possible: DNS leak":                                  LeakLine(&wire.Status{Want: true, Protection: &wire.Protection{Servers: on.Servers}}, false, false, false, false, false, "10.8.0.1"),
+		"No leak: nothing goes out":                                     LeakLine(hold, false, true, true, false, false, ""),
+		"Only your own network uses the VPN; websites see your normal address. Windows asks your server": LeakLine(some, true, true, false, false, false, "10.8.0.1"),
+		"Not protected":                LeakLine(nil, false, false, false, false, false, ""),
+		"Leaks are possible: DNS leak": LeakLine(&wire.Status{Want: true, Protection: &wire.Protection{Servers: on.Servers}}, false, false, false, false, false, "10.8.0.1"),
 	} {
 		if !strings.HasPrefix(got, want) {
 			t.Errorf("want %q, got %q", want, got)
@@ -90,11 +112,11 @@ func TestExitChoices(t *testing.T) {
 	}
 	s.Me.Device = "my pc"
 	some := &wire.Status{Phase: "active", Want: true, Connected: true, Protection: &wire.Protection{Partial: true}}
-	if got := ExitLine(s, nil); got != "Internet: through home, which does not answer" {
+	if got := ExitLine(s, nil); got != "Internet: through your server to home, which does not answer" {
 		t.Error(got)
 	}
 	s.Exits.Nodes = []core.ExitNode{{Name: "home", Exit: true}}
-	if a, b := ExitLine(s, nil), ExitLine(s, some); a != "Internet: through home" || b != "Internet: not through the VPN" {
+	if a, b := ExitLine(s, nil), ExitLine(s, some); a != "Internet: through your server to home" || b != "Internet: not through the VPN" {
 		t.Error(a, b)
 	}
 	if got := ExitNews("uk", "203.0.113.7") + ExitNews("", ""); got != "Your internet now leaves through uk (203.0.113.7).Your internet now leaves through your server." {
@@ -103,6 +125,31 @@ func TestExitChoices(t *testing.T) {
 	s.Me.Scope, s.Me.CanSetExit = "exit", true
 	if _, why = ExitChoices(s, true); why != "" {
 		t.Fatal(why)
+	}
+}
+
+// Only a clear answer lets the internet out through the server.
+func TestWhereTo(t *testing.T) {
+	me := func(exit, direct string, can bool) *core.Status {
+		return &core.Status{Me: core.Me{Device: "pc", Exit: exit, DirectExit: direct, CanSetExit: can, Direct: []string{"PIA"}}}
+	}
+	for name, c := range map[string]struct {
+		s    *core.Status
+		err  error
+		want string
+		wait bool
+	}{
+		"your server":                {s: me("", "", true)},
+		"only the server gets there": {s: me("office", "", true)},
+		"chosen on the server":       {s: me("PIA", "", true), want: "PIA"},
+		"straight before":            {s: me("", "PIA", true), want: "PIA"},
+		"an exit that is gone":       {s: me("", "Mullvad", true), want: "Mullvad"},
+		"the exits are not read":     {s: me("", "", false), wait: true},
+		"no answer":                  {err: errors.New("timeout"), wait: true},
+	} {
+		if got, err := whereTo(c.s, c.err); got != c.want || (err != nil) != c.wait {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
 	}
 }
 
@@ -119,9 +166,16 @@ func TestOwnExit(t *testing.T) {
 	if got := exitToMake(s, true, vpn); got != "" {
 		t.Fatalf("a working connection is made again: %q", got)
 	}
-	vpn.ExitLost = true
+	vpn.ExitLost, vpn.Connected = true, false
 	if got := exitToMake(s, false, vpn); got != "PIA-Belgium" {
 		t.Fatalf("lost: %q", got)
+	}
+	if got := ExitLine(withOwnExit(s, vpn), vpn); got != "Internet: on hold until PIA-Belgium answers" {
+		t.Fatal(got)
+	}
+	vpn = &wire.Status{Phase: "active", Want: true, Waiting: true}
+	if got := withOwnExit(s, vpn); got.Me.Exit != "Not known yet" || ExitLine(got, vpn) != "Internet: on hold until your server says where it goes" {
+		t.Fatalf("%+v", got.Me)
 	}
 	// The server carries one this PC can reach by itself: taken over. One only the server reaches stays.
 	vpn = &wire.Status{Phase: "active", Want: true}
@@ -130,6 +184,15 @@ func TestOwnExit(t *testing.T) {
 		if got := exitToMake(s, true, vpn); got != want {
 			t.Fatalf("%q: %q", exit, got)
 		}
+	}
+	// The server carries nothing of this PC any more, but the app was installed again and does not know that.
+	s.Me.Exit, s.Me.DirectExit = "", "PIA-Paris"
+	if got := exitToMake(s, true, vpn); got != "PIA-Paris" {
+		t.Fatalf("locked out: %q", got)
+	}
+	vpn.Exit, vpn.Connected = "PIA-Belgium", true
+	if got := exitToMake(s, true, vpn); got != "" {
+		t.Fatalf("a working connection gave way to what the server remembers: %q", got)
 	}
 	vpn.Want, s.Me.Exit = false, "PIA-Belgium"
 	if got := exitToMake(s, true, vpn); got != "" {

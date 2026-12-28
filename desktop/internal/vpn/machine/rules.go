@@ -19,18 +19,20 @@ type Rules struct {
 	Ranges []string // these networks are reached only through the VPN
 	Only   bool     // nothing goes out except through the VPN
 	Home   bool     // but the devices of the network this PC is on are, by their private addresses
-	Exit   bool     // the DNS servers are reached through the tunnel to the exit node
+	Exit   bool     // the internet and the DNS servers are reached through the tunnel to the exit node, there or not
+	Own    []string // with Exit: all that goes through the tunnel to the server
 }
 
-func (r Rules) guardsDNS() bool { return len(r.DNS)+len(r.Around) > 0 }
+// GuardsDNS reports whether DNS servers are held back.
+func (r Rules) GuardsDNS() bool { return len(r.DNS)+len(r.Around) > 0 || r.Exit }
 
 // None reports whether nothing is held back.
 func (r Rules) None() bool {
-	return !r.guardsDNS() && !r.NoIPv6 && !r.IPv6In && len(r.Ranges) == 0 && !r.Only
+	return !r.GuardsDNS() && !r.NoIPv6 && !r.IPv6In && len(r.Ranges) == 0 && !r.Only
 }
 
 func (r Rules) same(o Rules) bool {
-	return slices.Equal(r.DNS, o.DNS) && slices.Equal(r.Around, o.Around) && slices.Equal(r.Ranges, o.Ranges) &&
+	return slices.Equal(r.DNS, o.DNS) && slices.Equal(r.Around, o.Around) && slices.Equal(r.Ranges, o.Ranges) && slices.Equal(r.Own, o.Own) &&
 		r.NoIPv6 == o.NoIPv6 && r.IPv6In == o.IPv6In && r.Only == o.Only && r.Exit == o.Exit && r.Home == o.Home
 }
 
@@ -71,12 +73,9 @@ func (m *Machine) wanted() Rules {
 	if !m.s.Want || m.s.Current == nil {
 		return Rules{}
 	}
-	if m.s.Exit != nil {
-		return m.exitRules()
-	}
-	s := m.s.Current.Settings
-	if m.target != nil {
-		s = *m.target
+	s := m.settings()
+	if e := m.exitOf(s); e != nil {
+		return m.exitRules(e, s)
 	}
 	return RulesFor(s, !m.s.LeaksAllowed, m.s.Block, m.connected())
 }
@@ -121,10 +120,10 @@ func (m *Machine) protection() *wire.Protection {
 	}
 	s, held := m.s.Current.Settings, m.problem == "" && m.s.Want
 	p.Servers, p.Partial = s.DNS, !s.Full()
-	if m.s.Exit != nil {
-		p.Servers, p.Partial, p.DNS = m.s.Exit.Exit.DNS, false, true
+	if e := m.goes(); e != nil {
+		p.Servers, p.Partial, p.DNS = e.Exit.DNS, false, true
 	}
-	p.DNSHeld = held && m.partly == "" && m.rules.guardsDNS()
+	p.DNSHeld = held && m.partly == "" && m.rules.GuardsDNS()
 	p.IPv6Held = held && (m.rules.NoIPv6 || m.rules.IPv6In)
 	p.KillHeld = held && m.s.Block
 	p.Blocking = held && m.s.Block && m.rules.Only && !m.connected()

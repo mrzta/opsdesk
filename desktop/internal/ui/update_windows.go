@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 
 	"wintray/brand"
 	"wintray/internal/core"
+	"wintray/internal/desk/probe"
 	"wintray/internal/safe"
 	"wintray/internal/update"
 	"wintray/internal/vpn/win"
@@ -295,7 +297,7 @@ func checkUpdates(state *appState, asked bool) {
 	} else if state.settings.NoAutoUpdate || state.settings.FailedUpdate == version {
 		u.handled = version
 		if !state.fullAppInFront() { // its version row already offers it
-			showBalloon(state, "Update available", "Version "+version+": open "+brand.This.Name+" and press Update at the bottom left.")
+			showBalloon(state, "Update available", "Version "+version+": open "+brand.This.Name+" and install it under Settings.")
 		}
 		return
 	}
@@ -419,7 +421,7 @@ func updateMenu(state *appState, menu uintptr) {
 // tellServer asks the server for another exit node. This PC speaks for itself; a server from before that
 // was possible takes the token.
 func tellServer(ctx context.Context, settings core.Settings, token, exit string) (newConfig bool, address string, err error) {
-	device, err := core.NewDevice(settings, serverInVPN)
+	device, err := deviceClient(ctx, settings)
 	if err != nil {
 		return false, "", err
 	}
@@ -436,10 +438,37 @@ func tellServer(ctx context.Context, settings core.Settings, token, exit string)
 	return old.SetExit(ctx, exit)
 }
 
-// connectExit makes this PC's own connection to an exit node: the key is made here, the server makes it
-// known there, and from then on the internet of this PC no longer passes the server.
-func connectExit(ctx context.Context, settings core.Settings, exit string) (*wire.Status, error) {
-	device, err := core.NewDevice(settings, serverInVPN)
+// deviceClient is this PC asking for itself. The saved address can mean a port that is not there inside the VPN, and with
+// only a file there is none. Then it is the usual port at the server's own address, with whatever certificate it has:
+// WireGuard proves that this is the server, and nothing secret is sent.
+func deviceClient(ctx context.Context, settings core.Settings) (*core.Client, error) {
+	saved, err := core.NewDevice(settings, serverInVPN)
+	if err == nil {
+		if err = saved.Reach(ctx); err == nil {
+			return saved, nil
+		}
+		saved.CloseIdleConnections()
+	}
+	at := "https://" + net.JoinHostPort(serverInVPN(), "8090")
+	pin := probe.OwnCertificate(ctx, at)
+	if pin == "" {
+		return nil, errors.New("Your server's page does not answer inside the VPN. " + sentence(err.Error()))
+	}
+	return core.NewDevice(core.Settings{Address: at, PinSHA256: pin}, serverInVPN)
+}
+
+// connectExit makes this PC's own connection to an exit node: the key is made here and the server makes it
+// known there. The service holds everything back first, so from the choice on nothing passes the server.
+func connectExit(ctx context.Context, state *appState, settings core.Settings, exit string) (*wire.Status, error) {
+	held, err := ask(wire.Request{Op: wire.OpExit, Exit: &wire.Exit{Name: exit}})
+	if err != nil {
+		return nil, err
+	}
+	post(state, func() { // shown at once: nothing goes out now
+		state.vpn.status = held.Status
+		pushWindow(state)
+	})
+	device, err := deviceClient(ctx, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -459,17 +488,43 @@ func connectExit(ctx context.Context, settings core.Settings, exit string) (*wir
 	return out.Status, err
 }
 
-// tendExit connects again to an exit node that stopped answering, and takes over one the server still carries.
+// findExit asks the server where the internet of this PC goes and tells the service, which holds it back until then.
+func findExit(ctx context.Context, state *appState, settings core.Settings) (string, *wire.Status, error) {
+	device, err := deviceClient(ctx, settings)
+	if err != nil {
+		return "", nil, err
+	}
+	defer device.CloseIdleConnections()
+	exit, err := whereTo(device.Check(ctx))
+	if err != nil {
+		return "", nil, err
+	}
+	if exit != "" {
+		st, err := connectExit(ctx, state, settings, exit)
+		return exit, st, err
+	}
+	out, err := ask(wire.Request{Op: wire.OpExit})
+	return "", out.Status, err
+}
+
+// tendExit finds out where the internet goes while that is not known, connects again to an exit node that stopped
+// answering, and takes over one the server still carries.
 func tendExit(state *appState) {
-	exit := exitToMake(state.status, state.update.Link == core.Live, state.vpn.status)
+	exit, vpn := exitToMake(state.status, state.update.Link == core.Live, state.vpn.status), state.vpn.status
+	first, most := 30*time.Second, 5*time.Minute
 	if exit == "" {
-		state.exitWait = 0
+		if first, most = 5*time.Second, time.Minute; vpn == nil || !vpn.Waiting || !serverThere(vpn) {
+			state.exitWait = 0
+			if vpn != nil && !vpn.OnHold() {
+				state.exitNext, state.exitSaid = time.Time{}, ""
+			}
+			return
+		}
+	}
+	if state.exitBusy || state.vpn.changing.Load() || time.Now().Before(state.exitNext) {
 		return
 	}
-	if state.exitBusy || time.Now().Before(state.exitNext) || state.settings.Address == "" {
-		return
-	}
-	state.exitWait = min(max(2*state.exitWait, 30*time.Second), 5*time.Minute)
+	state.exitWait = min(max(2*state.exitWait, first), most)
 	state.exitNext = time.Now().Add(state.exitWait)
 	changeExit(state, exit, true)
 }
@@ -477,50 +532,79 @@ func tendExit(state *appState) {
 // setExit sends one change. The tick moves only when it is confirmed.
 func setExit(state *appState, exit string) { changeExit(state, exit, false) }
 
-// changeExit is setExit; quiet is for one nobody just asked for.
+// changeExit is setExit; quiet is for one nobody just asked for: without an exit node it is still to be found out.
 func changeExit(state *appState, exit string, quiet bool) {
 	if state.exitBusy {
+		if !quiet { // it does not wait for one that nobody is waiting for any more
+			state.exitThen = func() { changeExit(state, exit, false) }
+			state.exitStop()
+		}
 		return
 	}
+	state.exitThen = nil
 	failed := func(err error) {
+		state.exitSaid = sentence(err.Error())
 		state.logf("[error] exit: not changed: %v", err)
 		if !quiet {
-			showBalloon(state, "Exit node not changed", sentence(err.Error()))
+			showBalloon(state, "Exit node not changed", state.exitSaid)
 		}
-	}
-	token, err := state.vault.Load(state.settings.Address)
-	if err != nil || state.settings.Address == "" {
-		failed(errors.New("connect this app to " + brand.This.Name + " first"))
-		return
 	}
 	vpn := state.vpn.status
 	ours := vpn != nil && vpn.Phase == "active"
+	alone := ours && vpn.Waiting && exit == "" // the service can be told without a server that knows this app
+	token, err := state.vault.Load(state.settings.Address)
+	if !alone && !quiet && (err != nil || state.settings.Address == "") {
+		failed(errors.New("connect this app to " + brand.This.Name + " first"))
+		return
+	}
+	find := quiet && exit == ""
 	direct := ours && exit != "" && (quiet || state.status != nil && slices.Contains(state.status.Me.Direct, exit))
-	state.exitBusy = true
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+	state.exitBusy, state.exitStop = true, cancel
 	gen, settings := state.gen, state.settings
 	go func() {
 		defer safe.Catch(appLog, "set exit node", afterFault(state, func(err error) {
 			state.exitBusy = false
 			failed(err)
 		}))
-		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 		defer cancel()
 		var newConfig bool
 		var address string
 		var now *wire.Status
 		var err error
-		if direct {
-			now, err = connectExit(ctx, settings, exit)
-		} else if newConfig, address, err = tellServer(ctx, settings, token, exit); err == nil && ours && vpn.Exit != "" {
-			var out wire.Response
-			out, err = ask(wire.Request{Op: wire.OpExit})
-			now = out.Status
+		switch {
+		case find:
+			exit, now, err = findExit(ctx, state, settings)
+			direct = exit != ""
+		case direct:
+			now, err = connectExit(ctx, state, settings, exit)
+		default:
+			if newConfig, address, err = tellServer(ctx, settings, token, exit); err != nil && alone {
+				appLog("exit: the server was not told: %v", err) // it may be none of ours, and the person chose it
+				err = nil
+			}
+			if err == nil && ours && (vpn.Exit != "" || vpn.Waiting) {
+				var out wire.Response
+				out, err = ask(wire.Request{Op: wire.OpExit})
+				now = out.Status
+			}
 		}
 		post(state, func() {
 			state.exitBusy = false
 			defer pushWindow(state)
+			if address != "" {
+				if state.vpn.exits == nil {
+					state.vpn.exits = map[string]string{}
+				}
+				state.vpn.exits[exit] = address
+			}
 			if now != nil {
 				state.vpn.status = now
+			}
+			if then := state.exitThen; then != nil {
+				state.exitThen = nil
+				then()
+				return
 			}
 			if gen != state.gen {
 				return // another server or token by now
@@ -529,6 +613,7 @@ func changeExit(state *appState, exit string, quiet bool) {
 				failed(err)
 				return
 			}
+			state.exitSaid = ""
 			chosen := cmp.Or(exit, "the server")
 			if direct {
 				chosen += ", straight from this PC"
@@ -544,7 +629,7 @@ func changeExit(state *appState, exit string, quiet bool) {
 			if ours {
 				state.vpn.declined = ""
 				if p := state.vpn.status.Protection; exit == "" && p != nil && p.Partial {
-					if !state.vpnPageInFront() {
+					if !state.vpnPageInFront() && !quiet {
 						showBalloon(state, "Exit node", "No exit node. The internet of this PC does not go through the VPN.")
 					}
 					return

@@ -36,7 +36,7 @@ var (
 
 // ErrRefused means the server answered 401: the token is unknown, revoked or expired.
 // There is no point trying again with the same token.
-var ErrRefused = errors.New("The server no longer accepts this app token: it was revoked or has expired, or it may manage this PC and two-factor sign-in was turned off. Create a new connected app token in " + brand.This.Name + " under Settings, Security.")
+var ErrRefused = errors.New("The server no longer accepts this app: its sign-in was ended or ran out, or two-factor sign-in was turned off. On the server's page press the name of this PC and then \"Connect with the Windows app\", and type the one-time code here.")
 
 // CertError means the server's certificate was not trusted. SHA256 is the leaf
 // certificate's fingerprint ("AA:BB:..") so a person can compare it before pinning.
@@ -153,7 +153,7 @@ func (c *Client) sign(req *http.Request) {
 // normally or against the exact pinned leaf certificate.
 func New(s Settings, token string) (*Client, error) {
 	if token == "" {
-		return nil, errors.New("No app token was given. Create one in " + brand.This.Name + " under Settings, Security.")
+		return nil, errors.New("Type the one-time code of this PC.")
 	}
 	if strings.ContainsAny(token, "\r\n\t ") {
 		return nil, errors.New("The app token has an invalid character.")

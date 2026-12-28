@@ -126,23 +126,96 @@ func TestBuildViewStates(t *testing.T) {
 					t.Fatalf("notice %q not found in %+v", tc.notice, v.Notices)
 				}
 			}
-			if tc.name == "other_exit" {
-				if !strings.Contains(v.VPN.Internet, "uk") || v.VPN.InternetSub != "Leaves from the exit node" {
-					t.Fatalf("exit facts = %q / %q", v.VPN.Internet, v.VPN.InternetSub)
-				}
+			if tc.name == "other_exit" && (v.Exits.Current != "uk" || v.VPN.Seen != "The address of uk") {
+				t.Fatalf("exit facts = %q / %q", v.Exits.Current, v.VPN.Seen)
 			}
-			if tc.name == "connected" {
-				if v.VPN.Line != "Connected for 2 h 14 min" {
-					t.Fatalf("connected line = %q", v.VPN.Line)
-				}
-				if v.Prot.Summary != "DNS leak protection on · Kill switch off" {
-					t.Fatalf("protection summary = %q", v.Prot.Summary)
+			if tc.name == "connected" && (v.VPN.Line != "Connected for 2 h 14 min" || v.Prot.Short != "Nothing goes past the VPN" || v.Prot.Always == "") {
+				t.Fatalf("connected: %+v %+v", v.VPN, v.Prot)
+			}
+			if !in.VPN.There() || !in.VPN.Connected { // nothing is protected then, whatever else is going on
+				if strings.HasPrefix(v.VPN.Title, "Protected") || v.VPN.Tone == "ok" {
+					t.Fatalf("shown as working: %+v", v.VPN)
 				}
 			}
 			if _, err := json.Marshal(v); err != nil {
 				t.Fatalf("view is not JSON: %v", err)
 			}
 		})
+	}
+}
+
+// While the exit node is not there nothing goes out: that is said, never "Protected", and after a failure there are two
+// ways out.
+func TestOnHold(t *testing.T) {
+	const silent = "The exit node does not answer, so the internet is on hold."
+	for name, c := range map[string]struct {
+		st                 wire.Status
+		said, title, line  string
+		server, connecting bool
+	}{
+		"first connection":    {st: wire.Status{Waiting: true}, title: "Connecting...", line: "Contacting your server."},
+		"asking the server":   {st: wire.Status{Waiting: true, Handshake: 9, Message: "Connected with this PC's own key."}, title: "Connecting...", line: "Asking your server"},
+		"the server is mute":  {st: wire.Status{Waiting: true, Message: "Your server does not answer."}, title: "Connecting...", line: "Your server does not answer."},
+		"it could not say":    {st: wire.Status{Waiting: true, Handshake: 9}, said: "No answer.", title: "Connecting...", line: "No answer.", server: true},
+		"just chosen":         {st: wire.Status{Exit: "PIA-Belgium", ExitLost: true, Message: "Connected with this PC's own key."}, title: "Connecting to PIA-Belgium...", line: "Nothing goes out until it is there."},
+		"the provider is off": {st: wire.Status{Exit: "PIA-Belgium", ExitLost: true}, said: "PIA refused.", title: "Connecting to PIA-Belgium...", line: "PIA refused.", server: true},
+		"does not answer":     {st: wire.Status{Exit: "PIA-Belgium", ExitLost: true, Message: silent}, title: "Connecting to PIA-Belgium...", line: silent, server: true},
+	} {
+		in := baseInput()
+		c.st.Phase, c.st.Want, c.st.Protection = "active", true, &wire.Protection{DNS: true, DNSHeld: true, IPv6Held: true, Kill: true, KillHeld: true, Blocking: true}
+		in.VPN, in.ExitSaid, in.CheckingLeaks, in.AppUpdate.Installing = &c.st, c.said, true, true
+		v := BuildView(in).VPN
+		if v.Title != c.title || !strings.HasPrefix(v.Line, c.line) || v.Tone != "warn" || v.PrimaryAction != "disconnect" ||
+			(v.SecondaryAction == "use_server") != c.server || v.Seen != "Not known yet" {
+			t.Errorf("%s: %+v", name, v)
+		}
+	}
+	if _, err := ParseAction(`{"action":"use_server"}`); err != nil {
+		t.Error("the way out does nothing:", err)
+	}
+}
+
+// With only some networks in the VPN nothing may sound as if the internet went through it.
+func TestOnlyTheOwnNetwork(t *testing.T) {
+	in := baseInput()
+	in.VPN.Protection.Partial, in.Status.Me.Exit = true, ""
+	for name, change := range map[string]func(){
+		"connected": func() {}, "checking": func() { in.CheckingLeaks = true }, "updating": func() { in.CheckingLeaks, in.AppUpdate.Installing = false, true },
+	} {
+		change()
+		v := BuildView(in)
+		if v.VPN.Title != "Connected" || v.VPN.Seen != "Your normal address" || v.Exits.Current != "No exit node" || v.Prot.Always != "" ||
+			v.Prot.Short != "Only your own network" || !strings.Contains(v.Prot.KillName, "when the VPN drops") {
+			t.Errorf("%s: %+v %+v %+v", name, v.VPN, v.Prot, v.Exits)
+		}
+		data, _ := json.Marshal(v)
+		for _, never := range []string{"Protected", "hrough the VPN", "hrough your server\"", "No leak"} {
+			if strings.Contains(string(data), never) {
+				t.Errorf("%s: %q is said: %s", name, never, data)
+			}
+		}
+	}
+	in.AppUpdate.Installing = false
+	if v := BuildView(in).VPN; !strings.Contains(v.Line, "Only your own network uses the VPN; websites see your normal address") {
+		t.Errorf("not said: %q", v.Line)
+	}
+}
+
+func TestSeen(t *testing.T) {
+	for want, change := range map[string]func(*Input){
+		"203.0.113.10":          func(in *Input) { in.Status.Me.Exit, in.VPN.Server = "", "203.0.113.10:51820" },
+		"Your server's address": func(in *Input) { in.Status.Me.Exit, in.VPN.Server = "", "vpn.example.com:51820" },
+		"The address of Home":   func(*Input) {},
+		"203.0.113.7":           func(in *Input) { in.Addresses = map[string]string{"Home": "203.0.113.7"} },
+		"The address of PIA":    func(in *Input) { in.Status, in.VPN.Exit = nil, "PIA" },
+		"Not known yet":         func(in *Input) { in.Status = nil },
+		"Your normal address":   func(in *Input) { in.VPN.Want = false },
+	} {
+		in := baseInput()
+		change(&in)
+		if got := BuildView(in).VPN.Seen; got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
 	}
 }
 
@@ -198,7 +271,7 @@ func TestLeaksAndSettings(t *testing.T) {
 	if len(v.Exits.Options) != 4 || !v.Exits.CanSet {
 		t.Fatalf("exits = %+v", v.Exits)
 	}
-	if v.Prot.DNSHeld != true || v.Prot.DNSLabel != "On" {
+	if !v.Prot.DNSOn || !v.Prot.HasService {
 		t.Fatalf("protection = %+v", v.Prot)
 	}
 }
@@ -223,7 +296,7 @@ func TestHostileServerText(t *testing.T) {
 			t.Fatalf("exit not cleaned: %+v", ex)
 		}
 	}
-	if len([]rune(v.Leaks.Line)) > maxText || len([]rune(v.Prot.Problem)) > maxText {
+	if len([]rune(v.Leaks.Line)) > maxText || len(v.Notices) == 0 || len([]rune(v.Notices[0].Text)) > maxText {
 		t.Fatalf("long text not cut")
 	}
 }

@@ -112,6 +112,13 @@ func TestConnect(t *testing.T) {
 		t.Fatalf("a blocked page: %+v", codes)
 	}
 
+	// An address typed for the first time that does not answer: not a word about a VPN that was never there.
+	d = fresh(store.Settings{})
+	connect(d, "https://127.0.0.1:1")
+	if !strings.Contains(d.line, "TCP port 8090") || strings.Contains(d.line, "VPN") {
+		t.Fatalf("a server that does not answer the first time: %q", d.line)
+	}
+
 	// The VPN is on and no address is saved: the server at its other end is opened without a question, once.
 	host := strings.TrimPrefix(s.URL, "https://")
 	d = fresh(store.Settings{})

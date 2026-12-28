@@ -19,16 +19,9 @@ body {
 main { width: min(640px, 100%); }
 h1 { font: 650 34px/1.15 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.02em; text-align: center; }
 .lead { max-width: 46ch; margin: 10px auto 0; color: var(--soft); font-size: 16px; text-align: center; text-wrap: balance; }
+form { margin-top: 32px; }
 
-.route { display: flex; margin: 32px 0 36px; }
-.stop { flex: none; width: 92px; display: grid; justify-items: center; gap: 10px; color: var(--soft); font-size: 13.5px; }
-.stop svg { width: 64px; height: 64px; padding: 18px; border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); color: var(--accent); }
-.stop svg, .way svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.wire { flex: 1; min-width: 0; height: 2px; margin: 31px -6px 0; overflow: visible; }
-.wire path { fill: none; stroke: var(--edge); stroke-width: 2; stroke-dasharray: 2 8; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.route.busy .wire path { stroke: var(--accent); animation: flow .5s linear infinite; }
-.route.failed .wire path { stroke: var(--warn); }
-@keyframes flow { to { stroke-dashoffset: -10; } }
+.way svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 label { display: block; margin-bottom: 8px; font-weight: 600; }
 .field { display: flex; gap: 10px; }
@@ -66,6 +59,5 @@ button:disabled { opacity: .6; cursor: default; }
 .way svg { flex: none; width: 26px; height: 26px; color: var(--accent); }
 .way b { display: block; font-weight: 600; }
 .way small { color: var(--soft); font-size: 13.5px; }
-@media (max-width: 520px) { .ways { grid-template-columns: 1fr; } .stop { width: 76px; } }
-@media (max-height: 640px) { body { padding-block: 14px; } h1 { font-size: 26px; } .route { margin: 16px 0 18px; } .ways { margin-top: 20px; padding-top: 20px; } }
-@media (prefers-reduced-motion: reduce) { .route.busy .wire path { animation: none; } }
+@media (max-width: 520px) { .ways { grid-template-columns: 1fr; } }
+@media (max-height: 640px) { body { padding-block: 14px; } h1 { font-size: 26px; } .ways { margin-top: 20px; padding-top: 20px; } }

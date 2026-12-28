@@ -67,6 +67,9 @@ type appState struct {
 	exitBusy bool
 	exitNext time.Time // not again before, for the exit node this PC connects to by itself
 	exitWait time.Duration
+	exitSaid string // why the exit node is not there yet
+	exitStop context.CancelFunc
+	exitThen func() // what the person chose meanwhile
 	doMu     sync.Mutex
 	do       []func() // run on the UI thread
 
@@ -787,7 +790,7 @@ func trustCertificate(state *appState, sha string) error {
 		return err
 	}
 	state.settings = settings
-	if !hasToken(state) && !hasVPN(state.vpn.status) {
+	if !hasToken(state) && !state.vpn.status.There() {
 		openSetup(state, newPC, false)
 		return nil
 	}

@@ -391,8 +391,10 @@ func (d *Desk) checked(t offer, failure *probe.Failure, own string) {
 		d.link.Code = ""
 		d.showStart(t.origin, linkSilent)
 		d.opts.OnCode(code, "")
-	case silent && d.link.Token != "":
+	case failure.Kind == probe.NoAnswer && (d.link.Token != "" || d.settings.Address == ""): // the first time a closed port is the usual reason
 		d.showStart(t.origin, linkSilent)
+	case silent && d.settings.Address == "":
+		d.showStart(t.origin, failure.Reason)
 	default:
 		d.serverAway(t.origin, failure.Reason, silent)
 	}

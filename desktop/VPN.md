@@ -83,13 +83,20 @@ before the running tunnel stops: Reconnect, a new key and new settings leave no 
 | DNS leak protection | on unless switched off | port 53 and 853 only to the VPN's DNS servers, through the VPN; Windows' own DNS over HTTPS too |
 | IPv6 | with it, when all traffic goes through the VPN | refused at once everywhere; if the server gives an IPv6 address, only through the VPN |
 | The VPN's networks | always, when only some networks go through the VPN | never over another connection |
-| Kill switch | off unless switched on | nothing but the VPN goes out |
+| Nothing past the VPN | always, when all traffic goes through the VPN | also while it is down; devices at home stay in reach |
+| The switch (`block`) | off unless switched on | the devices at home too; with only some networks in the VPN: everything while it is down |
+| Straight to an exit node | from the choice on, also while it does not answer | the server's tunnel carries the VPN's own networks only: no internet, no DNS |
 
 - **DNS**: the VPN's adapter has the lowest metric, so Windows asks the server first, for every name. The
   others are refused at once, not after a wait. Windows' DNS cache is emptied when this switches on and off. While the VPN is
   down no name resolves, and the app says so. A Wi-Fi with a sign-in page needs Disconnect first. Without a DNS server in
   the settings there is nothing to protect. One outside the VPN's networks may still be asked directly.
-- **Kill switch**: when all traffic goes through the VPN, the rules always hold. When only some networks do, a drop is
+- **Where the internet goes** is asked at the server before anything goes out: on a first connection, with another server and when
+  the settings start to carry all traffic. Until there is an answer, and until a chosen exit node answers, everything is held back and only
+  the server itself is reached. The answer is kept in the service's state, so a restart does not ask again. Only "Your server", or an exit that
+  only the server reaches, lets the internet out through the server (`internal/vpn/machine/exit.go`).
+- **A file that never worked** is taken back after 30 seconds, so that a closed port does not take the internet away.
+- **The switch**: when all traffic goes through the VPN, the rules always hold. When only some networks do, a drop is
   noticed after up to 3 minutes; from then on everything is blocked until the server answers again. Home devices such as printers may then be out of reach.
 - **Always allowed**: the service itself (it has to find the server), traffic inside the PC, DHCP, IPv6
   neighbour discovery. DNS to a program on the PC itself (127.0.0.1) is blocked too.

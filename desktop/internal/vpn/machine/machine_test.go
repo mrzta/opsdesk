@@ -42,10 +42,28 @@ type world struct {
 	m          *Machine
 	exit       *ExitProfile
 	exitDead   bool
+	never      string // while it is set, no internet and no name may go through the server
 }
 
-func (w *world) ExitUp(p ExitProfile) error { w.exit = &p; return nil }
-func (w *world) ExitDown()                  { w.exit = nil }
+// watch looks after every step whether the tunnel to the server could carry the internet or a name. One of the two locks,
+// its routes and the firewall, is enough in the middle of a change; the end of every request needs both.
+func (w *world) watch(both bool) {
+	if w.never == "" || w.up == nil {
+		return
+	}
+	s, r := w.up.Settings, w.rules
+	routes := !s.Full() && !s.Inside("192.0.2.1") && len(s.DNS) == 0
+	carried := wire.Settings{Allowed: r.Own}
+	firewall := r.Only && r.GuardsDNS() && r.Exit && len(r.Own) > 0 && !carried.Full() && !carried.Inside("192.0.2.1")
+	free := w.refused || w.m.s.Current == nil // Windows took no rules, or none are wanted: the first connection is only tried
+	if !routes && !firewall || both && (!routes || !firewall && !free) {
+		w.t.Helper()
+		w.t.Fatalf("%s: the internet may go through the server: %+v\n%+v", w.never, s, r)
+	}
+}
+
+func (w *world) ExitUp(p ExitProfile) error { w.exit = &p; w.watch(false); return nil }
+func (w *world) ExitDown()                  { w.exit = nil; w.watch(false) }
 func (w *world) ExitStats() (time.Time, uint64, uint64) {
 	if w.exit == nil || w.exitDead {
 		return time.Time{}, 0, 0
@@ -74,6 +92,7 @@ func (w *world) Up(p Profile) error {
 		return errors.New("no driver")
 	}
 	w.up = &p
+	w.watch(false)
 	return nil
 }
 func (w *world) Down() error { w.up = nil; return nil }
@@ -111,6 +130,7 @@ func (w *world) Protect(r Rules) error {
 		return errors.New("access denied")
 	}
 	w.rules = r
+	w.watch(false)
 	return nil
 }
 func (w *world) NewKey() (string, string, error) { return "new", serverKey, nil }
@@ -153,6 +173,7 @@ func (w *world) restart() {
 func (w *world) run(d time.Duration) {
 	for end := w.now.Add(d); w.now.Before(end); w.now = w.now.Add(time.Second) {
 		w.m.Tick()
+		w.watch(true)
 	}
 }
 
@@ -161,6 +182,7 @@ func (w *world) do(op string, change func(*wire.Request)) wire.Response {
 	if change != nil {
 		change(&r)
 	}
+	defer w.watch(true)
 	return w.m.Handle(r)
 }
 
@@ -398,7 +420,7 @@ func TestEveryday(t *testing.T) {
 	t.Run("a server that refuses this PC is said, and Disconnect frees it", func(t *testing.T) {
 		w := connected(t)
 		w.silent = true // turned off on the server: no answer at all
-		if w.run(2 * time.Minute); w.must(wire.OpStatus, nil).Message != noAnswer {
+		if w.run(2 * time.Minute); w.must(wire.OpStatus, nil).Message != NoNetworks {
 			t.Fatalf("not said: %q", w.must(wire.OpStatus, nil).Message)
 		}
 		w.silent = false
@@ -470,6 +492,7 @@ func TestEveryday(t *testing.T) {
 			changed(func(s *wire.Settings) { s.Allowed = []string{"0.0.0.0/0", "::/0"} })(r)
 			r.Widen = true
 		})
+		w.must(wire.OpExit, nil)
 		w.run(3 * time.Second)
 		full := wire.Protection{DNS: true, DNSHeld: true, IPv6Held: true, Kill: true, KillHeld: true}
 		state(full)
@@ -571,6 +594,7 @@ func TestEveryday(t *testing.T) {
 			changed(func(s *wire.Settings) { s.Allowed = []string{"0.0.0.0/0"} })(r)
 			r.Widen = true
 		})
+		w.must(wire.OpExit, nil)
 		w.run(3 * time.Second)
 		w.dead = "wrong.example.com:1"
 		bad := changed(func(s *wire.Settings) { s.Server.Endpoint = w.dead })
@@ -632,6 +656,7 @@ func TestEveryday(t *testing.T) {
 		if strings.Contains(string(w.disk), `"private":"new"`) {
 			t.Fatal("the old key is still there")
 		}
+		w.run(3 * time.Second)
 		w.restart()
 		w.run(3 * time.Second)
 		if s := w.must(wire.OpStatus, nil); !s.Connected || s.Server != newServer {

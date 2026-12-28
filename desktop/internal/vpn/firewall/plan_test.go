@@ -128,20 +128,40 @@ func TestPlan(t *testing.T) {
 
 // Straight to an exit node: its adapter carries the internet and the names, the server's only its own networks.
 func TestPlanExit(t *testing.T) {
-	r := machine.Rules{Exit: true, DNS: []string{"10.0.0.243"}, Ranges: []string{"10.8.0.0/24"}, NoIPv6: true, Only: true}
-	names, through := []uint64{}, []uint64{}
-	for _, x := range Plan(r, 7, 9) {
-		switch x.Name {
-		case "Allow the VPN's DNS":
-			names = append(names, x.Adapter)
-		case "Allow the VPN", "Allow the exit node":
-			through = append(through, x.Adapter)
+	r := machine.Rules{Exit: true, DNS: []string{"10.0.0.243"}, Ranges: []string{"10.8.0.0/24"}, Own: []string{"10.8.0.0/24", "192.168.6.0/23"}, NoIPv6: true, Only: true}
+	const exit = 11
+	for _, home := range []bool{false, true} {
+		for _, there := range []uint64{exit, 0} { // 0: it is being made, or not even chosen
+			if r.Home, r.DNS = home, []string{"10.0.0.243"}; there == 0 {
+				r.DNS = nil
+			}
+			plan := Plan(r, vpn, there)
+			for what, c := range map[string]struct {
+				p    packet
+				want bool
+			}{
+				"web to the exit":           {packet{to: "192.0.2.1", port: 443, proto: tcp, adapter: exit}, there != 0},
+				"names at the exit":         {packet{to: "10.0.0.243", port: 53, proto: udp, adapter: exit}, there != 0},
+				"other names at the exit":   {packet{to: "9.9.9.9", port: 53, proto: udp, adapter: exit}, false},
+				"web to the server":         {packet{to: "192.0.2.1", port: 443, proto: tcp, adapter: vpn}, false},
+				"web IPv6 to the server":    {packet{to: "2001:db8::1", port: 443, proto: tcp, adapter: vpn}, false},
+				"names at the server":       {packet{to: "10.8.0.1", port: 53, proto: udp, adapter: vpn}, false},
+				"public names, its tunnel":  {packet{to: "9.9.9.9", port: 53, proto: udp, adapter: vpn}, false},
+				"the server's page":         {packet{to: "10.8.0.1", port: 8090, proto: tcp, adapter: vpn}, true},
+				"a network behind it":       {packet{to: "192.168.7.4", port: 443, proto: tcp, adapter: vpn}, true},
+				"web past both":             {packet{to: "192.0.2.1", port: 443, proto: tcp, adapter: wifi}, false},
+				"names at home":             {packet{to: "192.168.1.1", port: 53, proto: udp, adapter: wifi}, false},
+				"names over TLS past both":  {packet{to: "9.9.9.9", port: 853, proto: tcp, adapter: wifi}, false},
+				"a printer":                 {packet{to: "192.168.1.9", port: 9100, proto: tcp, adapter: wifi}, home},
+				"the service to the server": {packet{to: "192.0.2.9", port: 51820, proto: udp, adapter: wifi, service: true}, true},
+			} {
+				if got := passes(plan, c.p); got != c.want {
+					t.Errorf("exit %d, home %v: %s goes through: %v", there, home, what, got)
+				}
+			}
 		}
 	}
-	if len(names) != 1 || names[0] != 9 || len(through) != 2 {
-		t.Fatalf("names over %v, traffic over %v", names, through)
-	}
-	r.Home = true
+	r.DNS = []string{"10.0.0.243"}
 	home := Rule{}
 	for _, x := range Plan(r, 7, 9) {
 		if x.Name == "Allow devices at home" {

@@ -65,7 +65,8 @@ type State struct {
 	New      *Profile       `json:"new,omitempty"`
 	Old      *OldTunnel     `json:"old,omitempty"`
 	OldDone  bool           `json:"old_done,omitempty"`
-	Exit     *ExitProfile   `json:"exit,omitempty"` // straight to an exit node, beside Current
+	Exit     *ExitProfile   `json:"exit,omitempty"`  // nil: the internet leaves through the server, because that was chosen
+	First    bool           `json:"first,omitempty"` // the person's file has not worked yet
 }
 
 // Engine is the tunnel itself.
@@ -118,7 +119,7 @@ type Machine struct {
 	lookup   time.Time
 	lookups  int
 	place    int
-	target   *wire.Settings // of the tunnel that was started last
+	target   *wire.Settings // of the tunnel that was started last, as the server gave them
 	rules    Rules          // in place
 	problem  string         // why Windows did not take the latest ones
 	partly   string         // what is missing although it did take them
@@ -170,6 +171,9 @@ func (m *Machine) Start() error {
 	case Confirming: // the server may or may not have confirmed
 		m.s.Phase = Undecided
 	}
+	if m.s.First {
+		m.deadline = m.Now().Add(TestTime)
+	}
 	// A change on trial was never proven. That is no refusal, so the next sync may try it again.
 	// While disconnected it was not tried at all: it keeps its trial for the next Connect.
 	if m.s.Backup != nil && m.s.Want {
@@ -182,14 +186,13 @@ func (m *Machine) Start() error {
 
 // up starts a tunnel and notes when. The rules are there before the running one stops.
 func (m *Machine) up(p Profile) error {
-	p = m.beside(p)
 	m.since, m.lookup, m.lookups = m.Now(), m.Now(), 0
 	m.target = &p.Settings
 	if m.s.Current != nil && p.Settings.Server == m.s.Current.Settings.Server {
 		m.place = 0 // the saved address is the one being tried
 	}
 	m.protect(false)
-	err := m.Engine.Up(p)
+	err := m.Engine.Up(m.beside(p))
 	m.running = err == nil
 	m.protect(true)
 	if err != nil {
@@ -208,9 +211,20 @@ func (m *Machine) start(p Profile) {
 
 const notStarted = "The VPN could not be started. It tries again by itself."
 
-// noAnswer is said while the server stays silent. A device that was turned off on the server looks just
+// These are said while the server stays silent. A device that was turned off on the server looks just
 // like a server that is down, so both are named, and so is the way to get the normal internet back.
-const noAnswer = "Your server does not answer. It may be down, or this PC may be turned off there. Disconnect gives this PC its normal internet back."
+const (
+	NoAnswer   = "Your server does not answer, so the internet is on hold. It may be down, or this PC may be turned off there. Disconnect gives this PC its normal internet back."
+	NoNetworks = "Your server does not answer, so your own networks are out of reach. It may be down, or this PC may be turned off there."
+)
+
+// giveUp forgets a file that never worked: a VPN that is not there must not take the internet away.
+func (m *Machine) giveUp() {
+	m.s = State{Phase: Idle, Block: m.s.Block, LeaksAllowed: m.s.LeaksAllowed}
+	m.say("The server did not answer, so the VPN is off again. The internet works as before.")
+	_ = m.save() // if not, the next start does this again
+	m.down()
+}
 
 func (m *Machine) down() {
 	m.running, m.target = false, nil
@@ -387,9 +401,12 @@ func (m *Machine) answersOld() bool {
 func (m *Machine) accept() {
 	p := final(*m.s.New)
 	agreed := p.Settings
+	if !m.knows(agreed.Server) {
+		m.s.Exit = &ExitProfile{}
+	}
 	m.s.Current, m.s.Agreed, m.s.New, m.s.Phase = &p, &agreed, nil, Active
 	m.s.Backup = nil // these settings were just tested
-	m.s.Want, m.s.Imported, m.s.Back, m.s.Refused = true, false, nil, nil
+	m.s.Want, m.s.Imported, m.s.First, m.s.Back, m.s.Refused = true, false, false, nil, nil
 	m.say("Connected with this PC's own key.")
 	_ = m.save()
 }
@@ -447,8 +464,12 @@ func (m *Machine) active() {
 	at, _, _ := m.Engine.Stats()
 	if !at.IsZero() && now.Sub(at) < StaleAfter && !at.Before(m.since) {
 		m.lookups = 0
-		if m.message == noAnswer {
+		if m.message == NoAnswer || m.message == NoNetworks {
 			m.message = ""
+		}
+		if m.s.First {
+			m.s.First = false
+			_ = m.save()
 		}
 		if places := m.places(); m.place < len(places) && m.place > 0 {
 			back := m.s.Current.Settings.Server
@@ -472,6 +493,10 @@ func (m *Machine) active() {
 			return
 		}
 	}
+	if m.s.First && now.After(m.deadline) {
+		m.giveUp()
+		return
+	}
 	if m.s.Backup != nil && now.Sub(m.since) > ConfirmTime {
 		m.say("The server's new settings did not work, so the ones before are used again.")
 		m.revert()
@@ -484,8 +509,10 @@ func (m *Machine) active() {
 		return
 	}
 	m.lookup = now
-	if m.lookups >= 1 && m.message != noAnswer && m.s.Exit == nil { // else the internet works without it
-		m.say(noAnswer)
+	if e := m.goes(); m.lookups >= 1 && (e == nil || e.Private == "") { // else the internet works without it
+		if text := map[bool]string{true: NoAnswer, false: NoNetworks}[m.s.Current.Settings.Full()]; m.message != text {
+			m.say("%s", text)
+		}
 	}
 	if m.lookups++; m.lookups <= triesAPlace {
 		if err := m.Engine.Lookup(); err != nil {
@@ -507,8 +534,9 @@ func (m *Machine) active() {
 	}
 }
 
+// connected is whether the internet, or what else belongs in the VPN, goes out now.
 func (m *Machine) connected() bool {
-	if m.s.Exit != nil {
+	if m.goes() != nil {
 		return m.exitAnswers()
 	}
 	if !m.running {
@@ -615,6 +643,9 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		if n.Server != cur.Server {
 			next.Back = &cur.Server
 		}
+		if n.Full() && !cur.Full() && next.Exit == nil { // the server gets the internet only when that is asked and answered
+			next.Exit = &ExitProfile{}
+		}
 		if !quiet && next.Backup == nil { // the last proven settings stay the way back
 			next.Backup = &cur
 		}
@@ -654,14 +685,16 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		}
 		// Only the choices of the person and the official app's tunnel stay from before.
 		before, agreed := m.s, *r.Settings
-		m.s = State{Phase: Active, Want: true, Imported: true, Block: before.Block, LeaksAllowed: before.LeaksAllowed,
+		m.s = State{Phase: Active, Want: true, Imported: true, First: true, Exit: &ExitProfile{}, Block: before.Block, LeaksAllowed: before.LeaksAllowed,
 			Current: &Profile{Private: r.PrivateKey, Settings: *r.Settings}, Agreed: &agreed, Old: before.Old, OldDone: before.OldDone}
 		if err := m.save(); err != nil {
 			m.s = before
 			return fail(errors.New("The VPN settings could not be saved."))
 		}
-		m.message, m.place, m.turns, m.deadline, m.trying = "", 0, 0, time.Time{}, false
+		m.message, m.place, m.turns, m.trying = "", 0, 0, false
 		m.start(*m.s.Current)
+		m.tendExit() // the one of the VPN before
+		m.deadline = m.Now().Add(TestTime)
 	case wire.OpUp, wire.OpDown:
 		// An open key question must not keep a PC with its own connection from disconnecting.
 		open := m.s.Phase == Undecided && m.s.Current != nil
@@ -686,6 +719,7 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 			m.deadline, m.trying = time.Time{}, false // the next tick tries the new key
 		default:
 			m.start(*m.s.Current)
+			m.deadline = m.Now().Add(TestTime) // only a file that has not worked yet looks at it
 		}
 	case wire.OpExitKey:
 		private, public, err := m.Engine.NewKey()
@@ -770,9 +804,11 @@ func (m *Machine) status() *wire.Status {
 		st.Old = m.s.Old.Service
 	}
 	stats, on := m.Engine.Stats, m.running
-	if e := m.s.Exit; e != nil {
-		st.Exit, st.ExitLost = e.Exit.Name, m.exit.lost
-		stats, on = m.Engine.ExitStats, m.exit.on
+	if e := m.goes(); e != nil {
+		st.Exit, st.Waiting, st.ExitLost = e.Exit.Name, e.Exit.Name == "", m.exit.lost || e.Exit.Name != "" && e.Private == ""
+		if e.Private != "" {
+			stats, on = m.Engine.ExitStats, m.exit.on
+		}
 	}
 	if on {
 		at, rx, tx := stats()

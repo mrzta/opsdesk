@@ -273,9 +273,10 @@
     var data = String(v.data || "").split(" / ");
     var rows = !there ? null : el("section", { class: "rows", "aria-label": "Connection" },
       row(v.primary_action === "disconnect" ? "Going out through" : "Will go out through",
-        exits.options ? exits.current || "Your server" : "Not known yet", "exits"),
+        exits.current, "exits"),
+      row("Websites see", v.seen),
       v.state === "connected" ? row("Data since connected", (data[0] || "0 MB") + " down, " + (data[1] || "0 MB") + " up") : null,
-      row("Protection", view.protection.kill_on ? "DNS and kill switch" : view.protection.dns_on ? "DNS" : "Off", "protection")
+      row("Protection", view.protection.short, "protection")
     );
     return pageWrap([
       el("header", { class: "top" },
@@ -342,7 +343,8 @@
     var p = view.protection;
     return [
       protectionRow("dns-leaks", "DNS leak protection", p.dns_note, p.dns_on, "set_dns"),
-      protectionRow("kill-switch", "Kill switch", p.kill_note, p.kill_on, "set_kill")
+      protectionRow("kill-switch", p.kill_name, p.kill_note, p.kill_on, "set_kill"),
+      p.always ? el("p", { class: "set-desc", text: p.always }) : null
     ];
   }
 

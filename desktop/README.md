@@ -43,7 +43,9 @@ WireGuard's own Windows library and signed driver. How it works and who may do w
 - **Protection** in the menu, and in the setup window when it is done. A tick means that it is in place now:
   - **DNS leak protection** (on at first): this PC looks up names only at your server, and does not use IPv6 around the VPN. While
     the VPN is down no name can be looked up; Disconnect gives the normal DNS back.
-  - **Kill switch** (off at first): blocks the internet when the VPN drops. Printers and other devices at home may then be out of reach.
+  - The internet is always closed when the VPN drops and all traffic goes through it. **Close the home network too** (off at first) puts
+    printers and other devices at home out of reach as well. When only some networks go through the VPN, this switch is
+    **Block the internet when the VPN drops**.
   - **Check for leaks** tries it out and shows one line. Disconnect, stopping the service and uninstalling lift everything.
 - The server cannot send more traffic through the VPN than you agreed to without the app asking you first.
 - Uninstalling removes the service, its network adapter, key and rules. Windows' shared WireGuard driver
@@ -187,8 +189,10 @@ The VPN part first; do these with another way to reach the PC and the server:
   the old tunnel comes back by itself.
 - Restart: connected before sign-in. Disconnect, restart: stays disconnected.
 - Sleep and wake; Wi-Fi to cable to phone hotspot; a changed address behind the server's name.
-- Kill switch on, then the server stopped: no internet. Switch it off, Disconnect, uninstall: internet back each time. The same
-  with only some networks through the VPN (after 3 minutes).
+- The server stopped: no internet, with and without **Close the home network too**. Disconnect, uninstall: internet back each time. With
+  only some networks through the VPN: no internet only with **Block the internet when the VPN drops** on (after 3 minutes).
+- Nothing through the server with a direct exit: record the server's own network card (`tcpdump -ni eth0 not port 51820`) while a new PC
+  connects, chooses an exit, changes it, sleeps, loses it and updates: nothing of this PC's internet or DNS is in it until **Your server** is chosen.
 - DNS leak protection: `nslookup example.com 192.168.1.1` (your router) fails at once, normal names resolve without a delay, also with the server stopped and started
   again. **Check for leaks** says the same. An IPv6 network: `curl -6` fails at once, web pages do not wait.
 - End the service in Task Manager: it is back within seconds and so are the rules. `netsh wfp show filters` lists none after Disconnect.

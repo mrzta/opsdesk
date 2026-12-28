@@ -62,7 +62,7 @@ func openSetup(state *appState, kind setupKind, auto bool) {
 // connectPC starts connecting this PC. With nothing set up yet that is the app window's own first page,
 // which takes a new server's link or an address; otherwise it is the setup window.
 func connectPC(state *appState) {
-	if state.setup == nil && state.winFail == "" && !hasToken(state) && state.vpn.seen && !hasVPN(state.vpn.status) {
+	if state.setup == nil && state.winFail == "" && !hasToken(state) && state.vpn.seen && !state.vpn.status.There() {
 		showWindow(state)
 		if h := state.win; h != nil && h.desk != nil && h.desk.Settings().Address == "" {
 			return
@@ -352,7 +352,7 @@ func (r *setupRun) newServer(state *appState, code, origin string) {
 	r.typed.Address, r.typed.PinSHA256, r.m.Address = address, cert, address
 	r.m.Kind, r.m.Page, r.m.At, r.m.Code, r.m.Back = fromFile, pageReady, stepInstalled, true, true
 	r.m.Route, r.m.Agreed = s, nil
-	if hasVPN(state.vpn.status) {
+	if state.vpn.status.There() {
 		r.m.Page, r.m.Ask = pageAsk, askReplace
 	}
 }
@@ -383,9 +383,6 @@ func openCode(state *appState, code, origin string) {
 	r.newServer(state, code, origin)
 	r.show(state)
 }
-
-// hasVPN says whether the service already runs a connection of this app.
-func hasVPN(st *wire.Status) bool { return st != nil && st.Phase != "" && st.Phase != "idle" }
 
 // connect tries the typed address. A code is only sent once the certificate is trusted.
 func (r *setupRun) connect(state *appState) {
@@ -533,7 +530,7 @@ func (r *setupRun) work(state *appState) {
 		go func() {
 			// After a fault the window must not stay on "working" with the VPN marked as changing.
 			defer safe.Catch(appLog, "vpn import", afterFault(state, func(err error) {
-				r.faulted(state, err, oldTrying, nil)
+				r.faulted(state, err, oldOff, nil)
 			}))
 			r.importFile(ctx, state, ensure, conf, private, replace)
 		}()
@@ -665,6 +662,7 @@ func (r *setupRun) ended(state *appState, res vpnResult, inside func(*core.VPNRe
 		if r.secret = ""; r.win != nil {
 			r.win.forget()
 		}
+		tendExit(state)
 	} else if state.session == nil {
 		restartClient(state)
 	}
@@ -692,7 +690,8 @@ func (r *setupRun) ended(state *appState, res vpnResult, inside func(*core.VPNRe
 	}
 }
 
-// importFile starts the VPN with the person's file and waits for the first answer.
+// importFile starts the VPN with the person's file and waits for the first answer. Without one the service switches it
+// off again: the PC keeps the internet it had.
 func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func() error, s *wire.Settings, private string, replace bool) {
 	res := vpnResult{old: oldUntouched}
 	res.err = ensure()
@@ -707,10 +706,19 @@ func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func(
 	}
 	if res.err == nil {
 		r.tell(state, func() { r.m.At, r.m.Final, r.replace = stepFile, true, false }) // the service has it now
-		res.err, res.old = errors.New("The server has not answered yet."), oldTrying
-		for end := time.Now().Add(30 * time.Second); res.err != nil && time.Now().Before(end); time.Sleep(time.Second) {
-			if now, err := win.Ask(wire.Request{Op: wire.OpStatus}); err == nil && now.Status != nil && now.Status.Connected {
+		res.err, res.old = errors.New("The server did not answer."), oldOff
+		for end := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
+			now, err := win.Ask(wire.Request{Op: wire.OpStatus})
+			if err == nil && serverThere(now.Status) {
 				res.err, res.status = nil, now.Status
+				break
+			}
+			if err == nil && !now.Status.There() {
+				break
+			}
+			if time.Now().After(end) {
+				_, _ = ask(wire.Request{Op: wire.OpForget})
+				break
 			}
 		}
 	}
@@ -726,7 +734,8 @@ func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func(
 			return
 		}
 		r.imported, r.private, r.m.Final = true, "", false
-		r.m.Agreed = s
+		r.m.Agreed, r.m.Service, state.vpn.status = s, res.status, res.status
+		defer tendExit(state)
 		if r.m.Code {
 			if err := saveServer(state, r.typed, r.replaced); err != nil {
 				r.m.Problem = sentence("The VPN works, but the server's address could not be saved. " + err.Error())
@@ -741,7 +750,6 @@ func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func(
 		}
 		// The VPN works. Signing in to a server as well is a choice, not a step.
 		r.m.Page, r.m.FileKey, r.m.Alone = pageDone, true, true
-		r.m.Service, state.vpn.status = res.status, res.status
 		r.show(state)
 	})
 }
@@ -767,10 +775,10 @@ func seenVPN(state *appState) {
 		}
 	}
 	state.vpn.seen = true
-	if h := state.win; state.session == nil && hasVPN(state.vpn.status) && (h == nil || !h.wiping) {
+	if h := state.win; state.session == nil && state.vpn.status.There() && (h == nil || !h.wiping) {
 		restartClient(state) // no token: this PC speaks for itself
 	}
-	if h := state.win; h != nil && h.desk != nil && h.vpnConnected() && h.desk.Settings().Address == "" {
+	if h := state.win; h != nil && h.desk != nil && serverThere(state.vpn.status) && h.desk.Settings().Address == "" {
 		h.desk.Find(serverInVPN())
 	}
 	offerSetup(state)
@@ -799,7 +807,7 @@ func restartClient(state *appState) {
 	if state.settings.Address == "" {
 		return
 	}
-	if token, err := state.vault.Load(state.settings.Address); err == nil && (token != "" || hasVPN(state.vpn.status)) {
+	if token, err := state.vault.Load(state.settings.Address); err == nil && (token != "" || state.vpn.status.There()) {
 		startClient(state, token)
 	}
 }

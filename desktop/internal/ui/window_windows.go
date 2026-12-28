@@ -22,6 +22,7 @@ import (
 	"wintray/internal/desk/bridge"
 	"wintray/internal/safe"
 	"wintray/internal/vpn/win"
+	"wintray/internal/vpn/wire"
 	webwindow "wintray/internal/window"
 )
 
@@ -208,6 +209,11 @@ func forgetFullApp(state *appState) {
 	}()
 }
 
+// serverThere says whether the server answers through the VPN, also while it is not known yet where the internet goes.
+func serverThere(st *wire.Status) bool {
+	return st != nil && st.Phase == "active" && st.Want && (st.Connected || st.Waiting && st.Handshake != 0)
+}
+
 // vpnConnected says whether the VPN is up now, for ViewFor.
 func (h *windowHost) vpnConnected() bool {
 	if h == nil || h.state == nil {
@@ -234,7 +240,7 @@ func (h *windowHost) viewFor() deskapp.View {
 	}
 	// A PC with nothing set up yet: the page that connects it, not a VPN page with nothing on it.
 	s := h.state
-	empty := s != nil && s.vpn.seen && !hasVPN(s.vpn.status) && s.session == nil
+	empty := s != nil && s.vpn.seen && !s.vpn.status.There() && s.session == nil
 	view := deskapp.ViewFor(h.deskMode, h.admin, empty)
 	if h.desk == nil {
 		return deskapp.ViewClient
@@ -1006,6 +1012,8 @@ func windowInput(state *appState) webwindow.Input {
 		Payload:        win.Installed(),
 		HasToken:       hasToken(state),
 		ConnectedSince: v.connectedAt,
+		ExitSaid:       state.exitSaid,
+		Addresses:      v.exits,
 		CheckingLeaks:  v.checking,
 		StartupEnabled: startupEnabled(state.settings),
 		Now:            now,
@@ -1028,7 +1036,7 @@ func windowInput(state *appState) webwindow.Input {
 		Checking:     state.upd.checking,
 		Said:         cmp.Or(state.upd.waiting, state.upd.said),
 	}
-	in.Device = !in.HasToken && in.Settings.Address != "" && hasVPN(v.status)
+	in.Device = !in.HasToken && in.Settings.Address != "" && v.status.There()
 	if h := state.win; h != nil {
 		in.ServerLine, in.Page, in.Turn = h.adminLine, h.page, h.turn
 		in.Bar = h.viewFor() == deskapp.ViewAdmin
@@ -1074,6 +1082,8 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 		checkLeaks(state)
 	case "choose_exit":
 		chooseExitWindow(state, a.Exit)
+	case "use_server":
+		setExit(state, "")
 	case "check_app_updates":
 		lookForUpdate(state)
 	case "install_app_update":
@@ -1159,12 +1169,11 @@ func chooseExitWindow(state *appState, exit string) {
 	if state.status == nil || state.update.Link != core.Live {
 		return
 	}
-	current := state.status.Me.Exit
-	if exit == current {
+	if exit == withOwnExit(state.status, state.vpn.status).Me.Exit {
 		return
 	}
-	if p := state.vpn.status; p != nil && p.Protection != nil && (p.Protection.DNS || p.Protection.Kill) {
-		text := "Change the exit node while protection is on?\n\nDNS leak protection or the kill switch stays on. Pages and home devices may be interrupted while the new exit is prepared."
+	if p := state.vpn.status; p != nil && p.Connected && p.Protection != nil && !p.Protection.Partial {
+		text := "Change the exit node?\n\nThe internet of this PC is on hold until the new one is there. That takes a few seconds."
 		if messageBoxText(text, vpnTitle, MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING) != IDYES {
 			return
 		}

@@ -109,7 +109,7 @@ type Request struct {
 	PrivateKey string    `json:"private_key,omitempty"` // import only: from the person's own .conf
 	Replace    bool      `json:"replace,omitempty"`     // import only: the person agreed that it takes the place of the VPN that is here
 	Package    *Package  `json:"package,omitempty"`     // install_update only
-	Exit       *Exit     `json:"exit,omitempty"`        // exit only; none: out through the server
+	Exit       *Exit     `json:"exit,omitempty"`        // exit only; none: out through the server; only a name: hold everything until it is made
 	LogGen     string    `json:"log_gen,omitempty"`     // service_log only: file generation wanted
 	LogOffset  int64     `json:"log_offset,omitempty"`  // service_log only: byte offset in that file
 }
@@ -176,10 +176,17 @@ type Status struct {
 	UpdateError   string `json:"update_error,omitempty"`
 
 	Exit     string `json:"exit,omitempty"`      // the exit node this PC connects to by itself
-	ExitLost bool   `json:"exit_lost,omitempty"` // it does not answer: the server has to make the key known again
+	ExitLost bool   `json:"exit_lost,omitempty"` // it does not answer or was just chosen: the server has to make the key known
+	Waiting  bool   `json:"waiting,omitempty"`   // the server has not said yet where the internet goes, so nothing goes out
 
 	Protection *Protection `json:"protection,omitempty"` // nil: a service from before there was any
 }
+
+// There reports whether the service runs a connection of this app, on or off.
+func (s *Status) There() bool { return s != nil && s.Phase != "" && s.Phase != "idle" }
+
+// OnHold reports whether nothing goes out because the exit node is not there yet, or not even known.
+func (s *Status) OnHold() bool { return s.Want && !s.Connected && (s.Waiting || s.Exit != "") }
 
 // LogLine is one line of the service's own log. Gen names the file generation (old or
 // current) and Offset is the byte offset just past the line in that file.

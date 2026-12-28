@@ -28,11 +28,12 @@ import (
 type vpnState struct {
 	status   *wire.Status // nil: the service is not there
 	changing atomic.Bool
-	declined string // what the person said no to, so it is not asked every minute
-	asking   bool   // the question about wider settings is open
-	seen     bool   // the service was looked at
-	replaced bool   // an imported key was tried to be replaced in this run
-	news     string // said once all traffic goes through the VPN: an exit node that was just chosen
+	declined string            // what the person said no to, so it is not asked every minute
+	asking   bool              // the question about wider settings is open
+	seen     bool              // the service was looked at
+	replaced bool              // an imported key was tried to be replaced in this run
+	exits    map[string]string // the public addresses of exit nodes, as far as the server told them
+	news     string            // said once all traffic goes through the VPN: an exit node that was just chosen
 	newsTill time.Time
 	checking bool // for leaks
 	outage   outage
@@ -150,6 +151,10 @@ func runVPN(state *appState) {
 				}
 				pushWindow(state)
 			})
+			if st != nil && st.Want && !st.Connected { // someone is waiting for it
+				time.Sleep(time.Second)
+				continue
+			}
 			time.Sleep(5 * time.Second)
 		}
 	})
@@ -306,7 +311,7 @@ func vpnWhy(st *wire.Status) string {
 	case st.Message != "":
 		return st.Message
 	case st.Protection != nil && st.Protection.Blocking:
-		return "the kill switch is blocking the internet"
+		return "the internet is blocked"
 	case st.Phase != "active":
 		return "the VPN part is " + st.Phase
 	case st.Want && !st.Connected:
@@ -363,7 +368,7 @@ func noteOutage(state *appState, st *wire.Status) {
 		}
 		return
 	}
-	note := OutageNote(news)
+	note := OutageNote(news, st)
 	n := toast.Note{ID: id, Group: group, Title: note.Title, Body: note.Body, Urgent: news == outageBlocked, Silent: news == outageBack}
 	if news != outageBack {
 		n.Buttons = []toast.Button{{Text: "Open VPN", Open: note.Place}}

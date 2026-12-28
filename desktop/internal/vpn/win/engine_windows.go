@@ -339,7 +339,7 @@ func (e *Engine) Protect(r machine.Rules) error {
 	}
 	e.rules.Close()
 	e.rules = set // nil when nothing is wanted: then nothing may stay blocked
-	if dns := len(r.DNS)+len(r.Around) > 0; dns != e.dns {
+	if dns := r.GuardsDNS(); dns != e.dns {
 		e.dns = dns
 		if flushDNS.Find() == nil {
 			flushDNS.Call() // answers from before came from another DNS server
