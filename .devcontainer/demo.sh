@@ -7,7 +7,7 @@ case "$1" in
   setup)
     sudo apt-get update -qq
     sudo apt-get install -y -qq --no-install-recommends wireguard-tools dnsmasq-base >/dev/null
-    curl -fsSL https://astral.sh/uv/0.13.15/install.sh | sh
+    curl -fsSL https://astral.sh/uv/0.14.0/install.sh | sh
     uv sync --locked --quiet
     sh frontend/build.sh
     ;;

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 3.3.0 (2026-12-28)
+
+- **Everything it is built with is at its newest version,** which also fixes the known security problems in the Windows app's
+  `golang.org/x/crypto`.
 - **A new server's code works on a PC that already has a VPN.** The Windows app asks whether the new one may replace it. Before, it
   said "Remove it first", and there was no way to do that.
 - **Setting up a new server is one link.** The installer prints it, and you paste it into the Windows app (or open it in a browser):

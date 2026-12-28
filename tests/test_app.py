@@ -1018,12 +1018,12 @@ def test_reverse_proxy(tmp_path):
 
     def seen(env, sender, **headers):
         with open_app(tmp_path, "proxy", env=env) as (am, _, _, _):
-            am.app.add_url_rule("/seen", "seen", lambda: "%s %s" % (request.remote_addr, request.host))
-            got = []
-            am.app.view_functions["seen"] = lambda: got.append((request.remote_addr, request.host)) or ""
-            am.app.before_request_funcs = {}
-            am.app.test_client().get("/seen", headers=headers, environ_overrides={"REMOTE_ADDR": sender})
-            return got[0]
+            am.app.add_url_rule("/seen", "seen", lambda: [request.remote_addr, request.host])
+            am.app.before_request_funcs = {}  # no sign-in: only the address matters here
+            got = am.app.test_client().get(
+                "/seen", headers=headers, environ_overrides={"REMOTE_ADDR": sender}
+            )
+            return tuple(got.get_json())
 
     env = {"OPSDESK_TRUSTED_PROXY": "192.168.1.5, 10.1.0.0/24 nonsense"}
     says = {"X-Forwarded-For": "10.8.0.2, 203.0.113.9", "X-Forwarded-Host": "opsdesk.example.org"}

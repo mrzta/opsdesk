@@ -94,7 +94,7 @@ def create_app(
         app.register_blueprint(module.bp)
     gate.install(app)  # the sign-in page of sites put online, on its own socket
     if trusted := proxy.networks(os.environ.get("OPSDESK_TRUSTED_PROXY", "")):
-        app.wsgi_app = proxy.TrustedProxy(app.wsgi_app, trusted)
+        app.wsgi_app = proxy.TrustedProxy(app.wsgi_app, trusted)  # type: ignore[method-assign]
 
     stamp = os.environ.get("OPSDESK_VPN_DEMO_STAMP", "")
     if config.backend == "fake" and stamp:
