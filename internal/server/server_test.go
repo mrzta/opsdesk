@@ -16,7 +16,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,11 +62,6 @@ func TestA1_WebOffAllowsJSONLogout(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, "web-interface-off"), nil, 0o600)
 	srv := New(config.Config{Version: "4.1.0", State: dir, Auth: "password"}, stubHelper{})
 	srv.Sessions = stubSessions{sess: &Session{User: "admin", CSRFToken: "csrf-1"}}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer upstream.Close()
-	srv.PythonUpstream, _ = url.Parse(upstream.URL)
 	h := srv.Handler()
 
 	req := httptest.NewRequest(http.MethodPost, "/logout", nil)
@@ -82,15 +76,9 @@ func TestA1_WebOffAllowsJSONLogout(t *testing.T) {
 
 func TestA2_StaticPublicAndWebOffSelectiveBlock(t *testing.T) {
 	dir := t.TempDir()
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer upstream.Close()
-	u, _ := url.Parse(upstream.URL)
 
 	// Web ON: /static/site.css and /static/app/index.js are public (no redirect to /login).
 	srv := New(config.Config{Version: "4.1.0", State: dir, Auth: "password"}, stubHelper{})
-	srv.PythonUpstream = u
 	h := srv.Handler()
 	srv.Config.Root = dir
 	for _, name := range []string{"static/site.css", "static/app/index.js", "secret"} {
@@ -250,6 +238,12 @@ func TestA6_A11_StreamChangesAndClosesOldestPerToken(t *testing.T) {
 	if statusCount < 2 {
 		t.Fatalf("expected >= 2 changing status events on /api/stream, got %d", statusCount)
 	}
+	srv.EndStreams() // the server stops
+	for sc.Scan() {
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the stream did not end")
+	}
 }
 
 func TestA7_A13_HSTSAndMetaHeaders(t *testing.T) {
@@ -344,11 +338,6 @@ func TestRound2b_PasskeyLogoutWebOffAndMultipartCSRFAndConfirm(t *testing.T) {
 	srv := New(config.Config{Version: "4.1.0", State: dir, Auth: "password"}, stubHelper{})
 	srv.Sessions = stubSessions{sess: &Session{User: "admin", CSRFToken: "csrf-ok"}}
 	srv.TOTPEnabled = func() bool { return true }
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer upstream.Close()
-	srv.PythonUpstream, _ = url.Parse(upstream.URL)
 	h := srv.Handler()
 
 	// Item 3: /login/passkey, /login/passkey/options, and browser /logout NEVER blocked when web OFF.

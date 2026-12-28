@@ -1,9 +1,7 @@
-// Package config loads runtime configuration once from the environment,
-// matching opsdesk/config.py and gunicorn.conf.py.
+// Package config is what the environment says, read once.
 package config
 
 import (
-	"bufio"
 	"fmt"
 	"net/netip"
 	"os"
@@ -71,7 +69,7 @@ func (c Config) WebInterfaceOn() bool {
 }
 
 // ParseBindAddresses parses a space-separated OPSDESK_VPN_BIND value and refuses
-// unspecified addresses (0.0.0.0, ::), matching gunicorn.conf.py.
+// unspecified addresses (0.0.0.0, ::).
 func ParseBindAddresses(raw string) ([]string, error) {
 	fields := strings.Fields(raw)
 	if len(fields) == 0 {
@@ -91,8 +89,9 @@ func ParseBindAddresses(raw string) ([]string, error) {
 	return out, nil
 }
 
-// FromEnv builds a Config from the provided lookup function (e.g. os.LookupEnv).
-func FromEnv(root string, lookup func(string) (string, bool)) (Config, error) {
+// FromEnv reads it with a function like os.LookupEnv. The version is the program's own. static/ is in the folder it
+// runs in.
+func FromEnv(version string, lookup func(string) (string, bool)) (Config, error) {
 	get := func(key, fallback string) string {
 		if v, ok := lookup(key); ok && v != "" {
 			return v
@@ -144,7 +143,7 @@ func FromEnv(root string, lookup func(string) (string, bool)) (Config, error) {
 	devtools := backend == "fake" || get("OPSDESK_VPN_DEVTOOLS", "") == "1"
 
 	return Config{
-		Root:               root,
+		Root:               ".",
 		State:              state,
 		ActionLog:          get("OPSDESK_VPN_LOG", DefaultActionLog),
 		HistoryDB:          historyDB,
@@ -159,45 +158,8 @@ func FromEnv(root string, lookup func(string) (string, bool)) (Config, error) {
 		BindAddresses:      bindAddrs,
 		TrustedProxies:     proxy.ParseNetworks(get("OPSDESK_TRUSTED_PROXY", "")),
 		AppPort:            port,
-		Version:            ReadVersion(root),
+		Version:            version,
 		HelperSocket:       get("OPSDESK_HELPER_SOCKET", DefaultHelperSocket),
 		OnlineSecs:         DefaultOnlineSecs,
 	}, nil
-}
-
-// ReadVersion parses [project].version from pyproject.toml without external deps.
-func ReadVersion(root string) string {
-	f, err := os.Open(filepath.Join(root, "pyproject.toml"))
-	if err != nil {
-		return "unknown"
-	}
-	defer f.Close()
-
-	inProject := false
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			inProject = line == "[project]"
-			continue
-		}
-		if inProject && strings.HasPrefix(line, "version") {
-			parts := strings.SplitN(line, "=", 2)
-			if len(parts) != 2 || strings.TrimSpace(parts[0]) != "version" {
-				continue
-			}
-			val := strings.TrimSpace(parts[1])
-			if idx := strings.IndexByte(val, '#'); idx >= 0 {
-				val = strings.TrimSpace(val[:idx])
-			}
-			val = strings.Trim(val, `"'`)
-			if val != "" {
-				return val
-			}
-		}
-	}
-	return "unknown"
 }

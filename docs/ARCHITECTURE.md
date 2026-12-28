@@ -20,40 +20,39 @@ stays on the disk and is not read (see "Where state lives").
 
 | Layer | What | Where |
 |---|---|---|
-| Web app | Python 3.15 (bundled in the image), Flask; Jinja only for sign-in, first run, invites and errors | `opsdesk/web/`, `templates/` |
-| WSGI server | gunicorn, **1 worker × 32 threads**, TLS by gunicorn | `gunicorn.conf.py` |
-| Core | Flask-free registry of operations the web layer calls; see `docs/CORE.md` | `opsdesk/core/` |
-| Privileged work | Root helper, standard library only | `opsdesk/helper.py` |
+| Server | One Go program, `opsdesk` | `cmd/opsdesk/` |
+| Container | Process 1: start, timed jobs, health check, first device | `internal/container/` |
+| Web interface | HTTPS and `/api/v1`; templates only for sign-in, first run, invites and errors | `internal/server/` |
+| Core | Registry of operations the web layer calls; see `docs/CORE.md` | `internal/core/` |
+| Privileged work | Root helper, standard library only | `internal/root/` |
 | Page | Preact + TypeScript, built with Vite, talks only to `/api/v1` | `frontend/` → `static/app/`, and `desktop/internal/desk/page/dist/` for the apps |
 | Windows app | Go, WebView2, WireGuardNT | `desktop/` |
 | Android app | Kotlin, Compose, WireGuard's tunnel library | `android/` |
-| Image | One Docker image; install and start scripts | `Dockerfile`, `docker/` |
+| Image | One Docker image and its installer | `Dockerfile`, `docker/` |
 | CI/CD | GitHub Actions on GitHub's own machines | `.github/workflows/` |
 
 ## Process model
 
 ```
-browser or app ──HTTPS──▶ gunicorn (user opsdesk-vpn, no capabilities) ──▶ Flask
+browser or app ──HTTPS──▶ opsdesk serve (user opsdesk-vpn, no capabilities)
                                                      │ unix socket
                                                      ▼
-                              helper daemon (root) ──▶ opsdesk/helper.py
+                              opsdesk start (root, process 1): root helper, timed jobs
                               fixed subcommands, checked arguments, one lock for writes
                                                      │
                       wg, ip, iptables, dnsmasq; /etc/wireguard, /etc/opsdesk-vpn
 ```
 
-The web app runs as the user `opsdesk-vpn` (uid 10001) without capabilities; `docker/entrypoint.sh` drops to it. Everything
-privileged goes through the root helper daemon (`opsdesk/helper_server.py`) behind `/run/opsdesk/helper.sock` (0660, the
-caller's uid is checked, length-prefixed JSON in `opsdesk/helper_rpc.py`). The state folder is root:opsdesk-vpn mode 1770, so the web
-user cannot replace the helper's files. The compose files add a read-only root filesystem, a short capability list and
-`no-new-privileges`.
+`opsdesk start` prepares everything (`internal/container/start.go`) and starts the web interface as the user `opsdesk-vpn` (uid 10001)
+with `setpriv`: no capabilities, no groups, no new privileges. Everything privileged goes through the root helper (`internal/root/serve.go`)
+behind `/run/opsdesk/helper.sock` (0660, the caller's uid is checked, length-prefixed JSON). The state folder is root:opsdesk-vpn mode
+1770, so the web user cannot replace the helper's files. The compose files add a read-only root filesystem, a short capability list and
+`no-new-privileges`. When the web interface ends, so does the container; told to stop, what runs gets up to 20 seconds to finish.
 
-`opsdesk/web/factory.py:create_app()` builds a `Container` (`opsdesk/container.py`) and registers one blueprint per feature.
-Blueprints call operations in `opsdesk/core/` through `execute()`; a guard test stops them reaching the helper or stores
-directly. The same process sends live changes as server-sent events (`GET /api/stream`).
-
-`docker/jobs.sh` runs the timed work: `collect-history` every minute (traffic, expiry, connecting a lost provider again),
-`links-check` every 30 seconds, DNS statistics and block lists, and certificate renewal.
+The web interface calls operations in `internal/core/`, and only those reach the helper or the stores. It sends live changes as
+server-sent events (`GET /api/stream`) and does the work of every minute itself: traffic, expiry, connecting a lost provider again.
+The other timed work is root's (`internal/container/jobs.go`): `links-check` every 30 seconds, DNS statistics and block lists, and
+certificate renewal.
 
 ## Exit nodes and offered LANs
 
@@ -87,7 +86,7 @@ WireGuard file. Servers that OpsDesk linked before 4.0 keep working as exits and
   not. Afterwards `conntrack -D -s <device>` ends its old connections, so nothing hangs on the old way.
 - **Fallback**: a device in `exit_home` loses its 5181 rule while its exit is silent (`exits_home()`), so it goes
   out through this server; it returns once the exit has answered for 60 s.
-- **LANs**: a route in the main table to the first node that answers. `links-check` (docker/jobs.sh, every 30 s)
+- **LANs**: a route in the main table to the first node that answers. `links-check` (every 30 s)
   hands it over when a node was silent for 75 s. A LAN this server is on itself is never routed to a node.
 
 ## The apps
@@ -190,12 +189,12 @@ One `.tar.gz` holds the WireGuard folder, the exit nodes' keys, the network sett
 ## Auth model
 
 - `OPSDESK_VPN_AUTH=password` (default): one admin account in `admin.json`
-  (`{user, hash}` Argon2id), set with `opsdesk-vpn-passwd` (in the image, run with `docker exec opsdesk opsdesk-vpn-passwd`). Signed Flask session cookie
+  (`{user, hash}` Argon2id), set with `docker exec -it opsdesk opsdesk-vpn-passwd` (`opsdesk set-password`). Signed Flask session cookie
   (`opsdeskvpn`, Secure, HttpOnly, SameSite=Lax, 12 h lifetime) carries `user` and a
   password fingerprint, so a password change logs out every session. Login is rate-limited
   in memory (5 failures / 5 min / IP, each repeat lockout twice as long, up to 6 h) with a
   dummy-hash verify against username probing; the failure table is per-process and resets when
-  the process restarts (correct because gunicorn runs one worker).
+  the process restarts.
   Optional TOTP two-factor (`services/auth.py`, page `blueprints/signin.py`): the secret and
   SHA-256 hashes of 8 recovery codes sit in `admin.json` (0600); after the password the
   login holds a 5-minute "pending" session until `/login/2fa` accepts a code (±1 step, each
@@ -207,7 +206,7 @@ One `.tar.gz` holds the WireGuard folder, the exit nodes' keys, the network sett
   to `/`. Not recommended.
 - CSRF: per-session random token, checked on every POST (form field `csrf` or
   `X-CSRF-Token` header), constant-time compare.
-- Network: gunicorn listens only on the addresses in `OPSDESK_VPN_BIND` (LAN + VPN IP of
+- Network: the web interface listens only on the addresses in `OPSDESK_VPN_BIND` (LAN + VPN IP of
   the VPN server); `0.0.0.0`/`::` are refused at start-up. TLS cert is self-signed
   (ECDSA P-256, 20 years). `web/proxy.py` takes the visitor's address from a reverse proxy named in `OPSDESK_TRUSTED_PROXY`,
   and from nothing else.
@@ -246,18 +245,18 @@ One `.tar.gz` holds the WireGuard folder, the exit nodes' keys, the network sett
 | `/var/lib/opsdesk-vpn/clients.json` | opsdesk-vpn 0600 | per-client app metadata: tunnel type `full`/`split`, how it was learnt (`added`, `guessed` by the one-off backfill, `set` in the UI), the public key it belongs to, and an optional `expires_at`/`expired_at` |
 | `/var/lib/opsdesk-vpn/invites.json` | opsdesk-vpn 0600 | one-time invite links: client, **SHA-256 of the token only**, created/expires, used time/IP/user agent, revoked time, who made it; records pruned 30 days after they end |
 | `/var/lib/opsdesk-vpn/tls/{cert,key}.pem` | opsdesk-vpn | self-signed TLS |
-| `/var/lib/opsdesk-vpn/network.json` | root (via helper) 0644 | LAN access, device-to-device access, exit nodes and who uses which, re-applied by `docker/entrypoint.sh` (`net-apply` with no args) |
+| `/var/lib/opsdesk-vpn/network.json` | root (via helper) 0644 | LAN access, device-to-device access, exit nodes and who uses which, re-applied at every start (`net-apply` with no args) |
 | `/var/lib/opsdesk-vpn/backups/` | root 0700, files 0600 | staged uploads (`upload-*`, deleted after use or after 1 h) and the last 5 automatic `pre-restore-*` backups (**private keys**) |
 | `/var/lib/opsdesk-vpn/history.db` | opsdesk-vpn | SQLite: each device's traffic (minutes 7 days, hours 90 days, days 2 years) and when it was connected |
 | `/var/lib/opsdesk-vpn/logs.db` | opsdesk-vpn 0600 | SQLite central log: server, web, Windows and Android lines, kept 30 days and at most 100,000 lines, `ref` unique per app+device; WAL; `schema_migrations` and `kv` (system.log offset/inode). Own masking on every write |
 | `/var/lib/opsdesk-vpn/updates.json` (0600) | root | update source settings (token never rendered) and last release check |
-| `/var/lib/opsdesk-vpn/master.key` | root 0600 | the 32-byte key that encrypts saved credentials (`opsdesk/secretbox.py`, AES-256-GCM, values `enc:v1:…`): in `updates.json`, `admin.json` (TOTP), `vpn-providers.json` and `cloudflare.token`. Created on first use, never in backups; `OPSDESK_VPN_KEY_FILE` moves it (the state volume). Older plain values are sealed by `core/sealing.py`, a step of the minute collector. ssh gets its key through a memory-only copy. A backup carries the TOTP secret opened, so it restores on another server |
+| `/var/lib/opsdesk-vpn/master.key` | opsdesk-vpn 0600 | the 32-byte key that encrypts saved credentials (`internal/secretbox`, AES-256-GCM, values `enc:v1:…`): in `updates.json`, `admin.json` (TOTP), `vpn-providers.json` and `cloudflare.token`. Made at the first start, never in backups; as a Docker secret (`compose.secrets.yaml`) it is copied to `/run/opsdesk-master.key` instead. Older plain values are sealed by `core/sealing.py`, a step of the minute collector. ssh gets its key through a memory-only copy. A backup carries the TOTP secret opened, so it restores on another server |
 | `/etc/opsdesk-vpn/cloudflare.token`, `/etc/opsdesk-vpn/cert.conf` | root 0600 | Cloudflare API token (`CLOUDFLARE_DNS_API_TOKEN=`) and Let's Encrypt `email=`, written by `cert-settings-save` (token on stdin only, never rendered back) |
-| `/etc/opsdesk-vpn/cloudflare.d/<domain>.token` | root 0600 | the Cloudflare key of each internal domain (sealed). The main domain falls back to `cloudflare.token`. Further domains are listed under `extra` in `dns-zone.json`; their certificates are in `tls/zones/` of the state volume, and `gunicorn.conf.py` picks one by the name the browser asks for |
+| `/etc/opsdesk-vpn/cloudflare.d/<domain>.token` | root 0600 | the Cloudflare key of each internal domain (sealed). The main domain falls back to `cloudflare.token`. Further domains are listed under `extra` in `dns-zone.json`; their certificates are in `tls/zones/` of the state volume, and `internal/server/tls.go` picks one by the name the browser asks for |
 | `/etc/opsdesk-vpn/dnsmasq.conf` | root 0644 | dnsmasq's main config for DNS for VPN clients, written by the helper from OpsDesk's state (zone and blocklist in `/var/lib/opsdesk-vpn/dns/`) |
 | `/var/log/opsdesk-vpn/actions.log` | root 0640 | append-only text action log (in the logs volume) |
-| `/var/log/opsdesk-vpn/system.log` (+ `.1`) | root:opsdesk-vpn 0640 | server diagnostic log written by the root helper daemon and `docker/jobs.sh`, 1 MB with one older copy (no symlink following); `collect-history` reads new lines into `logs.db` |
-| `/usr/lib/opsdesk-vpn/` | root | app code + `venv/` |
+| `/var/log/opsdesk-vpn/system.log` (+ `.1`) | root:opsdesk-vpn 0640 | server diagnostic log written by the root helper and its jobs, 1 MB with one older copy (no symlink following); `collect-history` reads new lines into `logs.db` |
+| `/usr/bin/opsdesk`, `/usr/lib/opsdesk-vpn/` | root | the program; `static/`, lego and the licence |
 | WireGuard and the server settings (read and written only by the helper) | root | `/etc/wireguard/wg0.conf`, `/etc/wireguard/configs/*`, `/etc/opsdesk-vpn/server.conf`, `<install_home>/configs/*` |
 
 In-memory only: login failure table and the status snapshot (lost on restart; correct only
@@ -338,19 +337,19 @@ version is newest (`updates.check`). The Windows and Android apps install their 
   VPN address, then nothing for private addresses, then every question to a public address to this server's DNS, for all
   VPN devices. It only has rules once `dnsmasq.conf` exists. With the host's network, a host firewall that filters `wg0`
   must allow ports 10531-10590 there, as it must port 53. All dnsmasqs write to one query log; `count_dns_log` tells them apart by pid.
-- **Setup and upgrade**: `docker/entrypoint.sh` runs `opsdesk-vpn-helper dns-setup` every start.
+- **Setup and upgrade**: `opsdesk start` runs `dns-setup` every time.
   The first time it fetches the lists and sets `DNS1` to the VPN address. If AdGuard
   Home was running (earlier versions used it) it is stopped and disabled, left installed, and a marker in
   `dns/adguard-stopped` lets package removal start it again; if the new DNS does not answer,
   AdGuard is started again and setup says why.
 - **Certificate**: wildcard `*.<zone>` + `<zone>` via Let's Encrypt DNS-01
   (Cloudflare token in `/etc/opsdesk-vpn/cloudflare.token`, root 0600, passed via env
-  file/var, never argv). `cert-status`/`cert-renew` helper commands; the `docker/jobs.sh`
-  cert-renew loop runs twice daily and installs the cert as the app's TLS files.
+  file/var, never argv). `cert-status`/`cert-renew` helper commands; the
+  cert-renew job runs twice daily and installs the cert as the app's TLS files.
 
 ### ACME client
 
-Certificates are issued by lego, bundled by the package at `/usr/lib/opsdesk-vpn/bin/lego`
+Certificates are issued by lego, in the image at `/usr/lib/opsdesk-vpn/bin/lego`
 (the latest upstream release, checksum-verified and fetched on every build by `packaging/fetch-lego.sh`) against
 the production Let's Encrypt CA only; there is no staging mode and no system lego/certbot
 fallback. Debian's lego 4.9.1 is built without the Cloudflare provider (it lists it, but the code is not
@@ -359,11 +358,10 @@ in the binary), hence the bundled upstream build.
 ## Install and release
 
 - **Docker is the only deployment**: `Dockerfile`, `compose.yaml` (its own network) or `compose.host.yaml` (the host's network).
-  `docker/entrypoint.sh` starts WireGuard, puts the firewall rules back, starts dnsmasq, the helper and gunicorn; `docker/jobs.sh` runs the timed
-  work; `docker/systemctl` does the few things the helper asks for with `wg-quick`. There is no systemd in the image.
+  `opsdesk start` is its process 1. There is no systemd in the image, and no other language than Go but `wg-quick`'s bash.
 - `docker/install.sh` installs and updates it.
-- The image has its own Python (`packaging/python.pin`, checked by SHA-256) and lego (`packaging/fetch-lego.sh`).
-- `.github/workflows/checks.yml` checks pull requests. `release.yml` runs the checks and builds and publishes the image and both apps for each
+- The image has the newest lego (`packaging/fetch-lego.sh`), and `iptables` is a link to the variant this server uses, made at every start.
+- `.github/workflows/checks.yml` checks pull requests, and builds and starts the image (`scripts/test-image.sh`). `release.yml` runs the checks and builds and publishes the image and both apps for each
   push to `main`.
 
 ## Fake backend (development and tests)

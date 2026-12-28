@@ -2,7 +2,8 @@
 # The checks, run before a commit and again by CI before it publishes the image: lint, format, types,
 # tests in parallel, the lock the image installs from, the new interface's build, and shellcheck.
 # Needs uv, shellcheck, and Node 20+ with npm.
-# With a name (lint, python, parity, root, go) only that part: GitHub runs them side by side.
+# With a name (lint, python, parity, root, go) only that part: GitHub runs them side by side. "image" builds the Docker
+# image and starts it for real; it only runs by name, on a machine that is thrown away.
 set -eu
 part=${1:-all}
 want() { [ "$part" = all ] || [ "$part" = "$1" ]; }
@@ -66,6 +67,7 @@ else
   exit 1
 fi
 fi
+[ "$part" != image ] || sh scripts/test-image.sh
 if want lint; then
 step "requirements.lock matches uv.lock (the image installs from it)"
 tmp=$(mktemp)
@@ -73,8 +75,8 @@ uv export --locked --no-dev --no-emit-project --no-header --format requirements-
 diff -u requirements.lock "$tmp"
 rm -f "$tmp"
 step "shellcheck"
-shellcheck opsdesk-vpn-passwd frontend/build.sh devtools/run-fake.sh devtools/screenshot.sh scripts/ci.sh \
-  docker/entrypoint.sh docker/jobs.sh docker/install.sh docker/systemctl docker/as-web docker/iptables-auto \
+shellcheck frontend/build.sh devtools/run-fake.sh devtools/screenshot.sh scripts/ci.sh scripts/test-image.sh \
+  docker/install.sh docker/systemctl \
   packaging/fetch-python.sh packaging/fetch-lego.sh packaging/scan-image.sh packaging/trivy-scan.sh
 fi
 printf '\nall checks passed\n'

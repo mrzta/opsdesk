@@ -979,7 +979,6 @@ def test_signin_sessions_lockout_and_2fa_lifecycle(tmp_path, capsys):
         assert login(c).status_code == 302 and signed_in(c)
         set_password_cli(["--disable-2fa"], am.config)
         assert not signed_in(c)
-        assert "--disable-2fa" in pathlib.Path("opsdesk-vpn-passwd").read_text()
 
     # The Windows app's screen asks the same routes for data: same rules, limits, answers and log
     want = {"Accept": "application/json"}

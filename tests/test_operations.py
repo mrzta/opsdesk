@@ -2,12 +2,7 @@
 helper, and the refusals."""
 
 import io
-import runpy
-import urllib.error
-import urllib.request
-from pathlib import Path
 
-import pytest
 from conftest import csrf_of, op, open_app, session_csrf
 
 FAKE = {"OPSDESK_VPN_BACKEND": "fake"}
@@ -100,14 +95,6 @@ def test_backup_download_upload_and_restore(authed, fake):
     fake.fail["backup-create"] = "tar failed"
     r = authed.get("/api/v1/files/backup")
     assert r.status_code == 502 and "tar failed" in r.get_json()["error"]["message"]
-
-    # The first start's restore link: never from https down to http, and http only with a checksum.
-    fetch = runpy.run_path(str(Path(__file__).parents[1] / "docker" / "fetch.py"))
-    assert fetch["main"]("http://backup.example/b.tgz", "/dev/null") == 1
-    follow = fetch["_WebOnly"]().redirect_request
-    with pytest.raises(urllib.error.URLError):
-        follow(urllib.request.Request("https://a.example/"), None, 302, "", {}, "http://a.example/")
-    assert follow(urllib.request.Request("https://a.example/"), None, 302, "", {}, "https://b.example/")
 
 
 def test_upload_limits_and_csrf(app_mod, authed):

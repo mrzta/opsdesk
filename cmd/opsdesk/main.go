@@ -1,193 +1,93 @@
-// Command opsdesk is the Go backend entrypoint replacing app.py and gunicorn.conf.py.
-// Subcommands mirror app.py so docker/jobs.sh can cut over incrementally.
+// Command opsdesk is the whole server. "opsdesk start" is process 1 of the container and starts the rest.
 package main
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"log"
-	"net"
-	"net/http"
-	"net/netip"
-	"net/url"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"strconv"
-	"sync"
-	"syscall"
-	"time"
 
 	"github.com/mrzta/opsdesk/internal/config"
+	"github.com/mrzta/opsdesk/internal/container"
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/logs"
 	"github.com/mrzta/opsdesk/internal/root"
 	"github.com/mrzta/opsdesk/internal/server"
 )
 
-var buildVersion = ""
+const usage = `usage: opsdesk COMMAND
+  start                              the container, as root: everything
+  serve                              the web interface
+  helper COMMAND                     one command of the root helper
+  health                             does the web interface answer?
+  first-device make ADDRESS | code   for the installer
+  set-password [USERNAME]            or --disable-2fa, --remove-passkeys, --web-on
+  collect-history                    the work of one minute, now
+  version`
 
-func envOr(key, otherwise string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return otherwise
-}
+var buildVersion = "unknown" // set when it is built
 
 func main() {
-	cmd := "serve"
-	if len(os.Args) >= 2 {
-		cmd = os.Args[1]
+	args := os.Args[1:]
+	if filepath.Base(os.Args[0]) == "opsdesk-vpn-passwd" { // the name people know
+		args = append([]string{"set-password"}, args...)
 	}
-	if cmd == "helper" { // as root
-		logs.StartHelper(envOr("OPSDESK_VPN_SYSTEM_LOG", "/var/log/opsdesk-vpn/system.log"), os.Getenv("OPSDESK_VPN_LOG_LEVEL"))
-		os.Exit(root.New().Main(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
-	}
-
-	root := "."
-	if _, statErr := os.Stat("pyproject.toml"); statErr != nil {
-		if exe, err := os.Executable(); err == nil {
-			cand := filepath.Dir(exe)
-			if _, statErr2 := os.Stat(filepath.Join(cand, "pyproject.toml")); statErr2 == nil {
-				root = cand
-			}
-		}
-	}
-
-	cfg, err := config.FromEnv(root, os.LookupEnv)
+	code, err := run(args)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
-		os.Exit(2)
+		fmt.Fprintln(os.Stderr, err)
+		code = max(code, 1)
 	}
-	if cfg.Version == "unknown" && buildVersion != "" {
-		cfg.Version = buildVersion
-	}
+	os.Exit(code)
+}
 
-	switch cmd {
-	case "serve":
-		runServe(cfg)
-	case "version":
+func run(args []string) (code int, err error) {
+	if len(args) == 0 {
+		return 2, errors.New(usage)
+	}
+	level := os.Getenv("OPSDESK_VPN_LOG_LEVEL")
+	if args[0] == "helper" {
+		logs.StartHelper(config.DefaultSystemLog, level)
+		return root.New().Main(args[1:], os.Stdin, os.Stdout, os.Stderr), nil
+	}
+	cfg, err := config.FromEnv(buildVersion, os.LookupEnv)
+	if err != nil {
+		return 2, fmt.Errorf("config error: %w", err)
+	}
+	switch {
+	case args[0] == "start":
+		logs.StartHelper(config.DefaultSystemLog, level)
+		return container.Start(cfg), nil
+	case args[0] == "serve":
+		return 0, serve(cfg, level)
+	case args[0] == "health":
+		return 0, container.Health(root.New(), cfg.AppPort)
+	case args[0] == "first-device" && len(args) == 3 && args[1] == "make":
+		return 0, container.MakeFirstDevice(root.New(), args[2])
+	case args[0] == "first-device" && len(args) == 2 && args[1] == "code":
+		text, err := container.FirstDeviceCode(root.New(), cfg.AppPort)
+		if err == nil {
+			fmt.Println(text)
+		}
+		return 0, err
+	case args[0] == "set-password" && os.Geteuid() == 0: // the web interface must be able to read what this writes
+		cmd := container.AsWeb(args...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		err := cmd.Run()
+		if cmd.ProcessState != nil { // it said itself what is wrong
+			return cmd.ProcessState.ExitCode(), nil
+		}
+		return 0, err
+	case args[0] == "set-password":
+		return runSetPassword(cfg, args[1:], os.Stdin, os.Stdout, os.Stderr), nil
+	case args[0] == "collect-history":
+		defer logs.Start(nil, cfg.Version, level)()
+		found := server.New(cfg, helper.NewSocketClient(cfg.HelperSocket)).Collect(context.Background())
+		return 0, json.NewEncoder(os.Stdout).Encode(found)
+	case args[0] == "version":
 		fmt.Println(cfg.Version)
-	case "set-password":
-		os.Exit(runSetPassword(cfg, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
-	case "collect-history":
-		os.Exit(runCollect(cfg))
-	default:
-		fmt.Fprintf(os.Stderr, "usage: opsdesk serve | version | set-password | collect-history\n")
-		os.Exit(2)
+		return 0, nil
 	}
-}
-
-func runServe(cfg config.Config) {
-	if len(cfg.BindAddresses) == 0 {
-		log.Fatal("OPSDESK_VPN_BIND is empty: set space-separated LAN/VPN addresses (0.0.0.0 is refused)")
-	}
-
-	srv := server.New(cfg, helper.NewSocketClient(cfg.HelperSocket))
-	keep := srv.Logs
-	if cfg.Backend == "fake" { // the demo keeps no lines of its own
-		keep = nil
-	}
-	stopLog := logs.Start(keep, cfg.Version, os.Getenv("OPSDESK_VPN_LOG_LEVEL"))
-	defer stopLog()
-	if raw := os.Getenv("OPSDESK_VPN_PYTHON_UPSTREAM"); raw != "" {
-		u, err := url.Parse(raw)
-		if err != nil || u.Scheme == "" || u.Host == "" {
-			log.Fatalf("invalid OPSDESK_VPN_PYTHON_UPSTREAM %q", raw)
-		}
-		srv.PythonUpstream = u
-		log.Printf("proxying unmigrated routes to Python upstream %s", u.String())
-	}
-
-	var tlsCfg *tls.Config
-	certFile, keyFile := cfg.TLSCertFile(), cfg.TLSKeyFile()
-	if _, err := os.Stat(certFile); err == nil {
-		tlsCfg, err = server.NewSNITLSConfig(certFile, keyFile, cfg.TLSZonesDir())
-		if err != nil {
-			log.Fatalf("failed to load TLS certificate: %v", err)
-		}
-	} else if cfg.Backend != "fake" {
-		log.Fatalf("TLS certificate missing: %s", certFile)
-	} else if err := validateFakeLoopbackBind(cfg.BindAddresses); err != nil {
-		log.Fatal(err)
-	}
-
-	httpSrv := &http.Server{
-		Handler:           srv.Handler(),
-		TLSConfig:         tlsCfg,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       75 * time.Second,
-	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = httpSrv.Shutdown(shutdownCtx)
-	}()
-
-	if cfg.Backend != "fake" {
-		go srv.RunJobs(ctx)
-	}
-
-	var wg sync.WaitGroup
-	errCh := make(chan error, len(cfg.BindAddresses))
-	for _, host := range cfg.BindAddresses {
-		addr := net.JoinHostPort(host, strconv.Itoa(cfg.AppPort))
-		ln, err := net.Listen("tcp", addr)
-		if err != nil {
-			log.Fatalf("listen %s failed: %v", addr, err)
-		}
-		log.Printf("INFO opsdesk %s listening on %s (tls=%v helper=%s)", cfg.Version, addr, tlsCfg != nil, cfg.HelperSocket)
-		wg.Add(1)
-		go func(l net.Listener) {
-			defer wg.Done()
-			var sErr error
-			if tlsCfg != nil {
-				sErr = httpSrv.ServeTLS(l, "", "")
-			} else {
-				sErr = httpSrv.Serve(l)
-			}
-			if sErr != nil && sErr != http.ErrServerClosed {
-				errCh <- sErr
-			}
-		}(ln)
-	}
-	logs.Notice("OpsDesk VPN %s started", cfg.Version)
-	wg.Wait()
-	select {
-	case err := <-errCh:
-		log.Printf("ERROR server failed: %v", err)
-		stopLog()
-		os.Exit(1)
-	default:
-	}
-	logs.Notice("OpsDesk VPN stopped")
-}
-
-// runCollect does the work of one minute and prints what it found.
-func runCollect(cfg config.Config) int {
-	defer logs.Start(nil, cfg.Version, os.Getenv("OPSDESK_VPN_LOG_LEVEL"))()
-	found := server.New(cfg, helper.NewSocketClient(cfg.HelperSocket)).Collect(context.Background())
-	if err := json.NewEncoder(os.Stdout).Encode(found); err != nil {
-		return 1
-	}
-	return 0
-}
-
-// validateFakeLoopbackBind matches gunicorn.conf.py: the fake backend without
-// TLS refuses every address except loopback.
-func validateFakeLoopbackBind(addrs []string) error {
-	for _, host := range addrs {
-		addr, err := netip.ParseAddr(host)
-		if err != nil || !addr.IsLoopback() {
-			return fmt.Errorf("the fake backend without TLS listens on loopback only (got %q)", host)
-		}
-	}
-	return nil
+	return 2, errors.New(usage)
 }

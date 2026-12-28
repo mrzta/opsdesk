@@ -5,7 +5,7 @@
 <h1>Sign in to {{ app_name }}</h1>
 <p>Your own private VPN</p>
 <p class="muted">{{ hostname }}</p>
-{% if no_admin %}<p class="error" role="alert">No admin account yet. Open the setup link printed by <code>docker compose logs opsdesk</code>, or run <code>docker exec opsdesk opsdesk-vpn-passwd</code>.</p>{% endif %}
+{% if no_admin %}<p class="error" role="alert">No admin account yet. Open the setup link printed by <code>docker compose logs opsdesk</code>, or run <code>docker exec -it opsdesk opsdesk-vpn-passwd</code>.</p>{% endif %}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 {% if passkeys %}
 <button id="passkey-signin" type="button" class="passkey-button" hidden data-next="{{ next }}">Sign in with a passkey</button>

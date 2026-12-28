@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/mrzta/opsdesk/internal/actionlog"
@@ -12,6 +14,17 @@ import (
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/core"
 )
+
+// showTyping turns the terminal's echo on or off; without a terminal it does nothing.
+func showTyping(on bool) {
+	mode := "-echo"
+	if on {
+		mode = "echo"
+	}
+	cmd := exec.Command("stty", mode) //nolint:gosec // one of two words
+	cmd.Stdin = os.Stdin
+	_ = cmd.Run()
+}
 
 func runSetPassword(cfg config.Config, args []string, in io.Reader, out, errOut io.Writer) int {
 	hasFlag := func(flag string) bool {
@@ -108,22 +121,20 @@ func runSetPassword(cfg config.Config, args []string, in io.Reader, out, errOut 
 	}
 
 	reader := bufio.NewReader(in)
-	fmt.Fprintf(out, "New password for %s: ", user)
-	pw, err := reader.ReadString('\n')
-	if err != nil && err != io.EOF {
-		fmt.Fprintln(errOut, err)
+	secret := func(prompt string) string {
+		fmt.Fprint(out, prompt)
+		showTyping(false)
+		defer showTyping(true)
+		line, _ := reader.ReadString('\n')
+		fmt.Fprintln(out)
+		return strings.TrimRight(line, "\r\n")
+	}
+	pw := secret("New password for " + user + ": ")
+	if pw == "" {
+		fmt.Fprintln(errOut, "nothing was typed; it needs a terminal: docker exec -it opsdesk opsdesk-vpn-passwd")
 		return 1
 	}
-	pw = strings.TrimRight(pw, "\r\n")
-
-	fmt.Fprint(out, "Repeat: ")
-	confirm, err := reader.ReadString('\n')
-	if err != nil && err != io.EOF {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	confirm = strings.TrimRight(confirm, "\r\n")
-
+	confirm := secret("Repeat: ")
 	if confirm != pw {
 		fmt.Fprintln(errOut, "passwords do not match")
 		return 1

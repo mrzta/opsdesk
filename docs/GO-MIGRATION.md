@@ -9,12 +9,10 @@ The existing `desktop/` module (`module wintray`) remains its own Go module. The
 ## Completed (all zero external deps, stdlib only)
 
 ### Binaries (`cmd/`)
-- [x] `cmd/opsdesk`: HTTP/TLS server, graceful shutdown, `version` subcommand, strangler-fig proxy fallback (`OPSDESK_VPN_PYTHON_UPSTREAM`), CLI stub names matching 4.0.1 (`set-password`, `collect-history`)
-- [x] `cmd/opsdesk-healthcheck`: certificate-pinned HTTPS healthcheck matching `docker/healthcheck.py`
-- [x] `cmd/opsdesk-fetch`: backup downloader matching `docker/fetch.py` (scheme checks, no https→http downgrade, 64 MiB cap, SHA-256 pin)
+- [x] `cmd/opsdesk`: the one program of the image: `start` (process 1), `serve`, `helper`, `health`, `first-device`, `set-password`, `collect-history`, `version`
 
 ### Core & Support Packages (`internal/`)
-- [x] `internal/config`: `OPSDESK_VPN_*` env parsing + `[project].version` reader
+- [x] `internal/config`: `OPSDESK_VPN_*` env parsing
 - [x] `internal/helper`: Unix-socket length-prefixed JSON RPC client (`opsdesk/helper_rpc.py`) + `CachedClient` stale-while-revalidate cache (`READ_TTL = 20s`, `READ_MAX_STALE = 300s`)
 - [x] `internal/jsonstate`: atomic JSON read/write with `.damaged-<sha256>` backup preservation
 - [x] `internal/secretbox`: AES-256-GCM encryption at rest (`enc:v1:...`), byte-for-byte compatible with `opsdesk/secretbox.py`
@@ -31,7 +29,7 @@ The existing `desktop/` module (`module wintray`) remains its own Go module. The
   - `server.status`, `server.net_status`, `server.cert_status`, `server.dns_status`
   - `clients.list` (enriched with `clientmeta`, `connectfrom`, `dnsbypass`)
   - `dns.status`, `dns.server_status`, `dns.zone_status`, `dns.bypass_status`
-- [x] `internal/server`: `GET /api/health`, `GET /api/v1`, `GET/POST /api/v1/ops/{opID}`, `GET /api/v1/stream` (SSE heartbeat), and strangler-fig proxy fallback
+- [x] `internal/server`: `GET /api/health`, `GET /api/v1`, `GET/POST /api/v1/ops/{opID}`, `GET /api/v1/stream` (SSE heartbeat)
 
 *(Removed in alignment with 4.0.1 `main`: `cmd/opsdesk-remote`, `internal/geo`, and `internal/core/alerts.go`.)*
 
@@ -44,7 +42,8 @@ The existing `desktop/` module (`module wintray`) remains its own Go module. The
 
 ### Privileged Helper & Cutover
 - [ ] Port `opsdesk/helper.py` (6,666 lines) → Go binary replacing `bin/opsdesk-vpn-helper`
-- [ ] Switch `Dockerfile` to pure Go image and remove Python (`opsdesk/`, `app.py`, `gunicorn.conf.py`, `requirements.lock`, `uv.lock`)
+- [x] Switch `Dockerfile` to a pure Go image
+- [ ] Remove Python (`opsdesk/`, `app.py`, `gunicorn.conf.py`, `requirements.lock`, `uv.lock`)
 
 ## Build & Verify
 
@@ -52,6 +51,4 @@ The existing `desktop/` module (`module wintray`) remains its own Go module. The
 go vet ./...
 go test -count=1 ./...
 go build -o build/opsdesk ./cmd/opsdesk
-go build -o build/opsdesk-healthcheck ./cmd/opsdesk-healthcheck
-go build -o build/opsdesk-fetch ./cmd/opsdesk-fetch
 ```

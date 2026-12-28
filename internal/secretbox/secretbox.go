@@ -22,12 +22,12 @@ import (
 )
 
 const (
-	Prefix      = "enc:v1:"
-	SystemState = "/var/lib/opsdesk-vpn"
-	SystemKey   = "/etc/opsdesk-vpn/master.key"
-	KeyEnv      = "OPSDESK_VPN_KEY_FILE"
-	keyLen      = 32
-	nonceLen    = 12
+	Prefix   = "enc:v1:"
+	KeyLen   = 32
+	nonceLen = 12
+
+	// LentKey is a copy of the Docker secret, which "opsdesk start" makes when that is the key.
+	LentKey = "/run/opsdesk-master.key"
 )
 
 // ErrSecret indicates a missing/invalid master key or failed decryption.
@@ -39,16 +39,10 @@ func (e *ErrSecret) Error() string { return e.Message }
 
 var mu sync.Mutex
 
-// KeyPath resolves the master key location matching opsdesk/secretbox.py:key_path.
+// KeyPath is the file with the master key: the Docker secret's, or else the one in the state folder.
 func KeyPath(stateDir string) string {
-	if override := os.Getenv(KeyEnv); override != "" {
-		return override
-	}
-	if stateDir == "" {
-		stateDir = SystemState
-	}
-	if abs, err := filepath.Abs(stateDir); err == nil && abs == SystemState {
-		return SystemKey
+	if _, err := os.Stat(LentKey); err == nil {
+		return LentKey
 	}
 	return filepath.Join(stateDir, "master.key")
 }
@@ -66,7 +60,7 @@ func readKey(path string) ([]byte, error) {
 		}
 		return nil, &ErrSecret{Message: fmt.Sprintf("cannot read the key file %s: %v", path, err)}
 	}
-	if len(data) != keyLen {
+	if len(data) != KeyLen {
 		return nil, &ErrSecret{Message: fmt.Sprintf("the key file %s is damaged", path)}
 	}
 	return data, nil
@@ -82,7 +76,7 @@ func createKey(path string) error {
 		return err
 	}
 	tmp := filepath.Join(dir, ".master.key-"+hex.EncodeToString(suffix))
-	key := make([]byte, keyLen)
+	key := make([]byte, KeyLen)
 	if _, err := rand.Read(key); err != nil {
 		return err
 	}
