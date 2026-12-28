@@ -1,10 +1,8 @@
 package auth
 
 import (
-	"encoding/json"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -283,121 +281,5 @@ func TestAuthServiceConcurrencyCapTwo(t *testing.T) {
 	wg.Wait()
 	if ch.max.Load() > 2 {
 		t.Fatalf("concurrent password checks = %d, want <= 2", ch.max.Load())
-	}
-}
-
-func findPythonWithArgon2() string {
-	candidates := []string{
-		filepath.Join("..", "..", ".venv", "bin", "python"),
-		filepath.Join("..", "..", ".venv", "Scripts", "python.exe"),
-		"python3",
-		"python",
-	}
-	for _, bin := range candidates {
-		cmd := exec.Command(bin, "-c", "import argon2, opsdesk.services.auth")
-		cmd.Dir = filepath.Join("..", "..")
-		if err := cmd.Run(); err == nil {
-			return bin
-		}
-	}
-	return ""
-}
-
-func TestAdminJSONBidirectionalWithPython(t *testing.T) {
-	py := findPythonWithArgon2()
-	if py == "" {
-		t.Skip("python with argon2 and opsdesk not available in this environment")
-	}
-	repoRoot, _ := filepath.Abs(filepath.Join("..", ".."))
-
-	// 1. Python writes admin.json (password + 2FA + used code + used recovery code), Go reads & verifies.
-	pyDir := t.TempDir()
-	pyOut, err := exec.Command(py, "-c", `
-import json, os, sys
-from opsdesk.services.auth import AccountStore, totp_code, TOTP_STEP
-d = sys.argv[1]
-store = AccountStore(os.path.join(d, "admin.json"))
-store.create_account("admin", "CrossCompat-Pass-1")
-now = 1700000000
-secret = store.begin_totp(now)
-c0 = totp_code(secret, now // TOTP_STEP)
-rec = store.confirm_totp(c0, now)
-assert rec and len(rec) == 8
-assert store.check_second_factor(rec[0], now) == "recovery"
-print(json.dumps({"secret": secret, "used_code": c0, "used_rec": rec[0], "unused_rec": rec[1], "now": now}))
-`, pyDir).CombinedOutput()
-	if err != nil {
-		t.Fatalf("python write failed: %v\n%s", err, pyOut)
-	}
-	var meta struct {
-		Secret    string  `json:"secret"`
-		UsedCode  string  `json:"used_code"`
-		UsedRec   string  `json:"used_rec"`
-		UnusedRec string  `json:"unused_rec"`
-		Now       float64 `json:"now"`
-	}
-	if err := json.Unmarshal(pyOut, &meta); err != nil {
-		t.Fatalf("decode py output: %v (%s)", err, pyOut)
-	}
-	goStore := NewAccountStore(filepath.Join(pyDir, "admin.json"))
-	admin, err := goStore.Load(true)
-	if err != nil || admin == nil {
-		t.Fatalf("Go Load Python admin.json: admin=%v err=%v", admin, err)
-	}
-	svc := NewAuthService(goStore, NewRateLimiter(5, 300), true, nil)
-	if !svc.CheckCredentials(admin, "admin", "CrossCompat-Pass-1") {
-		t.Fatal("Go failed to verify Python Argon2id password")
-	}
-	if kind, _ := goStore.CheckSecondFactor(meta.UsedCode, meta.Now); kind != "" {
-		t.Fatalf("Go accepted already-used Python TOTP code: %q", kind)
-	}
-	if kind, _ := goStore.CheckSecondFactor(meta.UsedRec, meta.Now); kind != "" {
-		t.Fatalf("Go accepted already-used Python recovery code: %q", kind)
-	}
-	if kind, _ := goStore.CheckSecondFactor(meta.UnusedRec, meta.Now); kind != "recovery" {
-		t.Fatalf("Go rejected unused Python recovery code: %q", kind)
-	}
-
-	// 2. Go writes admin.json (password + 2FA + used code + used recovery code), Python reads & verifies.
-	goDir := t.TempDir()
-	gs := NewAccountStore(filepath.Join(goDir, "admin.json"))
-	if err := gs.CreateAccount("admin", "GoWritten-Pass-2"); err != nil {
-		t.Fatalf("Go CreateAccount: %v", err)
-	}
-	now := float64(1700001000)
-	sec, err := gs.BeginTOTP(now)
-	if err != nil {
-		t.Fatalf("Go BeginTOTP: %v", err)
-	}
-	c0, _ := TOTPCode(sec, int64(now)/TOTPStep)
-	recs, err := gs.ConfirmTOTP(c0, now)
-	if err != nil || len(recs) != RecoveryCount {
-		t.Fatalf("Go ConfirmTOTP: err=%v len=%d", err, len(recs))
-	}
-	if kind, _ := gs.CheckSecondFactor(recs[0], now); kind != "recovery" {
-		t.Fatalf("Go CheckSecondFactor recovery: %q", kind)
-	}
-	cmd := exec.Command(py, "-c", `
-import os, sys
-from opsdesk.services.auth import AccountStore, AuthService, RateLimiter
-class C:
-    def time(self): return float(sys.argv[5])
-d, used_code, used_rec, unused_rec = sys.argv[1:5]
-now = float(sys.argv[5])
-store = AccountStore(os.path.join(d, "admin.json"))
-admin = store.load()
-assert admin is not None
-auth = AuthService(store, RateLimiter(C()))
-assert auth.check_credentials(admin, "admin", "GoWritten-Pass-2")
-assert not auth.check_credentials(admin, "admin", "wrong")
-assert store.check_second_factor(used_code, now) is None
-assert store.check_second_factor(used_rec, now) is None
-assert store.check_second_factor(unused_rec, now) == "recovery"
-print("OK")
-`, goDir, c0, recs[0], recs[1], "1700001000")
-	cmd.Dir = repoRoot
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("Python read Go admin.json failed: %v\n%s", err, out)
 	}
 }

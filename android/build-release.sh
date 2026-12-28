@@ -16,12 +16,7 @@ repo_dir=$(cd .. && pwd)
 frontend_dir="$repo_dir/frontend"
 
 step "Checking Android release version"
-# The number of the server and the Windows app: pyproject.toml's, and one more for every commit since it was set.
-base=$(sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)".*$/\1/p' "$repo_dir/pyproject.toml" | head -n 1)
-[ -n "$base" ] || fail "pyproject.toml has no three-part version"
-[ "$(git -C "$repo_dir" rev-parse --is-shallow-repository)" = false ] || fail "The version needs the whole history: git fetch --unshallow"
-chosen=$(git -C "$repo_dir" log -1 --format=%H -G '^version = ' -- pyproject.toml)
-version="${base%.*}.$((${base##*.} + $(git -C "$repo_dir" rev-list --count "$chosen..HEAD")))"
+version=$(cat "$repo_dir/.github/version")
 step "Version $version"
 
 version_number() {
