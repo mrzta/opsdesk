@@ -8,7 +8,6 @@ audit runner redacts them, caps them at about 8 KB and sends them to the provide
 import logging
 from typing import Any
 
-from opsdesk import history as histmod
 from opsdesk.connectfrom import endpoint_host, labels_for_hosts
 from opsdesk.logging_setup import best_effort, degraded
 from opsdesk.mounts_store import MountStore
@@ -126,7 +125,10 @@ class Toolbox:
         return self.helper.json(cmd, timeout=timeout)
 
     def _history(self):
-        return histmod.History(self.config.history_db)
+        # Not at the top: that module needs the container, which loads this one.
+        from opsdesk.core.stores import history_store
+
+        return history_store(self.c)
 
     # ------------------------------------------------------------ tools
     def vpn_status(self):
@@ -568,6 +570,7 @@ class Toolbox:
         return {"hosts": rows, "total": len(hosts)}
 
     def mounts(self):
+        store = None
         try:
             store = MountStore(self.config.history_db)
             svc = MountsService(
@@ -581,6 +584,9 @@ class Toolbox:
             hosts = {h["id"]: h for h in svc.hosts()}
         except Exception as e:  # noqa: BLE001
             return _unavailable(e)
+        finally:
+            if store is not None:
+                store.close()
         out = []
         for m in rows:
             item = {

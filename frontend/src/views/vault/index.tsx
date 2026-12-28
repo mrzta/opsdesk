@@ -110,6 +110,49 @@ function formatCountdown(secs: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+/** Isolates the 1 s countdown tick so VaultView does not re-render its entire tree every second. */
+function useDeadlineLeft(deadlineRef: { current: number }): number {
+  const readLeft = () => Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
+  const [left, setLeft] = useState(readLeft);
+  useEffect(() => {
+    const tick = () => setLeft(readLeft());
+    tick();
+    const id = setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [deadlineRef]);
+  return left;
+}
+
+function VaultLockCountdown({ deadlineRef }: { deadlineRef: { current: number } }) {
+  const left = useDeadlineLeft(deadlineRef);
+  return <span class="pw-num">{formatCountdown(left)}</span>;
+}
+
+function VaultLockWarning({
+  deadlineRef,
+  dirty,
+  onStay,
+}: {
+  deadlineRef: { current: number };
+  dirty: boolean;
+  onStay: () => void;
+}) {
+  const left = useDeadlineLeft(deadlineRef);
+  if (left <= 0 || left > 30) return null;
+  return (
+    <div class="vault-warn-box">
+      Vault locks in {left}s{dirty ? " — unsaved edits will be discarded." : "."}{" "}
+      <button type="button" class="btn sm primary" onClick={onStay}>
+        Stay unlocked
+      </button>
+    </div>
+  );
+}
+
 /** A save that ended after a lock: callers stop there, as for any failure, and nothing is said twice. */
 class LockedSince extends Error {}
 
@@ -141,10 +184,10 @@ export function VaultView() {
   const [unlockErr, setUnlockErr] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState("");
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [actionErr, setActionErr] = useState("");
   const [conflictMsg, setConflictMsg] = useState("");
   const [entryConflict, setEntryConflict] = useState<{ title: string; remoteUser: string } | null>(null);
-  const [idleLeft, setIdleLeft] = useState(300);
 
   // Browser state
   const [groupFilter, setGroupFilter] = useState<string>("all");
@@ -267,7 +310,6 @@ export function VaultView() {
     if (!snap || !selectedSlot) return;
     const secs = selectedSlot.auto_lock_secs || 300;
     deadlineRef.current = Date.now() + secs * 1000;
-    setIdleLeft(secs);
     const reset = () => {
       // Never extend an already-expired deadline (e.g., first tap after device sleep).
       if (deadlineRef.current > 0 && Date.now() >= deadlineRef.current) {
@@ -275,14 +317,10 @@ export function VaultView() {
         return;
       }
       deadlineRef.current = Date.now() + secs * 1000;
-      setIdleLeft(secs);
     };
     const check = () => {
-      const left = Math.ceil((deadlineRef.current - Date.now()) / 1000);
-      if (left <= 0) {
+      if (deadlineRef.current > 0 && Date.now() >= deadlineRef.current) {
         lockVault(true);
-      } else {
-        setIdleLeft(left);
       }
     };
     const id = setInterval(check, 1000);
@@ -296,6 +334,10 @@ export function VaultView() {
       document.removeEventListener("visibilitychange", check);
     };
   }, [snap !== null, selectedSlot?.id, selectedSlot?.auto_lock_secs, lockVault]);
+
+  useEffect(() => () => {
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+  }, []);
 
   // Clipboard countdown badge (actual clearing runs in module-level timer inside crypto.ts)
   useEffect(() => {
@@ -384,9 +426,13 @@ export function VaultView() {
       over();
     };
   };
-  const say = (text: string) => {
+  const say = (text: string, ms = 5000) => {
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     setSaveNotice(text);
-    setTimeout(() => setSaveNotice(""), 5000);
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = null;
+      setSaveNotice("");
+    }, ms);
   };
   const notSaved = (vault: string, why: string) => setActionErr(`"${vault}" was locked while saving, and the change was not saved. ${why}`);
 
@@ -453,8 +499,7 @@ export function VaultView() {
         setEtag(saved.etag);
         setSnap(newSnap);
         setKdfInfo(inspectKdf(working));
-        setSaveNotice("Saved");
-        setTimeout(() => setSaveNotice(""), 2500);
+        say("Saved", 2500);
         loadSlots();
         return result;
       } catch (e) {
@@ -581,8 +626,7 @@ export function VaultView() {
         else if (still) closeEntry();
         setConflictMsg("");
         setEntryConflict(null);
-        setSaveNotice("Kept the other version");
-        setTimeout(() => setSaveNotice(""), 3000);
+        say("Kept the other version", 3000);
         loadSlots();
         return;
       }
@@ -640,8 +684,7 @@ export function VaultView() {
       }
       setConflictMsg("");
       setEntryConflict(null);
-      setSaveNotice("Merged and saved");
-      setTimeout(() => setSaveNotice(""), 3000);
+      say("Merged and saved", 3000);
       loadSlots();
     } catch (e) {
       if (locked()) {
@@ -661,7 +704,7 @@ export function VaultView() {
       await mutateAndSave((working) => {
         applyStrongKdf(working);
       });
-      setSaveNotice("Upgraded encryption to Argon2id (64 MiB)");
+      say("Upgraded encryption to Argon2id (64 MiB)");
     } catch {
       /* error already displayed */
     }
@@ -941,23 +984,20 @@ export function VaultView() {
       restoreEntryHistoryInDb(working, id, item.index, item.updatedAt),
     );
     if (outcome === "unchanged") {
-      setSaveNotice("Version matches current entry — nothing changed");
-      setTimeout(() => setSaveNotice(""), 2500);
+      say("Version matches current entry — nothing changed", 2500);
       return;
     }
     const freshSnap = extractSnapshot(dbRef.current!);
     const freshEntry = entryIn(freshSnap, id);
     if (freshEntry) showEntry(freshEntry);
-    setSaveNotice("Restored older version");
-    setTimeout(() => setSaveNotice(""), 2500);
+    say("Restored older version", 2500);
   };
 
   const onClearHistory = async () => {
     if (!draft?.id) return;
     const id = draft.id;
     await mutateAndSave((working) => clearEntryHistoryInDb(working, id));
-    setSaveNotice("History cleared");
-    setTimeout(() => setSaveNotice(""), 2500);
+    say("History cleared", 2500);
   };
 
   const onRestoreFromBin = async (ids: string[]) => {
@@ -974,12 +1014,12 @@ export function VaultView() {
       });
       setBinSelected(new Set());
       if (draft?.id && ids.includes(draft.id)) closeEntry();
-      setSaveNotice(
+      say(
         restored.count === 1
           ? `Restored to ${restored.lastFolder}`
           : `Restored ${restored.count} entries`,
+        3000,
       );
-      setTimeout(() => setSaveNotice(""), 3000);
     } catch {
       /* error shown in banner */
     }
@@ -988,8 +1028,7 @@ export function VaultView() {
   const onRestoreFolderFromBin = async (gid: string) => {
     try {
       const folderName = await mutateAndSave((working) => restoreGroupFromBinInDb(working, gid));
-      setSaveNotice(`Restored folder to ${folderName}`);
-      setTimeout(() => setSaveNotice(""), 3000);
+      say(`Restored folder to ${folderName}`, 3000);
     } catch {
       /* error shown in banner */
     }
@@ -1004,8 +1043,7 @@ export function VaultView() {
       setConfirmEmptyBin(false);
       setBinSelected(new Set());
       if (groupFilter === "recycle") closeEntry();
-      setSaveNotice(`Emptied Recycle Bin (${count} entr${count === 1 ? "y" : "ies"})`);
-      setTimeout(() => setSaveNotice(""), 3000);
+      say(`Emptied Recycle Bin (${count} entr${count === 1 ? "y" : "ies"})`, 3000);
     } catch {
       /* error shown in banner */
     }
@@ -1104,7 +1142,7 @@ export function VaultView() {
           )}
           {snap && (
             <button type="button" class="pw-quiet" title="Locks by itself when nothing is used" onClick={() => void lockVault(false)}>
-              <Lock size={15} aria-hidden="true" /> Lock <span class="pw-num">{formatCountdown(idleLeft)}</span>
+              <Lock size={15} aria-hidden="true" /> Lock <VaultLockCountdown deadlineRef={deadlineRef} />
             </button>
           )}
           {snap && (
@@ -1128,21 +1166,15 @@ export function VaultView() {
         </div>
       )}
 
-      {snap && idleLeft > 0 && idleLeft <= 30 && (
-        <div class="vault-warn-box">
-          Vault locks in {idleLeft}s{dirty ? " — unsaved edits will be discarded." : "."}{" "}
-          <button
-            type="button"
-            class="btn sm primary"
-            onClick={() => {
-              const secs = selectedSlot?.auto_lock_secs || 300;
-              deadlineRef.current = Date.now() + secs * 1000;
-              setIdleLeft(secs);
-            }}
-          >
-            Stay unlocked
-          </button>
-        </div>
+      {snap && (
+        <VaultLockWarning
+          deadlineRef={deadlineRef}
+          dirty={dirty}
+          onStay={() => {
+            const secs = selectedSlot?.auto_lock_secs || 300;
+            deadlineRef.current = Date.now() + secs * 1000;
+          }}
+        />
       )}
 
       {pwChangedElsewhere && (
@@ -1748,8 +1780,7 @@ export function VaultView() {
           mutateAndSave={(m) => mutateAndSave(m, { isEntrySave: false, once: true })}
           onSuccess={() => {
             setShowChangePw(false);
-            setSaveNotice("Master password updated and verified");
-            setTimeout(() => setSaveNotice(""), 4000);
+            say("Master password updated and verified", 4000);
           }}
           onClose={() => setShowChangePw(false)}
         />
@@ -1777,12 +1808,12 @@ export function VaultView() {
             const seen = new Set([...inside, ...snap.entries.filter((e) => inside.has(e.groupId)).map((e) => e.id)]);
             const res = await mutateAndSave((working) => deleteGroupInDb(working, editingGroup.id, permanent, seen));
             if (groupFilter === editingGroup.id) setGroupFilter("all");
-            setSaveNotice(
+            say(
               res.binned
                 ? `Moved folder (${res.entries} entr${res.entries === 1 ? "y" : "ies"}) to Recycle Bin`
                 : `Deleted folder (${res.entries} entr${res.entries === 1 ? "y" : "ies"})`,
+              3000,
             );
-            setTimeout(() => setSaveNotice(""), 3000);
           }}
           onClose={() => setEditingGroup(null)}
         />

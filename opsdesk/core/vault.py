@@ -36,6 +36,12 @@ MAX_VAULT_BYTES = 16 * 1024 * 1024  # 16 MiB
 MAX_BACKUPS = 10
 MAX_DAILY_BACKUPS = 14
 _lock = threading.Lock()
+_blob_locks: dict[str, threading.Lock] = {}
+
+
+def _blob_lock(vid: str) -> threading.Lock:
+    with _lock:
+        return _blob_locks.setdefault(vid, threading.Lock())
 
 
 def _registry_path(container: Container) -> str:
@@ -300,15 +306,18 @@ def put_blob(
     req_tag = _norm_etag(if_match)
     create_only = if_none_match.strip() == "*"
     now = int(time.time())
+    vid = _require_id(vid)
     with _lock:
         reg = load_registry(container)
-        entry = reg.get(_require_id(vid))
+        entry = reg.get(vid)
         if not entry:
             raise CoreError("not_found", "Vault not found.", status=404)
-        if entry.get("source") == "s3":
-            cid = str(entry.get("s3_cid") or "")
-            bucket = str(entry.get("s3_bucket") or "")
-            key = str(entry.get("s3_key") or "")
+        entry_copy = dict(entry)
+    with _blob_lock(vid):
+        if entry_copy.get("source") == "s3":
+            cid = str(entry_copy.get("s3_cid") or "")
+            bucket = str(entry_copy.get("s3_bucket") or "")
+            key = str(entry_copy.get("s3_key") or "")
             client = _s3_for(container, cid)
             exists = False
             cur_etag = ""
@@ -409,8 +418,12 @@ def put_blob(
                 _write_backup(container, vid, old)
             _atomic_write_bytes(path, data)
             new_etag = _sha256(data)
-        entry["updated_at"] = now
-        save_registry(container, reg)
+        with _lock:
+            reg = load_registry(container)
+            cur_entry = reg.get(vid)
+            if cur_entry is not None:
+                cur_entry["updated_at"] = now
+                save_registry(container, reg)
     ctx.log_action("vault.save", vid)
     return {"id": vid, "etag": new_etag, "size": len(data), "updated_at": now}
 

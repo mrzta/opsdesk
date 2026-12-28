@@ -9,6 +9,7 @@ server, is looked at once you turn it on.
 """
 
 import concurrent.futures
+import contextlib
 import json
 import logging
 import pathlib
@@ -103,6 +104,16 @@ class HomeStore:
         self.db.row_factory = sqlite3.Row
         with self._lock, self.db:
             migrate(self.db, "homenet", ((1, SCHEMA),))
+
+    def close(self):
+        db = getattr(self, "db", None)
+        if db is not None:
+            with contextlib.suppress(Exception):
+                db.close()
+            self.db = None
+
+    def __del__(self):
+        self.close()
 
     def _rows(self, sql, *args):
         with self._lock:

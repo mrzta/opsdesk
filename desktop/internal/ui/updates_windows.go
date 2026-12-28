@@ -4,7 +4,6 @@ package ui
 
 import (
 	"fmt"
-	"time"
 
 	"wintray/brand"
 	"wintray/internal/safe"
@@ -81,6 +80,3 @@ func updateNotice(state *appState, st *wire.Status) {
 		}
 	}
 }
-
-// avoid an unused import warning when time is only used in future edits
-var _ = time.Second

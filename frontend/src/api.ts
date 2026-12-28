@@ -245,7 +245,9 @@ function answer(x: XMLHttpRequest): Response {
 
 /** One form post with upload progress, which fetch does not report. */
 export async function send<T>(path: string, body: FormData, onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) throw failed("stopped", "The upload was stopped.", true);
   if (!csrf) await session();
+  if (signal.aborted) throw failed("stopped", "The upload was stopped.", true);
   return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest();
     const fail = (code: string, message: string) => reject(failed(code, message, true));
@@ -265,7 +267,9 @@ export async function send<T>(path: string, body: FormData, onProgress: (done: n
 /** One piece of an upload (files.upload_start), sent raw; resolves to the bytes the server has stored.
  * A piece that can't follow on is refused with `have` in the error. */
 export async function sendPiece(id: string, offset: number, piece: Blob, signal: AbortSignal): Promise<number> {
+  if (signal.aborted) throw failed("stopped", "The upload was stopped.", true);
   if (!csrf) await session();
+  if (signal.aborted) throw failed("stopped", "The upload was stopped.", true);
   return new Promise<number>((resolve, reject) => {
     const x = new XMLHttpRequest();
     const fail = (code: string, message: string) => reject(failed(code, message, true));

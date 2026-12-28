@@ -57,11 +57,15 @@ def _sftp_store(ctx: OpContext, cid: str) -> Any:
     for _ in range(2):
         with _lock:
             shared = _conns.get(key)
-            if shared is not None and not shared[0].alive():
-                _conns.pop(key, None)
-                with contextlib.suppress(Exception):
-                    shared[0].close()
-                shared = None
+            if shared is not None:
+                shared[1] = time.monotonic()
+        if shared is not None and not shared[0].alive():
+            with _lock:
+                if _conns.get(key) is shared:
+                    _conns.pop(key, None)
+            with contextlib.suppress(Exception):
+                shared[0].close()
+            shared = None
         if shared is None:
             client = core_sftp._client_from_conn(ctx.container, conn)
             try:
@@ -70,9 +74,9 @@ def _sftp_store(ctx: OpContext, cid: str) -> Any:
                 raise core_sftp._err(e) from e
             with _lock:
                 shared = _conns.setdefault(key, [client, time.monotonic()])
+                shared[1] = time.monotonic()
             if shared[0] is not client:
                 client.close()  # another upload signed in at the same time
-        shared[1] = time.monotonic()
         try:
             return fx.SftpStore(conn, shared[0].channel())
         except Exception as e:  # noqa: BLE001 - a connection that died: sign in again, once
@@ -106,11 +110,13 @@ class _Open:
             self.stack.close()
             raise
         self.writer: Any = None
+        self.closed = False
         self.used = time.monotonic()
         self.turn = threading.Condition()
         self.coming: list[int] = []  # offsets of pieces being received
 
     def close(self) -> None:
+        self.closed = True
         if self.writer is not None:
             with contextlib.suppress(Exception):
                 self.writer.close()
@@ -321,7 +327,8 @@ def upload_start(ctx: OpContext, inp: StartInput) -> UploadResult:
                     raise CoreError(
                         "too_large", "S3 takes at most %d GB in one upload." % (PIECE * MAX_PARTS // 10**9)
                     )
-                rec["target"] = (inp.path or "") + "/".join(parts)
+                prefix = (inp.path or "").strip("/")
+                rec["target"] = (prefix + "/" if prefix else "") + "/".join(parts)
                 if size > PIECE:
                     kind = mimetypes.guess_type(rec["target"])[0] or "application/octet-stream"
                     rec.update(
@@ -369,6 +376,12 @@ def put_piece(ctx: OpContext, sid: str, offset: int, stream: Any, length: int) -
     size = int(rec["size"])
     if length > PIECE or offset < 0 or offset + length > size or length < 0 or (size and not length):
         raise CoreError("invalid_input", "That piece does not fit the file.", status=400)
+    if (
+        rec["kind"] == "s3"
+        and rec.get("upload_id")
+        and (offset % PIECE != 0 or (length != PIECE and offset + length != size))
+    ):
+        raise CoreError("invalid_input", "S3 multipart pieces must align to %d bytes." % PIECE, status=400)
     with o.turn:
         o.coming.append(offset)
     try:
@@ -388,40 +401,56 @@ def put_piece(ctx: OpContext, sid: str, offset: int, stream: Any, length: int) -
         o.used = time.monotonic()
         deadline = time.monotonic() + TURN
         # Wait for the piece before this one while it is on its way.
-        while offset > o.have and any(o.have <= c < offset for c in o.coming) and time.monotonic() < deadline:
+        while (
+            not o.closed
+            and offset > o.have
+            and any(o.have <= c < offset for c in o.coming)
+            and time.monotonic() < deadline
+        ):
             o.turn.wait(deadline - time.monotonic())
-        if offset + length <= o.have:
-            return o.have  # sent again after its answer was lost
-        if offset != o.have:
-            raise Elsewhere(o.have)
-        try:
-            with fx._errors("The upload stopped"):
-                if rec["kind"] == "s3":
-                    _to_s3(o, offset, bytes(data))
-                else:
-                    if o.writer is None:
-                        o.writer = (
-                            o.store.open_write(rec["tmp"], offset, size)
-                            if rec["kind"] == "app"
-                            else o.store.open_write(rec["tmp"], offset)
-                        )
-                    for at in range(0, len(data), CHUNK):
-                        o.writer.write(bytes(data[at : at + CHUNK]))
-                    if rec["kind"] != "app" or offset + length == size:  # a PC gets the whole file at the end
-                        o.writer.finish()  # every byte acknowledged: now it is stored
-        except BaseException:
-            if rec["kind"] != "s3":
-                with _lock:
+        if o.closed:
+            o = _opened(ctx, sid)
+            with o.turn:
+                return _store_piece(ctx, sid, o, offset, bytes(data), size)
+        return _store_piece(ctx, sid, o, offset, bytes(data), size)
+
+
+def _store_piece(ctx: OpContext, sid: str, o: _Open, offset: int, data: bytes, size: int) -> int:
+    rec = o.rec
+    length = len(data)
+    if offset + length <= o.have:
+        return o.have  # sent again after its answer was lost
+    if offset != o.have:
+        raise Elsewhere(o.have)
+    try:
+        with fx._errors("The upload stopped"):
+            if rec["kind"] == "s3":
+                _to_s3(o, offset, data)
+            else:
+                if o.writer is None:
+                    o.writer = (
+                        o.store.open_write(rec["tmp"], offset, size)
+                        if rec["kind"] == "app"
+                        else o.store.open_write(rec["tmp"], offset)
+                    )
+                for at in range(0, len(data), CHUNK):
+                    o.writer.write(data[at : at + CHUNK])
+                if rec["kind"] != "app" or offset + length == size:  # a PC gets the whole file at the end
+                    o.writer.finish()  # every byte acknowledged: now it is stored
+    except BaseException:
+        if rec["kind"] != "s3":
+            with _lock:
+                if _open.get(sid) is o:
                     _open.pop(sid, None)  # opened again, and asked where it got to, by the next try
-                o.close()
-            o.turn.notify_all()  # the piece after this one can't follow on: don't let it wait
-            raise
-        o.have = offset + length
-        o.used = time.monotonic()
-        rec["have"], rec["touched"] = o.have, time.time()
-        _save(ctx, rec)
-        o.turn.notify_all()
-        return o.have
+            o.close()
+        o.turn.notify_all()  # the piece after this one can't follow on: don't let it wait
+        raise
+    o.have = offset + length
+    o.used = time.monotonic()
+    rec["have"], rec["touched"] = o.have, time.time()
+    _save(ctx, rec)
+    o.turn.notify_all()
+    return o.have
 
 
 class Elsewhere(CoreError):
@@ -480,6 +509,13 @@ def upload_finish(ctx: OpContext, inp: IdInput) -> UploadResult:
     note = ""
     try:
         with o.turn, fx._errors("The upload could not be finished"):
+            deadline = time.monotonic() + TURN
+            while not o.closed and o.coming and time.monotonic() < deadline:
+                o.turn.wait(deadline - time.monotonic())
+            if o.coming:
+                raise CoreError("busy", "A piece of this upload is still arriving. Try again.", status=409)
+            if o.closed:
+                o = _opened(ctx, inp.id)
             s = o.store
             there: int | None
             if isinstance(s, fx.S3Store):

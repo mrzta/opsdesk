@@ -1,5 +1,5 @@
 // The interface's shell: the places, one Add button. docs/ARCHITECTURE.md, "Interface".
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { forgetPlans, session, type Session } from "./api";
 import { onLinkClick, usePath, decode } from "./router";
 import { usePveHosts } from "./views/proxmox/data";
@@ -210,7 +210,7 @@ function TabMenu({ tab, current }: { tab: Tab; current: boolean }) {
         </button>
       )}
       {open && (
-        <div class="menu">
+        <div class="menu" role="menu">
           {tab.menu.map((it, i) =>
             it === "-" ? (
               <hr key={i} />
@@ -302,7 +302,7 @@ export function App() {
   const tabs = useTabs();
   const { hosts: pveHosts } = usePveHosts();
   const [finding, setFinding] = useState(false);
-  usePaletteKey(() => setFinding((o) => !o));
+  usePaletteKey(useCallback(() => setFinding((o) => !o), []));
   useEffect(() => {
     const devLeaf = path.startsWith("/devices/") ? decode(path.slice(9).split("/")[0]) : "";
     const leaf = devLeaf === "map" ? "Devices" : devLeaf === "proxmox" ? "Proxmox" : devLeaf || (path === "/add" ? "Add a device" : place.label);

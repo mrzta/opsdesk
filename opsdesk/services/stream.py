@@ -425,9 +425,14 @@ class StreamHub:
             self._network_poller.poll()
 
     def poll_due(self, pollers, now):
-        for poller in pollers:
+        for i, poller in enumerate(pollers):
             if poller is not None and now - poller.last_at >= poller.every:
-                poller.last_at = now
+                first = poller.last_at == 0.0
+                # Spread initial 5 s+ pollers across subsequent ticks so they do not spike in lockstep.
+                if first and poller.every >= 5.0:
+                    poller.last_at = now - ((i * 0.5) % poller.every)
+                else:
+                    poller.last_at = now
                 poller.poll()
 
     def _run(self):

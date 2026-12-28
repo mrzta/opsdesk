@@ -751,6 +751,7 @@ def sftp_open_object(
 ) -> tuple[Any, dict[str, Any]]:
     conn = get_sftp_connection(container, cid)
     target = _full_path(conn, path)
+    client = None
     try:
         client = _client_from_conn(container, conn)
         client.connect(expected_fingerprint=str(conn.get("fingerprint") or ""))
@@ -763,10 +764,12 @@ def sftp_open_object(
         handle = client.open_read(target, offset) if offset else client.open_read(target)
         return handle, entry
     except CoreError:
-        with contextlib.suppress(Exception):
-            client.close()
+        if client is not None:
+            with contextlib.suppress(Exception):
+                client.close()
         raise
     except Exception as e:  # noqa: BLE001
-        with contextlib.suppress(Exception):
-            client.close()
+        if client is not None:
+            with contextlib.suppress(Exception):
+                client.close()
         raise _err(e, "Could not download %s" % target) from e

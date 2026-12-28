@@ -8,6 +8,15 @@ import (
 
 var notAnswering = brand.This.Name + " is not answering. Is the VPN on? Trying again by itself."
 
+var linkSilent = "The server did not answer at this address. If it is a rented server, let TCP port 8090 in, in the firewall on your " +
+	"provider's website, and try again. If you reach it at another address, type that one here."
+
+// changedText is for a server that shows another certificate than the one this PC remembers.
+func changedText(pin string) string {
+	return "This server's certificate is not the one from before. That is normal after a new install or a new certificate. " +
+		"If nobody did that, someone may be posing as your server. The new one starts with " + pin[:16] + "."
+}
+
 // Mode is how far the full app's server view is from being usable.
 type Mode int
 

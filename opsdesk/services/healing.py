@@ -8,6 +8,7 @@ hangs can't hide an outage.
 """
 
 import concurrent.futures
+import contextlib
 import logging
 import secrets
 import sqlite3
@@ -68,6 +69,16 @@ class HealStore:
         self.db.row_factory = sqlite3.Row
         with self._lock, self.db:
             migrate(self.db, "healing", ((1, SCHEMA),))
+
+    def close(self):
+        db = getattr(self, "db", None)
+        if db is not None:
+            with contextlib.suppress(Exception):
+                db.close()
+            self.db = None
+
+    def __del__(self):
+        self.close()
 
     def rules(self):
         with self._lock:
@@ -204,9 +215,7 @@ class HealingService:
         if self.monitoring.maintenance_until(host["id"]):
             return True
         run = next(iter(self.patching.store.runs(host["id"], 1)), None)
-        return bool(
-            run and run.get("result") == "running" and self._now() - int(run.get("started") or 0) < 3600
-        )
+        return bool(run and run.get("result") == "running" and self._now() - int(run.get("ts") or 0) < 3600)
 
     def _trouble(self, rule, host):
         """(since, what is wrong) or (0, "")."""

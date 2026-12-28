@@ -258,6 +258,10 @@ func (h *windowHost) viewFor() deskapp.View {
 	}
 	everSignedIn := h.desk != nil && h.desk.Settings().SignedIn
 	view := deskapp.ViewFor(h.deskMode, h.vpnConnected(), h.vpnSelected, h.revealed, everSignedIn)
+	// A PC with nothing set up yet: the page that connects it, not a VPN page with nothing on it.
+	if s := h.state; view == deskapp.ViewFull && s != nil && s.vpn.seen && !hasVPN(s.vpn.status) && s.session == nil {
+		view = deskapp.ViewDesk
+	}
 	if view == deskapp.ViewDesk && h.desk == nil {
 		view = deskapp.ViewFull
 	}
@@ -673,6 +677,16 @@ func (h *windowHost) startDesk() error {
 				sendDeskUpdate(state)
 			})
 		},
+		OnCode: func(code, origin string) { post(state, func() { openCode(state, code, origin) }) },
+		OnOther: func(way string) {
+			post(state, func() {
+				if way == "file" {
+					openSetup(state, fromFile, false)
+				} else {
+					openSetup(state, newPC, false)
+				}
+			})
+		},
 		Covered: func() bool { return h.vpnSelected },
 		OnZoom: func(factor float64) {
 			post(state, func() {
@@ -698,12 +712,12 @@ func (h *windowHost) startDesk() error {
 			}
 			return state.settings.PinSHA256
 		},
-		OnAddress: func(origin string) {
+		OnAddress: func(origin, pin string) {
 			post(state, func() {
 				if state.settings.Address != "" || origin == "" {
 					return
 				}
-				state.settings.Address = origin
+				state.settings.Address, state.settings.PinSHA256 = origin, pin
 				if err := core.SaveSettings(state.settings); err != nil {
 					appLog("desk: the address was not saved for the tray: %v", err)
 				}
@@ -1130,7 +1144,9 @@ func ensureUpdateRead(state *appState, h *windowHost) {
 func dispatchWindowAction(state *appState, a webwindow.Action) {
 	switch a.Name {
 	case "ready":
-	case "setup", "new_token":
+	case "setup":
+		connectPC(state)
+	case "new_token":
 		openSetup(state, newPC, false)
 	case "use_vpn":
 		openSetup(state, moveVPN, false)

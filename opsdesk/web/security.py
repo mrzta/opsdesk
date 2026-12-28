@@ -92,6 +92,13 @@ CHANGES_NOTHING = (
     "/api/v1/files/upload/",
     "/api/v1/ops/client.report_error",
     "/api/v1/ops/logs.send",
+    "/api/v1/ops/files.",
+    "/api/v1/ops/s3.",
+    "/api/v1/ops/sftp.",
+    "/api/v1/ops/transfers.",
+    "/api/v1/ops/vault.",
+    "/api/v1/ops/ask.",
+    "/api/v1/ops/ai.",
 )
 
 

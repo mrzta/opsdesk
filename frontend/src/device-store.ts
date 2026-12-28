@@ -273,13 +273,35 @@ function emit(changed: string) {
   for (const [l, uses] of listeners) if (uses.includes(changed)) l();
 }
 
+let deviceJobsSeq = 0;
+let deviceJobsDirty: Map<string, BgJob | null> | null = null;
+
 export async function loadDeviceJobs() {
+  const seq = ++deviceJobsSeq;
+  const pending = new Map<string, BgJob | null>();
+  deviceJobsDirty = pending;
   try {
     const res = await read<{ jobs: BgJob[] }>("jobs.list");
+    if (seq !== deviceJobsSeq) return;
     hostJobs.clear();
-    for (const j of res.jobs) hostJobs.set(j.id, j);
+    jobStates.clear();
+    for (const j of res.jobs) {
+      hostJobs.set(j.id, j);
+      jobStates.set(j.id, j.state);
+    }
+    for (const [id, j] of pending) {
+      if (j === null) {
+        hostJobs.delete(id);
+        jobStates.delete(id);
+      } else {
+        hostJobs.set(id, j);
+        jobStates.set(id, j.state);
+      }
+    }
+    if (deviceJobsDirty === pending) deviceJobsDirty = null;
     emit("jobs");
   } catch {
+    if (deviceJobsDirty === pending) deviceJobsDirty = null;
     // optional live job overlay
   }
 }
@@ -297,9 +319,25 @@ function wire() {
   onStream("rates", (d) => {
     const r = d as { d?: Record<string, [number, number]> };
     if (r.d) {
-      clientRates.clear();
-      for (const [k, v] of Object.entries(r.d)) clientRates.set(k, v);
-      emit("rates");
+      const next = r.d;
+      const changed = new Set<string>();
+      for (const k of clientRates.keys()) {
+        if (!(k in next)) {
+          clientRates.delete(k);
+          changed.add(k);
+        }
+      }
+      for (const [k, v] of Object.entries(next)) {
+        const prev = clientRates.get(k);
+        if (!prev || prev[0] !== v[0] || prev[1] !== v[1]) {
+          clientRates.set(k, v);
+          changed.add(k);
+        }
+      }
+      if (changed.size) {
+        emit("rates");
+        for (const k of changed) emit(`rate:${k}`);
+      }
     }
   });
   onStream("device", (d) => {
@@ -312,6 +350,7 @@ function wire() {
   onStream("job", (d) => {
     const j = d as BgJob;
     if (j?.id) {
+      deviceJobsDirty?.set(j.id, j);
       hostJobs.set(j.id, j);
       if (jobStates.get(j.id) !== j.state) {
         jobStates.set(j.id, j.state);
@@ -323,6 +362,7 @@ function wire() {
   onStream("job_removed", (d) => {
     const id = (d as { id?: string })?.id;
     if (id) {
+      deviceJobsDirty?.set(id, null);
       hostJobs.delete(id);
       if (jobStates.delete(id)) jobVersion++;
       emit("jobs");
@@ -359,7 +399,7 @@ export function useLiveMetrics(hostId: string) {
 }
 
 export function useClientRate(name: string): [number, number] | null {
-  useSub("rates");
+  useSub(name ? `rate:${name}` : "rates");
   return name ? clientRates.get(name) ?? null : null;
 }
 
@@ -382,14 +422,17 @@ export function useDeviceDetail(id: string) {
   const [n, setN] = useState(0);
   const changed = versions.get(id) ?? 0;
   useEffect(() => {
+    setError("");
+  }, [id]);
+  useEffect(() => {
     let stop = false;
     // Several changes often arrive together: one read for all of them. The first read is immediate.
     const t = setTimeout(
       () =>
         read<DeviceDetail>("devices.detail", { id }).then(
           (r) => {
-            lastDetail.set(id, r);
             if (!stop) {
+              lastDetail.set(id, r);
               setDetail({ id, data: r });
               setError("");
             }

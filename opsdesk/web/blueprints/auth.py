@@ -85,11 +85,12 @@ PENDING_SECS = 300  # time allowed between the password and the second-factor co
 
 def logged_in():
     c = container()
-    if not c.auth.is_logged_in(session.get("user"), session.get("pwfp"), session.get("sid")):
-        return False
-    if c.auth.enabled and c.auth.sessions is not None:
-        c.auth.sessions.touch(session["sid"], request.remote_addr or "-")
-    return True
+    return c.auth.is_logged_in(
+        session.get("user"),
+        session.get("pwfp"),
+        session.get("sid"),
+        touch_ip=request.remote_addr or "-",
+    )
 
 
 def start_session(admin):
@@ -120,7 +121,7 @@ def require_login():
         key = "app:" + ip
         if wait := c.limiter.retry_after(key):
             return jsonify(error="too many attempts"), 429, {"Retry-After": str(wait)}
-        info = c.app_tokens.verify(token, ip) if c.accounts.load() is not None else None
+        info = c.app_tokens.verify(token, ip) if c.accounts.load(unseal=False) is not None else None
         if info is None:
             c.limiter.record_fail(key)
             log_action("app_token", result="failed")

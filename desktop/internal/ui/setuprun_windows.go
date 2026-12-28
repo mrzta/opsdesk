@@ -9,6 +9,7 @@ import (
 
 	"wintray/brand"
 	"wintray/internal/core"
+	"wintray/internal/desk/link"
 	"wintray/internal/safe"
 	"wintray/internal/vpn/win"
 	"wintray/internal/vpn/wire"
@@ -29,6 +30,8 @@ type setupRun struct {
 	conf     *wire.Settings
 	private  string
 	imported bool // the service has the file
+	replace  bool // the person agreed that it takes the place of the VPN that is here
+	replaced bool // so the sign-in for the server before goes too
 	wanted   bool // the person opened it to move the VPN
 }
 
@@ -54,6 +57,18 @@ func openSetup(state *appState, kind setupKind, auto bool) {
 	default:
 		r.do(state, r.m.Look())
 	}
+}
+
+// connectPC starts connecting this PC. With nothing set up yet that is the app window's own first page,
+// which takes a new server's link or an address; otherwise it is the setup window.
+func connectPC(state *appState) {
+	if state.setup == nil && state.winFail == "" && !hasToken(state) && state.vpn.seen && !hasVPN(state.vpn.status) {
+		showWindow(state)
+		if h := state.win; h != nil && h.desk != nil && h.desk.Settings().Address == "" {
+			return
+		}
+	}
+	openSetup(state, newPC, false)
 }
 
 // show draws the model, and makes the window the first time.
@@ -117,7 +132,7 @@ func hasToken(state *appState) bool {
 func (r *setupRun) do(state *appState, act setupAction) {
 	switch act {
 	case actClose:
-		account := r.m.Code && r.m.Page == pageDone
+		account := r.m.Code && r.m.Page == pageDone && !r.m.Account
 		r.close(state)
 		if account {
 			showWindow(state)
@@ -148,6 +163,16 @@ func (r *setupRun) do(state *appState, act setupAction) {
 		if r.m.Ask == askCert {
 			r.certificate(state, act == actYes)
 			return
+		}
+		if r.m.Ask == askReplace {
+			if act == actYes {
+				r.replace, r.replaced, r.m.Agreed = true, true, r.m.Route
+				r.work(state)
+				break
+			}
+			r.conf, r.private, r.typed = nil, "", state.settings
+			r.m = setupModel{Kind: newPC, Address: state.settings.Address}
+			break
 		}
 		if r.answer != nil {
 			r.answer <- act == actYes // it has room for one
@@ -278,8 +303,14 @@ func (r *setupRun) submit(state *appState) {
 	if wire.IsCode(address) { // pasted in the first field
 		address, secret = "", address
 	}
+	for _, text := range []string{address, secret} {
+		if link.Is(text) {
+			r.link(state, text)
+			return
+		}
+	}
 	if wire.IsCode(secret) {
-		r.newServer(state, secret)
+		r.newServer(state, secret, "")
 		return
 	}
 	if address == "" || secret == "" {
@@ -295,11 +326,8 @@ func (r *setupRun) submit(state *appState) {
 
 // newServer takes the code that a new server's installer showed: a VPN file, the server's address and its
 // certificate in one. There is no account yet, so no token follows.
-func (r *setupRun) newServer(state *appState, code string) {
-	if hasVPN(state.vpn.status) {
-		r.m.Problem = "This PC already has a VPN in this app. Remove it first, then paste the code."
-		return
-	}
+// origin is the server's address outside its VPN when the app is signed in there already, or "".
+func (r *setupRun) newServer(state *appState, code, origin string) {
 	s, private, address, cert, err := wire.ParseCode(code)
 	if err != nil {
 		r.m.Problem = sentence(err.Error())
@@ -307,9 +335,42 @@ func (r *setupRun) newServer(state *appState, code string) {
 	}
 	r.win.forget()
 	r.conf, r.private = s, private
+	if r.m.Account = origin != ""; r.m.Account {
+		address = origin
+	}
 	r.typed.Address, r.typed.PinSHA256, r.m.Address = address, cert, address
 	r.m.Kind, r.m.Page, r.m.At, r.m.Code, r.m.Back = fromFile, pageReady, stepInstalled, true, true
 	r.m.Route, r.m.Agreed = s, nil
+	if hasVPN(state.vpn.status) {
+		r.m.Page, r.m.Ask = pageAsk, askReplace
+	}
+}
+
+// link hands a new server's link to the app's own window, which opens it.
+func (r *setupRun) link(state *appState, text string) {
+	if r.win.forget(); state.winFail != "" {
+		r.m.Problem = "The app's window cannot open on this PC. Open the link in your browser."
+		return
+	}
+	r.close(state)
+	showWindow(state)
+	if h := state.win; h != nil && h.desk != nil {
+		h.revealed = true
+		h.desk.Connect(text)
+		h.layout()
+	}
+}
+
+// openCode opens the setup window with a new server's code from the app's own window.
+func openCode(state *appState, code, origin string) {
+	openSetup(state, newPC, false)
+	r := state.setup
+	if r == nil || r.win == nil || r.cancel != nil || r.m.Page != pageInput {
+		return // it is busy with something else, and is in front now
+	}
+	r.m.Problem = ""
+	r.newServer(state, code, origin)
+	r.show(state)
 }
 
 // hasVPN says whether the service already runs a connection of this app.
@@ -457,13 +518,13 @@ func (r *setupRun) work(state *appState) {
 	r.cancel = cancel
 	if r.m.Kind == fromFile && !r.imported {
 		state.vpn.replaced = true // this window does that
-		ensure, conf, private := r.ensure(state), r.conf, r.private
+		ensure, conf, private, replace := r.ensure(state), r.conf, r.private, r.replace
 		go func() {
 			// After a fault the window must not stay on "working" with the VPN marked as changing.
 			defer safe.Catch(appLog, "vpn import", afterFault(state, func(err error) {
 				r.faulted(state, err, oldTrying, nil)
 			}))
-			r.importFile(ctx, state, ensure, conf, private)
+			r.importFile(ctx, state, ensure, conf, private, replace)
 		}()
 		return
 	}
@@ -621,19 +682,20 @@ func (r *setupRun) ended(state *appState, res vpnResult, inside func(*core.VPNRe
 }
 
 // importFile starts the VPN with the person's file and waits for the first answer.
-func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func() error, s *wire.Settings, private string) {
+func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func() error, s *wire.Settings, private string, replace bool) {
 	res := vpnResult{old: oldUntouched}
 	res.err = ensure()
 	if res.err == nil && ctx.Err() != nil {
 		res.err = errCancelled
 	}
 	if res.err == nil {
-		if now, err := win.Ask(wire.Request{Op: wire.OpStatus}); err != nil || now.Status == nil || !now.Status.Imported {
-			_, res.err = ask(wire.Request{Op: wire.OpImport, Settings: s, PrivateKey: private})
+		// A file that is there already is the one of the try before, unless this one replaces it.
+		if now, err := win.Ask(wire.Request{Op: wire.OpStatus}); replace || err != nil || now.Status == nil || !now.Status.Imported {
+			_, res.err = ask(wire.Request{Op: wire.OpImport, Settings: s, PrivateKey: private, Replace: replace})
 		}
 	}
 	if res.err == nil {
-		r.tell(state, func() { r.m.At, r.m.Final = stepFile, true }) // the service has it now
+		r.tell(state, func() { r.m.At, r.m.Final, r.replace = stepFile, true, false }) // the service has it now
 		res.err, res.old = errors.New("The server has not answered yet."), oldTrying
 		for end := time.Now().Add(30 * time.Second); res.err != nil && time.Now().Before(end); time.Sleep(time.Second) {
 			if now, err := win.Ask(wire.Request{Op: wire.OpStatus}); err == nil && now.Status != nil && now.Status.Connected {
@@ -655,7 +717,7 @@ func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func(
 		r.imported, r.private, r.m.Final = true, "", false
 		r.m.Agreed = s
 		if r.m.Code {
-			if err := saveServer(state, r.typed); err != nil {
+			if err := saveServer(state, r.typed, r.replaced); err != nil {
 				r.m.Problem = sentence("The VPN works, but the server's address could not be saved. " + err.Error())
 			}
 			r.m.Page = pageDone
@@ -721,13 +783,26 @@ func restartClient(state *appState) {
 }
 
 // saveServer keeps the address and certificate of a new server, and opens it in the app's window.
-func saveServer(state *appState, to core.Settings) error {
-	settings := state.settings
+// replaced: the person agreed that the sign-in for the server before is deleted.
+func saveServer(state *appState, to core.Settings, replaced bool) error {
+	old, settings := state.settings, state.settings
 	settings.Address, settings.PinSHA256, settings.Manage = to.Address, to.PinSHA256, false
 	if err := core.SaveSettings(settings); err != nil {
 		return err
 	}
-	state.settings = settings
+	stopClient(state) // it was for the server before
+	stopAgent(state)
+	state.settings, state.status = settings, nil
+	// Two servers can have the same address inside their VPN, so after a replacement the token always goes.
+	switch {
+	case old.Address == "":
+	case !replaced && sameAddress(old.Address, settings.Address):
+		restartClient(state)
+	default:
+		if err := state.vault.Delete(old.Address); err != nil {
+			appLog("setup: the token of the server before was not removed: %v", err)
+		}
+	}
 	syncDeskAddress(state, settings.Address)
 	return nil
 }

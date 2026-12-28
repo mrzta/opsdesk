@@ -2,7 +2,7 @@
 import postcss, { type Plugin } from "postcss";
 import preact from "@preact/preset-vite";
 import { defineConfig } from "vite";
-import { full_name } from "../desktop/brand/brand.json";
+import brand from "../desktop/brand/brand.json" with { type: "json" };
 
 /** The web interface's styles count only inside .web, so its pages and the app's own screens share one window. */
 const web: Plugin = {
@@ -29,7 +29,7 @@ const web: Plugin = {
 export default defineConfig({
   css: { postcss: { plugins: [web] } },
   root: "desktop",
-  plugins: [preact(), { name: "app-name", transformIndexHtml: (html: string) => html.replace("%APP_NAME%", full_name) }],
+  plugins: [preact(), { name: "app-name", transformIndexHtml: (html: string) => html.replace("%APP_NAME%", brand.full_name) }],
   base: "/desktop/",
   build: {
     outDir: "../../desktop/internal/desk/page/dist",

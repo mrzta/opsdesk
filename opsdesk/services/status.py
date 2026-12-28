@@ -50,22 +50,25 @@ class StatusService:
     # Traffic counters are cumulative since the interface came up, so the dashboard says when
     # that was. Asking the helper for status on every poll would triple the cost: cache it.
     def status(self):
-        now = self._clock.monotonic()
-        if self._status["st"] and now - self._status["at"] < self.status_ttl:
-            return self._status["st"]
-        try:
-            st = self._helper.json("status")
-        except (HelperError, ValueError) as e:
-            degraded(log, "WireGuard status", e)
-            st = {}
-        self._status.update(at=now, st=st)
-        return st
+        with self._lock:
+            now = self._clock.monotonic()
+            if self._status["st"] and now - self._status["at"] < self.status_ttl:
+                return self._status["st"]
+            try:
+                st = self._helper.json("status")
+            except (HelperError, ValueError) as e:
+                degraded(log, "WireGuard status", e)
+                st = {}
+            self._status.update(at=self._clock.monotonic(), st=st)
+            return st
 
     def remember_status(self, st):
-        self._status.update(at=self._clock.monotonic(), st=st)
+        with self._lock:
+            self._status.update(at=self._clock.monotonic(), st=st)
 
     def drop_status(self):
-        self._status.update(at=0.0, st={})
+        with self._lock:
+            self._status.update(at=0.0, st={})
 
     def interface_since(self):
         """Epoch when the WireGuard interface last came up, or 0 when unknown."""

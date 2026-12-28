@@ -76,15 +76,36 @@ if [ "${1:-}" = morning ]; then morning; exit; fi
 if [ "${1:-}" = backup-now ]; then backup_now; exit; fi
 if [ "${1:-}" = cert-renew ]; then cert_renew; exit; fi
 
+# Like every(), but checks a trigger file in-shell before forking timeout or creating a job marker.
+watch() { # NAME FLAG FIRST_DELAY INTERVAL TIMEOUT COMMAND...
+  name=$1 flag=$2 first=$3 interval=$4 limit=$5
+  shift 5
+  fails=0 last_rc=0
+  sleep "$first"
+  while :; do
+    [ ! -e /run/opsdesk-stopping ] || return
+    if [ -e "$flag" ]; then
+      rc=0
+      : > "/run/opsdesk-job-$name"
+      [ ! -e /run/opsdesk-stopping ] || { rm -f "/run/opsdesk-job-$name"; return; }
+      timeout "$limit" "$@" >/dev/null || rc=$?
+      rm -f "/run/opsdesk-job-$name"
+      [ "$rc" != 124 ] || say "job $name stopped: it took over $limit s"
+      failed "$name" "$rc"
+    fi
+    sleep "$interval"
+  done
+}
+
 # The collector gets long enough for slow mail or webhooks; its loop never runs two at once.
 every collect 20 60 600 opsdesk-as-web "$APP/venv/bin/python" app.py collect-history &
 every server-updates 60 300 600 opsdesk-as-web "$APP/venv/bin/python" app.py collect-patching &
 every cves 240 300 3600 nice -n 15 opsdesk-as-web "$APP/venv/bin/python" app.py cves-refresh &
 every backups 120 300 43200 opsdesk-as-web "$APP/venv/bin/python" app.py backups &
-every backup-now 25 5 43200 "$0" backup-now &
+watch backup-now "$STATE/backup-now" 25 5 43200 "$0" backup-now &
 every heal 45 30 900 opsdesk-as-web "$APP/venv/bin/python" app.py heal &
-every alert-causes 25 5 300 "$0" alert-causes &
-every morning 25 5 300 "$0" morning &
+watch alert-causes "$STATE/alert-causes" 25 5 300 "$0" alert-causes &
+watch morning "$STATE/morning" 25 5 300 "$0" morning &
 every home-look 90 120 110 opsdesk-as-web "$APP/venv/bin/python" app.py home-look &
 every links-check 30 30 25 "$HELPER" links-check &
 every dns-stats 60 60 30 "$HELPER" dns-stats-collect &

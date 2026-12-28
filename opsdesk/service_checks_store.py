@@ -215,6 +215,16 @@ class ServiceCheckStore:
             (service_id, clock_time(now) - BEAT_SECS),
         )
 
+    def uptime_one(self, service_id, now=None, hours=24):
+        """Percent of checks for one service in the last `hours` that answered (slow counts)."""
+        start = clock_time(now) // 3600 * 3600 - (hours - 1) * 3600
+        rows = self._rows(
+            "SELECT ROUND(100.0*SUM(up+slow)/SUM(total),2) AS pct FROM service_hourly "
+            "WHERE service_id=? AND hour>=?",
+            (service_id, start),
+        )
+        return rows[0]["pct"] if rows else None
+
     def uptime_all(self, now=None, hours=24):
         """{check: percent of the checks in the last `hours` that got an answer} (slow counts)."""
         start = clock_time(now) // 3600 * 3600 - (hours - 1) * 3600

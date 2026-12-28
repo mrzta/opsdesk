@@ -166,7 +166,11 @@ export function DeviceView({ id, tab = "" }: { id: string; tab?: string }) {
   const canAct = isPc && d.state.key !== "not_connected" && d.state.key !== "down";
   const hostId = d.host_id;
 
+  const [actionBusy, setActionBusy] = useState(false);
+
   async function simpleAction(action: "lock" | "cancel_power") {
+    if (actionBusy) return;
+    setActionBusy(true);
     setActionError("");
     setActionNote("");
     try {
@@ -176,6 +180,8 @@ export function DeviceView({ id, tab = "" }: { id: string; tab?: string }) {
       setActionNote(action === "lock" ? "Lock requested." : "Restart or shutdown cancelled.");
     } catch (e) {
       setActionError(errMessage(e));
+    } finally {
+      setActionBusy(false);
     }
   }
 
@@ -225,15 +231,18 @@ export function DeviceView({ id, tab = "" }: { id: string; tab?: string }) {
               {canAct ? (
                 <details class="xmenu pc-actions">
                   <summary class="bt" aria-label="PC actions"><MoreHorizontal size={18} aria-hidden="true" /> Actions</summary>
-                  <div class="xmenu-list" role="menu">
-                    <button type="button" role="menuitem" onClick={() => void ask<void>(`Restart ${d.name}?`, (close) => (
+                  <div class="xmenu-list" role="menu" onClick={(e) => {
+                    const details = (e.currentTarget as HTMLElement).closest("details");
+                    if (details) details.open = false;
+                  }}>
+                    <button type="button" role="menuitem" disabled={actionBusy} onClick={() => void ask<void>(`Restart ${d.name}?`, (close) => (
                       <PowerConfirm d={d} action="restart" close={() => close()} reload={reload} />
                     ))}>Restart</button>
-                    <button type="button" role="menuitem" onClick={() => void ask<void>(`Shut down ${d.name}?`, (close) => (
+                    <button type="button" role="menuitem" disabled={actionBusy} onClick={() => void ask<void>(`Shut down ${d.name}?`, (close) => (
                       <PowerConfirm d={d} action="shutdown" close={() => close()} reload={reload} />
                     ))}>Shut down</button>
-                    <button type="button" role="menuitem" onClick={() => void simpleAction("lock")}>Lock</button>
-                    <button type="button" role="menuitem" onClick={() => void simpleAction("cancel_power")}>Cancel restart</button>
+                    <button type="button" role="menuitem" disabled={actionBusy} onClick={() => void simpleAction("lock")}>{actionBusy ? "Working…" : "Lock"}</button>
+                    <button type="button" role="menuitem" disabled={actionBusy} onClick={() => void simpleAction("cancel_power")}>Cancel restart</button>
                   </div>
                 </details>
               ) : (

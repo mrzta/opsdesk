@@ -118,15 +118,14 @@ document.addEventListener(
   true,
 );
 
-let told = "";
+const toldNodes = new WeakMap<HTMLElement, string>();
 /** The page writes an action's outcome near its top. When that is out of sight, say it in the tray. */
 function tell() {
   for (const el of document.querySelectorAll<HTMLElement>(".error[role=alert], .ok-note[role=status]")) {
     const text = (el.textContent ?? "").trim();
     const r = el.getBoundingClientRect();
-    if (!text || text === told || !r.width || (r.bottom > 60 && r.top < innerHeight - 70)) continue;
-    told = text;
-    setTimeout(() => (told = ""), 3000);
+    if (!text || toldNodes.get(el) === text || !r.width || (r.bottom > 60 && r.top < innerHeight - 70)) continue;
+    toldNodes.set(el, text);
     if (el.classList.contains("error")) startTask("That did not work").fail(text);
     else startTask(text).finish(text);
   }
@@ -327,7 +326,7 @@ export function ProgressTray() {
     <>
       {inFlight > 0 && <div class="topline" aria-hidden="true" />}
       {tasks.length + transfers.length > 0 && (
-        <ul class={`tray${folded ? " folded" : ""}`} role="status" aria-label="In progress">
+        <ul class={`tray${folded ? " folded" : ""}`} aria-label="In progress">
           {(transfers.length > 0 || tasks.length > 1) && <Summary folded={folded} fold={fold} />}
           {!folded && [...transfers].sort((a, b) => order(a) - order(b)).map((t) => <Moving key={t.id} t={t} />)}
           {!folded && tasks.map((t) => <Line key={t.id} t={t} />)}

@@ -98,13 +98,19 @@ def seal_key(state_dir):
     sealed = secretbox.seal(text, "patching.ssh_key", state_dir)
     if secretbox.unseal(sealed, "patching.ssh_key", state_dir) != text:
         raise RemoteError("the sealed SSH key does not open again; kept as it was")
-    tmp = priv + ".sealing"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(sealed)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, priv)
+    d = os.path.dirname(priv) or "."
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".ssh-seal-")
+    try:
+        with os.fdopen(fd, "w") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(sealed)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, priv)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
     return True
 
 
@@ -217,13 +223,27 @@ def fetch_host_key(address, timeout=8, port=22):
     usable entry, preferring ed25519. Raises RemoteError when unreachable."""
     try:
         r = subprocess.run(
-            [SSH_KEYSCAN, "-T", str(timeout), "-p", str(int(port or 22)), "-t", "ed25519,ecdsa,rsa", address],
+            [
+                SSH_KEYSCAN,
+                "-T",
+                str(timeout),
+                "-p",
+                str(int(port or 22)),
+                "-t",
+                "ed25519,ecdsa,rsa",
+                "--",
+                address,
+            ],
             capture_output=True,
             text=True,
             timeout=timeout + 10,
         )
     except OSError as e:
         raise RemoteError("ssh-keyscan is not available (install openssh-client): %s" % e) from None
+    except subprocess.TimeoutExpired:
+        raise RemoteError(
+            "timed out waiting for SSH host key from %s port %d" % (address, int(port or 22))
+        ) from None
     entries = parse_keyscan(r.stdout or "")
     if not entries:
         raise RemoteError(
@@ -550,7 +570,17 @@ def store_bootstrap_key(state_dir, pem_text):
             timeout=15,
         )
     except OSError as e:
+        with contextlib.suppress(OSError):
+            os.unlink(path)
         raise RemoteError("ssh-keygen is not available (install openssh-client): %s" % e) from None
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+        raise RemoteError("Timed out checking that private key.") from None
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+        raise
     if r.returncode != 0:
         with_error = (
             "That key needs a passphrase or is not valid. "

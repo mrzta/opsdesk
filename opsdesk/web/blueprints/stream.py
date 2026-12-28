@@ -154,8 +154,10 @@ def api_stream():
         finally:
             h.unsubscribe(sub)
 
-    return Response(
+    resp = Response(
         stream_with_context(events()),
         mimetype="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+    resp.call_on_close(lambda: h.unsubscribe(sub))
+    return resp

@@ -15,6 +15,11 @@ OLD_STATE=/var/lib/opsdesk-vpn
 UNITS="opsdesk-vpn.service opsdesk-vpn-dns.service opsdesk-vpn-firewall.service opsdesk-vpn-history.timer
   opsdesk-vpn-patch.timer opsdesk-vpn-cert-renew.timer opsdesk-vpn-dns-lists.timer"
 die() { echo "$*" >&2; exit 1; }
+is_public() { # an address on the internet, not one of a home, office or provider network
+  case "$1" in
+    "" | 10.* | 127.* | 169.254.* | 192.168.* | 172.1[6-9].* | 172.2?.* | 172.3[01].* | 100.6[4-9].* | 100.[7-9]?.* | 100.1[01]?.* | 100.12[0-7].*) return 1 ;;
+  esac
+}
 [ "$(id -u)" -eq 0 ] || die "run as root: ... | sudo sh"
 command -v curl >/dev/null || die "curl is missing: apt install curl"
 docker compose version >/dev/null 2>&1 || die "Docker with Compose is missing. Install it first: https://docs.docker.com/engine/install/"
@@ -61,14 +66,21 @@ if [ "$file" = compose.yaml ] && ! grep -q '^HOST_IP=.' .env; then
   ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)
   [ -n "$ip" ] || die "This server's address was not found. Put HOST_IP=<address> in $DIR/.env and run this again."
   # As a prefix length, so that LAN access knows how big the network is.
-  len=$(ip -4 -o addr show 2>/dev/null | sed -n "s|.* inet $ip/\([0-9]*\) .*|\1|p" | head -n1)
+  len=$(ip -4 -o addr show 2>/dev/null | awk -v ip="$ip" '{for (i=1; i<=NF; i++) if ($i=="inet") { split($(i+1), a, "/"); if (a[1]==ip) { print a[2]; exit } }}')
   echo "HOST_IP=$ip" >> .env
   echo "HOST_NET_PREFIX=${len:-24}" >> .env
-  case "$ip" in
-    10.* | 192.168.* | 172.1[6-9].* | 172.2?.* | 172.3[01].*) ;;
-    *) # a public address: never put the sign-in page on it
-      grep -q '^WEB_IP=.' .env || echo "WEB_IP=127.0.0.1" >> .env ;;
-  esac
+  # The page opens on this address, behind the account and HTTPS. OPSDESK_PRIVATE=1 keeps it off the internet.
+  if [ -n "${OPSDESK_PRIVATE:-}" ] && ! grep -q '^WEB_IP=.' .env; then echo "WEB_IP=127.0.0.1" >> .env; fi
+fi
+# Installers before this one closed the page on a public address. Open it if nobody has an account yet.
+if [ "$file" = compose.yaml ] && [ -z "${OPSDESK_PRIVATE:-}" ] && grep -q '^WEB_IP=127.0.0.1$' .env &&
+  ! grep -q '^OPSDESK_VPN_AUTH="*none' .env && is_public "$(sed -n 's/^HOST_IP=//p' .env | tail -n1)"; then
+  has=0
+  docker exec opsdesk test -f /var/lib/opsdesk-vpn/admin.json 2>/dev/null || has=$?
+  if [ "$has" = 1 ]; then # exactly "no such file", not a container that is not running
+    sed -i '/^WEB_IP=127.0.0.1$/d' .env
+    echo "The page now opens on this server's own address, so you can create your account."
+  fi
 fi
 docker image inspect "$IMAGE" >/dev/null 2>&1 && [ -n "${OPSDESK_IMAGE:-}" ] || docker compose pull -q
 
@@ -119,8 +131,10 @@ echo "Starting ..."
 docker compose --progress quiet up -d || go_back "The container did not start"
 wait_healthy() {
   for _ in $(seq 60); do
+    status=$(docker inspect -f '{{.State.Status}}' opsdesk 2>/dev/null || true)
     state=$(docker inspect -f '{{.State.Health.Status}}' opsdesk 2>/dev/null || true)
     [ "$state" != healthy ] || break
+    [ "$status" != exited ] && [ "$status" != dead ] || break
     sleep 2
   done
 }
@@ -135,40 +149,59 @@ docker exec opsdesk rm -f /var/lib/opsdesk-vpn/.moving
 if [ -f /etc/opsdesk-vpn/server.conf ]; then
   systemctl disable "wg-quick@$(sed -n 's/^INTERFACE=//p' /etc/opsdesk-vpn/server.conf | tr -d '"')" >/dev/null 2>&1 || true
 fi
-# A new server with a public address: its page is not on the internet, so the first device gets its VPN here.
-code=""
-if [ -n "$first" ] && [ -z "$moving" ] && [ "$file" = compose.yaml ] && grep -q '^WEB_IP=127.0.0.1' .env; then
-  if docker exec opsdesk opsdesk-first-device make "$(sed -n 's/^HOST_IP=//p' .env | tail -n1)"; then
-    docker restart opsdesk >/dev/null
-    wait_healthy
-    code=$(docker exec opsdesk opsdesk-first-device code) || code=""
-  fi
-fi
+# A new server with a public address gets its VPN and its first device here, so one link is all that is left.
+code="" link="" cert=""
 port=$(sed -n 's/^OPSDESK_VPN_PORT=//p' .env | tr -d '"' | tail -n1)
-link=$(docker compose logs --no-log-prefix opsdesk 2>/dev/null | grep -oE 'https://[^ ]+/setup\?token=[0-9a-f]+' | tail -n1 || true)
-if [ -n "$code" ]; then
+port=${port:-8090}
+host=$(sed -n 's/^HOST_IP=//p' .env | tail -n1)
+web=$(sed -n 's/^WEB_IP=//p' .env | tail -n1)
+web=${web:-$host}
+[ "$file" = compose.yaml ] || web=$(docker exec opsdesk cut -d' ' -f1 /run/opsdesk.bind)
+STATE=/var/lib/opsdesk-vpn
+if ! docker exec opsdesk test -f $STATE/admin.json; then
+  if [ -z "$moving" ] && [ "$file" = compose.yaml ] && is_public "$host"; then
+    if ! docker exec opsdesk test -f $STATE/first-device && ! docker exec opsdesk test -f /etc/opsdesk-vpn/server.conf; then
+      docker exec opsdesk opsdesk-first-device make "$host" || true
+      docker restart opsdesk >/dev/null # with the new network, and a certificate for its addresses
+      wait_healthy
+      [ "$state" = healthy ] || { docker compose logs --tail 30 opsdesk >&2; go_back "The container did not restart cleanly"; }
+    fi
+    ! docker exec opsdesk test -f $STATE/first-device || code=$(docker exec opsdesk opsdesk-first-device code) || code=""
+  fi
+  token=$(docker exec opsdesk cat $STATE/setup-token 2>/dev/null) || token=""
+  cert=$(docker exec opsdesk cat $STATE/tls/cert.pem | sed -n '/BEGIN CERT/,/END CERT/p;/END CERT/q' | grep -v -e '-----' | base64 -d | sha256sum | cut -c1-64) || cert=""
+  # What comes after # stays out of every request: the app reads the certificate's fingerprint, or the VPN's code, from it.
+  [ -z "$token" ] || link="https://$web:$port/setup?token=$token#${code:-cert=$cert}"
+fi
+udp=$(sed -n 's/^VPN_PORT=//p' .env | tail -n1 | grep . || echo 51820)
+if [ -z "$link" ]; then
+  echo "OpsDesk is running: https://$web:$port/"
+elif [ "$web" = 127.0.0.1 ] && [ -n "$code" ]; then # the page is closed to the internet: the VPN is the way in
   echo
-  echo "OpsDesk is running, and its VPN is ready for your first device."
-  echo "Install the OpsDesk app on your PC (https://opsdesk.tools), choose Connect and paste this code:"
+  echo "The server is ready. Its page only opens through the VPN, because WEB_IP is 127.0.0.1 in $DIR/.env."
+  echo "Let UDP port $udp in at your provider. Then paste this whole code in the OpsDesk VPN app on your Windows PC"
+  echo "(https://github.com/mrzta/opsdesk/releases/latest):"
   echo
   echo "$code"
   echo
-  echo "The app then opens OpsDesk, where you create your account. Whoever has the code can do that: keep it to yourself."
-  echo "To see it again: docker exec opsdesk opsdesk-first-device code"
-  echo "Your provider's firewall must let UDP port $(sed -n 's/^VPN_PORT=//p' .env | tail -n1 | grep . || echo 51820) in."
-elif docker exec opsdesk test -f /var/lib/opsdesk-vpn/admin.json; then
-  web=$(sed -n 's/^WEB_IP=//p' .env | tail -n1)
-  [ -n "$web" ] || web=$(sed -n 's/^HOST_IP=//p' .env | tail -n1)
-  [ "$file" = compose.yaml ] || web=$(docker exec opsdesk cut -d' ' -f1 /run/opsdesk.bind)
-  echo "OpsDesk is running: https://$web:${port:-8090}/"
+  echo "Keep the code to yourself: whoever has it can create your account."
+elif [ "$web" = 127.0.0.1 ]; then
+  echo "OpsDesk is running, but its page only opens on this server, because WEB_IP is 127.0.0.1 in $DIR/.env."
+  echo "Remove that line and run this command again to get a link for your computer."
 else
-  echo "OpsDesk is running. Create your admin account here (the link works once):"
-  echo "  $link"
-fi
-if [ -z "$code" ] && grep -q '^WEB_IP=127.0.0.1' .env; then
-  echo "This server has a public address, so the page opens on the server itself only. On your computer run:"
-  echo "  ssh -L ${port:-8090}:127.0.0.1:${port:-8090} root@$(sed -n 's/^HOST_IP=//p' .env | tail -n1)"
-  echo "and keep that open. Once your computer is on the VPN, use the VPN address instead."
+  echo
+  echo "The server is ready. This is your link:"
+  echo
+  echo "$link"
+  echo
+  echo "On a Windows PC: install OpsDesk VPN (https://github.com/mrzta/opsdesk/releases/latest), open it and paste the whole link."
+  echo "Without the app: open the link in a browser. It warns once, because the server made its own certificate."
+  echo "Then create your account. Until you do, keep the link to yourself: whoever has it can create it."
+  if is_public "$web"; then
+    echo
+    echo "Does it not open? Let TCP port $port and UDP port $udp in, in the firewall on your provider's website."
+  fi
+  echo
 fi
 [ -z "$moving" ] || echo "The old package is off but still installed, in case you want to go back."
 echo "Settings: $DIR/.env. To update, run this command again."

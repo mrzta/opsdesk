@@ -73,9 +73,9 @@ docker compose logs opsdesk
 Your browser warns about the certificate on the first visit, because the server made it itself. If your
 domain is on Cloudflare, you can get a trusted one in Settings.
 
-**On a rented server with a public address**, also put `WEB_IP=127.0.0.1` in `.env`, so that the sign-in
-page is not on the internet. For the setup, run `ssh -L 8090:127.0.0.1:8090 you@your-server` on your
-computer and open the link there. Later, open the web interface at the VPN address.
+**On a rented server with a public address** the page is on the internet at port 8090, behind HTTPS and your
+account; turn on two-factor sign-in in Settings. Let TCP port 8090 and UDP port 51820 in at your provider. To close the
+page later, put `WEB_IP=127.0.0.1` in `.env`: it then opens through the VPN only.
 
 ## Update
 
@@ -100,6 +100,7 @@ In `.env`. Run `docker compose up -d` after a change.
 | `OPSDESK_VPN_AUTH` | `password` | `password` or `none` (not recommended). |
 | `OPSDESK_VPN_SERVER_NAME` | host name | Name shown in the title. |
 | `OPSDESK_VPN_CANONICAL_URL` | worked out | This server's own address, such as `https://opsdesk.example.org:8090`. Passkeys belong to it, so choose a name that stays. |
+| `OPSDESK_TRUSTED_PROXY` | (none) | The address or network of your own reverse proxy. OpsDesk then sees each visitor's real address. |
 | `OPSDESK_VPN_LOG_LEVEL` | `WARNING` | `DEBUG`, `INFO`, `WARNING` or `ERROR`. |
 | `OPSDESK_VPN_RESTORE_SHA256` | none | SHA-256 the backup from `OPSDESK_VPN_RESTORE_URL` must match. Needed for an `http://` link. |
 | `TZ` | `Etc/UTC` | Your time zone, for example `Europe/London`. |

@@ -29,24 +29,27 @@ class HelperClient:
         self._refreshing: set[str] = set()
         self._lock = threading.Lock()
         self._epoch = 0
+        self._cmd_epoch: dict[str, int] = {}
         self.remember_reads = True
 
     def invalidate(self, command=None):
         """Forget remembered read answers (after any change, or one command before a re-read)."""
         with self._lock:
-            self._epoch += 1
             if command is None:
+                self._epoch += 1
                 self._reads.clear()
             else:
+                self._cmd_epoch[command] = self._cmd_epoch.get(command, 0) + 1
                 self._reads.pop(command, None)
 
     def _read(self, command, timeout):
         with self._lock:
             epoch = self._epoch
+            cmd_epoch = self._cmd_epoch.get(command, 0)
         out = self._helper(command, input=None, timeout=timeout)
         text = out.decode() if isinstance(out, bytes) else out
         with self._lock:
-            if epoch == self._epoch:  # nothing changed while we were asking
+            if epoch == self._epoch and cmd_epoch == self._cmd_epoch.get(command, 0):
                 self._reads[command] = (time.monotonic(), text)
         return text
 

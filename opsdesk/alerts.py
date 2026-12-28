@@ -219,17 +219,7 @@ def push_devices(settings):
         return []
 
 
-def set_push_devices(path, change):
-    """Rewrite the saved list with change(list), starting from what is saved now."""
-    settings = load_settings(path)
-    devices = change(push_devices(settings))
-    settings["push"]["devices"] = json.dumps(devices)
-    settings["push"]["key"] = settings["push"]["key"] or push.new_key()
-    save_settings(path, settings)
-    return settings
-
-
-def save_settings(path, settings):
+def _save_settings_unlocked(path, settings):
     out = json.loads(json.dumps(settings))
     out.pop("path", None)
     for section, field in SECRET_FIELDS:
@@ -237,6 +227,22 @@ def save_settings(path, settings):
             out[section][field], "alerts.%s.%s" % (section, field), os.path.dirname(path)
         )
     save_json(path, out)
+
+
+def set_push_devices(path, change):
+    """Rewrite the saved list with change(list), starting from what is saved now."""
+    with locked(path):
+        settings = load_settings(path)
+        devices = change(push_devices(settings))
+        settings["push"]["devices"] = json.dumps(devices)
+        settings["push"]["key"] = settings["push"]["key"] or push.new_key()
+        _save_settings_unlocked(path, settings)
+        return settings
+
+
+def save_settings(path, settings):
+    with locked(path):
+        _save_settings_unlocked(path, settings)
 
 
 def save_json(path, data):
@@ -562,8 +568,6 @@ def send_webhook(cfg, msg):
 
 def send_ntfy(cfg, msg):
     headers = {}
-    if cfg.get("token"):
-        headers["Authorization"] = "Bearer " + cfg["token"]
     if msg.get("actions"):
         headers["Actions"] = msg["actions"]
     _post_json(

@@ -417,12 +417,12 @@ named by `OPSDESK_ANDROID_SIGNING`) with `storeFile` (relative to that propertie
 and `storePassword` (used for both store and key). Without it the release APK is unsigned. **Keep a
 backup of that folder**: Android only installs an update signed with the same key.
 
-Release by hand (there is no Android release workflow):
+`.github/workflows/release.yml` builds, signs and publishes the APK once `RELEASE_HERE` is `yes`. By hand:
 
 1. Check out the newest `main`: the release command takes the version from the commit, the same as the
    server and the Windows app.
 2. Build the signed release APK (`app/build/outputs/apk/release/`).
-3. On Gitea (`opsdesk.releaseServer`/`opsdesk.releaseRepo`), create a release (not draft, not
+3. On GitHub (`opsdesk.releaseServer`/`opsdesk.releaseRepo`), create a release (not draft, not
    pre-release) with tag `android-v<version>` and title "OpsDesk VPN for Android <version>".
 4. Upload the APK as `OpsDesk-VPN-<version>.apk` and a `SHA256SUMS` file with its SHA-256
    (`sha256sum OpsDesk-VPN-<version>.apk > SHA256SUMS`).

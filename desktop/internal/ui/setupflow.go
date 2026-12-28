@@ -37,9 +37,10 @@ const (
 type askKind int
 
 const (
-	askRoute askKind = iota // what goes through the VPN, known only now
-	askWider                // more than was agreed
-	askCert                 // a certificate Windows does not know
+	askRoute   askKind = iota // what goes through the VPN, known only now
+	askWider                  // more than was agreed
+	askCert                   // a certificate Windows does not know
+	askReplace                // this PC already has a VPN here
 )
 
 type stepID int
@@ -157,6 +158,7 @@ type setupModel struct {
 	SawOld  bool         // there is a WireGuard connection that was replaced
 	FileKey bool         // finished, but still with the key from the file
 	Code    bool         // the settings came as the code of a new server, not as a file
+	Account bool         // and the app is signed in to that server already
 	Service *wire.Status // what the service said last
 	tries   int
 }
@@ -214,7 +216,10 @@ func (m *setupModel) View() setupView {
 	switch m.Page {
 	case pageInput:
 		v.Fields, v.Main = true, "Connect"
-		v.Text = "In " + server + ", open the page of this PC, press + and choose \"Connect with the app\". Type the address and the one-time code you see there. An app token works too.\n\nNew server? Paste the code its installer showed as the code, and leave the address empty."
+		v.Text = "In " + server + ", open the page of this PC, press + and choose \"Connect with the app\". Type the address and the one-time code you see there. An app token works too."
+		if m.Kind == newPC {
+			v.Text += "\n\nNew server? Paste the link its installer showed, in either box."
+		}
 		if m.Kind == fromFile {
 			v.Text = "The VPN runs with your file. Now type the server's address inside the VPN and an app token. This PC then makes its own key, and you can delete the file."
 		} else {
@@ -245,7 +250,10 @@ func (m *setupModel) View() setupView {
 		if m.Kind == fromFile {
 			v.Text, v.Main = "The app connects with your file. Windows asks once for permission.", "Connect"
 			if m.Code {
-				v.Text = "The code is right. The app now connects to your server."
+				v.Heading, v.Main, v.Text = "Turn on the VPN on this PC?", "Turn it on", "Your server made a VPN connection for this PC."
+				if m.Account {
+					v.Second = "Not now"
+				}
 			}
 		}
 	case pageWorking:
@@ -289,6 +297,9 @@ func (m *setupModel) View() setupView {
 		case m.Code:
 			v.Heading, v.Main = "Connected to your server", "Create your account"
 			v.Text = "The last step is your account, in the app's own window."
+			if m.Account {
+				v.Heading, v.Main, v.Text = "The VPN is on", "Done", "It connects by itself when Windows starts. Exit nodes and the other choices are in the app, under VPN."
+			}
 		case m.FileKey:
 			v.Text = "It uses the key from your file, so keep that file private. With a token that may manage this PC, it gets a key of its own."
 		default:
@@ -301,7 +312,7 @@ func (m *setupModel) View() setupView {
 	if m.Page == pageDone && m.Service != nil && m.Service.Protection != nil {
 		v.Switches = switches(m.Service)
 	}
-	if m.Route != nil && (m.Page == pageReady || m.Page == pageWorking || m.Page == pageAsk && m.Ask == askRoute) {
+	if m.Route != nil && (m.Page == pageReady || m.Page == pageWorking || m.Page == pageAsk && (m.Ask == askRoute || m.Ask == askReplace)) {
 		v.Route = "Goes through the VPN: " + routeLine(m.Route)
 		v.Details = "Details"
 		if m.Details {
@@ -337,6 +348,10 @@ func (m *setupModel) question(v *setupView) {
 	case askWider:
 		v.Heading, v.Main, v.Second, v.Default = "More would go through the VPN", "Allow", "Do not allow", btnSecond
 		v.Text = widerText(m.Wider) + "\n\nIf you did not expect this, do not allow it. Then nothing changes."
+	case askReplace:
+		v.Heading, v.Main, v.Second, v.Default = "Replace the VPN on this PC?", "Replace", "Keep the old one", btnSecond
+		v.Text = "This PC already has a VPN in this app. The code is for a new server, and the app connects to one server at a time.\n\n" +
+			"If you replace it, this PC's key and sign-in for the old server are deleted. To go back you need a new code from that server. Nothing on the old server itself changes."
 	case askCert:
 		v.Heading, v.Main, v.Second, v.Default = "Is this your server?", "Yes, use it", "Cancel", btnSecond
 		v.Text = "Windows does not know the certificate of " + stripControl(m.Address) + ". Open that address in your browser and compare the certificate's SHA-256:\n\n" +
@@ -352,6 +367,16 @@ func twoLines(s string) string {
 	return s
 }
 
+// port is the VPN's port on the server.
+func (m *setupModel) port() string {
+	if m.Route != nil {
+		if _, port, err := wire.Endpoint(m.Route.Server.Endpoint); err == nil {
+			return strconv.Itoa(int(port))
+		}
+	}
+	return "51820"
+}
+
 func (m *setupModel) oldText() string {
 	switch m.Failed {
 	case oldNone:
@@ -364,7 +389,7 @@ func (m *setupModel) oldText() string {
 		return "The old connection was started again, but " + brand.This.Name + " has not answered through it yet. If it stays away, switch it on in the WireGuard app."
 	case oldTrying:
 		if m.Code {
-			return "The VPN stays on and keeps trying. Check that the provider's firewall lets the VPN's UDP port in."
+			return "The VPN stays on and keeps trying. Check that the firewall on your provider's website lets UDP port " + m.port() + " in."
 		}
 		return "The VPN stays on and keeps trying. Check your internet connection, and that the file is right."
 	case oldOpen:
@@ -422,7 +447,7 @@ func (m *setupModel) Press(button int) setupAction {
 		case pageAsk:
 			return actNo
 		case pageReady:
-			if m.Kind == fromFile && m.Back {
+			if m.Kind == fromFile && m.Back && !m.Account {
 				m.Kind, m.Page, m.Back, m.Code = newPC, pageInput, false, false
 				return actNone
 			}
@@ -636,6 +661,12 @@ func exampleSetup(state string) (setupModel, bool) {
 		m.Page, m.SawOld = pageDone, true
 		m.Service = &wire.Status{Phase: "active", Want: true, Connected: true,
 			Protection: &wire.Protection{DNS: true, DNSHeld: true, Partial: true, Servers: home.DNS}}
+	case "replace": // a new server's code on a PC with a VPN
+		m.Page, m.Ask, m.Kind, m.Code, m.At = pageAsk, askReplace, fromFile, true, stepInstalled
+	case "newserver": // the VPN of a server that was just set up
+		m.Page, m.Kind, m.Code, m.Account, m.Back, m.At = pageReady, fromFile, true, true, true, stepInstalled
+	case "newdone":
+		m.Page, m.Kind, m.Code, m.Account = pageDone, fromFile, true, true
 	case "connect": // a new PC
 		m.Page, m.Kind, m.Route, m.Agreed = pageInput, newPC, nil, nil
 	default:

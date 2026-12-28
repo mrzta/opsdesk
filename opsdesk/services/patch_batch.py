@@ -181,6 +181,8 @@ class PatchBatch:
             return st
 
     def _spawn(self, st):
+        if self._thread is not None and self._thread.is_alive():
+            return
         st["status"] = "running"
         self._save(st)
         self._thread = threading.Thread(target=self._run, args=(st,), name="patch-batch", daemon=True)
@@ -275,19 +277,23 @@ class PatchBatch:
         self._spawn(st)
 
     def _set(self, st, i, step, detail=""):
-        st["hosts"][i].update(step=step, detail=detail)
-        self._save(st)
+        with self._lock:
+            st["hosts"][i].update(step=step, detail=detail)
+            self._save(st)
 
     def _finish(self, st, status=None, error=None):
-        if status is not None:
-            st["status"] = status
-        if error is not None:
-            st["error"] = error
-        st["finished"] = int(self.clock())
-        if not st.get("recorded"):
-            st["recorded"] = True
+        with self._lock:
+            if status is not None:
+                st["status"] = status
+            if error is not None:
+                st["error"] = error
+            st["finished"] = int(self.clock())
+            should_record = not st.get("recorded")
+            if should_record:
+                st["recorded"] = True
+            self._save(st)
+        if should_record:
             self._record(st)
-        self._save(st)
 
     def _record(self, st):
         """One Activity line for the whole run (the per-host detail is already in history.db runs)."""
@@ -331,9 +337,10 @@ class PatchBatch:
                 if why:
                     self._stop_wave(st, why)
                     return
-                st["status"] = "soaking"
-                st["soak_until"] = int(self.clock()) + int(st.get("soak_hours") or 0) * 3600
-                self._save(st)
+                with self._lock:
+                    st["status"] = "soaking"
+                    st["soak_until"] = int(self.clock()) + int(st.get("soak_hours") or 0) * 3600
+                    self._save(st)
                 self.svc._emit(
                     "patch_batch_soaking",
                     "Update all: canaries updated (%s); main wave after a %d h soak"
@@ -369,9 +376,10 @@ class PatchBatch:
             host = self.svc.store.get_host(h["id"])
             note = self._hold(host) if host and windows else ""
             if note:
-                h["detail"] = note
-                st["status"] = "waiting"
-                self._save(st)
+                with self._lock:
+                    h["detail"] = note
+                    st["status"] = "waiting"
+                    self._save(st)
                 return True
             if not host:
                 self._set(st, i, "skipped", "removed from Patching")

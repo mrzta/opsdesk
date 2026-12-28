@@ -25,6 +25,8 @@ type ControllerOptions struct {
 	OnReady        func()
 	OnConnect      func(address string)
 	OnCancel       func()
+	OnTrust        func()
+	OnOther        func(way string)
 	OnAway         func(origin, reason string, retry bool)
 	Pin            func(origin string) string // an accepted certificate's SHA-256, or ""
 	OnDesktop      func()
@@ -117,10 +119,11 @@ func NewController(parent uintptr, opts ControllerOptions) (*Controller, error) 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, errors.New("the browser data folder could not be created")
 	}
-	if err := os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "FF1C1814"); err != nil {
+	scheme := webwindow.NormalizeScheme(opts.Scheme)
+	if err := os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", webwindow.WindowBackground(scheme)); err != nil {
 		log.Printf("desk: the first background colour could not be set: %v", err)
 	}
-	c := &Controller{parent: parent, opts: opts, scheme: webwindow.NormalizeScheme(opts.Scheme)}
+	c := &Controller{parent: parent, opts: opts, scheme: scheme}
 	err := webview.NewEnvironment(dir, func(code webviewloader.HRESULT, env *webviewloader.ICoreWebView2Environment) webviewloader.HRESULT {
 		defer safe.Catch(c.logf, "page engine start", func(error) {
 			c.fail("WebView2 could not start.")

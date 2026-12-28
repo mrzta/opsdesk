@@ -183,6 +183,7 @@ func syncVPN(state *appState) {
 	go func() {
 		defer state.vpn.changing.Store(false)
 		defer safe.Recover(appLog, "vpn settings")
+		defer client.CloseIdleConnections()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		reply, err := client.VPNSettings(ctx)

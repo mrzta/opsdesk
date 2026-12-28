@@ -99,6 +99,7 @@ var SCHEMES = [
     seen = text;
     view = parsed;
     name = view.name || "";
+    if (name) document.title = name + " VPN";
     if (busy && busy.was !== answerMark()) stopBusy();
     applyScheme(view.settings ? view.settings.scheme : "warm");
     render();
@@ -790,7 +791,10 @@ var SCHEMES = [
     drawn = here;
     scrollers().forEach(function (n, i) { n.scrollTop = scrolled[i] || 0; });
     if (active) {
-      var again = app.querySelector('[data-key="' + active.replace(/"/g, '\\"') + '"]');
+      var escaped = (window.CSS && typeof window.CSS.escape === "function")
+        ? window.CSS.escape(active)
+        : active.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      var again = app.querySelector('[data-key="' + escaped + '"]');
       if (again && typeof again.focus === "function") again.focus();
     }
     if (live) {

@@ -160,10 +160,16 @@ class MountsService:
         return {"drives": facts.get("drives") or [], "drive": facts.get("drive") or "", "error": ""}
 
     # ------------------------------------------------------------ plan
-    def plan(self, *, mount_id, source_host_id, source_path, dest_host_id, dest_path,
-             protocol="nfs", access="ro", owner_user="", permanent=True,
-             boot_only_vpn=True, overwrite_ok=False, rw_ack=False):  # fmt: skip
+    def plan(self, **kw):
         """Gather the facts from both hosts and build the review plan."""
+        result, _owner = self._plan_with_owner(**kw)
+        return result
+
+    def _plan_with_owner(
+        self, *, mount_id, source_host_id, source_path, dest_host_id, dest_path,
+        protocol="nfs", access="ro", owner_user="", permanent=True,
+        boot_only_vpn=True, overwrite_ok=False, rw_ack=False,
+    ):  # fmt: skip
         source, dest = self.host(source_host_id), self.host(dest_host_id)
         if source is None or dest is None:
             raise mountmod.MountError("pick a source and a destination server")
@@ -231,7 +237,7 @@ class MountsService:
             dest_packages=NFS_DEST_PACKAGES if protocol == "nfs" else SMB_DEST_PACKAGES,
             credentials_file="/etc/opsdesk-mounts/%s.cred" % mount_id,
             samba_user="opsdesk-%s" % mount_id,
-        )
+        ), owner
 
     # ------------------------------------------------------------ apply / check / remove
     def busy(self, row):
@@ -241,15 +247,10 @@ class MountsService:
     def apply(self, *, owner_user="", name="", **kw):
         """Validate (a fresh plan from both hosts), record the mount and set it up in
         the background. Returns the stored row; the detail page follows the job."""
-        plan = self.plan(owner_user=owner_user, **kw)
+        plan, owner = self._plan_with_owner(owner_user=owner_user, **kw)
         mid = plan["mount"]["id"]
         if self.store.get(mid) is not None:
             raise mountmod.MountError("this mount was already set up; start a new one")
-        owner = None
-        if owner_user:
-            dfacts = self.facts(self.host(kw["dest_host_id"]), plan["mount"]["dest"]["path"])
-            u = find_user(dfacts, owner_user)
-            owner = {"uid": int(u["uid"]), "gid": int(u["gid"])} if u else None
         m = plan["mount"]
         row = self.store.add(
             id=mid,

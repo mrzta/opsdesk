@@ -81,15 +81,37 @@ other services on its VPN address keep answering. The installer saves the curren
 `/var/backups/opsdesk-before-docker-<time>.tar.gz` first, copies state into the volume, and turns
 old host units off; nothing is deleted.
 
-Then open the link it prints:
+It ends with **one link**. Install [OpsDesk VPN for Windows](https://github.com/mrzta/opsdesk/releases/latest), open it and
+paste the link: the app knows the server's certificate from it, and you create your account. The link also opens in a
+browser. Whoever has it can create the account, so keep it to yourself until you did.
+
+**On a rented server with a public address** the VPN is made too, and the app then offers to turn it on. Let TCP port 8090
+and UDP port 51820 in, in the firewall on your provider's website.
+
+**On a server in your own network:**
 
 1. **Create the admin account.** The link works once.
 2. **Create the VPN** on a new server: check the public address and press *Create the VPN*.
    Moving from another server? Restore its backup on the same page.
 3. If the server is behind a router, forward the UDP port to it.
 
-The TLS certificate is self-signed (ECDSA P-256), so browsers warn on the first visit. If your
-domain is on Cloudflare, get a trusted one in Settings.
+The TLS certificate is self-signed (ECDSA P-256, 20 years). The Windows app remembers it the first time and only speaks up
+if it changes; browsers warn. For a trusted one, use Settings if your domain is on Cloudflare, or put your own reverse
+proxy in front:
+
+```
+opsdesk.example.org {
+	reverse_proxy https://192.168.1.10:8090 {
+		transport http {
+			tls_insecure_skip_verify
+		}
+	}
+}
+```
+
+That is Caddy. With nginx, also pass `Host`, `X-Forwarded-For` (`$proxy_add_x_forwarded_for`) and the `Upgrade` and
+`Connection` headers, and set `proxy_buffering off`. Put the proxy's address in `.env` as `OPSDESK_TRUSTED_PROXY`, so that
+one visitor's wrong passwords do not count for everybody.
 
 The image is `ghcr.io/mrzta/opsdesk:latest`. The same image is on Docker Hub: set
 `OPSDESK_IMAGE=ztariq129/opsdesk:latest` in `.env` to use that one.
@@ -119,13 +141,15 @@ change.
 | `OPSDESK_VPN_AUTH` | `password` | `password`: sign in with the admin account. `none`: no login (not recommended). |
 | `OPSDESK_VPN_SERVER_NAME` | hostname | Name shown in the header and breadcrumbs. |
 | `OPSDESK_VPN_CANONICAL_URL` | worked out | This server's own address, such as `https://opsdesk.example.org:8090`. Passkeys belong to it, so choose a name that stays. |
+| `OPSDESK_TRUSTED_PROXY` | (none) | The address or network of your own reverse proxy. OpsDesk then sees each visitor's real address. |
 | `OPSDESK_VPN_LOG_LEVEL` | `WARNING` | `DEBUG`, `INFO`, `WARNING` or `ERROR`. |
 | `OPSDESK_VPN_BIND` | LAN + VPN address | compose.host.yaml only: addresses the web interface listens on (`0.0.0.0` / `::` are refused). |
 | `TZ` | `Etc/UTC` | Time zone for schedules and displayed times. |
 | `OPSDESK_VPN_SPLIT_ALLOWED` / `_ENDPOINT` / `_KEEPALIVE` | VPN network / LAN IP:port / `25` | Optional split-tunnel profile overrides. |
 
-Do not port-forward the UI to the internet; reach it from your LAN or over the VPN. On a server
-with a public address, also set `WEB_IP=127.0.0.1` and use an SSH tunnel or the VPN.
+On a server with a public address the web interface is on the internet, behind HTTPS and your account: use a long password
+and two-factor sign-in. `WEB_IP=127.0.0.1` closes it, and it then opens through the VPN only. For a new server you can
+choose that from the start: `curl ... | sudo OPSDESK_PRIVATE=1 sh`.
 
 ### Servers outside your network
 

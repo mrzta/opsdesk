@@ -1,6 +1,6 @@
 [project]
 name = "opsdesk-vpn"
-version = "3.2.0"
+version = "3.3.0"
 description = "A small, self-hosted web UI that runs a WireGuard server"
 readme = "README.md"
 # Latest stable Python only; the Docker image bundles it (packaging/python.pin).
@@ -50,8 +50,6 @@ ignore = [
 # Development-only fake system: table-like seed data and canned tool output lines.
 "devtools/*" = ["E501", "S101"]
 "tests/**" = ["S101", "S105", "S106", "S108"]
-# End-to-end script run by hand on the server; kept compact on purpose.
-"tests/uitest.py" = ["E401", "E501", "E701", "E702", "SIM115", "S310", "S602"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app"]
@@ -59,7 +57,6 @@ known-first-party = ["app"]
 [tool.mypy]
 python_version = "3.15"
 files = ["app.py", "opsdesk", "tests", "devtools"]
-exclude = ["tests/uitest\\.py$"]
 check_untyped_defs = true
 warn_unused_ignores = true
 ignore_missing_imports = true

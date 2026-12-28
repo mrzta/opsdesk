@@ -73,41 +73,45 @@ class Session:
     # ------------------------------------------------------------ output
     def pump(self) -> int:
         """Read the shell's output until it ends; returns the exit status."""
-        while True:
-            with self._more:
-                # A viewer that cannot keep up slows the shell down instead of losing output.
-                while self._at is not None and self._base + len(self._buf) - self._at > KEEP // 2:
-                    if not self._more.wait(1.0) and self._proc.poll() is not None:
-                        break
-            ready, _, _ = select.select([self._fd], [], [], 1.0)
-            if not ready:
-                if self._proc.poll() is not None:
-                    break
-                continue
-            try:
-                data = os.read(self._fd, CHUNK)
-            except BlockingIOError:
-                continue
-            except OSError:  # Linux: the other side is closed
-                break
-            if not data:
-                break
-            with self._more:
-                self._buf += data
-                if len(self._buf) > KEEP:
-                    cut = len(self._buf) - KEEP
-                    del self._buf[:cut]
-                    self._base += cut
-                self._more.notify_all()
+        code = 1
         try:
-            code = self._proc.wait(5)
-        except subprocess.TimeoutExpired:
-            self._signal(signal.SIGKILL)
-            code = self._proc.wait()
-        with self._write, self._more:
-            self.ended = True
-            os.close(self._fd)
-            self._more.notify_all()
+            while True:
+                with self._more:
+                    # A viewer that cannot keep up slows the shell down instead of losing output.
+                    while self._at is not None and self._base + len(self._buf) - self._at > KEEP // 2:
+                        if not self._more.wait(1.0) and self._proc.poll() is not None:
+                            break
+                ready, _, _ = select.select([self._fd], [], [], 1.0)
+                if not ready:
+                    if self._proc.poll() is not None:
+                        break
+                    continue
+                try:
+                    data = os.read(self._fd, CHUNK)
+                except BlockingIOError:
+                    continue
+                except OSError:  # Linux: the other side is closed
+                    break
+                if not data:
+                    break
+                with self._more:
+                    self._buf += data
+                    if len(self._buf) > KEEP:
+                        cut = len(self._buf) - KEEP
+                        del self._buf[:cut]
+                        self._base += cut
+                    self._more.notify_all()
+        finally:
+            try:
+                code = self._proc.wait(5)
+            except subprocess.TimeoutExpired:
+                self._signal(signal.SIGKILL)
+                code = self._proc.wait()
+            with self._write, self._more:
+                self.ended = True
+                with contextlib.suppress(OSError):
+                    os.close(self._fd)
+                self._more.notify_all()
         return code
 
     @property
@@ -223,28 +227,31 @@ class AgentSession:
             return self._base + len(self._buf)
 
     def pump(self) -> int:
-        while True:
-            with self._more:
-                while self._at is not None and self._base + len(self._buf) - self._at > KEEP // 2:
-                    if not self._more.wait(1.0) and self.ended:
-                        break
-            data = self.agent.read_incoming(self.job, CHUNK)
-            if not data:
-                break
-            with self._more:
-                self._buf += data
-                if len(self._buf) > KEEP:
-                    cut = len(self._buf) - KEEP
-                    del self._buf[:cut]
-                    self._base += cut
+        try:
+            while True:
+                with self._more:
+                    while self._at is not None and self._base + len(self._buf) - self._at > KEEP // 2:
+                        if self.ended or self.job.state != "pending":
+                            break
+                        self._more.wait(1.0)
+                data = self.agent.read_incoming(self.job, CHUNK)
+                if not data:
+                    break
+                with self._more:
+                    self._buf += data
+                    if len(self._buf) > KEEP:
+                        cut = len(self._buf) - KEEP
+                        del self._buf[:cut]
+                        self._base += cut
+                    self._more.notify_all()
+        finally:
+            with self._write, self._more:
+                if not self.reason:
+                    self.reason = self.job.error or (
+                        "closed" if self.job.state == "done" else "connection failed or lost"
+                    )
+                self.ended = True
                 self._more.notify_all()
-        with self._write, self._more:
-            if not self.reason:
-                self.reason = self.job.error or (
-                    "closed" if self.job.state == "done" else "connection failed or lost"
-                )
-            self.ended = True
-            self._more.notify_all()
         return 0 if self.job.state == "done" else 1
 
     def watch(self, start: int, beat: float = 15.0) -> Iterator[tuple[int, bytes] | None]:
@@ -309,6 +316,8 @@ class AgentSession:
             self.reason = self.reason or reason
             with contextlib.suppress(Exception):
                 self.agent.cancel(self.job, self.reason or "closed")
+            with self._more:
+                self._more.notify_all()
 
 
 class TerminalHub:

@@ -3,6 +3,7 @@
 
 import ipaddress
 import os
+import threading
 
 _addrs = os.environ.get("OPSDESK_VPN_BIND", "").split()
 _port = int(os.environ.get("OPSDESK_VPN_PORT", "8090"))
@@ -55,7 +56,11 @@ if os.environ.get("OPSDESK_VPN_BACKEND") == "fake" and not os.path.exists(certfi
     certfile = keyfile = None
 
 
-def _domain_context(name, _cache={}):  # noqa: B006 - kept between connections on purpose
+_domain_cache: dict[str, tuple[int, object]] = {}
+_domain_lock = threading.Lock()
+
+
+def _domain_context(name):
     """The TLS context for a further internal domain (Domains page), or None for the app's own."""
     import ssl
 
@@ -65,11 +70,16 @@ def _domain_context(name, _cache={}):  # noqa: B006 - kept between connections o
         if not zone or "/" in zone or not os.path.exists(cert):
             continue
         stamp = os.stat(cert).st_mtime_ns
-        if _cache.get(zone, (None, None))[0] != stamp:  # new or renewed: no restart needed
-            ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-            ctx.load_cert_chain(cert, os.path.join(folder, zone + ".key"))
-            _cache[zone] = (stamp, ctx)
-        return _cache[zone][1]
+        with _domain_lock:
+            cached = _domain_cache.get(zone)
+            if cached is not None and cached[0] == stamp:
+                return cached[1]
+        ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(cert, os.path.join(folder, zone + ".key"))
+        with _domain_lock:
+            _domain_cache[zone] = (stamp, ctx)
+        return ctx
     return None
 
 

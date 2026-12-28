@@ -88,6 +88,23 @@ func Parse(input string) (string, error) {
 	return "https://" + hostPart, nil
 }
 
+// Candidates are the origins that a typed address can mean. Without a port that is the usual one for
+// https and the one OpsDesk uses by itself.
+func Candidates(input string) ([]string, error) {
+	origin, err := Parse(input)
+	if err != nil {
+		return nil, err
+	}
+	rest := strings.TrimSpace(input)
+	if i := strings.Index(rest, "://"); i >= 0 {
+		rest = rest[i+3:]
+	}
+	if u, err := url.Parse("https://" + rest); err != nil || u.Port() != "" {
+		return []string{origin}, nil
+	}
+	return []string{origin, origin + ":8090"}, nil
+}
+
 func validHostName(host string) bool {
 	if len(host) > 253 || strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") || strings.Contains(host, "..") {
 		return false

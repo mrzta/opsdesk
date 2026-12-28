@@ -185,6 +185,16 @@ class BackupStore:
         with self._lock, self.db:
             migrate(self.db, "backup_plans", ((1, SCHEMA),))
 
+    def close(self) -> None:
+        db = getattr(self, "db", None)
+        if db is not None:
+            with contextlib.suppress(Exception):
+                db.close()
+            self.db = None
+
+    def __del__(self) -> None:
+        self.close()
+
     # ------------------------------------------------------------ meta
     def get_meta(self, key: str, default: str = "") -> str:
         with self._lock:
@@ -196,6 +206,18 @@ class BackupStore:
             self.db.execute(
                 "INSERT OR REPLACE INTO backup_meta (key, value) VALUES (?, ?)", (key, str(value))
             )
+
+    def ensure_key_meta(self, sealed: str, made: str) -> bool:
+        """Atomically record the first recovery key; returns True only if inserted now."""
+        with self._lock, self.db:
+            cur = self.db.execute(
+                "INSERT OR IGNORE INTO backup_meta (key, value) VALUES ('key_sealed', ?)", (sealed,)
+            )
+            if not cur.rowcount:
+                return False
+            self.db.execute("INSERT OR IGNORE INTO backup_meta (key, value) VALUES ('key_made', ?)", (made,))
+            self.db.execute("INSERT OR IGNORE INTO backup_meta (key, value) VALUES ('key_saved', '0')")
+            return True
 
     # ------------------------------------------------------------ places
     def places(self) -> list[dict[str, Any]]:
@@ -522,9 +544,7 @@ class BackupPlansService:
     def _ensure_key(self) -> None:
         if self.store.get_meta("key_sealed"):
             return
-        self.store.set_meta("key_sealed", self._seal(self._generate_key()))
-        self.store.set_meta("key_made", str(self._now()))
-        self.store.set_meta("key_saved", "0")
+        self.store.ensure_key_meta(self._seal(self._generate_key()), str(self._now()))
 
     def key_info(self) -> dict[str, Any]:
         made_raw = self.store.get_meta("key_made", "0")

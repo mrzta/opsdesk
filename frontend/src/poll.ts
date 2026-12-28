@@ -17,6 +17,7 @@ export function usePoll(
     let timer = 0;
     let inFlight = false;
     let waitingVisible = false;
+    let resumeHandler: (() => void) | null = null;
     let delay = interval;
 
     const clearTimer = () => {
@@ -24,6 +25,14 @@ export function usePoll(
         clearTimeout(timer);
         timer = 0;
       }
+    };
+
+    const clearVisible = () => {
+      if (resumeHandler) {
+        document.removeEventListener("visibilitychange", resumeHandler);
+        resumeHandler = null;
+      }
+      waitingVisible = false;
     };
 
     const schedule = (ms: number) => {
@@ -36,12 +45,12 @@ export function usePoll(
       if (stopped || waitingVisible) return;
       waitingVisible = true;
       const resume = () => {
-        if (stopped) return;
-        document.removeEventListener("visibilitychange", resume);
-        waitingVisible = false;
+        if (stopped || document.hidden) return;
+        clearVisible();
         void tick();
       };
-      document.addEventListener("visibilitychange", resume, { once: true });
+      resumeHandler = resume;
+      document.addEventListener("visibilitychange", resume);
     };
 
     const tick = async () => {
@@ -72,6 +81,7 @@ export function usePoll(
     return () => {
       stopped = true;
       clearTimer();
+      clearVisible();
     };
   }, [active, interval, immediate]);
 }

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 3.3.0 (2026-12-28)
+
+- **Everything it is built with is at its newest version,** which also fixes the known security problems in the Windows app's
+  `golang.org/x/crypto`.
+- **A new server's code works on a PC that already has a VPN.** The Windows app asks whether the new one may replace it. Before, it
+  said "Remove it first", and there was no way to do that.
+- **Setting up a new server is one link.** The installer prints it, and you paste it into the Windows app (or open it in a browser):
+  create your account, and the app offers to turn on the VPN.
+- **The web page of a server with a public address opens on that address,** behind HTTPS and your account. Before, it only opened on
+  the server itself. A server that has an account already is not changed; `OPSDESK_PRIVATE=1` for the installer, or
+  `WEB_IP=127.0.0.1` in `.env`, keeps the page closed.
+- **Windows app:** the first screen is one box for the link or an address. An IP address or a name is enough, without `https://` or
+  the port. The certificate a server made itself is remembered the first time; the app only asks when it changes.
+- **Behind your own reverse proxy:** name it in `OPSDESK_TRUSTED_PROXY`, and OpsDesk sees each visitor's own address.
+- **New servers make a certificate for 20 years,** instead of a bit over two.
 - **A public VPN as an exit node.** Sign in to Private Internet Access with your own account and choose a place, or use the
   WireGuard file of another provider (Mullvad, Proton and others). Your server connects to it, and it appears next to your
   other exit nodes for every device; nothing is installed on the devices. If it drops, those devices have no internet until

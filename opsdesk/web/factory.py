@@ -15,7 +15,7 @@ from opsdesk.container import Container, build_container
 from opsdesk.core import web_interface as core_web_interface
 from opsdesk.logging_setup import configure_logging
 from opsdesk.ports import Clock, Helper, SystemClock
-from opsdesk.web import gate, security
+from opsdesk.web import gate, proxy, security
 from opsdesk.web.blueprints import (
     actions,
     agent,
@@ -93,6 +93,8 @@ def create_app(
     for module in BLUEPRINTS:
         app.register_blueprint(module.bp)
     gate.install(app)  # the sign-in page of sites put online, on its own socket
+    if trusted := proxy.networks(os.environ.get("OPSDESK_TRUSTED_PROXY", "")):
+        app.wsgi_app = proxy.TrustedProxy(app.wsgi_app, trusted)  # type: ignore[method-assign]
 
     stamp = os.environ.get("OPSDESK_VPN_DEMO_STAMP", "")
     if config.backend == "fake" and stamp:

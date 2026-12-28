@@ -128,7 +128,18 @@ class LogsStore:
                 db = connect(self.path)
                 db.row_factory = sqlite3.Row
                 with self._lock, db:
-                    migrate(db, "logs", ((1, SCHEMA),))
+                    migrate(
+                        db,
+                        "logs",
+                        (
+                            (1, SCHEMA),
+                            (
+                                2,
+                                "CREATE INDEX IF NOT EXISTS idx_logs_app ON logs (app);\n"
+                                "CREATE INDEX IF NOT EXISTS idx_logs_device ON logs (device);",
+                            ),
+                        ),
+                    )
                 for suffix in ("", "-wal", "-shm"):
                     with contextlib.suppress(OSError):
                         os.chmod(self.path + suffix, 0o600)
@@ -350,6 +361,7 @@ class LogsStore:
                 else:
                     pwhere.append("(at < ? OR (at = ? AND id < ?))")
                     pargs += [row[0], row[0], int(before)]
+            after_only = bool(after and int(after) > 0 and not (before and int(before) > 0))
             if after and int(after) > 0:
                 pwhere.append("id > ?")
                 pargs.append(int(after))
@@ -366,13 +378,15 @@ class LogsStore:
                         "SELECT DISTINCT device FROM logs WHERE device <> '' ORDER BY device"
                     ).fetchall()
                 ]
+                order = " ORDER BY id ASC LIMIT ?" if after_only else " ORDER BY at DESC, id DESC LIMIT ?"
                 query = (
                     "SELECT id, at, app, device, version, level, part, text FROM logs WHERE "  # noqa: S608
                     + pclause
-                    + " ORDER BY at DESC, id DESC LIMIT ?"
+                    + order
                 )
                 rows = self.db.execute(query, (*pargs, limit + 1)).fetchall()
             more = len(rows) > limit
+            picked = list(reversed(rows[:limit])) if after_only else rows[:limit]
             lines = [
                 {
                     "id": int(r["id"]),
@@ -384,7 +398,7 @@ class LogsStore:
                     "part": r["part"],
                     "text": r["text"],
                 }
-                for r in rows[:limit]
+                for r in picked
             ]
             return {
                 "lines": lines,

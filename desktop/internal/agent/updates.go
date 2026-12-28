@@ -57,7 +57,11 @@ func (a *Agent) updatesLoop(ctx context.Context) {
 		case <-every.C:
 			_, _ = a.checkUpdates(ctx, false)
 		case <-poll.C:
-			present, st := a.Updates.Service()
+			src := a.source()
+			if src == nil {
+				continue
+			}
+			present, st := src.Service()
 			if !present || st == nil {
 				continue
 			}
@@ -106,7 +110,8 @@ func (a *Agent) ReadUpdates(ctx context.Context, asked, send bool) (winupd.Recor
 }
 
 func (a *Agent) checkUpdatesSend(ctx context.Context, asked, send bool) (winupd.Record, error) {
-	if a.Updates == nil {
+	src := a.source()
+	if src == nil {
 		return winupd.Record{}, errors.New("Windows Update is not available on this PC.")
 	}
 	if asked {
@@ -117,7 +122,7 @@ func (a *Agent) checkUpdatesSend(ctx context.Context, asked, send bool) (winupd.
 	} else {
 		defer a.scanMu.Unlock()
 	}
-	rec, err := a.Updates.Read(ctx, asked)
+	rec, err := src.Read(ctx, asked)
 	if err != nil {
 		if winupd.IsSkipped(err) {
 			a.Log.Printf("[warn] updates: %s", err)
@@ -130,7 +135,7 @@ func (a *Agent) checkUpdatesSend(ctx context.Context, asked, send bool) (winupd.
 	rec.OK = true
 	rec.Error = ""
 	rec.App = core.Version
-	present, st := a.Updates.Service()
+	present, st := src.Service()
 	rec.CanInstall = present
 	rec.Install = st
 	rec = winupd.Normalize(rec)

@@ -1012,6 +1012,32 @@ def _now_code(app_mod, offset=0):
     return totp_code(secret, int(time.time() // 30) + offset)
 
 
+def test_reverse_proxy(tmp_path):
+    """The headers of a named proxy count; the same headers from anyone else do not."""
+    from flask import request
+
+    def seen(env, sender, **headers):
+        with open_app(tmp_path, "proxy", env=env) as (am, _, _, _):
+            # In place of a page it has: the app has answered requests, so takes no new ones.
+            am.app.view_functions["health.api_health"] = lambda: [request.remote_addr, request.host]
+            am.app.before_request_funcs = {}  # no sign-in: only the address matters here
+            got = am.app.test_client().get(
+                "/api/health", headers=headers, environ_overrides={"REMOTE_ADDR": sender}
+            )
+            return tuple(got.get_json())
+
+    env = {"OPSDESK_TRUSTED_PROXY": "192.168.1.5, 10.1.0.0/24 nonsense"}
+    says = {"X-Forwarded-For": "10.8.0.2, 203.0.113.9", "X-Forwarded-Host": "opsdesk.example.org"}
+    assert seen(env, "192.168.1.5", **says) == ("203.0.113.9", "opsdesk.example.org")
+    # Two proxies in a row; what a visitor wrote before them is not believed
+    two = {"X-Forwarded-For": "10.8.0.2, 203.0.113.9, 10.1.0.7"}
+    assert seen(env, "192.168.1.5", **two)[0] == "203.0.113.9"
+    junk = {"X-Forwarded-For": "junk", "X-Forwarded-Host": "a b"}
+    assert seen(env, "192.168.1.5", **junk) == ("192.168.1.5", "localhost")
+    assert seen(env, "203.0.113.50", **says) == ("203.0.113.50", "localhost")
+    assert seen({"OPSDESK_TRUSTED_PROXY": ""}, "192.168.1.5", **says) == ("192.168.1.5", "localhost")
+
+
 def _enrol_2fa(app_mod, c):
     assert login(c).status_code == 302
     assert op(c, "security.start_2fa", password=PASSWORD)

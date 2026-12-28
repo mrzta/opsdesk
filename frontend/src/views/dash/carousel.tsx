@@ -106,8 +106,10 @@ type Day = { hours: { start: number; bytes: number }[]; used: { name: string; by
 
 /** One bar an hour. Hover or read it out for the figure. */
 function Hours({ d }: { d: Day }) {
+  if (!d.hours.length) return null;
   const top = Math.max(1, ...d.hours.map((h) => h.bytes));
   const most = d.hours.reduce((a, h) => (h.bytes > a.bytes ? h : a), d.hours[0]);
+  const mid = d.hours[Math.floor(d.hours.length / 2)];
   return (
     <div>
       <h3>Data each hour <span class="s">{bytes(d.total)}{most.bytes ? `, most at ${clock(most.start)}` : ""}</span></h3>
@@ -117,7 +119,7 @@ function Hours({ d }: { d: Day }) {
           return <g key={h.start}><rect x={i * 10} y="0" width="10" height="60" class="hit"><title>{`${clock(h.start)}: ${bytes(h.bytes)}`}</title></rect><rect class="car-fill" x={i * 10 + 1} y={60 - high} width="8" height={high} /></g>;
         })}
       </svg>
-      <p class="car-axis"><span>{clock(d.hours[0].start)}</span><span>{clock(d.hours[12].start)}</span><span>now</span></p>
+      <p class="car-axis"><span>{clock(d.hours[0].start)}</span><span>{clock(mid.start)}</span><span>now</span></p>
       <details class="car-hours-list">
         <summary>Hour by hour</summary>
         <ul>

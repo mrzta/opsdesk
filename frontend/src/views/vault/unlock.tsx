@@ -108,6 +108,8 @@ export function UnlockCard({
           <div class="vault-tabs" role="tablist">
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === "password"}
               class={`vault-tab ${mode === "password" ? "active" : ""}`}
               onClick={() => setMode("password")}
             >
@@ -115,6 +117,8 @@ export function UnlockCard({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === "import"}
               class={`vault-tab ${mode === "import" ? "active" : ""}`}
               onClick={() => setMode("import")}
             >

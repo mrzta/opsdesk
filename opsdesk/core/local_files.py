@@ -21,13 +21,28 @@ def root_dir(container: Any) -> str:
     return os.path.realpath(root)
 
 
-def resolve(container: Any, rel: str, *, must_exist: bool = True) -> tuple[str, str]:
-    """(root, absolute path) for a path relative to the root; refuses anything that escapes it."""
+def resolve(
+    container: Any, rel: str, *, must_exist: bool = True, follow_last: bool = True
+) -> tuple[str, str]:
+    """(root, absolute path) for a path relative to the root; refuses anything that escapes it.
+    With follow_last=False the final segment is not dereferenced, so rename/delete act on a symlink
+    itself rather than its target."""
     root = root_dir(container)
     rel = (rel or "").strip().strip("/")
     if "\x00" in rel or "\n" in rel or "\r" in rel:
         raise CoreError("invalid_input", "That path is not valid.", status=400)
-    full = os.path.realpath(os.path.join(root, rel))
+    if not rel:
+        full = root
+    elif follow_last:
+        full = os.path.realpath(os.path.join(root, rel))
+    else:
+        parts = [p for p in rel.split("/") if p]
+        if any(p in (".", "..") for p in parts):
+            raise CoreError("invalid_input", "That path is not valid.", status=400)
+        parent = os.path.realpath(os.path.join(root, *parts[:-1])) if len(parts) > 1 else root
+        if parent != root and not parent.startswith(root + os.sep):
+            raise CoreError("invalid_input", "That path is outside the files folder.", status=400)
+        full = os.path.join(parent, parts[-1])
     if full != root and not full.startswith(root + os.sep):
         raise CoreError("invalid_input", "That path is outside the files folder.", status=400)
     if must_exist and not os.path.lexists(full):
@@ -151,15 +166,15 @@ class RenameInput:
     errors=("not_found", "invalid_input", "exists"),
 )
 def rename(ctx: OpContext, inp: RenameInput) -> PathResult:
-    root, src = resolve(ctx.container, inp.path)
-    _, dst = resolve(ctx.container, inp.new_path, must_exist=False)
+    root, src = resolve(ctx.container, inp.path, follow_last=False)
+    _, dst = resolve(ctx.container, inp.new_path, must_exist=False, follow_last=False)
     if src == root or dst == root:
         raise CoreError("invalid_input", "The files folder itself cannot be moved.", status=400)
     if dst == src or dst.startswith(src + os.sep):
         raise CoreError(
             "invalid_input", "The new location must be different from the current one.", status=400
         )
-    if os.path.lexists(dst) and (not inp.overwrite or os.path.isdir(dst)):
+    if os.path.lexists(dst) and (not inp.overwrite or (not os.path.islink(dst) and os.path.isdir(dst))):
         raise CoreError("exists", "%s already exists there." % os.path.basename(dst), status=409)
     if not os.path.isdir(os.path.dirname(dst)):
         raise CoreError("not_found", "The destination folder does not exist.", status=404)
@@ -189,13 +204,13 @@ class DeleteResult:
     errors=("not_found", "invalid_input", "confirmation_mismatch"),
 )
 def delete(ctx: OpContext, inp: DeleteInput) -> DeleteResult:
-    root, full = resolve(ctx.container, inp.path)
+    root, full = resolve(ctx.container, inp.path, follow_last=False)
     if full == root:
         raise CoreError("invalid_input", "The files folder itself cannot be deleted.", status=400)
     if (inp.confirm or "") != os.path.basename(full):
         raise CoreError("confirmation_mismatch", "Type the file or folder name to confirm.", status=400)
     n = 1
-    if os.path.isdir(full):
+    if not os.path.islink(full) and os.path.isdir(full):
         n = sum(len(d) + len(f) for _, d, f in os.walk(full)) + 1
         shutil.rmtree(full)
     else:

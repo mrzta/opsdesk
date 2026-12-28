@@ -33,7 +33,7 @@ func TestResolveStartPage(t *testing.T) {
 		}
 	}
 	body := string(Resolve("GET", "/").Body)
-	if !strings.Contains(body, brand.This.Name) || !strings.Contains(body, "Address of your "+brand.This.Name+" server") || !strings.Contains(body, ">Connect<") {
+	if !strings.Contains(body, brand.This.Name) || !strings.Contains(body, "Link or address of your server") || !strings.Contains(body, ">Connect<") {
 		t.Fatalf("start page missing expected content")
 	}
 	if strings.Contains(body, "__NAME__") {
@@ -53,6 +53,9 @@ func TestParseMessage(t *testing.T) {
 		{`{"action":"ready"}`, "ready", ""},
 		{`{"action":"connect","address":"https://opsdesk.example.com:8090"}`, "connect", "https://opsdesk.example.com:8090"},
 		{`{"action":"connect","address":""}`, "connect", ""},
+		{`{"action":"trust"}`, "trust", ""},
+		{`{"action":"code"}`, "code", ""},
+		{`{"action":"file"}`, "file", ""},
 	}
 	for _, c := range good {
 		m, err := ParseMessage(c.raw)
@@ -66,7 +69,7 @@ func TestParseMessage(t *testing.T) {
 		`{"action":"connect"}`, `{"action":"connect","address":5}`,
 		`{"action":"connect","address":"x","extra":1}`,
 		`{"action":"connect","address":"a","address":"b"}`,
-		`{"action":"connect","address":"` + strings.Repeat("a", 1025) + `"}`,
+		`{"action":"connect","address":"` + strings.Repeat("a", 2001) + `"}`,
 		`{"action":"connect","address":"` + strings.Repeat("a", MaxMessage) + `"}`,
 	}
 	for _, raw := range bad {
@@ -77,16 +80,17 @@ func TestParseMessage(t *testing.T) {
 }
 
 func TestStateMessage(t *testing.T) {
-	raw := StateMessage(`https://host:8090`, `A "quoted" reason`)
+	raw := StateMessage(`https://host:8090`, `A "quoted" reason`, true)
 	var got struct {
 		Type    string `json:"type"`
 		Address string `json:"address"`
 		Reason  string `json:"reason"`
+		Trust   bool   `json:"trust"`
 	}
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Type != "state" || got.Address != "https://host:8090" || got.Reason != `A "quoted" reason` {
+	if got.Type != "state" || got.Address != "https://host:8090" || got.Reason != `A "quoted" reason` || !got.Trust {
 		t.Fatalf("state = %+v", got)
 	}
 }

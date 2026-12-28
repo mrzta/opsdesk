@@ -13,6 +13,7 @@ from flask import g
 from opsdesk.logging_setup import degraded
 
 log = logging.getLogger(__name__)
+CHECKED = "opsdesk.manage_device"
 
 
 def _token_row(container, token_hash: str) -> dict | None:
@@ -72,10 +73,16 @@ def manage_device(request) -> str | None:
     info = getattr(g, "app_token", None)
     if not info:
         return None
+    # Worked out once per request, and kept with the request itself: never an answer about another one.
+    if CHECKED in request.environ:
+        return request.environ[CHECKED]
     from opsdesk.web.ctx import container
 
     if request.endpoint == "agent.vpn_confirm":
         # It comes from the spare address of the key being tried. The helper, which gave that address
         # out, refuses the confirmation from any other.
-        return _token_device(container(), str(info.get("hash") or ""))
-    return device_for_hash(container(), str(info.get("hash") or ""), request.remote_addr or "")
+        device = _token_device(container(), str(info.get("hash") or ""))
+    else:
+        device = device_for_hash(container(), str(info.get("hash") or ""), request.remote_addr or "")
+    request.environ[CHECKED] = device
+    return device

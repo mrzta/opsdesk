@@ -67,7 +67,18 @@ def core_error(e):
 
 @bp.errorhandler(RequestEntityTooLarge)
 def too_large(_e):
-    mib = ((upload_limit(request.endpoint) or 0) - FORM_OVERHEAD) // 1048576
+    limit = upload_limit(request.endpoint)
+    if not limit:
+        return core_error(CoreError("too_large", "That request is too large.", status=413))
+    if request.endpoint in (
+        "files.backup_upload",
+        "files.s3_upload",
+        "files.sftp_upload",
+        "files.local_upload",
+        "files.app_upload",
+    ):
+        limit -= FORM_OVERHEAD
+    mib = max(1, limit // 1048576)
     return core_error(CoreError("too_large", "That is larger than %d MiB." % mib, status=413))
 
 
@@ -419,7 +430,13 @@ def local_preview():
     _, full = core_local.resolve(container(), request.args.get("path") or "")
     if not os.path.isfile(full):
         raise CoreError("invalid_input", "Only files can be shown.", status=400)
-    return _preview(open(full, "rb"), os.path.basename(full), os.path.getsize(full))
+    f = open(full, "rb")  # noqa: SIM115 - _preview closes the stream
+    try:
+        size = os.fstat(f.fileno()).st_size
+    except BaseException:
+        f.close()
+        raise
+    return _preview(f, os.path.basename(full), size)
 
 
 @bp.get("/local/download")

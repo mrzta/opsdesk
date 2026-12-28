@@ -85,10 +85,17 @@ export function TimelineView() {
   const [limit, setLimit] = useState(PAGE);
   const [open, setOpen] = useState<Set<number>>(new Set());
   useEffect(() => {
+    setTyped(search);
+  }, [search]);
+  useEffect(() => {
     if (typed === search) return;
-    const t = setTimeout(() => set({ q: typed }), 300);
+    const t = setTimeout(() => {
+      setLimit(PAGE);
+      const latest = new URLSearchParams(location.search);
+      replaceSearch({ ...Object.fromEntries(latest), q: typed });
+    }, 300);
     return () => clearTimeout(t);
-  }, [typed]);
+  }, [typed, search]);
   const problems = cat === "problems";
   const { data, error } = useTimeline({ kind: problems ? "alerts" : "", category: problems ? "" : cat, device, since_hours: since, search, limit });
   useTick(30);

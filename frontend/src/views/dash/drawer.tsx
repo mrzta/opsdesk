@@ -6,6 +6,7 @@ import { Boundary } from "../../boundary";
 
 export function Drawer(props: { open: boolean; title: string; sub?: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const backdropDown = useRef(false);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -18,7 +19,12 @@ export function Drawer(props: { open: boolean; title: string; sub?: string; onCl
       class="drawer"
       aria-label={props.title}
       onClose={props.onClose}
-      onClick={(e) => e.target === ref.current && props.onClose()}
+      onPointerDown={(e) => { backdropDown.current = e.target === ref.current; }}
+      onClick={(e) => {
+        const hit = backdropDown.current && e.target === ref.current;
+        backdropDown.current = false;
+        if (hit) props.onClose();
+      }}
     >
       {props.open && (
         <div class="drawer-body">

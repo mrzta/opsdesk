@@ -94,7 +94,7 @@ func regText(path, name string) string {
 	if syscall.RegQueryValueEx(key, n, nil, &kind, (*byte)(unsafe.Pointer(&buf[0])), &size) != nil || kind != syscall.REG_SZ {
 		return ""
 	}
-	return syscall.UTF16ToString(buf[:])
+	return syscall.UTF16ToString(buf[:min(int(size/2), len(buf))])
 }
 
 func regExists(path string) bool {
@@ -203,6 +203,9 @@ type shFileOp struct { // SHFILEOPSTRUCTW, 64-bit layout
 }
 
 func (*windowsSystem) Recycle(p string) error {
+	if len(p) < 3 {
+		return errPath
+	}
 	root, err := syscall.UTF16PtrFromString(p[:3])
 	if err != nil {
 		return errPath

@@ -78,16 +78,19 @@ export function StreamHero({ needs }: { needs: number }) {
   function place() {
     const b = box.current;
     if (!b) return;
-    const lanes = b.querySelectorAll<HTMLElement>(".sw-lane");
+    const lanes = [...b.querySelectorAll<HTMLElement>(".sw-lane")];
     const above = now.narrow || !head.current ? undefined : ([head.current.offsetHeight + 16, b.clientHeight - 116] as [number, number]);
-    now.layout = laneLayout(b.clientWidth, b.clientHeight, lanes.length, above, now.narrow);
+    const layout = laneLayout(b.clientWidth, b.clientHeight, lanes.length, above, now.narrow);
+    now.layout = layout;
+    // Read all lane heights before writing styles to avoid forced synchronous reflow per lane.
+    const heights = lanes.map((lane) => lane.offsetHeight);
     lanes.forEach((lane, index) => {
-      lane.style.top = `${now.layout!.laneYs[index] - lane.offsetHeight / 2}px`;
-      lane.style.left = `${now.layout!.rightX}px`;
+      lane.style.top = `${layout.laneYs[index] - heights[index] / 2}px`;
+      lane.style.left = `${layout.rightX}px`;
     });
     if (reduced) draw(0, 0);
   }
-  useLayoutEffect(place);
+  useLayoutEffect(place, [shown.length, more, narrow]);
 
   useEffect(() => {
     const b = box.current!;

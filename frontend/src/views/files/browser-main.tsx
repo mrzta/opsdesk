@@ -113,8 +113,13 @@ export function FileBrowser({ spot, title, root = "", home, tabs }: { spot: Spot
     if (e.shiftKey && anchor.current) {
       const a = items.findIndex((i) => i.id === anchor.current);
       const b = items.findIndex((i) => i.id === id);
-      const range = items.slice(Math.min(a, b), Math.max(a, b) + 1).map((i) => i.id);
-      setSel(new Set(add ? [...sel, ...range] : range));
+      if (a >= 0 && b >= 0) {
+        const range = items.slice(Math.min(a, b), Math.max(a, b) + 1).map((i) => i.id);
+        setSel(new Set(add ? [...sel, ...range] : range));
+      } else {
+        anchor.current = id;
+        setSel(new Set(add ? [...sel, id] : [id]));
+      }
     } else {
       anchor.current = id;
       if (add) toggle(id);
@@ -353,37 +358,58 @@ export function FileBrowser({ spot, title, root = "", home, tabs }: { spot: Spot
     select(i.id, e);
   }
 
+  const stopBand = useRef<(() => void) | null>(null);
+  useEffect(() => () => {
+    clearTimeout(press.current.timer);
+    stopBand.current?.();
+  }, []);
+
   // ---- a box drawn with the mouse over empty space selects what it touches
   function startBand(e: PointerEvent) {
     if (e.pointerType !== "mouse" || e.button !== 0 || (e.target as Element).closest("[data-id], button, input, a")) return;
     const el = box.current!;
     const r = el.getBoundingClientRect();
     if (e.clientX > r.left + el.clientWidth) return; // the scrollbar
+    stopBand.current?.();
     const keep = e.ctrlKey ? [...sel] : [];
     if (!e.ctrlKey) clear();
     const x0 = e.clientX - r.left + el.scrollLeft;
     const y0 = e.clientY - r.top + el.scrollTop;
-    const move = (m: PointerEvent) => {
-      const r = el.getBoundingClientRect(); // the page may have scrolled meanwhile
-      const x1 = m.clientX - r.left + el.scrollLeft;
-      const y1 = Math.min(m.clientY - r.top + el.scrollTop, el.scrollHeight);
+    let raf = 0;
+    let lastEvent: PointerEvent | null = null;
+    const measure = () => {
+      raf = 0;
+      const m = lastEvent;
+      if (!m || !band.current) return;
+      const cur = el.getBoundingClientRect(); // the page may have scrolled meanwhile
+      const x1 = m.clientX - cur.left + el.scrollLeft;
+      const y1 = Math.min(m.clientY - cur.top + el.scrollTop, el.scrollHeight);
       const [l, t, w, h] = [Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)];
       if (w + h < 6) return;
-      Object.assign(band.current!.style, { display: "block", left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px` });
-      const b = band.current!.getBoundingClientRect();
+      Object.assign(band.current.style, { display: "block", left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px` });
+      const b = band.current.getBoundingClientRect();
       const inside = [...el.querySelectorAll<HTMLElement>("[data-id]")].filter((n) => {
         const q = n.getBoundingClientRect();
         return q.left < b.right && q.right > b.left && q.top < b.bottom && q.bottom > b.top;
       });
       setSel(new Set([...keep, ...inside.map((n) => n.dataset.id!)]));
     };
+    const move = (m: PointerEvent) => {
+      lastEvent = m;
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
     const up = () => {
+      if (raf) cancelAnimationFrame(raf);
       if (band.current) band.current.style.display = "none";
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", up);
+      removeEventListener("pointercancel", up);
+      stopBand.current = null;
     };
+    stopBand.current = up;
     addEventListener("pointermove", move);
     addEventListener("pointerup", up);
+    addEventListener("pointercancel", up);
   }
 
   // ---- drag and drop
@@ -432,6 +458,7 @@ export function FileBrowser({ spot, title, root = "", home, tabs }: { spot: Spot
   const folderCount = items.filter((i) => i.dir).length;
   const fileCount = items.filter((i) => !i.dir).length;
   const listedBytes = items.reduce((n, i) => n + i.size, 0);
+  const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
   return (
     <section class={`fm${touchSel ? " picking" : ""}`} aria-label={`Files in ${title}`}>
@@ -574,7 +601,7 @@ export function FileBrowser({ spot, title, root = "", home, tabs }: { spot: Spot
                 role="row"
                 aria-selected={sel.has(i.id)}
                 class={`fm-row${sel.has(i.id) ? " on" : ""}${at === i.id ? " at" : ""}${cutting?.has(i.id) ? " cut" : ""}${target === `/${i.id}` ? " drop" : ""}`}
-                draggable={naming !== i.id && !matchMedia("(pointer: coarse)").matches}
+                draggable={naming !== i.id && !coarse}
                 onDragStart={(e) => dragStart(e, i)}
                 onDragEnd={() => (setDragged(null), setTarget(""))}
                 onPointerDown={(e) => pointerDown(e, i.id)}

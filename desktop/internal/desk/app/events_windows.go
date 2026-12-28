@@ -39,7 +39,7 @@ func (c *Controller) navigationStarting(_, args uintptr) uintptr {
 			c.logf("sign-in finished, opened desktop")
 			c.runLater(func() {
 				if !c.closed && c.origin != "" {
-					c.OpenServer(c.origin)
+					c.OpenServer(c.origin, "")
 				}
 			})
 		}
@@ -99,7 +99,7 @@ func (c *Controller) navigationCompleted(_, args uintptr) uintptr {
 	if c.opts.OnAway != nil && c.origin != "" {
 		c.opts.OnAway(c.origin, reason, nav.WebErrorRetry(status))
 	} else {
-		c.ShowStart(c.origin, reason)
+		c.ShowStart(c.origin, reason, false)
 	}
 	return 0
 }
@@ -204,14 +204,14 @@ func (c *Controller) processFailed(_, args uintptr) uintptr {
 			if c.opts.OnRenderFailed != nil {
 				c.opts.OnRenderFailed()
 			} else {
-				c.ShowStart(c.origin, "The page stopped working. Try again.")
+				c.ShowStart(c.origin, "The page stopped working. Try again.", false)
 			}
 		}
 	case 0: // the browser process: this engine is dead and only a new one can show a page
 		if c.opts.OnGone != nil {
 			c.opts.OnGone()
 		} else {
-			c.ShowStart(c.origin, "The page stopped working. Try again.")
+			c.ShowStart(c.origin, "The page stopped working. Try again.", false)
 		}
 	}
 	return 0
@@ -232,7 +232,7 @@ func (c *Controller) certificateError(_, args uintptr) uintptr {
 	if c.opts.OnAway != nil && c.origin != "" {
 		c.opts.OnAway(c.origin, reason, false)
 	} else {
-		c.ShowStart(c.origin, reason)
+		c.ShowStart(c.origin, reason, false)
 	}
 	return 0
 }
@@ -281,6 +281,14 @@ func (c *Controller) messageReceived(_, args uintptr) uintptr {
 		case "cancel":
 			if c.opts.OnCancel != nil {
 				c.opts.OnCancel()
+			}
+		case "trust":
+			if c.opts.OnTrust != nil {
+				c.opts.OnTrust()
+			}
+		case "code", "file":
+			if c.opts.OnOther != nil {
+				c.opts.OnOther(msg.Action)
 			}
 		case "connect":
 			if c.opts.OnConnect != nil {

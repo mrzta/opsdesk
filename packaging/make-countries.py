@@ -40,7 +40,10 @@ def download(url: str, attempts: int = ATTEMPTS) -> bytes:
         try:
             request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})  # noqa: S310 - fixed https
             with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - fixed https URL
-                return response.read()
+                data = response.read(MAX_FILE + 1)
+                if len(data) > MAX_FILE:
+                    raise RuntimeError("response from %s exceeds %d bytes" % (url, MAX_FILE))
+                return data
         except Exception as e:  # noqa: BLE001 - retry every network/HTTP error
             last = e
             if attempt + 1 < attempts:

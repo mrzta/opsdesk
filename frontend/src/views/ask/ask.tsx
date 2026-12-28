@@ -102,7 +102,7 @@ export function TurnView({ chat, t, step, reload }: { chat: string; t: Turn; ste
         <div class="pb flow" role="status">
           <p class="s">{step ? `Looking at: ${step}` : "Reading your question"}</p>
           <Bar share={null} label="Looking for the answer" />
-          <div class="btn-row"><button type="button" class="btn secondary" onClick={() => void act.run(() => op("ask.stop", { id: chat, turn: t.id }))}>Stop</button></div>
+          <div class="btn-row"><button type="button" class="btn secondary" disabled={act.busy} onClick={() => void act.run(() => op("ask.stop", { id: chat, turn: t.id }))}>{act.busy ? "Stopping…" : "Stop"}</button></div>
         </div>
       )}
       {t.error && <p class="pad error" role="alert">{t.error}</p>}
@@ -138,10 +138,12 @@ export function AskView({ id }: { id: string }) {
   const load = async (chat = at.current) => {
     try {
       const r = await read<AskPage>("ask.view", { id: chat });
-      if (chat === at.current) setD(r);
-      setError("");
+      if (chat === at.current) {
+        setD(r);
+        setError("");
+      }
     } catch (e) {
-      setError(errMessage(e));
+      if (chat === at.current) setError(errMessage(e));
     }
   };
   async function send(question: string) {
@@ -220,7 +222,7 @@ export function AskView({ id }: { id: string }) {
                   {d.chats.filter((c) => c.id !== id).slice(0, 8).map((c) => (
                     <li key={c.id}>
                       <a class="row-link" href={`/app/ask/${c.id}`}><span class="two"><strong>{c.title}</strong><small>{ago(c.at)}</small></span></a>
-                      <button type="button" class="btn secondary mic" aria-label={`Delete “${c.title}”`} onClick={async () => {
+                      <button type="button" class="btn secondary mic" disabled={act.busy} aria-label={`Delete “${c.title}”`} onClick={async () => {
                         const yes = await ask<boolean>("Delete this question?", (close) => (
                           <div>
                             <p>{c.title}</p>

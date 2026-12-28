@@ -32,7 +32,10 @@ def _alerts(c: Container) -> bool:
     fields = alertmod.SECRET_FIELDS
     if not _plain(path, lambda d: [(d.get(s) or {}).get(f) for s, f in fields]):
         return False
-    alertmod.save_settings(path, alertmod.load_settings(path))
+    with alertmod.locked(path):
+        if not _plain(path, lambda d: [(d.get(s) or {}).get(f) for s, f in fields]):
+            return False
+        alertmod._save_settings_unlocked(path, alertmod.load_settings(path))
     return True
 
 

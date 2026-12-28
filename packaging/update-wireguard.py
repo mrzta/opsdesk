@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Bring WireGuard inside the Windows app to its newest version. Changes files only; prints what changed, or
-nothing when it is current. Run from the repository root with Go installed; the desktop workflow does weekly.
+nothing when it is current. Run from the repository root with Go installed.
+.github/workflows/wireguard.yml does that every week.
 
 The Go code comes through Go's module proxy and is checked against its public checksum list. The driver's
 address and SHA-256 come from WireGuard's own Windows module, so they are covered by that check too.

@@ -86,7 +86,7 @@ export function TerminalMenu() {
       <button type="button" class="tb-btn" aria-label="Terminal" title="Terminal" aria-expanded={open} onClick={() => setOpen(!open)}>
         <SquareTerminal size={18} aria-hidden="true" />
       </button>
-      {open && <div class="menu">{err ? <p role="alert">{err}</p> : data ? <Choices data={data} /> : <p>Loading…</p>}</div>}
+      {open && <div class="menu" role="menu">{err ? <p role="alert">{err}</p> : data ? <Choices data={data} /> : <p>Loading…</p>}</div>}
     </div>
   );
 }
@@ -98,10 +98,13 @@ export function TerminalPage() {
   const [err, setErr] = useState("");
   const [guest, setGuest] = useState(0);
   const [pendingHost, setPendingHost] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [Screen, setScreen] = useState<ComponentType<ScreenProps> | null>(null);
   const asked = useRef(false);
 
   async function start(hostId: string, guestId = 0) {
+    if (busy) return;
+    setBusy(true);
     setErr("");
     try {
       const input: Record<string, unknown> = { host_id: hostId };
@@ -115,6 +118,20 @@ export function TerminalPage() {
       setNow({ ...s, host_id: hostId, started: Date.now() / 1000 });
     } catch (e) {
       setErr(failText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function endSession() {
+    if (!now || busy) return;
+    setBusy(true);
+    try {
+      await call("terminal.close", { id: now.id });
+    } catch (e) {
+      setErr(failText(e));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -162,14 +179,14 @@ export function TerminalPage() {
         <h1>{now?.name ?? "Terminal"}</h1>
         {host && <span class="s num">{host.user}@{host.address}</span>}
         <span class="sp" />
-        {now && ended && <button type="button" class="bt" onClick={() => void start(now.host_id, guest)}>New shell</button>}
-        {now && !ended && <button type="button" class="bt" onClick={() => call("terminal.close", { id: now.id }).catch((e) => setErr(failText(e)))}>End session</button>}
+        {now && ended && <button type="button" class="bt" disabled={busy} onClick={() => void start(now.host_id, guest)}>{busy ? "Opening…" : "New shell"}</button>}
+        {now && !ended && <button type="button" class="bt" disabled={busy} onClick={() => void endSession()}>{busy ? "Ending…" : "End session"}</button>}
       </header>
       {err && <p class="error" role="alert">{err}</p>}
       {now && Screen && <Screen key={now.id} id={now.id} name={now.name} onEnd={() => setEnded(true)} />}
       {!now && pendingHost && data && !data.locked && (
         <main class="pn tty-pick menu">
-          <button type="button" class="btn" onClick={() => { const h = pendingHost; setPendingHost(null); void start(h, guest); }}>
+          <button type="button" class="btn" disabled={busy} onClick={() => { const h = pendingHost; setPendingHost(null); void start(h, guest); }}>
             Open a shell on {data.hosts.find((h) => h.host_id === pendingHost)?.name ?? pendingHost}
           </button>
         </main>

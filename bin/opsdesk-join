@@ -94,7 +94,10 @@ else
   # Continue over the VPN, where OpsDesk shows its own certificate even if a proxy answered here.
   VPN=$(tr -d '\r' <"$TMP/headers" | awk 'tolower($1)=="x-opsdesk-enrol:"{print $2}' | tail -n 1)
   PIN=$(tr -d '\r' <"$TMP/headers" | awk 'tolower($1)=="x-opsdesk-pin:"{print $2}' | tail -n 1)
-  [ -z "$PIN" ] || CURL="curl -sSk --pinnedpubkey $PIN"
+  if [ -n "$PIN" ]; then
+    printf '%s' "$PIN" | grep -Eqx 'sha256//[A-Za-z0-9+/=]{40,64}' || fail "bad certificate pin from server"
+    CURL="curl -sSk --pinnedpubkey $PIN"
+  fi
 fi
 head -n 1 "$TMP/conf" | grep -qx '\[Interface\]' || fail "$(head -c 300 "$TMP/conf")"
 printf '%s' "$VPN" | grep -Eqx 'https?://[0-9.]+:[0-9]{1,5}' || fail "OpsDesk did not say where to enrol"

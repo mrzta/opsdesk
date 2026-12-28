@@ -154,7 +154,10 @@ func (s *sampler) processes() []map[string]any {
 	}
 	defer syscall.CloseHandle(snap)
 	now := time.Now()
-	elapsed := uint64(now.Sub(s.procsAt) / 100) // Windows counts in 100 ns
+	var elapsed uint64
+	if !s.procsAt.IsZero() && now.After(s.procsAt) {
+		elapsed = uint64(now.Sub(s.procsAt) / 100) // Windows counts in 100 ns
+	}
 	seen := map[uint32]uint64{}
 	type row struct {
 		name string
@@ -184,7 +187,7 @@ func (s *sampler) processes() []map[string]any {
 		used := ticks(kernel) + ticks(user)
 		seen[e.ProcessID] = used
 		cpu := 0.0
-		if before, ok := s.procs[e.ProcessID]; ok && used >= before {
+		if before, ok := s.procs[e.ProcessID]; ok && elapsed > 0 && used >= before {
 			cpu = percent(used-before, elapsed*uint64(runtime.NumCPU()))
 		}
 		rows = append(rows, row{syscall.UTF16ToString(e.ExeFile[:]), cpu, uint64(mem.counts[1])})

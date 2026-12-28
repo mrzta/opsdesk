@@ -1048,7 +1048,10 @@ export async function copyWithAutoClear(text: string, seconds = 30): Promise<boo
   if (seconds > 0) {
     _clipClearTimer = setTimeout(() => {
       _clipClearTimer = null;
-      void writeClipboard("");
+      // Only clear via Clipboard API when focused; never steal focus with a fallback textarea.
+      if (document.hasFocus() && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText("").catch(() => {});
+      }
     }, seconds * 1000);
   }
   return true;

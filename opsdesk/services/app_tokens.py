@@ -4,18 +4,14 @@ Tokens carry 256 random bits with an `odk_` prefix. Only the SHA-256 hash is sto
 0600 JSON file written atomically under a lock. The raw token is returned once on creation
 and must never be logged, put in a URL, or returned again."""
 
-import contextlib
 import hashlib
 import hmac
-import json
 import logging
-import os
 import re
 import secrets
-import threading
 from typing import Any
 
-from opsdesk.jsonstate import read_json
+from opsdesk.jsonstate import SharedLock, read_json, write_json
 from opsdesk.ports import Clock
 
 log = logging.getLogger(__name__)
@@ -34,7 +30,7 @@ class AppTokenStore:
     def __init__(self, path_fn, clock: Clock):
         self._path = path_fn
         self._clock = clock
-        self._lock = threading.Lock()
+        self._lock = SharedLock(lambda: self._path() + ".lock")
         self._exit_changes: dict[str, list[float]] = {}
 
     @staticmethod
@@ -52,21 +48,7 @@ class AppTokenStore:
         return read_json(self._path(), [], log, "connected apps", list)
 
     def _write(self, rows: list[dict[str, Any]]) -> None:
-        path = self._path()
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        tmp = path + ".tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        try:
-            with os.fdopen(fd, "w") as f:
-                os.fchmod(f.fileno(), 0o600)
-                json.dump(rows, f, indent=1)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, path)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
-            raise
+        write_json(self._path(), rows, mode=0o600)
 
     @staticmethod
     def _public_row(row: dict[str, Any]) -> dict[str, Any]:

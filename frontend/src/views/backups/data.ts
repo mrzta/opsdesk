@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ApiFailure, read } from "../../api";
 import { failText } from "../../crash";
 import { ago, bytes, dur } from "../../format";
-import { serverNow } from "../../store";
+import { onHello, serverNow } from "../../store";
 import { type Device, isWindowsPc, type Tone } from "../../types";
 import type { BackupView, Plan, Run } from "./types";
 import { KIND_LABEL, WEEKDAYS } from "./types";
@@ -13,7 +13,16 @@ let loadError = "";
 let loaded = false;
 let loading: Promise<BackupView | null> | null = null;
 let wanted = false;
+let wired = false;
 const listeners = new Set<() => void>();
+
+function wire() {
+  if (wired) return;
+  wired = true;
+  onHello(() => {
+    if (wanted) void loadBackups();
+  });
+}
 
 function emit() {
   for (const fn of listeners) fn();
@@ -46,6 +55,7 @@ function useSub(fetchIfNeeded: boolean) {
   useEffect(() => {
     const on = () => tick((n) => n + 1);
     listeners.add(on);
+    wire();
     if (fetchIfNeeded && !wanted) {
       wanted = true;
       void loadBackups();

@@ -301,7 +301,7 @@ class ServiceChecksService:
             slot[1] += b["state"] != "down"
             slot[2] += 1
         return {
-            "uptime": {k: self.store.uptime_all(now, h).get(service_id) for k, h in spans.items()},
+            "uptime": {k: self.store.uptime_one(service_id, now, h) for k, h in spans.items()},
             "days": self.store.days(service_id, now),
             "times": [
                 [ts, round(ms / n) if n else None, total - n] for ts, (ms, n, total) in sorted(slots.items())

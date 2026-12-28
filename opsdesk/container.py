@@ -1,10 +1,8 @@
 """The object graph of one running app: built once by create_app(), reached by the web layer
 through ctx.container(). Tests replace a member (for example `helper`) to inject a fake."""
 
-import contextlib
 from dataclasses import dataclass
 
-from opsdesk import history as histmod
 from opsdesk.config import Config
 from opsdesk.patching_store import PatchStore
 from opsdesk.ports import Clock, Helper
@@ -73,8 +71,9 @@ class Container:
 
 def build_container(config: Config, helper: Helper, clock: Clock) -> Container:
     def record_event(ts, etype, detail, client=None):
-        with contextlib.closing(histmod.History(box["c"].config.history_db)) as hist:
-            hist.add_event(ts, etype, client, detail)
+        from opsdesk.core.stores import history_store
+
+        history_store(box["c"]).add_event(ts, etype, client, detail)
 
     demo_feed = None
     if config.backend == "fake":

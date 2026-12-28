@@ -24,6 +24,7 @@ type Place struct {
 // Settings is everything kept between starts.
 type Settings struct {
 	Address        string `json:"address,omitempty"`
+	PinSHA256      string `json:"pin_sha256,omitempty"` // of the certificate the person accepted for Address
 	Window         Place  `json:"window"`
 	BackgroundHint bool   `json:"background_hint,omitempty"`
 	SignedIn       bool   `json:"signed_in,omitempty"` // someone has signed in on this PC before

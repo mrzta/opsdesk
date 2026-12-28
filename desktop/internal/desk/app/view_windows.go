@@ -164,7 +164,7 @@ func (c *Controller) configure() {
 
 // OpenServer switches to this server origin and opens the app's own /desktop/ page.
 // A place remembered from a notification click is carried in the hash.
-func (c *Controller) OpenServer(origin string) {
+func (c *Controller) OpenServer(origin, token string) {
 	if !c.setOrigin(origin) {
 		return
 	}
@@ -172,8 +172,13 @@ func (c *Controller) OpenServer(origin string) {
 	c.pendingStart = false
 	c.crashReloaded = false
 	c.onDesktop = false
-	target := origin + "/desktop/"
 	c.pendingInURL = false
+	if token != "" { // the page that makes the first account; after it the server goes on to the app
+		c.navURI = origin + "/setup?token=" + token
+		c.navigate(c.navURI)
+		return
+	}
+	target := origin + "/desktop/"
 	if c.pendingPlace != "" {
 		target += c.pendingPlace
 		c.pendingInURL = true
@@ -183,8 +188,8 @@ func (c *Controller) OpenServer(origin string) {
 }
 
 // ShowStart shows the embedded start page with an optional address and reason.
-func (c *Controller) ShowStart(address, reason string) {
-	c.startState = start.StateMessage(address, reason)
+func (c *Controller) ShowStart(address, reason string, trust bool) {
+	c.startState = start.StateMessage(address, reason, trust)
 	if c.onStart && c.ready {
 		c.postStartState()
 		return
@@ -291,9 +296,7 @@ func (c *Controller) Resize(width, height int32) {
 	if width <= 0 || height <= 0 {
 		return
 	}
-	b := rect{Right: width, Bottom: height}
-	webview.Vcall(c.ctrl, webview.CtrlPutBounds, uintptr(unsafe.Pointer(&b)))
-	runtime.KeepAlive(&b)
+	webview.PutBounds(c.ctrl, 0, 0, width, height)
 }
 
 // SetBounds places the WebView at (x, y) with the given size inside the parent.
@@ -301,9 +304,7 @@ func (c *Controller) SetBounds(x, y, width, height int32) {
 	if c == nil || c.closed || c.ctrl == 0 || width <= 0 || height <= 0 {
 		return
 	}
-	b := rect{Left: x, Top: y, Right: x + width, Bottom: y + height}
-	webview.Vcall(c.ctrl, webview.CtrlPutBounds, uintptr(unsafe.Pointer(&b)))
-	runtime.KeepAlive(&b)
+	webview.PutBounds(c.ctrl, x, y, x+width, y+height)
 }
 
 // SetVisible shows or hides the WebView.

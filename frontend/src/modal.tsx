@@ -50,6 +50,7 @@ function focusPage(opener: HTMLElement | null) {
 function Modal({ m }: { m: Open }) {
   const ref = useRef<HTMLDialogElement>(null);
   const back = useRef(document.activeElement as HTMLElement | null);
+  const backdropDown = useRef(false);
   const [locked, setLocked] = useState(false);
   const finish = (v?: unknown) => {
     open = open.filter((o) => o !== m);
@@ -59,19 +60,34 @@ function Modal({ m }: { m: Open }) {
     requestAnimationFrame(() => focusPage(back.current)); // the page may still be redrawing
   };
   const [working, setWorking] = useState(false);
+  const busy = () => !!ref.current && isWorking(ref.current);
   const dismiss = () => {
-    if (!locked && !isWorking(ref.current!)) finish();
+    if (!locked && !busy()) finish();
   };
   useEffect(() => {
-    ref.current?.showModal();
-    const look = new MutationObserver(() => setWorking(isWorking(ref.current!)));
-    look.observe(ref.current!, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["disabled"] });
+    const dlg = ref.current;
+    if (!dlg) return;
+    if (!dlg.open) dlg.showModal();
+    const look = new MutationObserver(() => ref.current && setWorking(isWorking(ref.current)));
+    look.observe(dlg, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["disabled"] });
     return () => look.disconnect();
   }, []);
   // A second Escape closes a dialog whatever onCancel says: a busy window is put straight back.
-  const closed = () => (locked || isWorking(ref.current!) ? ref.current?.showModal() : finish());
+  const closed = () => (locked || busy() ? ref.current?.showModal() : finish());
   return (
-    <dialog ref={ref} class={`dlg${m.wide ? " wide" : ""}`} aria-label={m.title} onClose={closed} onCancel={(e) => (e.preventDefault(), dismiss())} onClick={(e) => e.target === ref.current && dismiss()}>
+    <dialog
+      ref={ref}
+      class={`dlg${m.wide ? " wide" : ""}`}
+      aria-label={m.title}
+      onClose={closed}
+      onCancel={(e) => (e.preventDefault(), dismiss())}
+      onPointerDown={(e) => { backdropDown.current = e.target === ref.current; }}
+      onClick={(e) => {
+        const hit = backdropDown.current && e.target === ref.current;
+        backdropDown.current = false;
+        if (hit) dismiss();
+      }}
+    >
       <div class="dlg-in">
         <header>
           <h2>{m.title}</h2>

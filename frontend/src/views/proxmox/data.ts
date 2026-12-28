@@ -77,6 +77,7 @@ async function loadPveHosts() {
 async function loadPveJobs() {
   try {
     const r = await read<{ jobs: BgJob[] }>("jobs.list");
+    pveJobs.clear();
     for (const j of r.jobs) if (j.kind?.startsWith("pve:")) pveJobs.set(j.id, j);
     emit();
   } catch { /* the stream carries the next change */ }
@@ -87,8 +88,9 @@ function wire() {
   onStream("job", (d) => {
     const j = d as BgJob;
     if (!j?.kind?.startsWith("pve:")) return;
+    const prev = pveJobs.get(j.id)?.state;
     pveJobs.set(j.id, j);
-    void loadPveHosts();
+    if (j.state !== "running" && prev !== j.state) void loadPveHosts();
     emit();
   });
   onStream("job_removed", (d) => {
@@ -138,23 +140,26 @@ function usePveView(hostId: string) {
   const [view, setView] = useState<PveView | null>(null);
   const [error, setError] = useState("");
   const last = useRef("");
+  const seq = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
   async function load() {
     if (!hostId) return;
+    const turn = ++seq.current;
     try {
       const r = await read<PveView>("proxmox.view", { host_id: hostId });
-      setView(r);
-      setError("");
-    } catch (e) { setError(errMessage(e)); }
+      if (mounted.current && turn === seq.current) {
+        setView(r);
+        setError("");
+      }
+    } catch (e) {
+      if (mounted.current && turn === seq.current) setError(errMessage(e));
+    }
   }
   useEffect(() => {
-    if (!hostId) { setView(null); setError(""); return; }
+    if (!hostId) { seq.current++; setView(null); setError(""); return; }
     if (last.current !== hostId) { last.current = hostId; setView(null); setError(""); }
-    let stop = false;
-    read<PveView>("proxmox.view", { host_id: hostId }).then(
-      (r) => !stop && (setView(r), setError("")),
-      (e) => !stop && setError(errMessage(e)),
-    );
-    return () => void (stop = true);
+    void load();
   }, [hostId]);
   return { view, error, reload: load };
 }
@@ -163,28 +168,34 @@ function usePveStats(hostId: string) {
   const [stats, setStats] = useState<PveStats | null>(null);
   const [error, setError] = useState("");
   const last = useRef("");
-  async function get() {
-    if (!hostId) return;
+  const seq = useRef(0);
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  async function get(timed = false) {
+    if (!hostId || (timed && inFlight.current)) return;
+    inFlight.current = true;
+    const turn = ++seq.current;
     try {
       const r = await read<{ stats: PveStats }>("proxmox.stats", { host_id: hostId });
-      setStats(r.stats);
-      setError("");
-    } catch (e) { setError(errMessage(e)); }
+      if (mounted.current && turn === seq.current) {
+        setStats(r.stats);
+        setError("");
+      }
+    } catch (e) {
+      if (mounted.current && turn === seq.current) setError(errMessage(e));
+    } finally {
+      inFlight.current = false;
+    }
   }
   useEffect(() => {
-    if (!hostId) { setStats(null); setError(""); return; }
+    if (!hostId) { seq.current++; setStats(null); setError(""); return; }
     if (last.current !== hostId) { last.current = hostId; setStats(null); setError(""); }
-    let stop = false;
-    const ask = async () => {
-      if (stop || document.hidden) return;
-      try {
-        const r = await read<{ stats: PveStats }>("proxmox.stats", { host_id: hostId });
-        if (!stop) { setStats(r.stats); setError(""); }
-      } catch (e) { if (!stop) setError(errMessage(e)); }
-    };
-    void ask();
-    const timer = setInterval(() => void ask(), 10000);
-    return () => { stop = true; clearInterval(timer); };
+    void get();
+    const timer = setInterval(() => {
+      if (!document.hidden) void get(true);
+    }, 10000);
+    return () => { seq.current++; clearInterval(timer); };
   }, [hostId]);
   return { stats, error, refresh: () => void get() };
 }

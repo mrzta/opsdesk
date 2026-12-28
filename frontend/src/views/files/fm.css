@@ -70,9 +70,9 @@
   color: var(--ink);
   font: 600 clamp(32px, 4vw, 56px)/1.05 Geist, "Segoe UI Variable", "Segoe UI", sans-serif;
   letter-spacing: -.02em;
-  outline: none;
   box-shadow: none;
 }
+.fm-address-edit input:focus-visible { outline: 2px solid var(--wire); outline-offset: 2px; }
 .fm-tools { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .fm-find { display: flex; align-items: center; gap: 7px; flex: 1; max-width: 420px; margin-right: auto; height: 44px; color: var(--soft); }
 :root:root:root:root:root:root:root .fm-find input[type="search"] {
@@ -86,7 +86,11 @@
   color: var(--ink);
   font: inherit;
   box-shadow: none;
-  outline: none;
+}
+:root:root:root:root:root:root:root .fm-find input[type="search"]:focus-visible {
+  outline: 2px solid var(--wire);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 :root:root:root:root:root:root:root .fm .fm-new { border: 0; border-radius: 9px; margin-left: 8px; background: var(--g1); color: var(--g-ink); min-height: 44px; padding: 0 14px; }
 .fm-tabs { grid-column: 1 / -1; }

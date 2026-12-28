@@ -55,6 +55,36 @@ func Check(ctx context.Context, origin, pin string) *Failure {
 	return check(ctx, origin, pinned(pin))
 }
 
+// OwnCertificate gives the SHA-256 of a certificate that Windows does not trust, when an OpsDesk server
+// answers with it: a new server makes its own. "" when there is no such server or the certificate is out of date.
+func OwnCertificate(ctx context.Context, origin string) string {
+	base, err := url.Parse(origin)
+	if err != nil {
+		return ""
+	}
+	host := base.Host
+	if base.Port() == "" {
+		host = net.JoinHostPort(base.Hostname(), "443")
+	}
+	// Nothing is sent here: this only looks at the certificate, and the person is asked before it is used.
+	d := tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true, ServerName: base.Hostname()}}
+	conn, err := d.DialContext(ctx, "tcp", host)
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	certs := conn.(*tls.Conn).ConnectionState().PeerCertificates
+	if len(certs) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(certs[0].Raw)
+	pin := hex.EncodeToString(sum[:])
+	if check(ctx, origin, pinned(pin)) != nil {
+		return ""
+	}
+	return pin
+}
+
 func pinned(pin string) *http.Transport {
 	return &http.Transport{Proxy: nil, DisableKeepAlives: true, TLSClientConfig: &tls.Config{
 		MinVersion:         tls.VersionTLS12,
@@ -70,6 +100,9 @@ func pinned(pin string) *http.Transport {
 
 // Accepted says whether this is the certificate with that SHA-256, and still valid today.
 func Accepted(cert *x509.Certificate, pin string) bool {
+	if cert == nil || pin == "" {
+		return false
+	}
 	sum, now := sha256.Sum256(cert.Raw), time.Now()
 	return strings.EqualFold(hex.EncodeToString(sum[:]), strings.ReplaceAll(pin, ":", "")) &&
 		!now.Before(cert.NotBefore) && !now.After(cert.NotAfter)

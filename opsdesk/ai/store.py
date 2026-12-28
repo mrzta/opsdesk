@@ -158,27 +158,36 @@ class ReportStore:
         except OSError, ValueError:
             return {}
 
-    def write_progress(self, data):
+    def _write_progress_unlocked(self, data):
         self._ensure()
         data = {**data, "updated": int(time.time())}
         _atomic_json(self._progress_path(), data)
         return data
 
+    def write_progress(self, data):
+        self._ensure()
+        with locked(self._progress_path()):
+            return self._write_progress_unlocked(data)
+
     def update_progress(self, **changes):
-        data = self.progress()
-        data.update(changes)
-        return self.write_progress(data)
+        self._ensure()
+        with locked(self._progress_path()):
+            data = self.progress()
+            data.update(changes)
+            return self._write_progress_unlocked(data)
 
     def append_progress(self, event, max_items=80):
-        data = self.progress()
-        items = list(data.get("progress") or [])
-        items.append(event)
-        if len(items) > max_items:
-            items = items[-max_items:]
-        data["progress"] = items
-        if "usage" in event:
-            data["usage"] = event["usage"]
-        return self.write_progress(data)
+        self._ensure()
+        with locked(self._progress_path()):
+            data = self.progress()
+            items = list(data.get("progress") or [])
+            items.append(event)
+            if len(items) > max_items:
+                items = items[-max_items:]
+            data["progress"] = items
+            if "usage" in event:
+                data["usage"] = event["usage"]
+            return self._write_progress_unlocked(data)
 
     def _state_path(self):
         return os.path.join(self.dir, "state.json")
@@ -193,6 +202,7 @@ class ReportStore:
 
     def update_state(self, **changes):
         self._ensure()
-        data = {**self.state(), **changes}
-        _atomic_json(self._state_path(), data)
-        return data
+        with locked(self._state_path()):
+            data = {**self.state(), **changes}
+            _atomic_json(self._state_path(), data)
+            return data

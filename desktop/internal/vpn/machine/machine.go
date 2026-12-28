@@ -158,6 +158,10 @@ func (m *Machine) Start() error {
 	if m.s = s; s.Phase == "" {
 		m.s.Phase = Idle
 	}
+	if m.s.Current != nil && m.s.Agreed == nil {
+		agreed := m.s.Current.Settings
+		m.s.Agreed = &agreed
+	}
 	m.s.Key = ""
 	switch m.s.Phase {
 	case Prepared: // the old tunnel was never stopped
@@ -613,7 +617,14 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 			m.start(*m.s.Current)
 		}
 	case wire.OpImport:
-		if m.s.Phase != Idle {
+		// While a key is being changed nothing may take its place; an open question may never end by
+		// itself when that server is gone, so there it may.
+		replace := r.Replace && (m.s.Phase == Active || m.s.Phase == Undecided)
+		switch {
+		case m.s.Phase == Idle || replace:
+		case r.Replace:
+			return fail(errBusy)
+		default:
 			return fail(errors.New("This PC already has a VPN connection here."))
 		}
 		if err := errors.Join(wire.Key(r.PrivateKey), r.Settings.Validate()); err != nil {
@@ -622,13 +633,21 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		if old, err := m.Official.Find(r.Settings.Server.PublicKey); err != nil || old != nil {
 			return fail(errors.New("The WireGuard app is connected to this server. Disconnect it there first, so the key is not used twice."))
 		}
-		agreed := *r.Settings
-		m.s.Current, m.s.Agreed = &Profile{Private: r.PrivateKey, Settings: *r.Settings}, &agreed
-		m.s.Imported, m.s.Want, m.s.Phase = true, true, Active
+		if replace && m.s.Old != nil && !m.s.OldDone { // it may have its turn right now
+			if err := m.Official.Stop(*m.s.Old); err != nil {
+				m.Log("the old tunnel did not stop: %v", err)
+				return fail(errors.New("The old WireGuard tunnel could not be stopped."))
+			}
+		}
+		// Only the choices of the person and the official app's tunnel stay from before.
+		before, agreed := m.s, *r.Settings
+		m.s = State{Phase: Active, Want: true, Imported: true, Block: before.Block, LeaksAllowed: before.LeaksAllowed,
+			Current: &Profile{Private: r.PrivateKey, Settings: *r.Settings}, Agreed: &agreed, Old: before.Old, OldDone: before.OldDone}
 		if err := m.save(); err != nil {
-			m.s = State{Phase: Idle}
+			m.s = before
 			return fail(errors.New("The VPN settings could not be saved."))
 		}
+		m.message, m.place, m.turns, m.deadline, m.trying = "", 0, 0, time.Time{}, false
 		m.start(*m.s.Current)
 	case wire.OpUp, wire.OpDown:
 		// An open key question must not keep a PC with its own connection from disconnecting.

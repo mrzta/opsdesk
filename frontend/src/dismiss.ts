@@ -50,13 +50,14 @@ export function useDismiss(ref: { current: HTMLElement | null }, open: boolean, 
         e.preventDefault();
         closeRef.current();
         remove(entry);
+        queueMicrotask(() => entry.opener?.isConnected && entry.opener.focus({ preventScroll: true }));
       } else if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
         e.preventDefault();
         const i = all.indexOf(document.activeElement as HTMLElement);
         const next = e.key === "ArrowDown"
-          ? (i + 1) % all.length
+          ? (i < 0 ? 0 : (i + 1) % all.length)
           : e.key === "ArrowUp"
-            ? (i - 1 + all.length) % all.length
+            ? (i <= 0 ? all.length - 1 : i - 1)
             : e.key === "Home"
               ? 0
               : all.length - 1;

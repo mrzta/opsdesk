@@ -13,6 +13,7 @@ import errno
 import json
 import logging
 import os
+import select
 import subprocess
 import threading
 import time
@@ -378,8 +379,12 @@ class BackupRunner:
             if proc.stdout is not None:
                 fd = proc.stdout.fileno()
                 while True:
-                    if time.monotonic() > deadline:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
                         raise RemoteError(f"Reading the backup file from {label} took too long.")
+                    ready, _, _ = select.select([fd], [], [], min(5.0, remaining))
+                    if not ready:
+                        continue
                     chunk = os.read(fd, COPY_CHUNK)
                     if not chunk:
                         break
@@ -483,6 +488,10 @@ class BackupRunner:
 
         t_ps.join(timeout=30.0)
         t_pp.join(timeout=30.0)
+        if t_ps.is_alive():
+            prefix_err.append(f"Starting the backup on {src_label} took too long.")
+        if t_pp.is_alive():
+            prefix_err.append(f"Starting the backup on {plc_label} took too long.")
 
         def pump(src_pipe: Any, dst_pipe: Any) -> None:
             try:
