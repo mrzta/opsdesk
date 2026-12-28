@@ -863,53 +863,18 @@ func (s *Server) handleV1GetOp(rp *httputil.ReverseProxy) http.HandlerFunc {
 			return
 		}
 		if spec.Mode != core.ModeRead {
-			writeV1Error(w, http.StatusMethodNotAllowed, "method_not_allowed", opID+" requires POST")
+			writeV1Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "This operation changes something: use POST.")
 			return
 		}
-		declared := make(map[string]core.FieldDesc, len(spec.Inputs))
-		for _, f := range spec.Inputs {
-			declared[f.Name] = f
-		}
-		q := r.URL.Query()
-		m := make(map[string]any, len(q))
-		for k, vals := range q {
-			f, exists := declared[k]
-			if !exists {
-				writeV1Error(w, http.StatusBadRequest, "invalid_input", "unknown input: "+k)
-				return
-			}
-			if f.Type == "bool" && len(vals) > 0 {
-				low := strings.ToLower(vals[0])
-				switch low {
-				case "true", "1":
-					m[k] = true
-				case "false", "0":
-					m[k] = false
-				default:
-					writeV1Error(w, http.StatusBadRequest, "invalid_input", k+" must be true or false")
-					return
-				}
-				continue
-			}
-			if len(vals) == 1 {
-				m[k] = vals[0]
-			} else {
-				m[k] = vals
-			}
-		}
-		raw, err := json.Marshal(m)
-		if err != nil {
-			writeV1Error(w, http.StatusBadRequest, "bad_input", err.Error())
-			return
-		}
-		s.execAndWrite(w, r, opID, raw)
+		s.execAndWrite(w, r, spec, core.QueryData(r.URL.Query()), true)
 	}
 }
 
 func (s *Server) handleV1PostOp(rp *httputil.ReverseProxy) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		opID := r.PathValue("opID")
-		if _, ok := s.Registry.Get(opID); !ok {
+		spec, ok := s.Registry.Get(opID)
+		if !ok {
 			if rp != nil {
 				rp.ServeHTTP(w, r)
 				return
@@ -927,19 +892,21 @@ func (s *Server) handleV1PostOp(rp *httputil.ReverseProxy) http.HandlerFunc {
 			writeV1Error(w, http.StatusRequestEntityTooLarge, "request_entity_too_large", "Request body too large.")
 			return
 		}
-		if strings.TrimSpace(string(raw)) == "" {
-			raw = []byte(`{}`)
-		}
-		if !json.Valid(raw) {
-			writeV1Error(w, http.StatusBadRequest, "bad_input", "body must be valid JSON")
+		data, err := core.DecodeBody(raw)
+		if err != nil {
+			writeV1Error(w, http.StatusBadRequest, "invalid_input", err.Error())
 			return
 		}
-		s.execAndWrite(w, r, opID, raw)
+		s.execAndWrite(w, r, spec, data, false)
 	}
 }
 
-func (s *Server) execAndWrite(w http.ResponseWriter, r *http.Request, opID string, raw json.RawMessage) {
-	result, err := s.Registry.Execute(r.Context(), opID, s.opCtx(r), raw)
+func (s *Server) execAndWrite(w http.ResponseWriter, r *http.Request, spec core.Spec, data map[string]any, fromQuery bool) {
+	var result any
+	raw, err := core.BuildInput(spec, data, fromQuery)
+	if err == nil {
+		result, err = s.Registry.Execute(r.Context(), spec.ID, s.opCtx(r), raw)
+	}
 	if err != nil {
 		if opErr, ok := err.(*core.OpError); ok {
 			status := opErr.Status

@@ -3,6 +3,7 @@
 import copy
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from parity_tools import Both, cookies, diff
@@ -14,14 +15,14 @@ class Servers:
     """Two made-up servers that answer the same, until something is changed on the Go side."""
 
     def __init__(self, tmp: Path):
-        self.pair = {}
-        self.answers = {}
-        self.files = {}
+        self.pair: dict[str, Any] = {}
+        self.answers: dict[int, Any] = {}
+        self.files: dict[int, Any] = {}
         for i, side in enumerate(("py", "go")):
             state = tmp / side
             state.mkdir()
             self.pair |= {f"{side}_port": i, f"{side}_calls": tmp / f"{side}.jsonl", f"{side}_state": state}
-            answer = copy.deepcopy(ANSWER)
+            answer: Any = copy.deepcopy(ANSWER)
             answer["result"]["token"] = "odk_" + side[0] * 43
             answer["result"]["created"] += i
             self.answers[i] = {
@@ -44,7 +45,7 @@ class Servers:
         return self.answers[port]
 
     def differences(self):
-        diffs = []
+        diffs: list[str] = []
         both = Both(self.pair, self.request, diffs)
         both.op("app_tokens.create", {"name": "App1"}, learn={"result.token": ("app token", "token")})
         assert both.matching() == ([] if diffs else ["app_tokens.create"])
