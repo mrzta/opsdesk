@@ -53,8 +53,8 @@ func (h *Helper) procFile(pid int, name string) string {
 	return readText(filepath.Join(h.Proc, strconv.Itoa(pid), name))
 }
 
-// dnsPID is our own dnsmasq, or with a slot that of an exit; 0 when it does not run. An old file may name another
-// program by now, so its command line must fit.
+// dnsPID is our own dnsmasq, or with a slot that of an exit; 0 when it does not run. dnsmasq leaves the file behind,
+// so by now it may name another program: the command line must fit.
 func (h *Helper) dnsPID(slot int) int {
 	conf, file := h.dnsFiles(slot)
 	pid := readPID(file)
@@ -65,15 +65,14 @@ func (h *Helper) dnsPID(slot int) int {
 	return 0
 }
 
-// stopDNS waits until dnsmasq is gone: its port must be free. It is collected, also when it ended by itself.
+// stopDNS waits until dnsmasq is gone: its port must be free.
 func (h *Helper) stopDNS(slot int) {
-	_, file := h.dnsFiles(slot)
-	pid, ours := readPID(file), h.dnsPID(slot)
-	stop(ours)
+	pid := h.dnsPID(slot)
+	stop(pid)
 	for range 50 {
-		collect(pid)
-		stat := h.procFile(pid, "stat") // 123 (dnsmasq) S ...; Z is dead, and another one's to collect
-		if ours == 0 || stat == "" || strings.HasPrefix(stat[strings.LastIndex(stat, ")")+1:], " Z") {
+		collect("dnsmasq")
+		stat := h.procFile(pid, "stat") // 123 (dnsmasq) S ...; Z is dead, but not ours to collect
+		if stat == "" || strings.HasPrefix(stat[strings.LastIndex(stat, ")")+1:], " Z") {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -87,7 +86,9 @@ func (h *Helper) startDNS(slot int) error {
 	if err := os.MkdirAll(h.dnsRun(), 0o700); err != nil {
 		return err
 	}
-	if r := h.runFor(2*time.Minute, "", "dnsmasq", "--conf-file="+conf); r.code != 0 {
+	r := h.runFor(2*time.Minute, "", "dnsmasq", "--conf-file="+conf)
+	collect("dnsmasq")
+	if r.code != 0 {
 		return die("%s", r.why())
 	}
 	return nil
@@ -183,48 +184,66 @@ func (c *Call) followDNS(first bool) {
 
 // ---- the exits
 
+// exitsOf is the exit that each device goes out through, for those whose exit is there.
+func (c *Call) exitsOf(st *netState) (map[string]*link, error) {
+	links, err := c.activeLinks(st)
+	if err != nil {
+		return nil, err
+	}
+	chosen, err := c.exitChoices(st)
+	out := map[string]*link{}
+	for name, exit := range chosen {
+		for _, l := range links {
+			if l.Exit && l.Name == exit {
+				out[name] = l
+			}
+		}
+	}
+	return out, err
+}
+
 // applyExitDNS runs one dnsmasq for each exit in use, whose questions leave through that exit. One that does not start
 // leaves its devices without names, which exitDNSState says.
 func (c *Call) applyExitDNS(st *netState) error {
-	links, err := c.activeLinks(st)
+	exits, err := c.exitsOf(st)
 	if err != nil {
 		return err
 	}
-	chosen, err := c.exitChoices(st)
-	if err != nil {
-		return err
+	used := map[int]*link{}
+	for _, l := range exits {
+		if c.dnsOn() {
+			used[l.Slot] = l
+		}
 	}
-	used := slices.Collect(maps.Values(chosen))
-	links = slices.DeleteFunc(links, func(l *link) bool { return !c.dnsOn() || !l.Exit || !slices.Contains(used, l.Name) })
 	old, _ := filepath.Glob(filepath.Join(c.dnsRun(), "exit*.conf"))
 	for _, path := range old {
 		slot := atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "exit"), ".conf"))
-		if slot > 0 && !slices.ContainsFunc(links, func(l *link) bool { return l.Slot == slot }) {
+		if slot > 0 && used[slot] == nil {
 			c.stopDNS(slot)
 			_ = removeFile(path)
 		}
 	}
 	settings := c.dnsSettings()
-	for _, l := range links {
+	for _, slot := range slices.Sorted(maps.Keys(used)) {
 		// dnsmasq reads these files once and knows the link by its number: a change in either must restart it.
-		number := 0
-		if card, err := net.InterfaceByName(l.card()); err == nil {
-			number = card.Index
+		number, card := 0, used[slot].card()
+		if found, err := net.InterfaceByName(card); err == nil {
+			number = found.Index
 		}
-		conf, _ := c.dnsFiles(l.Slot)
-		text := c.renderDNS(settings, l.Slot) + fmt.Sprintf("# link %d, names and blocklist %d %d\n",
+		conf, _ := c.dnsFiles(slot)
+		text := c.renderDNS(settings, slot) + fmt.Sprintf("# link %d, names and blocklist %d %d\n",
 			number, changedAt(c.zoneConf()), changedAt(c.blocklistConf()))
 		if readText(conf) == text {
-			if c.dnsPID(l.Slot) > 0 {
+			if c.dnsPID(slot) > 0 {
 				continue
 			}
-			log.Printf("the DNS of %s is not running: starting it", l.card())
+			log.Printf("the DNS of %s is not running: starting it", card)
 		}
 		if err := errors.Join(os.MkdirAll(c.dnsRun(), 0o700), writeNew(conf, text, 0o644)); err != nil {
 			return err
 		}
-		if err := c.startDNS(l.Slot); err != nil {
-			log.Printf("ERROR the DNS of %s did not start: %v", l.card(), err)
+		if err := c.startDNS(slot); err != nil {
+			log.Printf("ERROR the DNS of %s did not start: %v", card, err)
 		}
 	}
 	return nil
@@ -245,18 +264,14 @@ type exitDNS struct {
 
 // exitDNSState says for each device with an exit whether its DNS leaves there too. home: those that go out here now.
 func (c *Call) exitDNSState(st *netState, home []string) (map[string]exitDNS, error) {
-	links, err := c.activeLinks(st)
-	if err != nil {
-		return nil, err
-	}
-	chosen, err := c.exitChoices(st)
+	exits, err := c.exitsOf(st)
 	if err != nil {
 		return nil, err
 	}
 	out, upstreams := map[string]exitDNS{}, c.dnsSettings().Upstreams
-	for name, exit := range chosen {
-		i := slices.IndexFunc(links, func(l *link) bool { return l.Name == exit && l.Exit })
-		if i < 0 || slices.Contains(home, name) {
+	own := slices.DeleteFunc(slices.Clone(upstreams), func(u string) bool { return !ownServer(u) })
+	for name, exit := range exits {
+		if slices.Contains(home, name) {
 			continue
 		}
 		// What its own profile names. A public server there is answered by this one all the same.
@@ -270,16 +285,15 @@ func (c *Call) exitDNSState(st *netState, home []string) (map[string]exitDNS, er
 				}
 			}
 		}
-		own := slices.DeleteFunc(slices.Clone(upstreams), func(u string) bool { return !ownServer(u) })
 		state := exitDNS{"ok", []string{}}
 		switch {
 		case !c.dnsOn():
 			state.State = "off"
 		case !asks || len(elsewhere) > 0:
 			state = exitDNS{"device", elsewhere}
-		case c.dnsPID(links[i].Slot) == 0:
+		case c.dnsPID(exit.Slot) == 0:
 			state.State = "down"
-		case len(exitUpstreams(upstreams, links[i].card())) == 0:
+		case len(exitUpstreams(upstreams, exit.card())) == 0:
 			state.State = "ipv6"
 		case len(own) > 0:
 			state = exitDNS{"own", own}
