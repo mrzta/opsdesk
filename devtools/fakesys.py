@@ -586,7 +586,14 @@ def tool_iptables(sb: Sandbox, args):
 
 
 def tool_wgquick(sb: Sandbox, args):
-    """Fake wg-quick: only `strip <iface>` (print the config without PostUp/Down)."""
+    """Fake wg-quick: `up`, `down`, and `strip` (print the config without PostUp/Down)."""
+    if args[:1] in (["up"], ["down"]) and args[1:] == [IFACE]:
+        with sb.state() as st:
+            st["wg_active"] = args[0] == "up"
+            st["started"] = int(time.time())
+            for p in st["peers"].values():
+                p["base_rx"] = p["base_tx"] = 0
+        return
     if args[:1] != ["strip"] or len(args) < 2 or args[1] != IFACE or not sb.wgconf.exists():
         sys.stderr.write("fake wg-quick: cannot strip %s\n" % " ".join(args))
         raise SystemExit(1)

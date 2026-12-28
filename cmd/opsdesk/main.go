@@ -23,15 +23,27 @@ import (
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/logs"
+	"github.com/mrzta/opsdesk/internal/root"
 	"github.com/mrzta/opsdesk/internal/server"
 )
 
 var buildVersion = ""
 
+func envOr(key, otherwise string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return otherwise
+}
+
 func main() {
 	cmd := "serve"
 	if len(os.Args) >= 2 {
 		cmd = os.Args[1]
+	}
+	if cmd == "helper" { // as root
+		logs.StartHelper(envOr("OPSDESK_VPN_SYSTEM_LOG", "/var/log/opsdesk-vpn/system.log"), os.Getenv("OPSDESK_VPN_LOG_LEVEL"))
+		os.Exit(root.New().Main(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 
 	root := "."

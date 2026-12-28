@@ -1,0 +1,71 @@
+package root
+
+import (
+	"errors"
+	"io/fs"
+	"net"
+	"os"
+	"syscall"
+)
+
+// lock takes the lock that every change holds. Without wait it says at once that another one has it (nil, nil).
+func lock(path string, wait bool) (unlock func(), err error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	how := syscall.LOCK_EX
+	if !wait {
+		how |= syscall.LOCK_NB
+	}
+	for err = syscall.EINTR; err == syscall.EINTR; {
+		err = syscall.Flock(int(f.Fd()), how)
+	}
+	if err != nil {
+		_ = f.Close()
+		if err == syscall.EWOULDBLOCK {
+			err = nil
+		}
+		return nil, err
+	}
+	return func() { _ = f.Close() }, nil
+}
+
+// sameOwner gives path the owner and mode of another file.
+func sameOwner(path string, st fs.FileInfo) error {
+	if s, ok := st.Sys().(*syscall.Stat_t); ok {
+		if err := os.Chown(path, int(s.Uid), int(s.Gid)); err != nil {
+			return err
+		}
+	}
+	return os.Chmod(path, st.Mode())
+}
+
+// ownedByUs: made by root, so by nobody else.
+func ownedByUs(st fs.FileInfo) bool {
+	s, ok := st.Sys().(*syscall.Stat_t)
+	return ok && int(s.Uid) == os.Geteuid()
+}
+
+// stop asks a process to end.
+func stop(pid int) {
+	if pid > 0 {
+		_ = syscall.Kill(pid, syscall.SIGTERM)
+	}
+}
+
+// peerUID is who is at the other end of the socket.
+func peerUID(conn *net.UnixConn) (uid int, err error) {
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return -1, err
+	}
+	var cred *syscall.Ucred
+	e := raw.Control(func(fd uintptr) {
+		cred, err = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	})
+	if err = errors.Join(e, err); err != nil {
+		return -1, err
+	}
+	return int(cred.Uid), nil
+}

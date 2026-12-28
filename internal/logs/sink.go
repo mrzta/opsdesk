@@ -22,6 +22,8 @@ const (
 // Sink is where log.Print writes.
 type Sink struct {
 	out     io.Writer
+	name    string
+	file    string // the root helper's own file
 	level   string
 	version string
 	queue   chan Entry
@@ -33,7 +35,7 @@ type Sink struct {
 // Start sends log.Print to standard error and, unless store is nil, to the store. The level is that of
 // OPSDESK_VPN_LOG_LEVEL. Stop writes what is still waiting.
 func Start(store *Store, version, level string) (stop func()) {
-	s := &Sink{out: os.Stderr, version: version, level: strings.ToUpper(strings.TrimSpace(level)), last: map[string]time.Time{}}
+	s := &Sink{out: os.Stderr, name: "opsdesk", version: version, level: strings.ToUpper(strings.TrimSpace(level)), last: map[string]time.Time{}}
 	log.SetFlags(0)
 	log.SetOutput(s)
 	if store == nil {
@@ -60,6 +62,15 @@ func Start(store *Store, version, level string) (stop func()) {
 	}
 }
 
+// StartHelper is for the root helper, which may not touch the store: its lines go to standard error and to a file
+// that the web interface reads (ReadSystem).
+func StartHelper(file, level string) {
+	log.SetFlags(0)
+	log.SetOutput(&Sink{
+		out: os.Stderr, name: "opsdesk.helper", file: file, level: strings.ToUpper(strings.TrimSpace(level)), last: map[string]time.Time{},
+	})
+}
+
 // Notice is a line that is no problem but worth keeping: a start, a stop, a new version.
 func Notice(format string, args ...any) { log.Print("NOTICE " + fmt.Sprintf(format, args...)) }
 
@@ -84,7 +95,11 @@ func (s *Sink) Write(p []byte) (int, error) {
 	s.last[text] = now
 	if level != "INFO" || s.level == "INFO" || s.level == "DEBUG" {
 		shown := strings.Replace(level, "NOTICE", "INFO", 1)
-		fmt.Fprintf(s.out, "%s,%03d %s opsdesk [-] %s\n", now.Format("2006-01-02 15:04:05"), now.Nanosecond()/1e6, shown, MaskCodes(text))
+		line := fmt.Sprintf("%s,%03d %s %s [-] %s\n", now.Format("2006-01-02 15:04:05"), now.Nanosecond()/1e6, shown, s.name, strings.ReplaceAll(MaskCodes(text), "\n", "\n  "))
+		_, _ = io.WriteString(s.out, line)
+		if s.file != "" {
+			_ = appendSystem(s.file, line)
+		}
 	}
 	if kept := map[string]string{"NOTICE": "info", "WARNING": "warn", "ERROR": "error"}[level]; kept != "" && s.queue != nil {
 		select {

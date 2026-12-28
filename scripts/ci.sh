@@ -2,7 +2,7 @@
 # The checks, run before a commit and again by CI before it publishes the image: lint, format, types,
 # tests in parallel, the lock the image installs from, the new interface's build, and shellcheck.
 # Needs uv, shellcheck, and Node 20+ with npm.
-# With a name (lint, python, parity, go) only that part: GitHub runs them side by side.
+# With a name (lint, python, parity, root, go) only that part: GitHub runs them side by side.
 set -eu
 part=${1:-all}
 want() { [ "$part" = all ] || [ "$part" = "$1" ]; }
@@ -31,7 +31,7 @@ export PARITY_REPORT
 rc=0
 case $part in
   parity) uv run pytest -q -p no:cacheprovider tests/test_parity.py tests/test_parity_tools.py || rc=$? ;;
-  python) uv run pytest -q -n "${PYTEST_WORKERS:-2}" -p no:cacheprovider --ignore=tests/test_parity.py --cov=opsdesk --cov-report=term:skip-covered || rc=$? ;;
+  python) uv run pytest -q -n "${PYTEST_WORKERS:-2}" -p no:cacheprovider --ignore=tests/test_parity.py --ignore=tests/test_root_parity.py --cov=opsdesk --cov-report=term:skip-covered || rc=$? ;;
   *) uv run pytest -q -n "${PYTEST_WORKERS:-2}" -p no:cacheprovider --cov=opsdesk --cov-report=term:skip-covered || rc=$? ;;
 esac
 if [ -s "$PARITY_REPORT" ]; then
@@ -45,6 +45,10 @@ rm -f "$PARITY_REPORT"
 if [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
+fi
+if want root; then
+step "root helper: the old and the new one side by side"
+uv run pytest -q -n 4 -p no:cacheprovider tests/test_root_parity.py
 fi
 if want go; then
 step "Go server (root module): format, vet, race tests, linux/amd64 build"

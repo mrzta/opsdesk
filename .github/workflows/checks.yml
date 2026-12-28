@@ -2,6 +2,8 @@
 name: checks
 on:
   pull_request:
+  push:
+    branches: ['go-root-*'] # the parts of the root helper, until they are merged
 permissions:
   contents: read
 concurrency:
@@ -14,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [lint, python, parity, go]
+        part: [lint, python, parity, root, go]
     steps:
       - uses: actions/checkout@v7
         with:

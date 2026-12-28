@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,6 +115,10 @@ func TestSystemLog(t *testing.T) {
 	write(" a line\n")
 	read(1)
 	p, _ := s.List(Filter{Level: "warn"})
+	defer log.SetOutput(os.Stderr)
+	StartHelper(path, "")
+	log.Print("ERROR it broke\nhere") // what the root helper writes is read as one entry
+	read(1)
 	if len(p.Lines) != 2 || p.Lines[1].Part != "helper" || p.Lines[1].Text != "broke\nTraceback (most recent call last):\n  File x\nValueError: no" || p.Lines[0].Part != "jobs" {
 		t.Errorf("%+v", p.Lines)
 	}

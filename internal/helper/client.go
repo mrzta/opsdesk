@@ -1,10 +1,9 @@
-// Package helper implements the length-prefixed JSON RPC client for the
-// privileged helper daemon (opsdesk/helper_rpc.py & opsdesk/adapters/helper.py).
+// Package helper is how the web interface, which has no rights, asks the root helper (package root) for something:
+// one request and one reply on a socket, each a length and JSON.
 package helper
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -38,14 +37,15 @@ func (e *HelperError) Error() string {
 	return e.Message
 }
 
-type rpcRequest struct {
+// Request and Reply are what goes over the socket.
+type Request struct {
 	Argv  []string `json:"argv"`
-	Stdin string   `json:"stdin"`
+	Stdin []byte   `json:"stdin"`
 }
 
-type rpcReply struct {
+type Reply struct {
 	Code int    `json:"code"`
-	Out  string `json:"out"`
+	Out  []byte `json:"out"`
 	Err  string `json:"err"`
 }
 
@@ -85,21 +85,13 @@ func (c *SocketClient) Call(ctx context.Context, argv []string, stdin []byte) ([
 		_ = conn.SetDeadline(time.Now().Add(timeout))
 	}
 
-	req := rpcRequest{
-		Argv:  argv,
-		Stdin: base64.StdEncoding.EncodeToString(stdin),
-	}
-	if err := SendFrame(conn, req, MaxRequest); err != nil {
+	if err := SendFrame(conn, Request{argv, stdin}, MaxRequest); err != nil {
 		return nil, &HelperError{Message: fmt.Sprintf("helper unavailable: %v", err)}
 	}
 
-	var reply rpcReply
+	var reply Reply
 	if err := RecvFrame(conn, &reply, MaxReply); err != nil {
 		return nil, &HelperError{Message: fmt.Sprintf("helper unavailable: %v", err)}
-	}
-	out, err := base64.StdEncoding.DecodeString(reply.Out)
-	if err != nil {
-		return nil, &HelperError{Message: fmt.Sprintf("helper unavailable: bad base64: %v", err)}
 	}
 	if reply.Code != 0 {
 		msg := reply.Err
@@ -108,7 +100,7 @@ func (c *SocketClient) Call(ctx context.Context, argv []string, stdin []byte) ([
 		}
 		return nil, &HelperError{Message: msg}
 	}
-	return out, nil
+	return reply.Out, nil
 }
 
 // JSON calls the helper and unmarshals the reply stdout into dst.
