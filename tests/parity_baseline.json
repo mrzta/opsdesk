@@ -1,6 +1,20 @@
 {
   "matching_operations": [
+    "app_tokens.create",
+    "app_tokens.list",
+    "app_tokens.revoke",
+    "app_tokens.revoke_all",
     "clients.list",
-    "health.status"
+    "health.status",
+    "security.cancel_2fa",
+    "security.change_password",
+    "security.confirm_2fa",
+    "security.disable_2fa",
+    "security.end_all_sessions",
+    "security.new_recovery_codes",
+    "security.start_2fa",
+    "security.view",
+    "web_interface.get",
+    "web_interface.set"
   ]
 }
