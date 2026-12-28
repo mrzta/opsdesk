@@ -105,6 +105,8 @@ ip link delete exit
 ! reached || fail "LEAK: the exit is gone and the device goes out through this server"
 docker restart opsdesk >/dev/null
 healthy
+for _ in $(seq 60); do ! ip netns exec phone ping -q -c 1 -W 1 "$server" >/dev/null || back=1; [ -z "${back:-}" ] || break; done
+[ -n "${back:-}" ] || fail "the device did not come back after a restart"
 ! reached || fail "LEAK: after a restart the device goes out through this server"
 
 step "the password"
