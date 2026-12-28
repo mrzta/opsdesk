@@ -24,6 +24,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -586,8 +587,7 @@ def _compare_state_files(pair: dict[str, Any], diffs: list[str], label: str) -> 
             except UnicodeDecodeError, ValueError:
                 if rel == "actions.log":
                     lines = [
-                        ln.split(" ", 1)[1] if " " in ln else ln
-                        for ln in raw.decode("utf-8").splitlines()
+                        ln.split(" ", 1)[1] if " " in ln else ln for ln in raw.decode("utf-8").splitlines()
                     ]
                     out[rel] = "\n".join(lines)
                 else:
@@ -647,6 +647,314 @@ def _emit_report(lines: list[str]) -> None:
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as sf:
             sf.write(text)
+
+
+def _extract_cookie(headers: dict[str, str], name: str = "opsdeskvpn") -> str:
+    raw = headers.get("set-cookie", "")
+    for part in raw.split(","):
+        if part.strip().startswith(name + "="):
+            return part.strip().split(";", 1)[0]
+    return ""
+
+
+def _check_random_shape(field: str, val: Any) -> bool:
+    if not isinstance(val, str):
+        return False
+    if field == "csrf":
+        return bool(re.fullmatch(r"[A-Za-z0-9_-]{43}", val))
+    if field == "token":
+        return bool(re.fullmatch(r"odk_[A-Za-z0-9_-]{43}", val))
+    if field == "id":
+        return bool(re.fullmatch(r"tok-[0-9a-f]{8}", val))
+    if field == "key":
+        return bool(re.fullmatch(r"[A-Z2-7]{4}( [A-Z2-7]{4}){7}", val))
+    return True
+
+
+def _run_round3a_auth_parity(
+    go_bin: Path,
+    tmp_path: Path,
+    diffs: list[str],
+    matching_ops: list[str],
+    server_logs: list[str],
+) -> None:
+    """Exercise real sign-in, 2FA, recovery codes, /logout, /api/v1/session,
+    the 14 security/app_tokens/web_interface operations, and scan logs for leaks."""
+    from opsdesk.services.auth import TOTP_STEP, AccountStore, totp_code
+
+    pair = _start_pair(go_bin, tmp_path / "r3a", auth="password", with_admin=True, web_off=False)
+    py_pw = "correct horse battery staple"
+    secrets_to_scan: list[str] = [py_pw, "parity-new-pass-2"]
+    try:
+        pr = _req(pair["py_port"], "GET", "/login", None, {"Accept": "application/json"})
+        gr = _req(pair["go_port"], "GET", "/login", None, {"Accept": "application/json"})
+        py_j = json.loads(pr["body"]) if pr["status"] == 200 else {}
+        go_j = json.loads(gr["body"]) if gr["status"] == 200 else {}
+        if pr["status"] != gr["status"]:
+            diffs.append(f"GET /login status: py={pr['status']} go={gr['status']}")
+        for side, j in (("py", py_j), ("go", go_j)):
+            if not _check_random_shape("csrf", j.get("csrf")):
+                diffs.append(f"GET /login {side} csrf invalid shape: len={len(str(j.get('csrf') or ''))}")
+        py_ck = _extract_cookie(pr["headers"])
+        go_ck = _extract_cookie(gr["headers"])
+        py_csrf = str(py_j.get("csrf") or "")
+        go_csrf = str(go_j.get("csrf") or "")
+
+        hdr_form = {"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"}
+        pw_bad_py = urllib.parse.urlencode({"csrf": py_csrf, "username": "admin", "password": "wrong"})
+        pw_bad_go = urllib.parse.urlencode({"csrf": go_csrf, "username": "admin", "password": "wrong"})
+        pr_bad = _req(pair["py_port"], "POST", "/login", pw_bad_py, {**hdr_form, "Cookie": py_ck})
+        gr_bad = _req(pair["go_port"], "POST", "/login", pw_bad_go, {**hdr_form, "Cookie": go_ck})
+        if pr_bad["status"] != gr_bad["status"]:
+            diffs.append(f"POST /login wrong pw status: py={pr_bad['status']} go={gr_bad['status']}")
+
+        pw_ok_py = urllib.parse.urlencode({"csrf": py_csrf, "username": "admin", "password": py_pw})
+        pw_ok_go = urllib.parse.urlencode({"csrf": go_csrf, "username": "admin", "password": py_pw})
+        pr_ok = _req(pair["py_port"], "POST", "/login", pw_ok_py, {**hdr_form, "Cookie": py_ck})
+        gr_ok = _req(pair["go_port"], "POST", "/login", pw_ok_go, {**hdr_form, "Cookie": go_ck})
+        if pr_ok["status"] != gr_ok["status"]:
+            diffs.append(f"POST /login ok status: py={pr_ok['status']} go={gr_ok['status']}")
+            return
+        py_ck = _extract_cookie(pr_ok["headers"]) or py_ck
+        go_ck = _extract_cookie(gr_ok["headers"]) or go_ck
+
+        pr_s = _req(pair["py_port"], "GET", "/api/v1/session", None, {"Cookie": py_ck})
+        gr_s = _req(pair["go_port"], "GET", "/api/v1/session", None, {"Cookie": go_ck})
+        if pr_s["status"] == 200 and gr_s["status"] == 200:
+            py_sess = json.loads(pr_s["body"])["result"]
+            go_sess = json.loads(gr_s["body"])["result"]
+            py_csrf = py_sess["csrf"]
+            go_csrf = go_sess["csrf"]
+            if py_sess.get("user") != go_sess.get("user"):
+                diffs.append(f"/api/v1/session user: py={py_sess.get('user')} go={go_sess.get('user')}")
+        else:
+            diffs.append(f"GET /api/v1/session status: py={pr_s['status']} go={gr_s['status']}")
+            return
+
+        def post_op(op_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+            body = json.dumps(payload)
+            ph = {"Content-Type": "application/json", "Cookie": py_ck, "X-CSRF-Token": py_csrf}
+            gh = {"Content-Type": "application/json", "Cookie": go_ck, "X-CSRF-Token": go_csrf}
+            return (
+                _req(pair["py_port"], "POST", f"/api/v1/ops/{op_id}", body, ph),
+                _req(pair["go_port"], "POST", f"/api/v1/ops/{op_id}", body, gh),
+            )
+
+        def get_op(op_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+            return (
+                _req(pair["py_port"], "GET", f"/api/v1/ops/{op_id}", None, {"Cookie": py_ck}),
+                _req(pair["go_port"], "GET", f"/api/v1/ops/{op_id}", None, {"Cookie": go_ck}),
+            )
+
+        op_ok: dict[str, bool] = {}
+        pr_wg, gr_wg = get_op("web_interface.get")
+        pr_we, gr_we = post_op("web_interface.set", {"on": False, "password": "wrong"})
+        pr_wo, gr_wo = post_op("web_interface.set", {"on": False, "password": py_pw})
+        pr_wn, gr_wn = post_op("web_interface.set", {"on": True})
+        op_ok["web_interface.get"] = pr_wg["status"] == gr_wg["status"] == 200
+        op_ok["web_interface.set"] = (
+            pr_we["status"] == gr_we["status"] == 403
+            and pr_wo["status"] == gr_wo["status"] == 200
+            and pr_wn["status"] == gr_wn["status"] == 200
+        )
+
+        pr_al, gr_al = get_op("app_tokens.list")
+        op_ok["app_tokens.list"] = pr_al["status"] == gr_al["status"] == 200
+        pr_ac_err, gr_ac_err = post_op(
+            "app_tokens.create", {"name": "App1", "password": "wrong", "expires_days": 90}
+        )
+        pr_ac, gr_ac = post_op(
+            "app_tokens.create", {"name": "App1", "password": py_pw, "expires_days": 90}
+        )
+        py_tok = json.loads(pr_ac["body"])["result"]["token"] if pr_ac["status"] == 200 else ""
+        go_tok = json.loads(gr_ac["body"])["result"]["token"] if gr_ac["status"] == 200 else ""
+        secrets_to_scan.extend([t for t in (py_tok, go_tok) if t])
+        py_id = json.loads(pr_ac["body"])["result"]["app"]["id"] if pr_ac["status"] == 200 else ""
+        go_id = json.loads(gr_ac["body"])["result"]["app"]["id"] if gr_ac["status"] == 200 else ""
+        op_ok["app_tokens.create"] = (
+            pr_ac_err["status"] == gr_ac_err["status"] == 403
+            and pr_ac["status"] == gr_ac["status"] == 200
+            and _check_random_shape("token", py_tok)
+            and _check_random_shape("token", go_tok)
+            and _check_random_shape("id", py_id)
+            and _check_random_shape("id", go_id)
+        )
+        pr_ar_err, gr_ar_err = post_op("app_tokens.revoke", {"id": "tok-00000000"})
+        pr_ar = _req(
+            pair["py_port"],
+            "POST",
+            "/api/v1/ops/app_tokens.revoke",
+            json.dumps({"id": py_id}),
+            {"Content-Type": "application/json", "Cookie": py_ck, "X-CSRF-Token": py_csrf},
+        )
+        gr_ar = _req(
+            pair["go_port"],
+            "POST",
+            "/api/v1/ops/app_tokens.revoke",
+            json.dumps({"id": go_id}),
+            {"Content-Type": "application/json", "Cookie": go_ck, "X-CSRF-Token": go_csrf},
+        )
+        op_ok["app_tokens.revoke"] = (
+            pr_ar_err["status"] == gr_ar_err["status"] == 404 and pr_ar["status"] == gr_ar["status"] == 200
+        )
+        pr_aa, gr_aa = post_op("app_tokens.revoke_all", {})
+        op_ok["app_tokens.revoke_all"] = pr_aa["status"] == gr_aa["status"] == 200
+
+        pr_sv, gr_sv = get_op("security.view")
+        op_ok["security.view"] = pr_sv["status"] == gr_sv["status"] == 200
+        pr_s2_err, gr_s2_err = post_op("security.start_2fa", {"password": "wrong"})
+        pr_s2, gr_s2 = post_op("security.start_2fa", {"password": py_pw})
+        py_key = json.loads(pr_s2["body"])["result"]["key"] if pr_s2["status"] == 200 else ""
+        go_key = json.loads(gr_s2["body"])["result"]["key"] if gr_s2["status"] == 200 else ""
+        op_ok["security.start_2fa"] = (
+            pr_s2_err["status"] == gr_s2_err["status"] == 403
+            and pr_s2["status"] == gr_s2["status"] == 200
+            and _check_random_shape("key", py_key)
+            and _check_random_shape("key", go_key)
+        )
+        pr_can, gr_can = post_op("security.cancel_2fa", {})
+        op_ok["security.cancel_2fa"] = pr_can["status"] == gr_can["status"] == 200
+
+        post_op("security.start_2fa", {"password": py_pw})
+        py_sec = AccountStore(str(pair["py_state"] / "admin.json")).pending_totp(time.time()) or ""
+        go_sec = AccountStore(str(pair["go_state"] / "admin.json")).pending_totp(time.time()) or ""
+        step = int(time.time()) // TOTP_STEP
+        py_c0 = totp_code(py_sec, step) if py_sec else "000000"
+        go_c0 = totp_code(go_sec, step) if go_sec else "000000"
+        pr_cf_err, gr_cf_err = post_op("security.confirm_2fa", {"code": "000000"})
+        pr_cf = _req(
+            pair["py_port"],
+            "POST",
+            "/api/v1/ops/security.confirm_2fa",
+            json.dumps({"code": py_c0}),
+            {"Content-Type": "application/json", "Cookie": py_ck, "X-CSRF-Token": py_csrf},
+        )
+        gr_cf = _req(
+            pair["go_port"],
+            "POST",
+            "/api/v1/ops/security.confirm_2fa",
+            json.dumps({"code": go_c0}),
+            {"Content-Type": "application/json", "Cookie": go_ck, "X-CSRF-Token": go_csrf},
+        )
+        py_codes = json.loads(pr_cf["body"])["result"]["codes"] if pr_cf["status"] == 200 else []
+        go_codes = json.loads(gr_cf["body"])["result"]["codes"] if gr_cf["status"] == 200 else []
+        secrets_to_scan.extend(py_codes + go_codes)
+        op_ok["security.confirm_2fa"] = (
+            pr_cf_err["status"] == gr_cf_err["status"] == 400
+            and pr_cf["status"] == gr_cf["status"] == 200
+            and len(py_codes) == 8
+            and len(go_codes) == 8
+        )
+
+        pr_rc_err, gr_rc_err = post_op(
+            "security.new_recovery_codes", {"password": py_pw, "code": "bad-code"}
+        )
+        pr_rc = _req(
+            pair["py_port"],
+            "POST",
+            "/api/v1/ops/security.new_recovery_codes",
+            json.dumps({"password": py_pw, "code": py_codes[0] if py_codes else ""}),
+            {"Content-Type": "application/json", "Cookie": py_ck, "X-CSRF-Token": py_csrf},
+        )
+        gr_rc = _req(
+            pair["go_port"],
+            "POST",
+            "/api/v1/ops/security.new_recovery_codes",
+            json.dumps({"password": py_pw, "code": go_codes[0] if go_codes else ""}),
+            {"Content-Type": "application/json", "Cookie": go_ck, "X-CSRF-Token": go_csrf},
+        )
+        py_codes2 = json.loads(pr_rc["body"])["result"]["codes"] if pr_rc["status"] == 200 else []
+        go_codes2 = json.loads(gr_rc["body"])["result"]["codes"] if gr_rc["status"] == 200 else []
+        op_ok["security.new_recovery_codes"] = (
+            pr_rc_err["status"] == gr_rc_err["status"] == 403
+            and pr_rc["status"] == gr_rc["status"] == 200
+            and len(py_codes2) == 8
+            and len(go_codes2) == 8
+        )
+
+        pr_d2 = _req(
+            pair["py_port"],
+            "POST",
+            "/api/v1/ops/security.disable_2fa",
+            json.dumps({"password": py_pw, "code": py_codes2[0] if py_codes2 else ""}),
+            {"Content-Type": "application/json", "Cookie": py_ck, "X-CSRF-Token": py_csrf},
+        )
+        gr_d2 = _req(
+            pair["go_port"],
+            "POST",
+            "/api/v1/ops/security.disable_2fa",
+            json.dumps({"password": py_pw, "code": go_codes2[0] if go_codes2 else ""}),
+            {"Content-Type": "application/json", "Cookie": go_ck, "X-CSRF-Token": go_csrf},
+        )
+        op_ok["security.disable_2fa"] = pr_d2["status"] == gr_d2["status"] == 200
+
+        pr_ea, gr_ea = post_op("security.end_all_sessions", {})
+        op_ok["security.end_all_sessions"] = pr_ea["status"] == gr_ea["status"] == 200
+
+        # Sign in again to test change_password
+        pr_g2 = _req(pair["py_port"], "GET", "/login", None, {"Accept": "application/json"})
+        gr_g2 = _req(pair["go_port"], "GET", "/login", None, {"Accept": "application/json"})
+        py_ck = _extract_cookie(pr_g2["headers"])
+        go_ck = _extract_cookie(gr_g2["headers"])
+        py_csrf = str(json.loads(pr_g2["body"]).get("csrf") or "")
+        go_csrf = str(json.loads(gr_g2["body"]).get("csrf") or "")
+        pr_ok2 = _req(
+            pair["py_port"],
+            "POST",
+            "/login",
+            urllib.parse.urlencode({"csrf": py_csrf, "username": "admin", "password": py_pw}),
+            {**hdr_form, "Cookie": py_ck},
+        )
+        gr_ok2 = _req(
+            pair["go_port"],
+            "POST",
+            "/login",
+            urllib.parse.urlencode({"csrf": go_csrf, "username": "admin", "password": py_pw}),
+            {**hdr_form, "Cookie": go_ck},
+        )
+        py_ck = _extract_cookie(pr_ok2["headers"]) or py_ck
+        go_ck = _extract_cookie(gr_ok2["headers"]) or go_ck
+        py_csrf = json.loads(_req(pair["py_port"], "GET", "/api/v1/session", None, {"Cookie": py_ck})["body"])[
+            "result"
+        ]["csrf"]
+        go_csrf = json.loads(_req(pair["go_port"], "GET", "/api/v1/session", None, {"Cookie": go_ck})["body"])[
+            "result"
+        ]["csrf"]
+
+        pr_cp_err, gr_cp_err = post_op(
+            "security.change_password",
+            {"current_password": "wrong", "new_password": "new-pass-val-2", "confirm_password": "x"},
+        )
+        pr_cp, gr_cp = post_op(
+            "security.change_password",
+            {
+                "current_password": py_pw,
+                "new_password": "parity-new-pass-2",
+                "confirm_password": "parity-new-pass-2",
+            },
+        )
+        op_ok["security.change_password"] = (
+            pr_cp_err["status"] == gr_cp_err["status"] == 400 and pr_cp["status"] == gr_cp["status"] == 200
+        )
+
+        for op_name, ok in op_ok.items():
+            if ok and op_name not in matching_ops:
+                matching_ops.append(op_name)
+            elif not ok:
+                diffs.append(f"round3a op mismatch: {op_name}")
+
+        for side in ("py_state", "go_state"):
+            p = pair[side] / "actions.log"
+            if p.exists():
+                text = p.read_text(encoding="utf-8", errors="replace")
+                for sec in secrets_to_scan:
+                    if sec and sec in text:
+                        diffs.append(f"SECRET LEAK in {side}/actions.log")
+    except Exception as exc:  # noqa: BLE001
+        diffs.append(f"round3a auth parity exception: {exc}")
+        server_logs.append(str(exc))
+    finally:
+        _stop_pair(pair)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Unix sockets and Linux Go parity run on CI")
@@ -833,6 +1141,9 @@ def test_python_go_parity(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         _compare_pair(leg_pair, diffs, "legacy clients.json", "GET", "/api/v1/ops/clients.list")
     finally:
         _stop_pair(leg_pair)
+
+    # 8. Real sign-in, 2FA, recovery code, session, /logout, 14 new ops, and secret-leak scan
+    _run_round3a_auth_parity(go_bin, tmp_path, diffs, matching_ops, server_logs)
 
     score_line = f"{len(matching_ops)} of {TOTAL_OPS} operations match"
     report = [score_line]

@@ -8,8 +8,8 @@ import (
 	"crypto/sha1" //nolint:gosec // RFC 6238 TOTP specifies HMAC-SHA1.
 	"crypto/subtle"
 	"encoding/base32"
+	"encoding/base64"
 	"encoding/binary"
-	"encoding/hex"
 	"fmt"
 	"strings"
 	"sync"
@@ -201,13 +201,13 @@ func TOTPMatch(secret, code string, nowUnix int64, afterStep int64) (int64, bool
 	return matched, found
 }
 
-// NewCSRFToken returns a 32-byte hex-encoded random token.
+// NewCSRFToken returns a 32-byte base64url random token (43 chars, matching Python secrets.token_urlsafe(32)).
 func NewCSRFToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	return hex.EncodeToString(b), nil
+	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 // VerifyCSRF compares two CSRF tokens in constant time.
