@@ -16,7 +16,21 @@ sh frontend/build.sh
 step "tests"
 # Two workers, not one per CPU: several agents and the CI runner share uk (5.9 GB); -n auto
 # from each of them at once ran it out of memory (2026-12-14). PYTEST_WORKERS overrides.
-uv run pytest -q -n "${PYTEST_WORKERS:-2}" -p no:cacheprovider --cov=opsdesk --cov-report=term:skip-covered
+PARITY_REPORT=$(mktemp)
+export PARITY_REPORT
+rc=0
+uv run pytest -q -n "${PYTEST_WORKERS:-2}" -p no:cacheprovider --cov=opsdesk --cov-report=term:skip-covered || rc=$?
+if [ -s "$PARITY_REPORT" ]; then
+  printf '\n== Go parity report\n'
+  cat "$PARITY_REPORT"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    cat "$PARITY_REPORT" >> "$GITHUB_STEP_SUMMARY"
+  fi
+fi
+rm -f "$PARITY_REPORT"
+if [ "$rc" -ne 0 ]; then
+  exit "$rc"
+fi
 step "Go server (root module): format, vet, race tests, linux/amd64 build"
 if command -v go >/dev/null 2>&1; then
   unformatted=$(gofmt -l cmd internal)

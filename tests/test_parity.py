@@ -1,11 +1,13 @@
 """Side-by-side parity test: Python 4.1.0 vs Go server on Linux.
 
 Starts TWO FakeHelper Unix-socket daemons (one per server), seeds identical
-copies of one state folder (clients.json, app-tokens.json, history.db), sends
-identical HTTP requests via http.client, and compares status, headers, JSON,
-and helper commands called.
+copies of one state folder (clients.json, app-tokens.json, populated history.db),
+sends identical HTTP requests via http.client, and compares status, headers,
+parsed JSON (or raw text when non-JSON), helper commands called (both extra and
+missing), and files written to each state directory.
 
-Prints "N of 92 operations match" and appends it to $GITHUB_STEP_SUMMARY.
+Writes its report to $PARITY_REPORT so scripts/ci.sh always prints it after
+pytest -n 2 (even when pytest fails) and appends it to $GITHUB_STEP_SUMMARY.
 Fails CI only if an operation listed in tests/parity_baseline.json regresses.
 """
 
@@ -16,6 +18,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -29,8 +32,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = Path(__file__).resolve().parent / "parity_baseline.json"
 TOTAL_OPS = 92
+PORTED_OPS = ("clients.list", "health.status")
 
-# Single explicit ignore list: field/header name -> reason it must differ between runs.
+# Single explicit ignore list: header/key -> reason it must differ between runs.
 IGNORED_HEADERS: dict[str, str] = {
     "date": "wall-clock timestamp differs between requests",
     "server": "WSGI/Go server software banner differs",
@@ -41,8 +45,19 @@ IGNORED_HEADERS: dict[str, str] = {
     "set-cookie": "session cookies differ by server implementation (noted in migration plan)",
 }
 
-IGNORED_JSON_KEYS: dict[str, str] = {
-    "time": "current Unix epoch seconds may tick across the two requests",
+# Only ignore top-level "time" on /api/health (current epoch seconds).
+IGNORED_TOP_LEVEL_KEYS_BY_PATH: dict[str, dict[str, str]] = {
+    "/api/health": {"time": "current Unix epoch seconds may tick across the two requests"},
+}
+
+# Files that are expected to differ solely due to binary SQLite timestamps or lock files.
+IGNORED_STATE_FILES: dict[str, str] = {
+    "history.db-wal": "SQLite WAL transient file created independently per connection",
+    "history.db-shm": "SQLite shared-memory transient file created independently per connection",
+    "logs.db-wal": "SQLite WAL transient file created independently per connection",
+    "logs.db-shm": "SQLite shared-memory transient file created independently per connection",
+    "app-tokens.json.lock": "cross-process flock file created on demand",
+    "secret_key": "Flask secret key generated only by Python",
 }
 
 FAKE_HELPER_SCRIPT = r"""
@@ -144,7 +159,17 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def _wait_http(port: int, timeout: float = 10.0) -> None:
+def _dump_logs(log_paths: dict[str, Path]) -> str:
+    parts: list[str] = []
+    for name, path in log_paths.items():
+        if path.exists():
+            text = path.read_text(encoding="utf-8", errors="replace").strip()
+            if text:
+                parts.append(f"--- {name} ---\n{text[-1500:]}")
+    return "\n".join(parts)
+
+
+def _wait_http(port: int, log_paths: dict[str, Path], label: str, timeout: float = 10.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
@@ -156,7 +181,8 @@ def _wait_http(port: int, timeout: float = 10.0) -> None:
             return
         except OSError:
             time.sleep(0.1)
-    raise RuntimeError(f"server on 127.0.0.1:{port} did not start within {timeout}s")
+    dump = _dump_logs(log_paths)
+    raise RuntimeError(f"{label} on 127.0.0.1:{port} did not start within {timeout}s\n{dump}")
 
 
 def _req(
@@ -183,11 +209,11 @@ def _req(
     return {"status": resp.status, "headers": norm_hdrs, "raw": raw, "json": parsed}
 
 
-def _strip_ignored(obj: Any) -> Any:
-    if isinstance(obj, dict):
-        return {k: _strip_ignored(v) for k, v in obj.items() if k not in IGNORED_JSON_KEYS}
-    if isinstance(obj, list):
-        return [_strip_ignored(x) for x in obj]
+def _strip_ignored_for_path(path: str, obj: Any) -> Any:
+    base = path.split("?", 1)[0]
+    drop = IGNORED_TOP_LEVEL_KEYS_BY_PATH.get(base, {})
+    if drop and isinstance(obj, dict):
+        return {k: v for k, v in obj.items() if k not in drop}
     return obj
 
 
@@ -201,7 +227,7 @@ def _read_calls(path: Path) -> list[list[str]]:
     return out
 
 
-def _seed_state(state: Path, *, with_tokens: bool = True) -> dict[str, str]:
+def _seed_state(state: Path, *, with_tokens: bool = True, web_off: bool = False) -> dict[str, str]:
     state.mkdir(parents=True, exist_ok=True)
     meta = {
         "phone": {"tunnel": "full", "type": "phone"},
@@ -209,10 +235,18 @@ def _seed_state(state: Path, *, with_tokens: bool = True) -> dict[str, str]:
     }
     (state / "clients.json").write_text(json.dumps(meta), encoding="utf-8")
 
-    # Create a real history.db using Python's own History class.
+    # Populate history.db with real traffic, hourly roll-ups, and online/offline events.
     from opsdesk.history import History
 
-    History(str(state / "history.db"))
+    now = int(time.time())
+    hist = History(str(state / "history.db"))
+    hist.seed_demo(["phone", "nas"], now=now)
+    hist.add_event(now - 3600, "client_offline", "phone", "idle")
+    hist.add_event(now - 120, "client_online", "phone", "handshake")
+    hist.close()
+
+    if web_off:
+        (state / "web-interface-off").write_bytes(b"")
 
     tokens = {
         "look": "odk_" + "a" * 40,
@@ -221,7 +255,6 @@ def _seed_state(state: Path, *, with_tokens: bool = True) -> dict[str, str]:
         "expired": "odk_" + "d" * 40,
     }
     if with_tokens:
-        now = int(time.time())
         rows = [
             {
                 "id": "tok-00000001",
@@ -276,30 +309,39 @@ def _start_pair(
     go_bin: Path,
     tmp: Path,
     auth: str,
+    *,
     fail_map: dict[str, str] | None = None,
+    web_off: bool = False,
 ) -> dict[str, Any]:
-    seed = tmp / f"seed-{auth}"
-    tokens = _seed_state(seed)
-    py_state = tmp / f"py-state-{auth}"
-    go_state = tmp / f"go-state-{auth}"
+    tag = f"{auth}-{'off' if web_off else 'on'}"
+    seed = tmp / f"seed-{tag}"
+    tokens = _seed_state(seed, web_off=web_off)
+    py_state = tmp / f"py-state-{tag}"
+    go_state = tmp / f"go-state-{tag}"
     shutil.copytree(seed, py_state)
     shutil.copytree(seed, go_state)
 
-    py_sock = tmp / f"py-{auth}.sock"
-    go_sock = tmp / f"go-{auth}.sock"
-    py_calls = tmp / f"py-{auth}-calls.jsonl"
-    go_calls = tmp / f"go-{auth}-calls.jsonl"
+    py_sock = tmp / f"py-{tag}.sock"
+    go_sock = tmp / f"go-{tag}.sock"
+    py_calls = tmp / f"py-{tag}-calls.jsonl"
+    go_calls = tmp / f"go-{tag}-calls.jsonl"
     py_port = _free_port()
     go_port = _free_port()
 
     fail_json = json.dumps(fail_map or {})
     env_base = {**os.environ, "TZ": "UTC"}
 
+    log_paths = {
+        "py-helper": tmp / f"py-helper-{tag}.log",
+        "go-helper": tmp / f"go-helper-{tag}.log",
+        "py-srv": tmp / f"py-srv-{tag}.log",
+        "go-srv": tmp / f"go-srv-{tag}.log",
+    }
     stack = contextlib.ExitStack()
-    py_helper_log = stack.enter_context((tmp / f"py-helper-{auth}.log").open("w", encoding="utf-8"))
-    go_helper_log = stack.enter_context((tmp / f"go-helper-{auth}.log").open("w", encoding="utf-8"))
-    py_srv_log = stack.enter_context((tmp / f"py-srv-{auth}.log").open("w", encoding="utf-8"))
-    go_srv_log = stack.enter_context((tmp / f"go-srv-{auth}.log").open("w", encoding="utf-8"))
+    py_helper_log = stack.enter_context(log_paths["py-helper"].open("w", encoding="utf-8"))
+    go_helper_log = stack.enter_context(log_paths["go-helper"].open("w", encoding="utf-8"))
+    py_srv_log = stack.enter_context(log_paths["py-srv"].open("w", encoding="utf-8"))
+    go_srv_log = stack.enter_context(log_paths["go-srv"].open("w", encoding="utf-8"))
 
     procs = [
         subprocess.Popen(
@@ -356,11 +398,10 @@ def _start_pair(
         )
     )
 
-    _wait_http(py_port)
-    _wait_http(go_port)
-    return {
+    pair = {
         "procs": procs,
         "stack": stack,
+        "log_paths": log_paths,
         "py_port": py_port,
         "go_port": go_port,
         "py_calls": py_calls,
@@ -369,6 +410,13 @@ def _start_pair(
         "go_state": go_state,
         "tokens": tokens,
     }
+    try:
+        _wait_http(py_port, log_paths, "python")
+        _wait_http(go_port, log_paths, "go")
+    except Exception:
+        _stop_pair(pair)
+        raise
+    return pair
 
 
 def _stop_pair(pair: dict[str, Any]) -> None:
@@ -402,15 +450,128 @@ def _compare_pair(
     issues: list[str] = []
     if pr["status"] != gr["status"]:
         issues.append(f"status py={pr['status']} go={gr['status']}")
-    if _strip_ignored(pr["json"]) != _strip_ignored(gr["json"]):
-        issues.append(f"json py={pr['raw'][:180]} go={gr['raw'][:180]}")
+    if pr["headers"] != gr["headers"]:
+        only_py = {k: v for k, v in pr["headers"].items() if gr["headers"].get(k) != v}
+        only_go = {k: v for k, v in gr["headers"].items() if pr["headers"].get(k) != v}
+        issues.append(f"headers py={only_py} go={only_go}")
+    if pr["json"] is not None or gr["json"] is not None:
+        pj = _strip_ignored_for_path(path, pr["json"])
+        gj = _strip_ignored_for_path(path, gr["json"])
+        if pj != gj:
+            issues.append(f"json py={pr['raw'][:160]} go={gr['raw'][:160]}")
+    elif pr["raw"] != gr["raw"]:
+        issues.append(f"body py={pr['raw'][:120]!r} go={gr['raw'][:120]!r}")
+
     extra_go = go_new - py_new
+    missing_go = py_new - go_new
     if extra_go:
-        issues.append(f"extra go helper calls={sorted(extra_go)} py={sorted(py_new)}")
+        issues.append(f"extra go helper calls={sorted(extra_go)}")
+    if missing_go:
+        issues.append(f"missing go helper calls={sorted(missing_go)}")
+
     if issues:
         diffs.append(f"{label}: " + "; ".join(issues))
         return False
     return True
+
+
+def _compare_v1_ported_entries(pair: dict[str, Any], diffs: list[str]) -> bool:
+    pr = _req(pair["py_port"], "GET", "/api/v1")
+    gr = _req(pair["go_port"], "GET", "/api/v1")
+    issues: list[str] = []
+    if pr["status"] != gr["status"]:
+        issues.append(f"status py={pr['status']} go={gr['status']}")
+    if pr["headers"] != gr["headers"]:
+        only_py = {k: v for k, v in pr["headers"].items() if gr["headers"].get(k) != v}
+        only_go = {k: v for k, v in gr["headers"].items() if pr["headers"].get(k) != v}
+        issues.append(f"headers py={only_py} go={only_go}")
+    py_ops = {
+        op["id"]: op
+        for op in ((pr["json"] or {}).get("result") or {}).get("operations") or []
+        if isinstance(op, dict) and op.get("id") in PORTED_OPS
+    }
+    go_ops = {
+        op["id"]: op
+        for op in ((gr["json"] or {}).get("result") or {}).get("operations") or []
+        if isinstance(op, dict) and op.get("id") in PORTED_OPS
+    }
+    if py_ops != go_ops:
+        issues.append(f"ported ops mismatch py_keys={sorted(py_ops)} go_keys={sorted(go_ops)}")
+    if issues:
+        diffs.append("api_v1 (ported entries): " + "; ".join(issues))
+        return False
+    return True
+
+
+def _compare_state_files(pair: dict[str, Any], diffs: list[str], label: str) -> None:
+    def snapshot_dir(root: Path) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for p in sorted(root.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = str(p.relative_to(root))
+            if rel in IGNORED_STATE_FILES or p.name in IGNORED_STATE_FILES:
+                continue
+            raw = p.read_bytes()
+            try:
+                out[rel] = json.dumps(json.loads(raw.decode("utf-8")), sort_keys=True)
+            except (UnicodeDecodeError, ValueError):
+                out[rel] = hashlib.sha256(raw).hexdigest()
+        return out
+
+    py_files = snapshot_dir(pair["py_state"])
+    go_files = snapshot_dir(pair["go_state"])
+    if py_files != go_files:
+        changed = sorted(k for k in set(py_files) | set(go_files) if py_files.get(k) != go_files.get(k))
+        diffs.append(f"state files ({label}): differ={changed}")
+
+
+def _materialize_rule(rule: str) -> str:
+    return re.sub(r"<[^>]+>", "phone", rule)
+
+
+def _check_all_routes(pair: dict[str, Any], tmp: Path, mode_label: str, unported: list[str]) -> None:
+    from conftest import FakeHelper
+
+    from opsdesk.config import Config
+    from opsdesk.web.factory import create_app
+
+    url_tmp = tmp / f"urlmap-{mode_label}"
+    url_tmp.mkdir(parents=True, exist_ok=True)
+    app = create_app(Config(root=ROOT, state=str(url_tmp), auth="password"), helper=FakeHelper())
+    for rule in sorted(app.url_map.iter_rules(), key=lambda r: r.rule):
+        if rule.rule == "/api/stream":
+            continue
+        concrete = _materialize_rule(rule.rule)
+        for method in sorted(m for m in (rule.methods or set()) if m in ("GET", "POST")):
+            body = "{}" if method == "POST" else None
+            pr = _req(pair["py_port"], method, concrete, body)
+            gr = _req(pair["go_port"], method, concrete, body)
+            issues: list[str] = []
+            if pr["status"] != gr["status"]:
+                issues.append(f"status py={pr['status']} go={gr['status']}")
+            if pr["headers"] != gr["headers"]:
+                issues.append("headers differ")
+            if pr["json"] is not None or gr["json"] is not None:
+                if _strip_ignored_for_path(concrete, pr["json"]) != _strip_ignored_for_path(
+                    concrete, gr["json"]
+                ):
+                    issues.append("json differs")
+            elif pr["raw"] != gr["raw"]:
+                issues.append("body differs")
+            if issues:
+                unported.append(f"[{mode_label}] {method} {rule.rule}: " + ", ".join(issues))
+
+
+def _emit_report(lines: list[str]) -> None:
+    text = "\n".join(lines) + "\n"
+    report_path = os.environ.get("PARITY_REPORT")
+    if report_path:
+        Path(report_path).write_text(text, encoding="utf-8")
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as sf:
+            sf.write(text)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Unix sockets and Linux Go parity run on CI")
@@ -425,47 +586,60 @@ def test_python_go_parity(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     matching_ops: list[str] = []
     diffs: list[str] = []
     unported_routes: list[str] = []
+    server_logs: list[str] = []
 
     # 1. OPSDESK_VPN_AUTH=none cases
     pair = _start_pair(go_bin, tmp_path, auth="none")
     try:
-        health_ok = _compare_pair(pair, diffs, "health.status (ok)", "GET", "/api/health")
-        _compare_pair(pair, diffs, "health.status (op)", "GET", "/api/v1/ops/health.status")
-        _compare_pair(pair, diffs, "api_v1 index", "GET", "/api/v1")
+        _compare_pair(pair, diffs, "/api/health", "GET", "/api/health")
+        _compare_v1_ported_entries(pair, diffs)
+
+        health_ok = _compare_pair(pair, diffs, "health.status (ok)", "GET", "/api/v1/ops/health.status")
+        health_unk = _compare_pair(
+            pair, diffs, "health.status (unknown input)", "GET", "/api/v1/ops/health.status?bogus=1"
+        )
         clients_ok = _compare_pair(
             pair, diffs, "clients.list (with_spark=true)", "GET", "/api/v1/ops/clients.list?with_spark=true"
         )
-        clients_nospark_ok = _compare_pair(
+        clients_nospark = _compare_pair(
             pair, diffs, "clients.list (with_spark=false)", "GET", "/api/v1/ops/clients.list?with_spark=false"
         )
+        clients_unk = _compare_pair(
+            pair, diffs, "clients.list (unknown input)", "GET", "/api/v1/ops/clients.list?bogus=1"
+        )
+        clients_bad_type = _compare_pair(
+            pair, diffs, "clients.list (wrong type)", "GET", "/api/v1/ops/clients.list?with_spark=maybe"
+        )
         _compare_pair(pair, diffs, "unknown op", "GET", "/api/v1/ops/does.not.exist")
-        _compare_pair(pair, diffs, "unknown input", "GET", "/api/v1/ops/health.status?bogus=1")
-        _compare_pair(pair, diffs, "wrong input type", "GET", "/api/v1/ops/clients.list?with_spark=maybe")
+        _compare_state_files(pair, diffs, "auth=none")
 
-        # Operations count only with >= 1 success AND >= 1 failure matched.
         fail_map = {"status": "boom", "snapshot": "boom"}
         pair_fail = _start_pair(go_bin, tmp_path / "fail", auth="none", fail_map=fail_map)
         try:
-            health_fail_ok = _compare_pair(
+            health_fail = _compare_pair(
                 pair_fail, diffs, "health.status (helper fail)", "GET", "/api/v1/ops/health.status"
             )
-            clients_fail_ok = _compare_pair(
+            clients_fail = _compare_pair(
                 pair_fail, diffs, "clients.list (helper fail)", "GET", "/api/v1/ops/clients.list"
             )
         finally:
+            if not (health_fail and clients_fail):
+                server_logs.append(_dump_logs(pair_fail["log_paths"]))
             _stop_pair(pair_fail)
 
-        if health_ok and health_fail_ok:
+        if health_ok and health_unk and health_fail:
             matching_ops.append("health.status")
-        if clients_ok and clients_nospark_ok and clients_fail_ok:
+        if clients_ok and clients_nospark and clients_unk and clients_bad_type and clients_fail:
             matching_ops.append("clients.list")
     finally:
+        if diffs:
+            server_logs.append(_dump_logs(pair["log_paths"]))
         _stop_pair(pair)
 
-    # 2. OPSDESK_VPN_AUTH=password cases (401, app tokens, CSRF)
-    pw_pair = _start_pair(go_bin, tmp_path / "pw", auth="password")
+    # 2. OPSDESK_VPN_AUTH=password cases (web ON)
+    pw_on = _start_pair(go_bin, tmp_path / "pw-on", auth="password", web_off=False)
     try:
-        toks = pw_pair["tokens"]
+        toks = pw_on["tokens"]
         auth_cases = [
             ("unauth /api/v1", "GET", "/api/v1", None, {}),
             ("bad bearer", "GET", "/api/v1/ops/app.status", None, {"Authorization": "Bearer odk_wrong"}),
@@ -484,6 +658,13 @@ def test_python_go_parity(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
                 {"Authorization": "Bearer " + toks["look"]},
             ),
             (
+                "exit token forbidden clients.list",
+                "GET",
+                "/api/v1/ops/clients.list",
+                None,
+                {"Authorization": "Bearer " + toks["exit"]},
+            ),
+            (
                 "manage token without 2fa",
                 "GET",
                 "/api/agent/vpn/settings",
@@ -493,53 +674,53 @@ def test_python_go_parity(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
             ("csrf missing post", "POST", "/api/v1/ops/health.status", "{}", {}),
         ]
         for label, method, path, body, hdrs in auth_cases:
-            _compare_pair(pw_pair, diffs, label, method, path, body, hdrs)
+            _compare_pair(pw_on, diffs, label, method, path, body, hdrs)
 
-        # Enumerate Flask url_map routes.
-        from conftest import FakeHelper
+        # Repeated invalid Bearer failures -> 429 lockout
+        for i in range(6):
+            lbl = f"bearer lockout attempt {i + 1}"
+            _compare_pair(
+                pw_on,
+                diffs,
+                lbl,
+                "GET",
+                "/api/v1/ops/app.status",
+                None,
+                {"Authorization": "Bearer odk_badlockout"},
+            )
 
-        from opsdesk.config import Config
-        from opsdesk.web.factory import create_app
-
-        url_tmp = tmp_path / "urlmap"
-        url_tmp.mkdir()
-        app = create_app(Config(root=ROOT, state=str(url_tmp), auth="password"), helper=FakeHelper())
-        for rule in sorted(app.url_map.iter_rules(), key=lambda r: r.rule):
-            if "<" in rule.rule or "GET" not in (rule.methods or ()):
-                continue
-            if rule.rule in ("/api/stream", "/api/health", "/api/v1"):
-                continue
-            pr = _req(pw_pair["py_port"], "GET", rule.rule)
-            gr = _req(pw_pair["go_port"], "GET", rule.rule)
-            if pr["status"] != gr["status"]:
-                unported_routes.append(f"GET {rule.rule} (py={pr['status']} go={gr['status']})")
+        _check_all_routes(pw_on, tmp_path, "web-on", unported_routes)
+        _compare_state_files(pw_on, diffs, "auth=password web-on")
     finally:
-        _stop_pair(pw_pair)
+        _stop_pair(pw_on)
+
+    # 3. OPSDESK_VPN_AUTH=password cases (web OFF)
+    pw_off = _start_pair(go_bin, tmp_path / "pw-off", auth="password", web_off=True)
+    try:
+        _check_all_routes(pw_off, tmp_path, "web-off", unported_routes)
+        _compare_state_files(pw_off, diffs, "auth=password web-off")
+    finally:
+        _stop_pair(pw_off)
 
     score_line = f"{len(matching_ops)} of {TOTAL_OPS} operations match"
-    with capsys.disabled():
-        print("\n" + score_line, flush=True)
-        if matching_ops:
-            print("Matching operations:", ", ".join(matching_ops), flush=True)
-        if diffs:
-            print(f"\nDifferences ({len(diffs)}):", flush=True)
-            for d in diffs:
-                print("  -", d, flush=True)
-        if unported_routes:
-            print(f"\nNot ported / differing routes ({len(unported_routes)}):", flush=True)
-            for u in unported_routes:
-                print("  -", u, flush=True)
+    report = [score_line]
+    if matching_ops:
+        report.append("Matching operations: " + ", ".join(matching_ops))
+    report.append(f"Differences ({len(diffs)}):")
+    for d in diffs:
+        report.append(f"  - {d}")
+    report.append(f"Not ported / differing routes ({len(unported_routes)}):")
+    for u in unported_routes[:80]:
+        report.append(f"  - {u}")
+    if len(unported_routes) > 80:
+        report.append(f"  - ... ({len(unported_routes) - 80} more)")
+    if server_logs:
+        report.append("\nServer logs on mismatch:")
+        report.extend(server_logs)
 
-    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary_path:
-        with open(summary_path, "a", encoding="utf-8") as sf:
-            sf.write(f"## Go parity: {score_line}\n")
-            if matching_ops:
-                sf.write("Matching: " + ", ".join(f"`{m}`" for m in matching_ops) + "\n")
-            if diffs:
-                sf.write(f"\nDifferences ({len(diffs)}):\n")
-                for d in diffs:
-                    sf.write(f"- {d}\n")
+    _emit_report(report)
+    with capsys.disabled():
+        print("\n" + "\n".join(report), flush=True)
 
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
     expected = set(baseline.get("matching_operations") or [])
