@@ -494,13 +494,19 @@ func ListClients(ctx context.Context, op OpContext, withSpark bool, nowOverride 
 		if withSpark {
 			for i, v := range vals {
 				h := roundTo(100.0*float64(v)/float64(peak)*0.24, 2)
+				var hJSON, yJSON any
 				if v != 0 && h < 1 {
-					h = 1
+					// Match Python: max(1, round(...)) returns int 1, so 24 - 1 is int 23.
+					hJSON = int64(1)
+					yJSON = int64(23)
+				} else {
+					hJSON = pyFloat(h)
+					yJSON = pyFloat(roundTo(24-h, 2))
 				}
 				sparkBars = append(sparkBars, map[string]any{
 					"x":   i * 4,
-					"y":   pyFloat(roundTo(24-h, 2)),
-					"h":   pyFloat(h),
+					"y":   yJSON,
+					"h":   hJSON,
 					"tip": hourLabels[i] + " · " + formatting.HumanBytes(float64(v)),
 				})
 			}

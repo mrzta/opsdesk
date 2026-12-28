@@ -1,3 +1,6 @@
 {
-  "matching_operations": []
+  "matching_operations": [
+    "clients.list",
+    "health.status"
+  ]
 }
