@@ -133,6 +133,11 @@ class World:
         self.both.diffs[:] = [d for d in self.both.diffs if not DROPPED.search(d) and not OWN_WORDS.search(d)]
         return out
 
+    def done(self, *argv: str, stdin: str = "") -> None:
+        """One that must work: two refusals would be the same as well."""
+        if self.ask(*argv, stdin=stdin) is None:
+            self.both.diffs.append(f"{argv}: refused by the old one")
+
     def status(self) -> None:
         self.ask("cert-status")
         self.ask("domains-status")
@@ -253,9 +258,9 @@ def no_domain_yet(w: World) -> None:
         w.ask(*argv)
     for key in ("a b", "short", "x" * 201, "x" * 400, "ключ" * 10):
         w.ask("cert-settings-save", "email=ops@example.org", stdin=key)
-    w.ask("cert-settings-save", "email= ops@example.org ")
+    w.done("cert-settings-save", "email= ops@example.org ")
     w.ask("cert-token-test")
-    w.ask("cert-settings-save", "email=ops@example.org", stdin=f"  {GOOD}\n")
+    w.done("cert-settings-save", "email=ops@example.org", stdin=f"  {GOOD}\n")
     w.ask("cert-token-test")
     for status, text in (
         (403, "{}"),
@@ -270,7 +275,7 @@ def no_domain_yet(w: World) -> None:
     w.server.say = {}
     w.ask("cert-token-test", at=NOBODY)
     w.ask("domain-add", "zone=lab.example.org")  # only the keys of domains are tried
-    w.ask("cert-settings-save", "email=ops@example.org", "clear_token=1", stdin=OTHER)
+    w.done("cert-settings-save", "email=ops@example.org", "clear_token=1", stdin=OTHER)
     w.ask("cert-settings-save", "email=ops@example.org", "clear_token=1")
     w.status()
 
@@ -278,19 +283,19 @@ def no_domain_yet(w: World) -> None:
 def first_domain(w: World) -> None:
     w.ask("domain-add", "zone=new.example.org")
     w.ask("domain-add", "zone=new.example.org", stdin=OTHER)
-    w.ask("domain-add", "zone=new.example.org", stdin=GOOD)
+    w.done("domain-add", "zone=new.example.org", stdin=GOOD)
     w.ask("cert-token-test")
     w.status()
-    w.ask("cert-settings-save", "email=ops@example.org", stdin=OTHER)  # the same key
+    w.done("cert-settings-save", "email=ops@example.org", stdin=OTHER)  # the same key
     w.ask("cert-token-test")
-    w.ask("domain-key", "zone=new.example.org", stdin=GOOD)
+    w.done("domain-key", "zone=new.example.org", stdin=GOOD)
     w.ask("cert-settings-save", "email=ops@example.org", "clear_token=1")
     w.ask("cert-token-test")
     w.status()
 
 
 def first_domain_without_a_key(w: World) -> None:
-    w.ask("domain-add", "zone=New.Example.org.", "nokey=1", "devices=1", stdin="not read")
+    w.done("domain-add", "zone=New.Example.org.", "nokey=1", "devices=1", stdin="not read")
     w.ask("domain-key", "zone=new.example.org")
     w.ask("cert-renew")
     w.status()
@@ -300,27 +305,27 @@ def several_domains(w: World) -> None:
     w.zones()
     lab, net = "zone=lab.example.org", "zone=lab.example.net"
     w.status()
-    w.ask("domain-add", lab)
+    w.done("domain-add", lab)
     w.ask("domain-add", net)
     for key in (GOOD, LOOKS, WRONG, "short", "a b"):
         w.ask("domain-add", net, stdin=key)
-    w.ask("domain-add", net, "devices=1", stdin=OTHER)
-    w.ask("domain-add", "zone=home.test.example", "nokey=1")
-    w.ask("domain-add", "zone=x.lab.example.net", "nokey=0", "devices=0")  # the key of the domain it is in
+    w.done("domain-add", net, "devices=1", stdin=OTHER)
+    w.done("domain-add", "zone=home.test.example", "nokey=1")
+    w.done("domain-add", "zone=x.lab.example.net", "nokey=0", "devices=0")  # the key of the domain it is in
     w.ask("domain-add", net)
     w.ask("domain-add", "zone=int.example.org")
     w.status()
-    w.ask("domain-set", net, "devices=0")
-    w.ask("domain-set", lab, "devices=1")
+    w.done("domain-set", net, "devices=0")
+    w.done("domain-set", lab, "devices=1")
     w.status()
-    w.ask("domain-key", lab)
-    w.ask("domain-key", net, stdin=OTHER)
+    w.done("domain-key", lab)
+    w.done("domain-key", net, stdin=OTHER)
     w.ask("domain-key", net, stdin=GOOD)
     w.ask("domain-key", "zone=home.test.example")
     w.ask("domain-key", "zone=home.test.example", stdin=GOOD)
-    w.ask("domain-key", "zone=int.example.org", stdin=GOOD)
+    w.done("domain-key", "zone=int.example.org", stdin=GOOD)
     w.ask("cert-token-test")
-    w.ask("domain-remove", lab)
+    w.done("domain-remove", lab)
     w.ask("domain-remove", lab)
     w.status()
 
@@ -442,7 +447,7 @@ def keys_from_before(w: World) -> None:
     w.token("cloudflare.d/keys/k-00000001.token", WRONG)
     w.token("cloudflare.d/keys/k-00000002.token", OTHER)
     w.token("cloudflare.d/gone.example.token", LOOKS)
-    w.ask("domain-add", "zone=lab.example.net")
+    w.done("domain-add", "zone=lab.example.net")
     w.ask("domain-add", "zone=lab.example.org")
     w.ask("domain-add", "zone=b.example")
     w.ask("domain-key", "zone=home.test.example")
@@ -468,7 +473,7 @@ def daily_renewal(w: World) -> None:
         web.append(subprocess.Popen(["sleep", "60"]))
         (side.dir / "run" / "opsdesk.pid").write_text(str(web[-1].pid))
     w.made("lab.example.org", days=5)
-    w.ask("cert-renew")  # the one that failed is fetched, the others are not due
+    w.done("cert-renew")  # the one that failed is fetched, the others are not due
     w.ask("cert-renew")
     w.status()
     for zone in zones:
@@ -477,7 +482,7 @@ def daily_renewal(w: World) -> None:
     if [p.poll() for p in web[2:]] != [None, None]:
         w.both.diffs.append("restarted without a new main certificate")
     w.made("int.example.org", days=80)
-    w.ask("cert-renew", "zone=int.example.org")
+    w.done("cert-renew", "zone=int.example.org")
     for p in web[2:]:
         p.wait(10)
     w.both.remove("run/opsdesk.pid")
@@ -488,8 +493,8 @@ def daily_renewal(w: World) -> None:
     w.ask("cert-renew")
     w.status()
     # The files of one domain go, those of the others stay.
-    w.ask("domain-remove", "zone=lab.example.net")
-    w.ask("domain-remove", "zone=home.test.example")
+    w.done("domain-remove", "zone=lab.example.net")
+    w.done("domain-remove", "zone=home.test.example")
     w.status()
 
 
@@ -540,7 +545,7 @@ def certificate_email(w: World) -> None:
     for side in (w.both.old, w.both.new):
         os.chown(side.dir / conf, 1000, 1000)
     w.ask("cert-renew")
-    w.ask("cert-settings-save", "email=new@example.org")
+    w.done("cert-settings-save", "email=new@example.org")
     w.ask("cert-renew")
     w.both.remove("etc/opsdesk-vpn/cloudflare.token")
     w.ask("cert-renew")

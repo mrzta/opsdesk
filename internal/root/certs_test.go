@@ -346,7 +346,7 @@ func TestCertRenew(t *testing.T) {
 		_ = writeNew(path, text, 0o600)
 	}
 	script := `#!/bin/sh
-PATH=/usr/bin:/bin zone=${13} at=` + c.State + `
+PATH=/usr/bin:/bin zone=${10} at=` + c.State + `
 echo "$zone $CLOUDFLARE_DNS_API_TOKEN $*" >> $at/asked
 [ "$zone" != lab.example.org ] || { echo rate limited >&2; exit 1; }
 mkdir -p ` + made + `
