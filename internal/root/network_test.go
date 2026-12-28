@@ -2,6 +2,7 @@ package root
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -29,10 +30,7 @@ func netCall(t *testing.T) (*Call, *netState) {
 			t.Fatal(err)
 		}
 	}
-	if err := c.saveNet(st); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.load(); err != nil {
+	if err := errors.Join(c.saveNet(st), c.load(), os.MkdirAll(c.Run, 0o755)); err != nil {
 		t.Fatal(err)
 	}
 	return c, st

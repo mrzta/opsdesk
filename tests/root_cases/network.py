@@ -207,7 +207,9 @@ def old(h, root):
     others(h, "network")
     status, save, choices, apply = h.net_status_dict, h.save_net_state, h.exit_choices, h.cmd_net_apply
     links_status, connect = h.links_status, h.socket.create_connection
+    rule_plan, links, points = h.rule_plan, h.apply_links, h.apply_exits
     saved: list[Any] = []
+    broken: list[SystemExit] = []
     h.net_status_dict = lambda: {k: v for k, v in status().items() if k not in UNREAD}
     # The devices of an exit in the order of their names, not in that of choosing them: both mean the same.
     h.exit_choices = lambda st: dict(sorted(choices(st).items()))
@@ -216,11 +218,36 @@ def old(h, root):
 
     def save_net_state(st):  # without what is empty, which says the same
         saved.append(st)
-        links = {}
-        for name, ln in (st.get("links") or {}).items():
-            links[name] = {k: v for k, v in ln.items() if v != "" or k == "pub"}
-        st = {**st, "links": links}
+        given = (st.get("links") or {}).items()
+        st = {**st, "links": {n: {k: v for k, v in ln.items() if v != "" or k == "pub"} for n, ln in given}}
         save({k: v for k, v in st.items() if v or k not in ("links", "exits", "exit_home")})
+
+    # Two leaks. After a start the filter let every device out here before the routes of those with an exit
+    # were there (see "leaked" in "after a restart" without this). And a link that can't be made ended the work
+    # there, so they never came.
+    def closed_plan(st, dev, docker_user, home=()):
+        plan, ways = rule_plan(st, dev, docker_user, home), h.exit_ways(st, home)
+        if dev and ways:
+            ips = {c["name"]: c["ip"] for c in h.clients()}
+            here = ["-i", h.IFACE, "-o", dev]
+            vpn = ["-A", h.FWD_CHAIN, "-s", h.wg_subnet(), *here]
+            at = plan["filter"].index([*vpn, "-j", "ACCEPT"])
+            rules = [[*vpn, "-d", net, "-j", "ACCEPT"] for net in h.DNS_KEEP]
+            rules += [["-A", h.FWD_CHAIN, "-s", ips[d], *here, "-j", "DROP"] for d in ways]
+            plan["filter"][at:at] = rules
+        return plan
+
+    def apply_links(st):
+        broken.clear()
+        try:
+            links(st)
+        except SystemExit as e:
+            broken.append(e)
+
+    def apply_exits(*args):
+        points(*args)
+        if broken:
+            raise broken.pop()
 
     def net_apply(args):
         """One that failed stayed in network.json: the page showed it, and the next start did it. It is taken
@@ -254,6 +281,7 @@ def old(h, root):
             raise OSError((e.strerror or str(e)).lower()) from None
 
     h.save_net_state, h.links_status, h.CMDS["net-apply"] = save_net_state, links_now, net_apply
+    h.rule_plan, h.apply_links, h.apply_exits = closed_plan, apply_links, apply_exits
     h.socket.create_connection = create_connection
 
 

@@ -30,11 +30,9 @@ import (
 )
 
 const (
-	linkTable  = 51900  // + slot: a link's routing table, and its UDP port inside the VPN
-	knownFirst = "5180" // routing rule: networks this server knows
-	thenExit   = "5181" // routing rules: a device's exit
-	linkAlive  = 75     // seconds without a packet; one is asked for every 30
-	linkSteady = 60     // seconds an exit must answer again before the devices that left it go back
+	linkTable  = 51900 // + slot: a link's routing table, and its UDP port inside the VPN
+	linkAlive  = 75    // seconds without a packet; one is asked for every 30
+	linkSteady = 60    // seconds an exit must answer again before the devices that left it go back
 )
 
 var (
@@ -216,7 +214,7 @@ func (p *netPlan) goesHome(device string, exit *link) bool {
 // applyLinks makes the links themselves and the routes to the offered LANs. A link that goes away leaves its devices'
 // routing table closed, so they are not let out here.
 func (p *netPlan) applyLinks() {
-	have, wanted, mtu := []string{}, []string{}, 1420
+	have, mtu := []string{}, 1420
 	for _, x := range p.ipRows("link", "show") {
 		if x.Ifname == p.iface {
 			mtu = cmp.Or(x.MTU, mtu)
@@ -227,11 +225,8 @@ func (p *netPlan) applyLinks() {
 	if len(p.st.Links)+len(p.st.Exits)+len(have) == 0 {
 		return
 	}
-	for _, l := range p.links {
-		wanted = append(wanted, l.card())
-	}
 	for _, card := range have {
-		if !slices.Contains(wanted, card) {
+		if !slices.ContainsFunc(p.links, func(l *link) bool { return l.card() == card }) {
 			p.try("ip", "link", "del", card)
 			if p.try(iptables("filter", "-C INPUT "+notCalled(card))...).code == 0 {
 				p.try(iptables("filter", "-D INPUT "+notCalled(card))...)
@@ -333,49 +328,47 @@ func (p *netPlan) applyExits() {
 	if !slices.Equal(p.home, p.seen.home) {
 		p.saveSeen(linksSeen{p.seen.cards, p.home})
 	}
-	type way struct{ ip, table string }
-	families, want, moved := []string{"-4", "-6"}, map[string][]way{}, []string{}
+	known := "pref 5180 iif " + p.iface + " lookup main suppress_prefixlength 0" // networks this server knows
+	rule := func(ip string, table any) string {
+		return fmt.Sprintf("pref 5181 from %s iif %s lookup %v", ip, p.iface, table)
+	}
+	families, want, moved := []string{"-4", "-6"}, map[string][]string{}, []string{}
 	for _, d := range slices.Sorted(maps.Keys(p.ways)) { // closed routing tables, then who uses them
 		table := strconv.Itoa(linkTable + p.ways[d])
 		for i, ip := range []string{p.devices[d].IP, p.devices[d].IP6} {
 			if ip != "" {
 				p.ip(families[i], "route", "replace", "unreachable", "default", "metric", "4000", "table", table)
-				want[families[i]] = append(want[families[i]], way{ip, table})
+				want[families[i]] = append(want[families[i]], rule(ip, table))
 			}
 		}
 	}
 	for _, family := range families {
-		var has []way
+		var has []string
 		first, mine := false, want[family]
 		for _, x := range p.ipRows(family, "rule", "show") {
-			switch strconv.Itoa(x.Priority) {
-			case knownFirst:
-				first = true
-			case thenExit:
-				has = append(has, way{x.Src, fmt.Sprint(x.Table)})
+			if x.Priority == 5181 {
+				has = append(has, rule(x.Src, x.Table))
 			}
-		}
-		rule := func(verb string, w way) []string {
-			if family == "-4" {
-				moved = append(moved, w.ip)
-			}
-			return []string{family, "rule", verb, "pref", thenExit, "from", w.ip, "iif", p.iface, "lookup", w.table}
+			first = first || x.Priority == 5180
 		}
 		if len(mine) > 0 && !first {
-			p.ip(family, "rule", "add", "pref", knownFirst, "iif", p.iface, "lookup", "main", "suppress_prefixlength", "0")
+			p.ip(strings.Fields(family + " rule add " + known)...)
 		}
-		for _, w := range mine {
-			if !slices.Contains(has, w) {
-				p.ip(rule("add", w)...)
+		for _, r := range slices.Concat(mine, has) {
+			switch wanted, there := slices.Contains(mine, r), slices.Contains(has, r); {
+			case wanted == there:
+				continue
+			case wanted:
+				p.ip(strings.Fields(family + " rule add " + r)...)
+			default:
+				p.try(strings.Fields("ip " + family + " rule del " + r)...)
 			}
-		}
-		for _, w := range has {
-			if !slices.Contains(mine, w) {
-				p.try(append([]string{"ip"}, rule("del", w)...)...)
+			if family == "-4" {
+				moved = append(moved, strings.Fields(r)[3])
 			}
 		}
 		if len(mine) == 0 && (first || len(has) > 0) {
-			p.try("ip", family, "rule", "del", "pref", knownFirst)
+			p.try("ip", family, "rule", "del", "pref", "5180")
 		}
 	}
 	slices.Sort(moved)
@@ -479,7 +472,7 @@ func (c *Call) cmdLinksStatus([]string) error {
 	if err != nil {
 		return err
 	}
-	nodes, devices, may := []any{}, slices.Sorted(maps.Keys(p.exits)), []string{}
+	nodes, devices, may := []any{}, append([]string{}, slices.Sorted(maps.Keys(p.exits))...), []string{}
 	for _, l := range p.links {
 		nodes = append(nodes, map[string]any{
 			"name": l.Name, "exit": l.Exit, "provider": l.Provider, "place": l.Place, "lans": append([]string{}, l.LANs...),
@@ -577,29 +570,37 @@ func (c *Call) cmdLinkSet(args []string) error {
 	if offers && !keyRe.MatchString(l.Pub) {
 		return die("bad public key")
 	}
-	return c.changeLink(st, args[0], offers)
+	if !offers {
+		return c.removeLink(st, args[0])
+	}
+	if !l.Exit {
+		st.leaveExit(args[0])
+	}
+	return c.changeLinks(st)
 }
 
-// changeLink applies a change of a link and answers with how the links are now. The devices of one that is no exit any
-// more use this server again: the page says so before it asks. A link that goes loses its key only when it is gone:
-// putting it back would need it.
-func (c *Call) changeLink(st *netState, name string, stays bool) error {
-	l := st.Links[name]
-	if !stays {
-		delete(st.Links, name)
-	}
-	if !stays || !l.Exit {
-		maps.DeleteFunc(st.Exits, func(_, exit string) bool { return exit == name })
-	}
+// changeLinks applies a change and answers with how the links are now.
+func (c *Call) changeLinks(st *netState) error {
 	if err := c.changeNet(st, nil); err != nil {
 		return err
 	}
-	if !stays {
-		if err := removeFile(c.linkKeyFile(l.Slot)); err != nil {
-			return err
-		}
-	}
 	return c.cmdLinksStatus(nil)
+}
+
+// leaveExit gives the devices of an exit this server's internet again. The page says so before it asks.
+func (st *netState) leaveExit(name string) {
+	maps.DeleteFunc(st.Exits, func(_, exit string) bool { return exit == name })
+}
+
+// removeLink takes a link away; its key only when it is gone, as putting it back would need it.
+func (c *Call) removeLink(st *netState, name string) error {
+	key := c.linkKeyFile(st.Links[name].Slot)
+	delete(st.Links, name)
+	st.leaveExit(name)
+	if err := c.changeLinks(st); err != nil {
+		return err
+	}
+	return removeFile(key)
 }
 
 func (c *Call) providerNamed(args []string, st *netState) (string, error) {
@@ -702,7 +703,7 @@ func (c *Call) cmdProviderRemove(args []string) error {
 		return die("no such provider")
 	}
 	st.ExitHome = slices.DeleteFunc(st.ExitHome, func(d string) bool { return st.Exits[d] == "" || st.Exits[d] == name })
-	return c.changeLink(st, name, false)
+	return c.removeLink(st, name)
 }
 
 // cmdExitSet sends a device's internet out through a node: DEVICE [NODE [home|block]]. Without one, through this
@@ -736,8 +737,5 @@ func (c *Call) cmdExitSet(args []string) error {
 		st.ExitHome = append(st.ExitHome, device)
 	}
 	slices.Sort(st.ExitHome)
-	if err := c.changeNet(st, nil); err != nil {
-		return err
-	}
-	return c.cmdLinksStatus(nil)
+	return c.changeLinks(st)
 }
