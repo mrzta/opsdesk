@@ -393,7 +393,7 @@ func checkLeaks(state *appState) {
 			ours = st.Protection.Servers
 		}
 		found := win.FindLeaks(ours)
-		line := LeakLine(st, found.DNSBlocked, found.IPv6Blocked, found.IPv6Unknown, found.NameRules, found.DNS)
+		line := LeakLine(st, found.Around, found.DNSBlocked, found.IPv6Blocked, found.IPv6Unknown, found.NameRules, found.DNS)
 		post(state, func() {
 			state.vpn.checking = false
 			state.vpn.leakChecked = true

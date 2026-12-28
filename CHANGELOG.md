@@ -7,6 +7,9 @@
 - **Your server no longer sees where your traffic goes.** When you choose a Private Internet Access exit node in the Windows or Android app,
   that device connects straight to it. Your server only makes the device's key known there; internet traffic and names never pass it.
 - **While that exit node does not answer, nothing goes out** and the app connects again by itself. Disconnect gives the normal internet back.
+- **On Windows, nothing gets past the VPN while it is on,** with or without the kill switch. Before, a connection that was already open, or a
+  program that picks your normal network card, could go around it. The kill switch now also closes the network at home (printers and so on).
+- **Check for leaks** on Windows now also tries to get out over your normal network card.
 - **The Windows app opens on its own VPN screen:** one round on/off button, the exit node and protection. The admin pages are behind **Manage
   the server**, with a bar on top that takes you back.
 - **No sign-in to choose an exit node.** A device on the VPN chooses its own, and only its own, in both apps.

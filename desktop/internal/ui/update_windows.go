@@ -3,13 +3,13 @@
 package ui
 
 import (
-	"slices"
 	"cmp"
 	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"time"
 	"unsafe"
 

@@ -94,10 +94,11 @@ func TestPlan(t *testing.T) {
 		blocked         []string
 		except          []string // of always
 	}{
-		"nothing switched on, all traffic":   {s: all, up: true, tunnel: vpn},
+		"nothing switched on, all traffic":   {s: all, up: true, tunnel: vpn, blocked: []string{"web", "web IPv6", "IPv6 DNS", "DNS over TLS", "Windows DoH"}},
+		"leaks, all traffic, down":           {s: all, leaks: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web"})},
 		"nothing switched on, some networks": {s: some, up: true, tunnel: vpn, blocked: []string{"VPN DNS over Wi-Fi", "home server, Wi-Fi", "router DNS"}},
-		"leaks, all traffic":                 {s: all, leaks: true, up: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes)},
-		"leaks, the server gives IPv6":       {s: six, leaks: true, up: true, tunnel: vpn, blocked: append(slices.Clone(leaks), "web IPv6")},
+		"leaks, all traffic":                 {s: all, leaks: true, up: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web"})},
+		"leaks, the server gives IPv6":       {s: six, leaks: true, up: true, tunnel: vpn, blocked: append(slices.Clone(leaks), "web IPv6", "web")},
 		"leaks, some networks":               {s: some, leaks: true, up: true, tunnel: vpn, blocked: append(slices.Clone(leaks), "home server, Wi-Fi")},
 		"leaks, DNS outside the VPN": {s: outside, leaks: true, up: true, tunnel: vpn,
 			blocked: []string{"router DNS", "other DNS in the VPN", "IPv6 DNS", "DNS over TLS", "Windows DoH"}},

@@ -60,14 +60,15 @@ func TestVPNTexts(t *testing.T) {
 		t.Error("the kill switch is not explained")
 	}
 	for want, got := range map[string]string{
-		"No leak found. Windows asks your server (10.8.0.1). Others are blocked, and so is IPv6": LeakLine(up, true, true, false, false, "10.8.0.1"),
-		"Leak: programs can ask other": LeakLine(up, false, true, false, false, "10.8.0.1"),
-		"Leak: IPv6":                   LeakLine(up, true, false, false, false, "10.8.0.1"),
-		"Other DNS servers are blocked, but IPv6 could not be checked.": LeakLine(up, true, false, true, false, "10.8.0.1"),
-		"Other DNS servers are blocked, but Windows does not ask yours": LeakLine(up, true, true, false, false, "192.168.1.1"),
-		"No leak, but the VPN is down":                                  LeakLine(down, true, true, false, false, "10.8.0.1"),
-		"Not protected":                                                 LeakLine(nil, false, false, false, false, ""),
-		"Leaks are possible: DNS leak":                                  LeakLine(&wire.Status{Want: true, Protection: &wire.Protection{Servers: on.Servers}}, false, false, false, false, "10.8.0.1"),
+		"No leak found: nothing gets past the VPN. Windows asks your server (10.8.0.1). Others are blocked, and so is IPv6": LeakLine(up, false, true, true, false, false, "10.8.0.1"),
+		"Leak: a program can reach the internet past":                   LeakLine(up, true, true, true, false, false, "10.8.0.1"),
+		"Leak: programs can ask other":                                  LeakLine(up, false, false, true, false, false, "10.8.0.1"),
+		"Leak: IPv6":                                                    LeakLine(up, false, true, false, false, false, "10.8.0.1"),
+		"Other DNS servers are blocked, but IPv6 could not be checked.": LeakLine(up, false, true, false, true, false, "10.8.0.1"),
+		"Other DNS servers are blocked, but Windows does not ask yours": LeakLine(up, false, true, true, false, false, "192.168.1.1"),
+		"No leak, but the VPN is down":                                  LeakLine(down, false, true, true, false, false, "10.8.0.1"),
+		"Not protected":                                                 LeakLine(nil, false, false, false, false, false, ""),
+		"Leaks are possible: DNS leak":                                  LeakLine(&wire.Status{Want: true, Protection: &wire.Protection{Servers: on.Servers}}, false, false, false, false, false, "10.8.0.1"),
 	} {
 		if !strings.HasPrefix(got, want) {
 			t.Errorf("want %q, got %q", want, got)

@@ -13,17 +13,15 @@ const (
 	leaksLabel = "DNS leak protection"
 	killLabel  = "Kill switch"
 	leaksNote  = "This PC looks up names only at your server."
-	killNote   = "Block the internet when the VPN drops. Printers and other devices at home may then be out of reach."
+	killNote   = "Close the network at home too: while the VPN is on, printers and other devices there are out of reach."
 	noNames    = "The VPN is down, so names cannot be looked up. Disconnect to use the normal DNS."
 )
 
 // KillPrompt is said before the kill switch goes on.
 func KillPrompt(p *wire.Protection) string {
-	text := killLabel + ": block the internet when the VPN drops?\n\nWhile the VPN should be connected but is not, this PC reaches nothing else. "
+	text := killLabel + ": close the network at home too?\n\nWhile the VPN is on, the internet is only reached through it, with or without this. "
 	if p != nil && p.Partial {
-		text += "Only some networks go through your VPN, so a drop is noticed after up to 3 minutes. From then on everything is blocked until the VPN is back. "
-	} else {
-		text += "While it is connected, everything goes through it. "
+		text = killLabel + ": block the internet when the VPN drops?\n\nWhile the VPN should be connected but is not, this PC reaches nothing else. Only some networks go through your VPN, so a drop is noticed after up to 3 minutes. From then on everything is blocked until the VPN is back. "
 	}
 	return text + "Printers, network drives and other devices at home may then be out of reach.\n\n\"Disconnect the VPN\" lifts it, and so does switching it off here."
 }
@@ -67,7 +65,7 @@ func namesDown(s *wire.Status) bool {
 
 // LeakLine is the one line "Check for leaks" answers with. What was tried counts, not what the
 // service says.
-func LeakLine(s *wire.Status, dnsBlocked, ipv6Blocked, ipv6Unknown, nameRules bool, dns string) string {
+func LeakLine(s *wire.Status, around, dnsBlocked, ipv6Blocked, ipv6Unknown, nameRules bool, dns string) string {
 	uses := "Windows has no DNS server now."
 	ours := false
 	if dns != "" {
@@ -89,6 +87,8 @@ func LeakLine(s *wire.Status, dnsBlocked, ipv6Blocked, ipv6Unknown, nameRules bo
 	sixth := !ipv6Blocked && !ipv6Unknown && protectedIPv6
 	sixthUnknown := ipv6Unknown && protectedIPv6
 	switch {
+	case around && !s.Protection.Partial:
+		return "Leak: a program can reach the internet past the VPN. " + uses
 	case !dnsBlocked && !s.Protection.DNS:
 		return "Leaks are possible: DNS leak protection is off. " + uses
 	case !dnsBlocked && len(s.Protection.Servers) == 0:
@@ -105,6 +105,9 @@ func LeakLine(s *wire.Status, dnsBlocked, ipv6Blocked, ipv6Unknown, nameRules bo
 		return "No leak, but the VPN is down, so names cannot be looked up."
 	}
 	text := "No leak found. " + uses + " Others are blocked"
+	if !s.Protection.Partial {
+		text = "No leak found: nothing gets past the VPN. " + uses + " Others are blocked"
+	}
 	if s.Protection.IPv6Held {
 		text += ", and so is IPv6 around the VPN"
 	}
