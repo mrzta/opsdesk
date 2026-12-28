@@ -30,6 +30,7 @@ type Helper struct {
 	Run        string   // gone after a restart
 	Log        string   // actions.log, system.log
 	Proc       string   // the kernel's /proc
+	Sys        string   // its switches, /proc/sys
 	Resolv     string   // which DNS this server asks itself
 	Tools      []string // the folders programs are taken from
 	Cloudflare string   // its API
@@ -45,7 +46,7 @@ type Helper struct {
 func New() *Helper {
 	return &Helper{
 		Etc: "/etc/opsdesk-vpn", WG: "/etc/wireguard", State: "/var/lib/opsdesk-vpn", Run: "/run",
-		Log: "/var/log/opsdesk-vpn", Proc: "/proc", Resolv: "/etc/resolv.conf",
+		Log: "/var/log/opsdesk-vpn", Proc: "/proc", Sys: "/proc/sys", Resolv: "/etc/resolv.conf",
 		Tools:      []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/lib/opsdesk-vpn/bin"},
 		Cloudflare: "https://api.cloudflare.com/client/v4", CheckIP: "https://checkip.amazonaws.com",
 		Web:     &http.Transport{DisableKeepAlives: true}, // without a proxy, whatever the environment says

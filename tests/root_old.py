@@ -23,6 +23,7 @@ def load(root):
         ('"/var/lib/opsdesk-vpn', '"%s/state'),
         ('"/var/log/opsdesk-vpn', '"%s/log'),
         ('"/run/', '"%s/run/'),
+        ('"/proc/sys/', '"%s/sys/'),
         ('"/usr/sbin/', '"%s/bin/'),
         ('"/usr/bin/', '"%s/bin/'),
         ('"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"', '"%s/bin"'),

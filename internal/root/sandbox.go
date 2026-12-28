@@ -15,7 +15,7 @@ func Sandbox(dir string) *Helper {
 	h.Etc, h.WG = filepath.Join(dir, "etc", "opsdesk-vpn"), filepath.Join(dir, "etc", "wireguard")
 	h.State, h.Run, h.Log = filepath.Join(dir, "state"), filepath.Join(dir, "run"), filepath.Join(dir, "log")
 	h.Resolv, h.Tools = filepath.Join(dir, "etc", "resolv.conf"), []string{filepath.Join(dir, "bin")}
-	h.Verify, h.Web = time.Second, testWeb(os.Getenv("SANDBOX_HTTP"))
+	h.Sys, h.Verify, h.Web = filepath.Join(dir, "sys"), time.Second, testWeb(os.Getenv("SANDBOX_HTTP"))
 	// Where a test answers instead of the internet and of dnsmasq.
 	if url := os.Getenv("SANDBOX_HTTP"); url != "" {
 		h.Cloudflare, h.CheckIP = url+"/cloudflare", url+"/ip"

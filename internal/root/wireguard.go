@@ -225,6 +225,9 @@ func (h *Helper) StartWireGuard() error {
 	if err := c.load(); err != nil {
 		return err
 	}
+	if !c.wireGuardUp() { // nothing is passed on before applyNetwork: a device with an exit must never go out here instead
+		c.run(iptables("", "-I FORWARD "+c.held())...)
+	}
 	return c.startWireGuard()
 }
 
