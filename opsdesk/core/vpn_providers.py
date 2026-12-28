@@ -297,6 +297,59 @@ def notes(c: Container) -> dict[str, str]:
     return {n: str(x["problem"]) for n, x in _load(c)["links"].items() if x.get("problem")}
 
 
+def direct_nodes(c: Container) -> list[str]:
+    """Exit nodes a device can connect to by itself, so that its traffic never passes this server. A
+    provider's file holds one key for one connection, so only an account can do that."""
+    return [n for n, x in _load(c)["links"].items() if x.get("kind") == "pia"]
+
+
+def direct_exits(c: Container) -> dict[str, str]:
+    """{device: the exit node it connects to by itself}."""
+    data = _load(c)
+    return {d: n for d, n in (data.get("direct") or {}).items() if n in data["links"]}
+
+
+def set_direct(c: Container, device: str, node: str) -> None:
+    with _lock:
+        data = _load(c)
+        before = dict(data.get("direct") or {})
+        now = {d: n for d, n in before.items() if d != device and n in data["links"]}
+        if node:
+            now[device] = node
+        if now != before:
+            data["direct"] = now
+            _save(c, data)
+
+
+def connect_directly(c: Container, name: str, public_key: str) -> dict[str, str]:
+    """Make a device's own key known at the exit node: what the device needs to connect there itself. Its
+    private key never comes here, and the account never goes to the device."""
+    try:
+        good = len(base64.b64decode(public_key, validate=True)) == 32 and KEY_RE.fullmatch(public_key)
+    except ValueError:
+        good = None
+    if not good:
+        raise CoreError("invalid_input", "The device's key is not valid.", status=400)
+    data = _load(c)
+    place = str((data["links"].get(name) or {}).get("place") or "")
+    if c.config.backend == "fake":
+        return {
+            "pub": public_key,
+            "endpoint": "203.0.113.9:1337",
+            "address": "10.20.30.41",
+            "ask": "10.0.0.243",
+        }
+    user, password = _account(c, data)
+    if not (user and password):
+        raise CoreError(
+            "provider_failed", "The account for this exit node is not saved on the server.", status=502
+        )
+    try:
+        return pia.connect(user, password, place, public_key)
+    except pia.PiaError as e:
+        raise CoreError("provider_failed", str(e), status=502) from e
+
+
 def renew_lost(c: Container, now: float) -> list[str]:
     """Each minute: connect again to a provider that stopped answering. A provider forgets a key after a
     while, and servers come and go; a new key at another server of the same place solves both."""

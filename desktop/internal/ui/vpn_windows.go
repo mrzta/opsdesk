@@ -144,6 +144,7 @@ func runVPN(state *appState) {
 				noteVPNState(state, st)
 				exitReady(state)
 				seenVPN(state)
+				tendExit(state)
 				if sync {
 					syncVPN(state)
 				}

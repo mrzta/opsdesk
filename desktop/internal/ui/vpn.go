@@ -81,6 +81,9 @@ func LeakLine(s *wire.Status, dnsBlocked, ipv6Blocked, ipv6Unknown, nameRules bo
 	}
 	if ours {
 		uses = "Windows asks your server (" + dns + ")."
+		if s.Exit != "" {
+			uses = "Windows asks the exit node (" + dns + ")."
+		}
 	}
 	protectedIPv6 := s.Protection.IPv6Held || s.Protection.DNS && !s.Protection.Partial
 	sixth := !ipv6Blocked && !ipv6Unknown && protectedIPv6
@@ -124,6 +127,12 @@ func ExitLine(s *core.Status, vpn *wire.Status) string {
 	}
 	if s.Me.Exit == "" {
 		return "Internet: through your server"
+	}
+	if vpn != nil && vpn.Exit == s.Me.Exit {
+		if vpn.ExitLost {
+			return MenuText("Internet: through " + s.Me.Exit + ", which does not answer")
+		}
+		return MenuText("Internet: straight to " + s.Me.Exit)
 	}
 	for _, n := range s.Exits.Nodes {
 		if n.Name == s.Me.Exit && n.Exit && n.Lost == 0 {

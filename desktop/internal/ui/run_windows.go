@@ -65,6 +65,8 @@ type appState struct {
 
 	vpn      vpnState
 	exitBusy bool
+	exitNext time.Time // not again before, for the exit node this PC connects to by itself
+	exitWait time.Duration
 	doMu     sync.Mutex
 	do       []func() // run on the UI thread
 
@@ -622,10 +624,10 @@ func showFullMenu(state *appState, why string) {
 
 	appendMenuItem(menu, MF_SEPARATOR, 0, "")
 	vpnMenu(state, menu)
-	if line := ExitLine(state.status, state.vpn.status); line != "" {
+	if line := ExitLine(withOwnExit(state.status, state.vpn.status), state.vpn.status); line != "" {
 		appendMenuItem(menu, MF_STRING|MF_DISABLED|MF_GRAYED, 0, line)
 	}
-	exits, why := ExitChoices(state.status, state.update.Link == core.Live)
+	exits, why := ExitChoices(withOwnExit(state.status, state.vpn.status), state.update.Link == core.Live)
 	if sub, _, _ := createPopup.Call(); sub != 0 {
 		grey := uintptr(0)
 		if why == "" && state.exitBusy {

@@ -999,7 +999,7 @@ func windowInput(state *appState) webwindow.Input {
 		PCName:         pcName,
 		Settings:       state.settings,
 		Update:         state.update,
-		Status:         state.status,
+		Status:         withOwnExit(state.status, v.status),
 		VPN:            v.status,
 		VPNInstalled:   win.Installed(),
 		WireGuard:      win.OfficialInstalled(),

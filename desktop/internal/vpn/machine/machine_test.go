@@ -40,6 +40,17 @@ type world struct {
 	guarded    bool // look for such a gap
 	lookups    int
 	m          *Machine
+	exit       *ExitProfile
+	exitDead   bool
+}
+
+func (w *world) ExitUp(p ExitProfile) error { w.exit = &p; return nil }
+func (w *world) ExitDown()                  { w.exit = nil }
+func (w *world) ExitStats() (time.Time, uint64, uint64) {
+	if w.exit == nil || w.exitDead {
+		return time.Time{}, 0, 0
+	}
+	return w.now, 30, 40
 }
 
 func (w *world) Load() (s State, err error) {

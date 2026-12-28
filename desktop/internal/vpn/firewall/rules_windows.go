@@ -28,8 +28,8 @@ func (Warning) IsProtectionProblem() bool { return true }
 func (w Warning) Error() string { return string(w) }
 
 // New puts the rules in place, all at once or not at all.
-func New(r machine.Rules, tunnel uint64) (out *Set, err error) {
-	plan := Plan(r, tunnel)
+func New(r machine.Rules, tunnel, exit uint64) (out *Set, err error) {
+	plan := Plan(r, tunnel, exit)
 	if len(plan) == 0 {
 		return nil, nil
 	}

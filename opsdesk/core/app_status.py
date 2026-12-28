@@ -11,6 +11,7 @@ from opsdesk.core.context import OpContext
 from opsdesk.core.health import HealthInput
 from opsdesk.core.links import LinksInput
 from opsdesk.core.registry import execute, operation
+from opsdesk.core.vpn_providers import direct_exits, direct_nodes
 from opsdesk.logging_setup import degraded
 from opsdesk.services.cache import cached
 
@@ -43,6 +44,7 @@ def build_me(
         "device": "",
         "exit": "",
         "choices": [],
+        "direct": [],  # those of the choices the device can connect to by itself
         "can_set_exit": False,
         "scope": scope,
     }
@@ -59,12 +61,16 @@ def build_me(
     me["device"] = device
     try:
         lk = execute("links.list", OpContext(container, actor="app"), LinksInput())
+        direct = direct_nodes(container)
         choices = [
             str(n.get("name") or "")
             for n in (lk.nodes or [])
-            if n.get("exit") and not int(n.get("lost") or 0)
+            if n.get("exit") and (n.get("name") in direct or not int(n.get("lost") or 0))
         ]
-        me["exit"] = str((lk.exits or {}).get(device) or "")
+        me["direct"] = [n for n in choices if n in direct]
+        # Only what this server does for it: a device knows its own connections best.
+        if device not in direct_exits(container):
+            me["exit"] = str((lk.exits or {}).get(device) or "")
         me["can_set_exit"] = scope == "exit" or bool(container.accounts.totp_enabled())
     except Exception as e:  # noqa: BLE001 - unknown exit state stays safely unusable
         degraded(log, "app.status me exits", e)

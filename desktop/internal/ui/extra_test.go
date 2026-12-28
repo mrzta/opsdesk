@@ -104,3 +104,34 @@ func TestExitChoices(t *testing.T) {
 		t.Fatal(why)
 	}
 }
+
+func TestOwnExit(t *testing.T) {
+	s := &core.Status{}
+	s.Me.Device, s.Me.Choices, s.Me.Direct = "pc", []string{"PIA-Belgium", "office"}, []string{"PIA-Belgium"}
+	vpn := &wire.Status{Phase: "active", Want: true, Connected: true, Exit: "PIA-Belgium"}
+	if got := withOwnExit(s, vpn); got.Me.Exit != "PIA-Belgium" || s.Me.Exit != "" {
+		t.Fatalf("%+v", got.Me)
+	}
+	if got := ExitLine(withOwnExit(s, vpn), vpn); got != "Internet: straight to PIA-Belgium" {
+		t.Fatal(got)
+	}
+	if got := exitToMake(s, true, vpn); got != "" {
+		t.Fatalf("a working connection is made again: %q", got)
+	}
+	vpn.ExitLost = true
+	if got := exitToMake(s, false, vpn); got != "PIA-Belgium" {
+		t.Fatalf("lost: %q", got)
+	}
+	// The server carries one this PC can reach by itself: taken over. One only the server reaches stays.
+	vpn = &wire.Status{Phase: "active", Want: true}
+	for exit, want := range map[string]string{"PIA-Belgium": "PIA-Belgium", "office": "", "": ""} {
+		s.Me.Exit = exit
+		if got := exitToMake(s, true, vpn); got != want {
+			t.Fatalf("%q: %q", exit, got)
+		}
+	}
+	vpn.Want, s.Me.Exit = false, "PIA-Belgium"
+	if got := exitToMake(s, true, vpn); got != "" {
+		t.Fatalf("disconnected: %q", got)
+	}
+}

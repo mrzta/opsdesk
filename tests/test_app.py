@@ -1,6 +1,7 @@
 """Core app scenarios: validation/formatting, route auth & CSRF, sign-in & 2FA,
 VPN/server routes, health & shell, first-run & canonical host, logging & SQLite lifecycle."""
 
+import base64
 import io
 import json
 import logging
@@ -1460,6 +1461,51 @@ def test_logging_error_handlers_and_degradation(app_mod, tmp_path, monkeypatch, 
     assert out.count("Traceback") == 1 and "real bug" in out
 
 
+def test_a_vpn_device_connects_straight_to_its_exit(app_mod):
+    """The device's own key is made known at the exit node; the server routes nothing for it any more."""
+    c, key = app_mod.container, base64.b64encode(bytes(range(32))).decode()
+    links = {"PIA-Belgium": {"kind": "pia", "place": "be"}, "office": {"kind": "file"}}
+    vpn_providers._save(c, {"links": links})
+    nodes = [{"name": n, "exit": True, "lost": 0} for n in links]
+    app_mod.helper.links_status = {
+        "nodes": nodes, "exits": {}, "fallback": [], "home": [], "own": [],
+        "lans": [{"net": "192.168.7.0/24", "via": "office", "nodes": ["office"]}],
+    }  # fmt: skip
+    app_mod.helper.net = {**getattr(app_mod.helper, "net", {}), "wg_subnet": "10.8.0.0/24"}
+    where = {
+        "environ_overrides": {"REMOTE_ADDR": "10.8.0.2"},
+        "headers": {"X-OpsDesk-Device": "1"},
+    }
+    web, asked = app_mod.app.test_client(), []
+
+    def connect(user, password, place, public):
+        asked.append((place, public))
+        return {"pub": key, "endpoint": "203.0.113.9:1337", "address": "10.20.30.41", "ask": "10.0.0.243"}
+
+    def choose(node, **more):
+        return web.post("/api/v1/device/exit", json={"exit": node, **more}, **where)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(vpn_providers.pia, "connect", connect)
+        mp.setattr(vpn_providers, "_account", lambda *a: ("p1", "s3cret-word"))
+        mp.setattr(c.config, "backend", "helper", raising=False)
+        assert choose("PIA-Belgium", public_key="bad").status_code == 400
+        got = choose("PIA-Belgium", public_key=key)
+        assert got.status_code == 200, got.text
+        assert got.get_json()["result"]["direct"] == {
+            "name": "PIA-Belgium", "public_key": key, "endpoint": "203.0.113.9:1337",
+            "address": "10.20.30.41", "dns": ["10.0.0.243"], "networks": ["10.8.0.0/24", "192.168.6.0/23"],
+        }  # fmt: skip
+        assert asked == [("be", key)] and "s3cret-word" not in got.text
+        assert ["exit-set", "phone"] in [list(x) for x in app_mod.helper.calls]
+        assert vpn_providers.direct_exits(c) == {"phone": "PIA-Belgium"}
+        me = web.get("/api/v1/device", **where).get_json()["result"]["me"]
+        assert me["exit"] == "" and me["direct"] == ["PIA-Belgium"]
+        # A provider's file has one key, so that one stays with the server.
+        assert "direct" not in choose("office", public_key=key).get_json()["result"]
+        assert vpn_providers.direct_exits(c) == {}
+
+
 def test_a_vpn_device_chooses_its_own_exit_without_a_sign_in(app_mod):
     """Known by its VPN address alone: it sees and changes itself, and nobody else can ask."""
     gate = {"nodes": [{"name": "gate", "exit": True, "lost": 0}], "exits": {}, "fallback": [], "home": []}
@@ -1477,7 +1523,8 @@ def test_a_vpn_device_chooses_its_own_exit_without_a_sign_in(app_mod):
     assert seen.status_code == 200 and "Set-Cookie" not in seen.headers
     result = seen.get_json()["result"]
     assert result["me"] == {
-        "device": "phone", "exit": "", "choices": ["gate"], "can_set_exit": True, "scope": "exit",
+        "device": "phone", "exit": "", "choices": ["gate"], "direct": [],
+        "can_set_exit": True, "scope": "exit",
     }  # fmt: skip
     assert "nas" not in seen.text and "devices" not in result and result["health"]["detail"] == ""
 

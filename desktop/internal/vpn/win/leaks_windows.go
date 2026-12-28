@@ -142,10 +142,9 @@ func checkIPv6() (blocked, unknown bool) {
 	if err != nil {
 		return false, true
 	}
-	own := adapterGUID().String()
 	var ifs []uint32
 	for _, a := range list {
-		if a.OperStatus != winipcfg.IfOperStatusUp || a.IfType == winipcfg.IfTypeSoftwareLoopback || a.AdapterName() == own {
+		if a.OperStatus != winipcfg.IfOperStatusUp || a.IfType == winipcfg.IfTypeSoftwareLoopback || ownAdapter(a) {
 			continue
 		}
 		if !hasGlobalIPv6(a) {

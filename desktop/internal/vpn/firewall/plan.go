@@ -45,8 +45,9 @@ func addresses(list []string) (out []netip.Prefix) {
 	return out
 }
 
-// Plan turns the wanted rules into lines. tunnel is the VPN's adapter, 0 while there is none.
-func Plan(r machine.Rules, tunnel uint64) []Rule {
+// Plan turns the wanted rules into lines. tunnel is the VPN's adapter and exit the one straight to an exit
+// node, 0 while there is none.
+func Plan(r machine.Rules, tunnel, exit uint64) []Rule {
 	if r.None() {
 		return nil
 	}
@@ -66,8 +67,12 @@ func Plan(r machine.Rules, tunnel uint64) []Rule {
 	// The service looks up and reaches the server, over any connection.
 	add(15, true, Rule{Name: "Allow the VPN service", Service: true})
 
-	if len(r.DNS) > 0 && tunnel != 0 {
-		add(14, true, Rule{Name: "Allow the VPN's DNS", Adapter: tunnel, Protocol: both, Remote: []uint16{53, 443, 853}, To: addresses(r.DNS)})
+	names := tunnel
+	if r.Exit {
+		names = exit
+	}
+	if len(r.DNS) > 0 && names != 0 {
+		add(14, true, Rule{Name: "Allow the VPN's DNS", Adapter: names, Protocol: both, Remote: []uint16{53, 443, 853}, To: addresses(r.DNS)})
 	}
 	if len(r.Around) > 0 && !r.Only {
 		add(14, true, Rule{Name: "Allow the chosen DNS", Protocol: both, Remote: []uint16{53}, To: addresses(r.Around)})
@@ -106,6 +111,9 @@ func Plan(r machine.Rules, tunnel uint64) []Rule {
 	}
 	if tunnel != 0 {
 		add(10, true, Rule{Name: "Allow the VPN", Adapter: tunnel})
+	}
+	if r.Exit && exit != 0 {
+		add(10, true, Rule{Name: "Allow the exit node", Adapter: exit})
 	}
 	if len(r.Ranges) > 0 {
 		add(9, false, Rule{Name: "Block the VPN's networks elsewhere", Out: true, To: addresses(r.Ranges)})

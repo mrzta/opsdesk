@@ -2,6 +2,7 @@ package window
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -523,6 +524,9 @@ func buildProtection(in Input) ProtView {
 	p.Blocking = pr.Blocking
 	p.NamesDown = st.Want && !st.Connected && pr.DNSHeld
 	p.DNSNote = Clean("This PC looks up names only at your server. While the VPN is down no name can be looked up; Disconnect gives the normal DNS back.", maxText)
+	if st.Exit != "" {
+		p.DNSNote = Clean("This PC looks up names only through the exit node, never at your server. While the exit node is down no name can be looked up; Disconnect gives the normal DNS back.", maxText)
+	}
 	p.KillNote = Clean("Block the internet when the VPN drops. Printers and other devices at home may then be out of reach.", maxText)
 	p.NamesNote = Clean("The VPN is down, so names cannot be looked up. Disconnect to use the normal DNS.", maxText)
 	word := func(on, held bool) string {
@@ -607,9 +611,11 @@ func buildExits(in Input) ExitListView {
 		if label == "" {
 			label = "Your server"
 		}
-		meta := "Exit node"
-		if name == "" {
-			meta = "Straight out from your server"
+		meta := "Through your server, which can see the sites you visit"
+		if slices.Contains(s.Me.Direct, name) {
+			meta = "Straight from this PC, not through your server"
+		} else if name == "" {
+			meta = "It can see the sites you visit"
 		}
 		out.Options = append(out.Options, ExitView{Name: Clean(name, 80), Label: label, Meta: meta,
 			Current: name == s.Me.Exit})

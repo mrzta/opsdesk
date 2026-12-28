@@ -65,6 +65,7 @@ type State struct {
 	New      *Profile       `json:"new,omitempty"`
 	Old      *OldTunnel     `json:"old,omitempty"`
 	OldDone  bool           `json:"old_done,omitempty"`
+	Exit     *ExitProfile   `json:"exit,omitempty"` // straight to an exit node, beside Current
 }
 
 // Engine is the tunnel itself.
@@ -74,6 +75,10 @@ type Engine interface {
 	Stats() (handshake time.Time, rx, tx uint64)
 	Lookup() error // looks the endpoint's name up again and uses the answer
 	Answers(from string, to string) bool
+	// The second tunnel, to an exit node.
+	ExitUp(ExitProfile) error
+	ExitDown()
+	ExitStats() (handshake time.Time, rx, tx uint64)
 	// Protect replaces the rules in place by these ones, without a moment in between. After an
 	// error the ones before still hold.
 	Protect(Rules) error
@@ -117,6 +122,7 @@ type Machine struct {
 	rules    Rules          // in place
 	problem  string         // why Windows did not take the latest ones
 	partly   string         // what is missing although it did take them
+	exit     exitState
 }
 
 func (m *Machine) save() error {
@@ -176,6 +182,7 @@ func (m *Machine) Start() error {
 
 // up starts a tunnel and notes when. The rules are there before the running one stops.
 func (m *Machine) up(p Profile) error {
+	p = m.beside(p)
 	m.since, m.lookup, m.lookups = m.Now(), m.Now(), 0
 	m.target = &p.Settings
 	if m.s.Current != nil && p.Settings.Server == m.s.Current.Settings.Server {
@@ -276,6 +283,7 @@ func (m *Machine) Tick() {
 	case Active:
 		m.active()
 	}
+	m.tendExit()
 	m.protect(false)
 }
 
@@ -476,7 +484,7 @@ func (m *Machine) active() {
 		return
 	}
 	m.lookup = now
-	if m.lookups >= 1 && m.message != noAnswer {
+	if m.lookups >= 1 && m.message != noAnswer && m.s.Exit == nil { // else the internet works without it
 		m.say(noAnswer)
 	}
 	if m.lookups++; m.lookups <= triesAPlace {
@@ -500,6 +508,9 @@ func (m *Machine) active() {
 }
 
 func (m *Machine) connected() bool {
+	if m.s.Exit != nil {
+		return m.exitAnswers()
+	}
 	if !m.running {
 		return false
 	}
@@ -666,13 +677,28 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		} else {
 			m.Log("disconnected: the person asked for it")
 		}
+		m.exit.next, m.exit.lost = time.Time{}, false
 		switch {
 		case !m.s.Want:
+			m.tendExit()
 			m.down()
 		case open:
 			m.deadline, m.trying = time.Time{}, false // the next tick tries the new key
 		default:
 			m.start(*m.s.Current)
+		}
+	case wire.OpExitKey:
+		private, public, err := m.Engine.NewKey()
+		if err != nil {
+			return fail(err)
+		}
+		m.exit.key, out.PublicKey = private, public
+	case wire.OpExit:
+		if m.s.Phase != Active {
+			return fail(errBusy)
+		}
+		if err := m.setExit(r.Exit); err != nil {
+			return fail(err)
 		}
 	case wire.OpBlock:
 		m.s.Block = r.On
@@ -743,8 +769,13 @@ func (m *Machine) status() *wire.Status {
 	if m.s.Old != nil {
 		st.Old = m.s.Old.Service
 	}
-	if m.running {
-		at, rx, tx := m.Engine.Stats()
+	stats, on := m.Engine.Stats, m.running
+	if e := m.s.Exit; e != nil {
+		st.Exit, st.ExitLost = e.Exit.Name, m.exit.lost
+		stats, on = m.Engine.ExitStats, m.exit.on
+	}
+	if on {
+		at, rx, tx := stats()
 		if st.Rx, st.Tx = rx, tx; !at.IsZero() {
 			st.Handshake = at.Unix()
 		}
@@ -756,6 +787,10 @@ func (m *Machine) status() *wire.Status {
 func (m *Machine) Stop() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.exit.on {
+		m.Engine.ExitDown()
+		m.exit.on = false
+	}
 	m.down()
 	m.rules = Rules{}
 	// Whatever the person wants, nothing is held back without the service. Windows lifts the

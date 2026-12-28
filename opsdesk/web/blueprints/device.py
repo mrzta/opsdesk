@@ -3,6 +3,7 @@
 WireGuard ties a device's address to its key, so a request from that address is that device. It gets no
 more than an app token with the scope "exit" for this one device, and never hears about another device."""
 
+import ipaddress
 from typing import Any
 
 from flask import Blueprint, g, jsonify, request
@@ -10,8 +11,16 @@ from flask import Blueprint, g, jsonify, request
 from opsdesk.core.app_status import AppStatusInput, app_status
 from opsdesk.core.context import OpContext
 from opsdesk.core.errors import CoreError
-from opsdesk.core.links import AppSetExitInput, app_set_exit
+from opsdesk.core.links import (
+    AppSetExitInput,
+    LinksInput,
+    SetExitInput,
+    app_set_exit,
+    links_list,
+    links_set_exit,
+)
 from opsdesk.core.server import net_status
+from opsdesk.core.vpn_providers import connect_directly, direct_exits, direct_nodes, set_direct
 from opsdesk.web.ctx import container
 
 bp = Blueprint("device", __name__)
@@ -59,6 +68,42 @@ def device_status():
     return jsonify(ok=True, result=result)
 
 
+def _networks(ctx: OpContext) -> list[str]:
+    """What a device that goes out by itself still sends here: the VPN first, then the networks behind it."""
+    net = net_status(ctx.container)
+    if not net.get("wg_subnet"):
+        raise CoreError("helper_failed", "Could not read the VPN's network.", status=502)
+    lans = {str(x["net"]) for x in links_list(ctx, LinksInput()).lans}
+    if net.get("lan_access") and net.get("lan_subnet"):
+        lans.add(str(net["lan_subnet"]))
+    out = [str(ipaddress.ip_network(str(net["wg_subnet"]), strict=False))]
+    for lan in sorted(lans):
+        n = ipaddress.ip_network(lan, strict=False)
+        # One size wider than it is: on that network itself, the device's direct way to it stays the first.
+        out.append(str(n.supernet() if n.prefixlen > 16 else n))
+    return [n for i, n in enumerate(out) if n not in out[:i]]
+
+
+def _direct(ctx: OpContext, node: str, public_key: str) -> dict[str, Any]:
+    c, device = ctx.container, g.device["name"]
+    if not c.app_tokens.take_exit_change(g.device["id"]):
+        raise CoreError("rate_limited", "Too many exit changes.", status=429)
+    networks = _networks(ctx)
+    link = connect_directly(c, node, public_key)
+    if direct_exits(c).get(device) != node:  # else its connection is only made again
+        links_set_exit(ctx, SetExitInput(device=device))
+        set_direct(c, device, node)
+        ctx.log_action("exit_node", device, result="ok", node=node, how="direct")
+    return {
+        "name": node,
+        "public_key": link["pub"],
+        "endpoint": link["endpoint"],
+        "address": link["address"],
+        "dns": [link["ask"]],
+        "networks": networks,
+    }
+
+
 @bp.post("/api/v1/device/exit")
 def device_exit():
     ctx = _ctx()
@@ -67,6 +112,13 @@ def device_exit():
     if not isinstance(node, str) or len(node) > 100:
         return _fail("invalid_input", "Choose an exit node.", 400)
     device = g.device["name"]
+    public_key = body.get("public_key") if isinstance(body, dict) else None
+    if isinstance(public_key, str) and node in direct_nodes(ctx.container):
+        try:
+            direct = _direct(ctx, node, public_key)
+        except CoreError as e:
+            return _fail(e.code, e.message, e.status)
+        return jsonify(ok=True, result={"exit": node, "new_config": False, "address": "", "direct": direct})
     if node and any(
         str(x.get("name")) == device for x in net_status(ctx.container).get("split_clients") or []
     ):
