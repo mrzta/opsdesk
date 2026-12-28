@@ -1,13 +1,10 @@
 package root
 
 import (
-	"archive/tar"
-	"compress/gzip"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -281,14 +278,9 @@ func TestDeviceDNS(t *testing.T) {
 	if len(kept) != 1 {
 		t.Fatal(kept)
 	}
-	file, _ := os.Open(kept[0])
-	defer file.Close()
-	packed, _ := gzip.NewReader(file)
-	archive := tar.NewReader(packed)
-	head, err := archive.Next()
-	text, _ := io.ReadAll(archive)
-	if err != nil || head.Name != "phone.conf" || string(text) != before {
-		t.Error(err, head, string(text))
+	saved, err := readArchive([]byte(readText(kept[0])), "")
+	if err != nil || string(saved.files["wireguard/configs/phone.conf"].data) != before {
+		t.Error(err)
 	}
 	// A split tunnel has a DNS of its own, unless it is asked for by that name.
 	has(do("dns-rewrite", "client=nas"), `"clients_changed":[],"dns":["9.9.9.9","149.112.112.112"],"ok":true,"skipped_split":["nas"]`)

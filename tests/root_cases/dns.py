@@ -250,7 +250,7 @@ def misused(both: Both, was: str, now: str, *argv: str, **env: str) -> None:
 
 
 def saved_profiles(both: Both) -> None:
-    """The profiles as they were before a change: the same in both archives, which are not the same bytes."""
+    """The profiles as they were before a change. The old helper saved those that change, the new one all."""
     found: list[dict[str, list[tuple]]] = []
     for side in (both.old, both.new):
         found.append({})
@@ -261,9 +261,11 @@ def saved_profiles(both: Both) -> None:
                     file = tar.extractfile(m)
                     assert file
                     text = side.plain(file.read().decode())
-                    found[-1].setdefault(m.name, []).append((m.mode, m.uid, m.gid, m.type, text))
+                    at = "home-configs/" if m.name.startswith("home-") else "wireguard/configs/"
+                    name = at + m.name.removeprefix("home-") if side is both.old else m.name
+                    found[-1].setdefault(name, []).append((m.mode, m.type, text))
             path.unlink()
-    assert found[0] and found[0] == found[1]
+    assert found[0] and all(found[1].get(name) == was for name, was in found[0].items())
 
 
 # ---- the scenarios

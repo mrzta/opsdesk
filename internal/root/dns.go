@@ -1,16 +1,10 @@
 package root
 
 import (
-	"archive/tar"
-	"bytes"
 	"cmp"
-	"compress/gzip"
-	"errors"
 	"fmt"
-	"math/rand/v2"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -254,7 +248,7 @@ func (c *Call) cmdDNSFixStale([]string) error {
 }
 
 // rewriteDNS puts the DNS that new devices get into these profiles. A search domain in one stays, unless search is
-// a new one. The profiles as they were are kept with the backups.
+// a new one. A backup is made first.
 func (c *Call) rewriteDNS(names, skipped []string, search string) error {
 	want := c.givenDNS()
 	if search != "" && !slices.Contains(want, search) {
@@ -277,9 +271,16 @@ func (c *Call) rewriteDNS(names, skipped []string, search string) error {
 			texts[name] = setLine(readText(c.profile(name)), "Interface", "DNS", strings.Join(line, ", "))
 		}
 	}
-	backup, err := c.keepProfiles(changed)
-	if err != nil {
-		return err
+	backup := ""
+	if len(changed) > 0 {
+		_, data, err := c.pack(c.homeCopies(), nil)
+		if err == nil {
+			backup, err = c.store("dns-rewrite", data)
+		}
+		if err != nil {
+			return err
+		}
+		backup += ".tar.gz"
 	}
 	for _, name := range changed {
 		if err := c.saveProfile(name, texts[name]); err != nil {
@@ -289,52 +290,6 @@ func (c *Call) rewriteDNS(names, skipped []string, search string) error {
 	return c.answer(map[string]any{
 		"ok": true, "dns": want, "clients_changed": changed, "skipped_split": skipped, "backup": backup,
 	})
-}
-
-// keepProfiles saves these devices' profiles, and their copies in PROFILE_HOME, and returns the file's name.
-func (c *Call) keepProfiles(names []string) (string, error) {
-	if len(names) == 0 {
-		return "", nil
-	}
-	var data bytes.Buffer
-	packed := gzip.NewWriter(&data)
-	archive := tar.NewWriter(packed)
-	for _, name := range names {
-		for _, p := range [][2]string{{"", c.profile(name)}, {"home-", filepath.Join(c.homeCopies(), name+".conf")}} {
-			st, err := os.Lstat(p[1])
-			if err != nil || !st.Mode().IsRegular() || !filepath.IsAbs(p[1]) {
-				continue
-			}
-			head, err := tar.FileInfoHeader(st, "")
-			if err != nil {
-				return "", err
-			}
-			head.Name = p[0] + name + ".conf"
-			if err = archive.WriteHeader(head); err == nil {
-				_, err = archive.Write([]byte(readText(p[1])))
-			}
-			if err != nil {
-				return "", err
-			}
-		}
-	}
-	if err := errors.Join(archive.Close(), packed.Close()); err != nil {
-		return "", err
-	}
-	name := fmt.Sprintf("dns-rewrite-%s-%08x.tar.gz", time.Now().Format("20060102-150405"), rand.Uint32()) //nolint:gosec // only a name
-	return name, c.keepCopy(name, data.String())
-}
-
-// keepCopy saves something that is about to change, where the backups are.
-func (c *Call) keepCopy(name, text string) error {
-	dir := filepath.Join(c.State, "backups")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	if st, err := os.Lstat(dir); err != nil || !st.IsDir() || !ownedByUs(st) {
-		return die("refusing %s: not a directory owned by root", dir)
-	}
-	return errors.Join(os.Chmod(dir, 0o700), writeNew(filepath.Join(dir, name), text, 0o600)) //nolint:gosec // a folder
 }
 
 // ---- this server's own DNS
@@ -387,7 +342,11 @@ func (c *Call) cmdOwnDNSApply([]string) error {
 		}
 	}
 	backup := "server-resolv-" + time.Now().Format("20060102-150405") + ".bak"
-	if err := c.keepCopy(backup, old); err != nil {
+	path, err := c.backupPath(backup)
+	if err == nil {
+		err = writeNew(path, old, 0o600)
+	}
+	if err != nil {
 		return err
 	}
 	// Docker mounts this file into the container: it can be written, but not replaced by another.

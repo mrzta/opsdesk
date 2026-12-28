@@ -445,24 +445,24 @@ func (c *Call) pack(home string, labels map[string]string) (now map[string]saved
 
 // ---- the backups that are stored here
 
-// backupPath is the file of one. Only root gets into its folder, while the web interface can write in the one around it.
-func (h *Helper) backupPath(id string) (string, error) {
+// backupPath is a file among them. Only root gets into its folder, while the web interface can write in the one around it.
+func (h *Helper) backupPath(name string) (string, error) {
 	dir := filepath.Join(h.State, "backups")
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	if st, err := os.Lstat(dir); err != nil || !st.IsDir() || !ownedByUs(st) {
 		return "", die("refusing %s: not a directory owned by root", dir)
 	}
-	return filepath.Join(dir, id+".tar.gz"), os.Chmod(dir, 0o700) //nolint:gosec // a folder
+	return filepath.Join(dir, name), os.Chmod(dir, 0o700) //nolint:gosec // a folder
 }
 
-// store saves a backup and returns its id. An upload is kept for an hour, of those made before a restore the last 5.
+// store saves a backup and returns its id. An upload is kept for an hour, of those made before a change the last 5.
 func (h *Helper) store(kind string, data []byte) (id string, err error) {
 	random := make([]byte, 4)
 	_, _ = rand.Read(random)
 	id = fmt.Sprintf("%s-%s-%x", kind, time.Now().Format("20060102-150405"), random)
-	path, err := h.backupPath(id)
+	path, err := h.backupPath(id + ".tar.gz")
 	if err == nil {
 		err = writeNew(path, string(data), 0o600)
 	}
@@ -503,7 +503,7 @@ func (c *Call) asked(args []string) (*archive, map[string]string, error) {
 	if id == "" {
 		return nil, nil, die("bad backup id")
 	}
-	path, err := c.backupPath(id)
+	path, err := c.backupPath(id + ".tar.gz")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -566,7 +566,7 @@ func (c *Call) cmdBackupDiscard(args []string) error {
 	if !strings.HasPrefix(asked["id"], "upload-") {
 		return die("only uploaded backups can be discarded")
 	}
-	path, err := c.backupPath(asked["id"])
+	path, err := c.backupPath(asked["id"] + ".tar.gz")
 	if err == nil {
 		err = removeFile(path)
 	}
