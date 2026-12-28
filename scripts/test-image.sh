@@ -17,6 +17,9 @@ docker build -q --build-arg VERSION="$(cat .github/version)" -t "$OPSDESK_IMAGE"
 echo "size: $(docker image inspect -f '{{.Size}}' "$OPSDESK_IMAGE" | numfmt --to=si)"
 sh packaging/scan-image.sh "$OPSDESK_IMAGE"
 
+docker pull -q ghcr.io/mrzta/opsdesk:latest; echo "size before: $(docker image inspect -f "{{.Size}}" ghcr.io/mrzta/opsdesk:latest | numfmt --to=si)"
+docker run --rm --entrypoint sh cgr.dev/chainguard/wolfi-base:latest -c "apk update; apk search wg-quick; apk search wireguard; busybox --list | xargs"
+docker run --rm --entrypoint sh "$OPSDESK_IMAGE" -c "ls -la /usr/bin /usr/lib/opsdesk-vpn /usr/lib/opsdesk-vpn/bin; du -xk / 2>/dev/null | sort -n | tail -25"; docker history "$OPSDESK_IMAGE"
 step "install"
 sh docker/install.sh || fail "the installer"
 healthy
