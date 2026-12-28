@@ -13,6 +13,7 @@ func Sandbox(dir string) *Helper {
 	h.Etc, h.WG = filepath.Join(dir, "etc", "opsdesk-vpn"), filepath.Join(dir, "etc", "wireguard")
 	h.State, h.Run, h.Log = filepath.Join(dir, "state"), filepath.Join(dir, "run"), filepath.Join(dir, "log")
 	h.Resolv, h.Tools = filepath.Join(dir, "etc", "resolv.conf"), []string{filepath.Join(dir, "bin")}
+	h.Sys = filepath.Join(dir, "sys")
 	h.Verify = time.Second
 	// Where a test answers instead of the internet and of dnsmasq.
 	if url := os.Getenv("SANDBOX_HTTP"); url != "" {
