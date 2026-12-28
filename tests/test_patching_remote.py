@@ -235,9 +235,8 @@ def _enrol(svc, fake, address="10.8.0.5"):
 def test_reboot_now_schedule_window_and_watcher(remote_svc):
     svc, fake = remote_svc
     host = _enrol(svc, fake)
-    # inside the default window 03:00-05:00: next 03:30 local
-
-    dt = datetime.datetime.now().replace(hour=3, minute=30, second=0, microsecond=0)
+    # inside the default window 03:00-05:00 UTC: next 03:30 UTC
+    dt = datetime.datetime.now(datetime.UTC).replace(hour=3, minute=30, second=0, microsecond=0)
     if dt.timestamp() <= time.time():
         dt += datetime.timedelta(days=1)
     svc.schedule_reboot(host, int(dt.timestamp()))

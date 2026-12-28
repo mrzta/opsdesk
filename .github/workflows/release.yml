@@ -71,6 +71,7 @@ jobs:
       - name: Build and scan
         run: |
           set -euo pipefail
+          IMAGE=$(printf '%s' "$IMAGE" | tr '[:upper:]' '[:lower:]')
           docker pull -q cgr.dev/chainguard/wolfi-base:latest
           base=$(docker image inspect --format '{{index .RepoDigests 0}}' cgr.dev/chainguard/wolfi-base:latest | sed 's/.*@//')
           BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker build -q --build-arg VERSION="$VERSION" --build-arg BASE_DIGEST="$base" \
@@ -85,6 +86,7 @@ jobs:
           HUB_USER: ${{ vars.DOCKERHUB_USER || 'ztariq129' }}
         run: |
           set -euo pipefail
+          IMAGE=$(printf '%s' "$IMAGE" | tr '[:upper:]' '[:lower:]')
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push -q "$IMAGE:latest"
           if [ -n "$HUB_TOKEN" ]; then
@@ -228,7 +230,10 @@ jobs:
         env:
           DESKTOP_SIGN_KEY: ${{ secrets.DESKTOP_SIGN_KEY }}
         run: |
-          msi=$(ls "$PWD"/built/windows/*-x64.msi)
+          set -euo pipefail
+          set -- "$PWD"/built/windows/*-x64.msi
+          [ -f "$1" ] || { echo "Windows MSI not found" >&2; exit 1; }
+          msi=$1
           cd desktop && go run ./cmd/sign "$VERSION" "$msi" "$msi.sig"
       - name: Releases
         run: |

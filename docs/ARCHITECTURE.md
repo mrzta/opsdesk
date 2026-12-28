@@ -35,7 +35,7 @@ sign-in security is under Settings (`/app/settings/security/opsdesk`).
 | Packaging | One Docker image built from `Dockerfile`; host install/config scripts in `docker/` | `docker/` |
 | Runtime | Container entrypoint starts WireGuard, DNS, gunicorn and background job loops; `docker/systemctl` shims `wg-quick` | `docker/` |
 | Deps | `uv` + `uv.lock`; runtime pinned by hash in `requirements.lock` | root |
-| CI/CD | Gitea Actions on a self-hosted `gitea-runner` (Docker) | `.github/workflows/` |
+| CI/CD | GitHub Actions on GitHub's own machines | `.github/workflows/` |
 
 State is a mix of small JSON files and two SQLite databases: `history.db`, which holds
 activity history, host monitoring (`opsdesk/monitoring_store.py`), service checks
@@ -277,7 +277,7 @@ and VPN settings are encrypted with an AndroidKeystore key; address, pin, scheme
 small flags are plain SharedPreferences, all excluded from backups (`allowBackup="false"`,
 `res/xml/no_backup.xml`). The app also has a home-screen widget (toggle, state and, when wide, exit
 node picker), a Quick Settings tile, Android notifications for the screens' attention items, and its
-own updater from finished `android-v...` releases on Gitea (`opsdesk.releaseServer` /
+own updater from finished `android-v...` releases on GitHub (`opsdesk.releaseServer` /
 `opsdesk.releaseRepo`, APK matching `SHA256SUMS`, higher `versionCode` and the same signing key;
 Android 12+ installs without a prompt, older Android asks while the app is open). The updater job runs
 twice a day in the background; opening the app checks as well (at most every six hours). The Android
@@ -667,7 +667,8 @@ downloaded backups somewhere safe.
   `X-CSRF-Token` header), constant-time compare.
 - Network: gunicorn listens only on the addresses in `OPSDESK_VPN_BIND` (LAN + VPN IP of
   the VPN server); `0.0.0.0`/`::` are refused at start-up. TLS cert is self-signed
-  (ECDSA P-256, 825 days).
+  (ECDSA P-256, 20 years). `web/proxy.py` takes the visitor's address from a reverse proxy named in `OPSDESK_TRUSTED_PROXY`,
+  and from nothing else.
 - Headers on every response: CSP (`'self'` only, no inline script/style), HSTS,
   X-Frame-Options DENY, nosniff, no-referrer, COOP/CORP same-origin, Permissions-Policy,
   `Cache-Control: no-store`.
@@ -879,14 +880,13 @@ made before 2.17 that carry `state/flow-history.db` still restore; that file is 
 - **Bundled lego**: `packaging/fetch-lego.sh` fetches the latest upstream lego release (never pinned; the build
   verifies it against the release checksums, CI refreshes it every build) into
   `/usr/lib/opsdesk-vpn/bin/lego`.
-- **CI** (`.github/workflows/ci.yml`): one job per push to `main` on the single Gitea runner
-  (`uk`, next to Gitea): build the image, scan it for secrets (`packaging/scan-image.sh`) and for fixable HIGH/CRITICAL vulnerabilities (`packaging/trivy-scan.sh`, exceptions in `.trivyignore`), push
-  `ztariq129/opsdesk:latest`, update the Docker Hub overview from `docker/README.md`, and create
-  the version tag (`packaging/publish.py`) the app checks; only the Windows and Android apps get release pages. CI is deliberately
-  build-and-push only; every release then goes to GitHub, where the apps look for updates, and `packaging/github/workflows/release.yml`
-  builds the image and both apps there too; `scripts/ci.sh` (ruff, format, mypy, pytest in parallel, lock check,
-  frontend build, shellcheck) is the local check list. A failing build stops it; nothing is
-  released.
+- **CI** is on GitHub only; nothing is copied in from another server. `.github/workflows/release.yml` runs for every push to
+  `main`: it runs `scripts/ci.sh` (ruff, format, mypy, pytest in parallel, lock check, frontend build, shellcheck), builds the
+  image and scans it for secrets (`packaging/scan-image.sh`) and for fixable HIGH/CRITICAL vulnerabilities
+  (`packaging/trivy-scan.sh`, exceptions in `.trivyignore`), and builds the Windows and Android apps. It publishes the image to
+  `ghcr.io/mrzta/opsdesk:latest` and the apps as releases only when the repository variable `RELEASE_HERE` is `yes` and the
+  signing keys are in the environment `release`. `checks.yml` runs for pull requests, and `wireguard.yml` proposes a newer
+  WireGuard every week. A failing build stops the release.
 - **Version**: one number for the server and the Windows app. `packaging/next-version.py` works it out from the
   commit: `pyproject.toml`'s X.Y.Z, plus one for every commit since it was set. Raising X or Y there publishes both.
   In between, the Windows app is only published (`--desktop`) when something in `desktop/`, `frontend/desktop/` or

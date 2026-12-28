@@ -123,8 +123,15 @@ def hub_version(image=IMAGE, timeout=15):
     base += "/v2/%s/" % image
     manifest = get(base + "manifests/latest", token, kinds)
     if manifest.get("manifests"):
-        amd = [m for m in manifest["manifests"] if (m.get("platform") or {}).get("architecture") == "amd64"]
-        manifest = get(base + "manifests/" + amd[0]["digest"], token, kinds)
+        entries = manifest["manifests"]
+        picked = [m for m in entries if (m.get("platform") or {}).get("architecture") == "amd64"]
+        if not picked:
+            picked = [
+                m
+                for m in entries
+                if (m.get("platform") or {}).get("architecture") not in (None, "", "unknown")
+            ] or entries
+        manifest = get(base + "manifests/" + picked[0]["digest"], token, kinds)
     labels = (get(base + "blobs/" + manifest["config"]["digest"], token).get("config") or {}).get(
         "Labels"
     ) or {}

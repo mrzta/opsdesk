@@ -1,5 +1,6 @@
 // Home: the board. One strip of vitals, what needs you, the service tiles, servers and devices as
 // tables. What happened is on the Activity page only. Everything renders from the stores; each panel fails on its own.
+import { Fragment } from "preact";
 import { Explain } from "./ask/explain";
 import { Info, Search } from "lucide-preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -158,12 +159,12 @@ export function OverviewView({ traffic = true }: { traffic?: boolean }) {
   const filter = useRef<HTMLInputElement>(null);
   useTick(15);
 
-  // Typing anywhere on the page starts filtering, like a launcher.
+  // Typing anywhere on the page starts filtering, like a launcher (never hijacking "/" or dialogs).
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement;
-      if (e.ctrlKey || e.metaKey || e.altKey || t.closest("input, textarea, select, dialog, [contenteditable]")) return;
-      if (e.key === "/" || (e.key.length === 1 && /\S/.test(e.key))) filter.current?.focus();
+      if (e.ctrlKey || e.metaKey || e.altKey || e.key === "/" || document.querySelector("dialog[open]") || t.closest("input, textarea, select, dialog, [contenteditable]")) return;
+      if (e.key.length === 1 && /\S/.test(e.key)) filter.current?.focus();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -222,6 +223,8 @@ export function OverviewView({ traffic = true }: { traffic?: boolean }) {
       : headline.title
     : "";
   const vit = vitals(devices, docker);
+  const liveTile = tile ? all.find((t) => t.id === tile.id) ?? tile : null;
+  const liveVital = vital ? vit.find((v) => v.key === vital.key) ?? vital : null;
   const shownNeeds = mode === "admin" ? active : active.slice(0, 5);
   const first = active.find((i) => i.severity !== "info");
   const then = shownNeeds.filter((i) => i !== first);
@@ -514,22 +517,22 @@ export function OverviewView({ traffic = true }: { traffic?: boolean }) {
         </div>
       </div>
 
-      <Drawer open={tile !== null} title={tile?.label ?? ""} sub={tile ? `${tile.group}${tile.status ? ` · ${tile.status}` : ""}` : ""} onClose={() => setTile(null)}>
-        {tile && (
+      <Drawer open={liveTile !== null} title={liveTile?.label ?? ""} sub={liveTile ? `${liveTile.group}${liveTile.status ? ` · ${liveTile.status}` : ""}` : ""} onClose={() => setTile(null)}>
+        {liveTile && (
           <>
             <dl class="facts">
-              {tile.facts.map(([k, v]) => (
-                <>
+              {liveTile.facts.map(([k, v]) => (
+                <Fragment key={k}>
                   <dt>{k}</dt>
                   <dd class="num">{v}</dd>
-                </>
+                </Fragment>
               ))}
             </dl>
             <div class="drawer-actions">
-              <a class="bt go" href={tile.href}>Open</a>
-              {tile.copy && (
-                <button type="button" class="bt" onClick={() => void copy(tile.copy!)}>
-                  {copied === tile.copy ? "Copied" : "Copy address"}
+              <a class="bt go" href={liveTile.href}>Open</a>
+              {liveTile.copy && (
+                <button type="button" class="bt" onClick={() => void copy(liveTile.copy!)}>
+                  {copied === liveTile.copy ? "Copied" : "Copy address"}
                 </button>
               )}
               <button
@@ -546,12 +549,12 @@ export function OverviewView({ traffic = true }: { traffic?: boolean }) {
 
       <ServerSheet d={servers.find((x) => x.id === server)} onClose={() => setServer("")} />
 
-      <Drawer open={vital !== null} title={vital?.label ?? ""} sub={vital?.sub} onClose={() => setVital(null)}>
-        {vital && (
+      <Drawer open={liveVital !== null} title={liveVital?.label ?? ""} sub={liveVital?.sub} onClose={() => setVital(null)}>
+        {liveVital && (
           <>
-            {vital.rows.length ? (
+            {liveVital.rows.length ? (
               <ul class="drawer-log">
-                {vital.rows.map((r, i) => (
+                {liveVital.rows.map((r, i) => (
                   <li key={i}>
                     <span>{r.name}</span>
                     {r.metric ? (
@@ -569,7 +572,7 @@ export function OverviewView({ traffic = true }: { traffic?: boolean }) {
               <p class="s">Nothing to list yet.</p>
             )}
             <div class="drawer-actions">
-              <a class="bt go" href={vital.href}>Open</a>
+              <a class="bt go" href={liveVital.href}>Open</a>
             </div>
           </>
         )}

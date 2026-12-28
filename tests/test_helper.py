@@ -180,19 +180,23 @@ def test_helper_wireguard_and_snapshot(tmp_path, capsys):
         assert not {"list", "dump", "conf", "info", "status", "snapshot", "backup-preview"} & h.MUTATING
         assert "snapshot" in h.CMDS
         order = []
+        entered_a = threading.Event()
 
         def worker(tag):
             with h.exclusive_lock():
                 order.append(tag + "-in")
+                if tag == "a":
+                    entered_a.set()
                 time.sleep(0.15)
                 order.append(tag + "-out")
 
-        threads = [threading.Thread(target=worker, args=(t,)) for t in ("a", "b")]
-        for t in threads:
-            t.start()
-            time.sleep(0.04)
-        for t in threads:
-            t.join()
+        ta = threading.Thread(target=worker, args=("a",))
+        tb = threading.Thread(target=worker, args=("b",))
+        ta.start()
+        assert entered_a.wait(5.0)
+        tb.start()
+        ta.join()
+        tb.join()
         assert order == ["a-in", "a-out", "b-in", "b-out"]
 
         os.unlink(h.LOCK_FILE)

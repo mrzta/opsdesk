@@ -57,9 +57,10 @@ export function useDocker(stats = false) {
 
   const askServer = useCallback(async (hostId: string) => {
     const put = (a: Answer) => setAnswers((all) => ({ ...all, [hostId]: a }));
+    const had = !!kept.answers[hostId];
     try {
-      if (!kept.answers[hostId]) put(await read<Answer>("docker.containers", { host_id: hostId }));
-      if (stats || kept.answers[hostId]) put(await read<Answer>("docker.containers", { host_id: hostId, stats }));
+      if (!had) put(await read<Answer>("docker.containers", { host_id: hostId }));
+      if (stats || had) put(await read<Answer>("docker.containers", { host_id: hostId, stats }));
     } catch (e) {
       setAnswers((all) => ({ ...all, [hostId]: { docker: true, containers: all[hostId]?.containers ?? [], error: failText(e) } }));
     }

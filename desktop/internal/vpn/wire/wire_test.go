@@ -136,3 +136,11 @@ func TestParseConf(t *testing.T) {
 		}
 	}
 }
+
+func TestWiderNilAgreed(t *testing.T) {
+	s := good()
+	got := s.Wider(nil)
+	if len(got) != 2 || got[0] != "10.8.0.0/24" || got[1] != "DNS 10.8.0.1" {
+		t.Fatalf("Wider(nil) = %v", got)
+	}
+}

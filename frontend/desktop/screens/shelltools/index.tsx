@@ -81,14 +81,17 @@ export function MachineMenu({
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Enter") return;
     event.preventDefault();
-    const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+    const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)') ?? [])];
     if (!buttons.length) return;
     const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
     if (event.key === "Enter") {
       if (i >= 0) buttons[i].click();
       return;
     }
-    buttons[(i + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length].focus();
+    const next = event.key === "ArrowDown"
+      ? (i < 0 ? 0 : (i + 1) % buttons.length)
+      : (i <= 0 ? buttons.length - 1 : i - 1);
+    buttons[next].focus();
   }
 
   const address = device.vpn?.ip || device.address;
@@ -228,7 +231,7 @@ function typingTarget(target: EventTarget | null): boolean {
 export function useShortcuts() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (typingTarget(event.target)) return;
+      if (typingTarget(event.target) || document.querySelector("dialog[open]")) return;
       if (event.key === "F1") {
         event.preventDefault();
         void ask("Keyboard shortcuts", (close) => <ShortcutHelp close={() => close()} />);
@@ -277,8 +280,10 @@ export function StatusBar({ onNavigate }: { onNavigate?: (event: Event, path: st
   const [back, setBack] = useState(false);
 
   useEffect(() => {
-    void session().then(setMe, () => setMe(null));
+    let live = true;
+    void session().then((s) => live && setMe(s), () => live && setMe(null));
     void loadNetwork();
+    return () => { live = false; };
   }, []);
 
   useEffect(() => {

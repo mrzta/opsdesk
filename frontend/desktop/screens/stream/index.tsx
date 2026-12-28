@@ -163,7 +163,7 @@ function LiveStream() {
     let frame = 0;
     let previous = performance.now();
     const tick = (now: number) => {
-      if (!document.hidden) {
+      if (!document.hidden && root.current && root.current.offsetParent !== null) {
         if (playingRef.current) {
           const delta = Math.min(100, now - previous);
           hourRef.current = Math.min(24, hourRef.current + delta / 1250);
@@ -263,7 +263,7 @@ function LiveStream() {
             <button type="button" class="dk-btn primary" onClick={() => openPage("/add")}>Add a device</button>
           )}
         </div>
-        <div class="sm-clock" aria-live="polite"><b>{liveTitle}</b><span>{detail}</span></div>
+        <div class="sm-clock"><b>{liveTitle}</b><span>{detail}</span></div>
         {problems.length > 0 && !selected && (
           <section class="sm-needs" aria-label="Things need you">
             <button type="button" class="sm-needs-title" onClick={() => openPage("/needs")}>

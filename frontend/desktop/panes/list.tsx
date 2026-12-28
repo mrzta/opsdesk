@@ -141,7 +141,13 @@ export function List({ items, want, label, onPick, onOpen, onUp, onRefresh, onRe
       aria-label={label}
       aria-multiselectable="true"
       aria-activedescendant={cursor >= first && cursor < last ? `${uid}-${cursor}` : undefined}
-      onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
+      onScroll={(e) => {
+        const top = e.currentTarget.scrollTop;
+        const height = e.currentTarget.clientHeight;
+        const nextFirst = Math.max(0, Math.min(items.length - 1, Math.floor(top / row)) - SPARE);
+        const nextLast = Math.min(items.length, Math.ceil((top + height) / row) + SPARE);
+        if (nextFirst !== first || nextLast !== last) setView({ top, height });
+      }}
       onKeyDown={key}
     >
       <div ref={before} />

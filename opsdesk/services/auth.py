@@ -14,7 +14,7 @@ import threading
 import argon2
 
 from opsdesk import secretbox
-from opsdesk.jsonstate import read_json, write_json
+from opsdesk.jsonstate import SharedLock, read_json, write_json
 from opsdesk.ports import Clock
 
 log = logging.getLogger(__name__)
@@ -159,7 +159,7 @@ class AccountStore:
     def __init__(self, path, hasher=None):
         self.path = path
         self.hasher = hasher or argon2.PasswordHasher()
-        self._lock = threading.RLock()  # read-modify-write of the file (2FA state)
+        self._lock = SharedLock(lambda: self.path + ".lock")  # read-modify-write of the file (2FA state)
 
     def _two_factor(self, admin, convert):
         """`admin` with the TOTP secrets converted (sealed for the file, opened for use)."""
@@ -169,13 +169,13 @@ class AccountStore:
                 admin = {**admin, key: {**admin[key], "secret": secret}}
         return admin
 
-    def load(self):
+    def load(self, *, unseal: bool = True):
         try:
             with open(self.path) as f:
                 admin = json.load(f)
         except FileNotFoundError:
             return None
-        return self._two_factor(admin, secretbox.unseal_or_blank)
+        return self._two_factor(admin, secretbox.unseal_or_blank) if unseal else admin
 
     def seal(self):
         """Encrypt a two-factor secret saved in plain text (before 3.1.63, or by a restore)."""
@@ -225,7 +225,7 @@ class AccountStore:
 
     def scheme(self):
         """The admin's saved colour scheme id, or "" when none has been chosen yet."""
-        admin = self.load()
+        admin = self.load(unseal=False)
         if admin is not None:
             value = admin.get("scheme", "")
             return value if isinstance(value, str) else ""
@@ -253,11 +253,11 @@ class AccountStore:
     # --- two-factor. State lives in the admin file (root-only, 0600): the TOTP secret has to be
     # usable to check a code, so it is encrypted (opsdesk.secretbox); recovery codes are kept only as hashes.
     def totp_enabled(self):
-        admin = self.load()
+        admin = self.load(unseal=False)
         return bool(admin and admin.get("totp"))
 
     def recovery_left(self):
-        admin = self.load()
+        admin = self.load(unseal=False)
         return len(((admin or {}).get("totp") or {}).get("recovery", []))
 
     def begin_totp(self, now):
@@ -441,7 +441,7 @@ class SessionStore:
         self._path = path_fn
         self._clock = clock
         self.lifetime = lifetime
-        self._lock = threading.Lock()
+        self._lock = SharedLock(lambda: self._path() + ".lock")
 
     @staticmethod
     def _key(sid):
@@ -473,6 +473,25 @@ class SessionStore:
                 del data[k]
             self._write(data)
         return sid
+
+    def check_and_touch(self, sid, ip):
+        """Return True when `sid` is a live session, updating `seen`/`ip` in the same locked read."""
+        if not sid:
+            return False
+        now = self._clock.time()
+        key = self._key(sid)
+        with self._lock:
+            data = self._read()
+            e = data.get(key)
+            if not e or now - e.get("created", 0) >= self.lifetime:
+                return False
+            if ip and (now - e["seen"] >= self.TOUCH_EVERY or e["ip"] != ip):
+                e["seen"], e["ip"] = now, ip
+                try:
+                    self._write(data)
+                except OSError as err:  # a full disk must not close the pages that can free space
+                    log.warning("cannot note when a browser was last seen: %s", err)
+            return True
 
     def valid(self, sid):
         if not sid:
@@ -575,13 +594,18 @@ class AuthService:
                 pw_ok = False
         return user_ok and pw_ok
 
-    def is_logged_in(self, session_user, session_fingerprint, sid=None):
+    def is_logged_in(self, session_user, session_fingerprint, sid=None, touch_ip=None):
         if not self.enabled:
             return True
-        admin = self.accounts.load()
-        return bool(
+        admin = self.accounts.load(unseal=False)
+        if not (
             admin
             and session_user == admin["user"]
             and session_fingerprint == self.accounts.fingerprint(admin)
-            and (self.sessions is None or self.sessions.valid(sid))
-        )
+        ):
+            return False
+        if self.sessions is None:
+            return True
+        if touch_ip is not None:
+            return self.sessions.check_and_touch(sid, touch_ip)
+        return self.sessions.valid(sid)

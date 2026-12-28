@@ -229,6 +229,7 @@ export async function loadNetwork() {
     clearNetworkWait();
     cacheVpn(network);
   } catch (e) {
+    if (turn < networkGot) return;
     networkError = failText(e);
   }
   emit("network");
@@ -253,14 +254,20 @@ export async function loadServices() {
   emit("services");
 }
 
+let alertsAsked = 0;
+let alertsGot = 0;
 export async function loadAlerts() {
   alertsWanted = true;
+  const turn = ++alertsAsked;
   try {
     const res = await read<{ alerts: AlertsRecord; time: number }>("alerts.view");
+    if (turn < alertsGot) return;
+    alertsGot = turn;
     skewMs = res.time * 1000 - Date.now();
     alertsRec = res.alerts;
     alertsError = "";
   } catch (e) {
+    if (turn < alertsGot) return;
     alertsError = failText(e);
   }
   emit("alerts");
@@ -272,6 +279,8 @@ export async function loadJobs() {
     const res = await read<{ job: Job; time: number }>("timeline.audit_job");
     skewMs = res.time * 1000 - Date.now();
     jobs.set(res.job.id, res.job);
+    if (res.job.running || (res.job as { state?: string }).state === "running") busyJobs.add(res.job.id);
+    else busyJobs.delete(res.job.id);
   } catch (e) {
     console.warn("timeline.audit_job failed", failText(e));
   }
@@ -289,7 +298,8 @@ export async function loadTimeline(filter?: TimelineFilter) {
     timeline = res;
     timelineError = "";
   } catch (e) {
-    if (seq === timelineSeq) timelineError = failText(e);
+    if (seq !== timelineSeq) return;
+    timelineError = failText(e);
   }
   emit("timeline");
 }
@@ -438,6 +448,8 @@ function connect() {
   });
   on("alerts", (ev) => {
     alertsRec = JSON.parse((ev as MessageEvent).data) as AlertsRecord;
+    alertsGot = ++alertsAsked;
+    alertsError = "";
     emit("alerts");
   });
   on("job", (ev) => {
@@ -497,9 +509,22 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && es && es.readyState === EventSource.CLOSED) reconnectNow();
 });
 
+let watchTimer: ReturnType<typeof setTimeout> | undefined;
+
 /** Ask the server for live samples of one managed machine while its page is open. */
 export function watch(hostId: string) {
+  clearTimeout(watchTimer);
   if (hostId === watched && es) return;
+  if (!hostId) {
+    // Switching from one machine to another calls watch("") then watch(nextId) in the same commit:
+    // delay teardown briefly so A -> B does not reconnect the global stream twice.
+    watchTimer = setTimeout(() => {
+      if (!watched) return;
+      watched = "";
+      connect();
+    }, 60);
+    return;
+  }
   watched = hostId;
   connect();
 }
@@ -569,7 +594,10 @@ export function useTimeline(filter: TimelineFilter) {
   useStoreSubscribe(["timeline"]);
   useEffect(() => {
     timelineWatchers++;
-    return () => void timelineWatchers--;
+    return () => {
+      timelineWatchers--;
+      if (!timelineWatchers) clearTimeout(timelineSoon);
+    };
   }, []);
   useEffect(() => void loadTimeline(filter), [JSON.stringify(filter)]);
   return { data: timeline, error: timelineError };
@@ -583,6 +611,10 @@ export function useStream() {
 
 export function useRates() {
   useStoreSubscribe(["rates"]);
+  return rates;
+}
+
+export function currentRates(): Rates | null {
   return rates;
 }
 

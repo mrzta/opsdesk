@@ -247,8 +247,8 @@
         <Control Id="Path" Type="PathEdit" X="20" Y="205" Width="330" Height="17" Property="INSTALLPARENT" />
         <Control Id="OK" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="OK">
           <Publish Event="SetTargetPath" Value="INSTALLPARENT" Order="1" />
-          <Publish Event="SpawnDialog" Value="BadFolderDlg" Order="2" Condition="NOT (INSTALLPARENT &lt;&lt; ProgramFiles64Folder)" />
-          <Publish Event="EndDialog" Value="Return" Order="3" Condition="INSTALLPARENT &lt;&lt; ProgramFiles64Folder" />
+          <Publish Event="SpawnDialog" Value="BadFolderDlg" Order="2" Condition="NOT (INSTALLPARENT ~&lt;&lt; ProgramFiles64Folder)" />
+          <Publish Event="EndDialog" Value="Return" Order="3" Condition="INSTALLPARENT ~&lt;&lt; ProgramFiles64Folder" />
         </Control>
         <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
           <Publish Property="INSTALLPARENT" Value="[PARENTBEFORE]" Order="1" />

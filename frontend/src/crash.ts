@@ -82,13 +82,29 @@ export function tellFailed(e: unknown, title = "That did not work") {
 /** Copy to the clipboard; when the browser refuses, say so instead of seeming to have copied. */
 export async function copyText(text: string): Promise<boolean> {
   try {
-    if (!navigator.clipboard) throw new Error("no clipboard");
-    await navigator.clipboard.writeText(text);
-    return true;
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
   } catch {
-    tellFailed(new Error("The browser did not allow copying. Select the text and copy it by hand."), "Not copied");
-    return false;
+    // Fall through to execCommand fallback for non-HTTPS LAN origins.
   }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    if (ok) return true;
+  } catch {
+    // Ignore fallback failure and inform the user below.
+  }
+  tellFailed(new Error("The browser did not allow copying. Select the text and copy it by hand."), "Not copied");
+  return false;
 }
 
 let started = false;

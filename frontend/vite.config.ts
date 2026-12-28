@@ -1,10 +1,10 @@
 // Built files go to ../static/app and are served by Flask at /static/app/ (CSP: 'self' only).
 import preact from "@preact/preset-vite";
 import { defineConfig } from "vite";
-import { full_name } from "../desktop/brand/brand.json";
+import brand from "../desktop/brand/brand.json" with { type: "json" };
 
 export default defineConfig({
-  plugins: [preact(), { name: "app-name", transformIndexHtml: (html) => html.replace("%APP_NAME%", full_name) }],
+  plugins: [preact(), { name: "app-name", transformIndexHtml: (html) => html.replace("%APP_NAME%", brand.full_name) }],
   base: "/static/app/",
   build: {
     outDir: "../static/app",

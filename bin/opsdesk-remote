@@ -2104,10 +2104,11 @@ def _patch_dpkg_locked():
         return False
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return True
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        with contextlib.suppress(OSError):
+            fcntl.lockf(fd, fcntl.LOCK_UN)
         return False
     finally:
         os.close(fd)
@@ -2792,14 +2793,28 @@ def cmd_container_logs(_):
         [*argv, c["name"]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         env=ENV, cwd="/",
     )  # fmt: skip
+
+    def _kill():
+        with contextlib.suppress(OSError):
+            proc.kill()
+
     raw, total = b"", 0  # only the end is kept: a line can be as long as a program likes
-    stop = threading.Timer(30, proc.kill)
+    stop = threading.Timer(30, _kill)
     stop.start()
     try:
-        while chunk := proc.stdout.read(65536):
-            total += len(chunk)
-            raw = (raw + chunk)[-CONTAINER_LOG_BYTES:]
+        assert proc.stdout is not None  # noqa: S101 - opened with stdout=PIPE
+        try:
+            while chunk := proc.stdout.read(65536):
+                total += len(chunk)
+                raw = (raw + chunk)[-CONTAINER_LOG_BYTES:]
+        finally:
+            proc.stdout.close()
         code = proc.wait()
+    except BaseException:
+        _kill()
+        with contextlib.suppress(OSError):
+            proc.wait(timeout=5)
+        raise
     finally:
         stop.cancel()
     if code != 0:

@@ -489,6 +489,7 @@ def quiet_client_disconnects():
 
 
 DEGRADED_EVERY = 60.0  # seconds between repeats of the same degradation line
+_degraded_lock = threading.Lock()
 _degraded_last: dict[tuple, tuple[float, int]] = {}
 
 
@@ -500,15 +501,16 @@ def degraded(log, what, exc, level=logging.WARNING):
     logged at most once per DEGRADED_EVERY seconds; the line says how many were suppressed."""
     key = (log.name, what, type(exc).__name__)
     now = time.monotonic()
-    last = _degraded_last.get(key)
-    if last is not None and now - last[0] < DEGRADED_EVERY:
-        _degraded_last[key] = (last[0], last[1] + 1)
-        return
-    skipped = last[1] if last else 0
-    _degraded_last[key] = (now, 0)
-    if len(_degraded_last) > 512:  # bounded: drop the oldest entries
-        for k in sorted(_degraded_last, key=lambda k: _degraded_last[k][0])[:256]:
-            _degraded_last.pop(k, None)
+    with _degraded_lock:
+        last = _degraded_last.get(key)
+        if last is not None and now - last[0] < DEGRADED_EVERY:
+            _degraded_last[key] = (last[0], last[1] + 1)
+            return
+        skipped = last[1] if last else 0
+        _degraded_last[key] = (now, 0)
+        if len(_degraded_last) > 512:  # bounded: drop the oldest entries
+            for k in sorted(_degraded_last, key=lambda k: _degraded_last[k][0])[:256]:
+                _degraded_last.pop(k, None)
     log.log(
         level,
         "%s failed, using fallback: %s: %s%s",
@@ -526,9 +528,10 @@ def warn_once(log, key, msg, *args):
     """Log a warning the first time `key` is seen in this process (e.g. one corrupt file path),
     so a state file read on every poll does not repeat the same line."""
     k = (log.name, key)
-    if k in _warned_once or len(_warned_once) > 1024:
-        return
-    _warned_once.add(k)
+    with _degraded_lock:
+        if k in _warned_once or len(_warned_once) > 1024:
+            return
+        _warned_once.add(k)
     log.warning(msg, *args)
 
 

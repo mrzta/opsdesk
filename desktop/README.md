@@ -237,7 +237,8 @@ workflow builds them on the server and hands them to the Windows PC with `packag
 without `SCREENS`, `npm run build:desktop` in `frontend/` must have put them there already. The same
 `dist` is packed into the Android app (`docs/ANDROID.md`), so build it before an Android release APK too.
 That version and hash are the ones the official `golang.zx2c4.com/wireguard/windows` module (v1.1.1,
-`build.bat`) pins for itself; the module is checked by `go.sum`. With `SIGN_CMD` set, that program signs the
+`build.bat`) pins for itself; the module is checked by `go.sum`. Every Monday `.github/workflows/wireguard.yml` looks for
+a newer WireGuard, builds and tests the app with it, and opens a pull request; merging it publishes nothing by itself. With `SIGN_CMD` set, that program signs the
 service, the app and the `.msi`.
 
 **Another brand**: change `brand/brand.json` (every name, `id` and `upgrade_code` must differ, so that two

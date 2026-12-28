@@ -11,6 +11,7 @@ import logging
 import posixpath
 import secrets
 import shlex
+import socket
 import stat
 import threading
 import time
@@ -125,7 +126,9 @@ class SFTPClient:
         password = self.passphrase or None
         errors = []
         for cls in ("RSAKey", "ECDSAKey", "Ed25519Key", "DSSKey"):
-            key_cls = getattr(paramiko, cls)
+            key_cls = getattr(paramiko, cls, None)
+            if key_cls is None:
+                continue
             try:
                 return key_cls.from_private_key(io.StringIO(text), password=password)
             except Exception as e:  # noqa: BLE001 - try every key type; report the last error
@@ -135,9 +138,12 @@ class SFTPClient:
     def connect(self, expected_fingerprint="", allow_unknown=False):
         import paramiko
 
+        sock = None
         transport = None
         try:
-            transport = paramiko.Transport((self.host, self.port))
+            sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
+            transport = paramiko.Transport(sock)
+            sock = None
             self._ask_for_pinned_type(transport)
             transport.start_client(timeout=self.timeout)
             host_key = transport.get_remote_server_key()
@@ -172,10 +178,14 @@ class SFTPClient:
         except SFTPError:
             if transport is not None:
                 transport.close()
+            if sock is not None:
+                sock.close()
             raise
         except (paramiko.SSHException, OSError) as e:
             if transport is not None:
                 transport.close()
+            if sock is not None:
+                sock.close()
             raise SFTPError("Could not connect to %s:%s: %s" % (self.host, self.port, e)) from e
 
     def channel(self):
@@ -322,6 +332,7 @@ class SFTPClient:
 
     def true_path(self, path):
         try:
+            self._inside(path)
             return self.sftp.normalize(path)
         except Exception as e:  # noqa: BLE001
             raise self._err(e, "Could not read %s" % path) from e
@@ -362,6 +373,7 @@ class SFTPClient:
     def target_kind(self, path):
         """What a path is once links are followed; "link" when that leads nowhere."""
         try:
+            self._inside(path)
             return _entry(path, self.sftp.stat(path))["kind"]
         except FileNotFoundError, PermissionError:
             return "link"
@@ -418,6 +430,7 @@ class SFTPClient:
     def size(self, path):
         """A file's size in bytes; None when it is not there."""
         try:
+            self._inside(path)
             return int(self.sftp.stat(path).st_size or 0)
         except FileNotFoundError:
             return None
@@ -547,7 +560,10 @@ class SFTPClient:
                     raise Stopped()
                 try:
                     data = chan.recv(4096)
-                    out += data
+                    if data:
+                        out += data
+                        if len(out) > 65536:
+                            out = out[:16] + out[-65520:]
                     if not data:
                         if chan.exit_status_ready():
                             break

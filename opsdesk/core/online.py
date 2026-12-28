@@ -477,6 +477,9 @@ def _probe_site(ctx: OpContext, site: dict[str, Any], address: str) -> dict[str,
     got = _probe(ctx, address, int(site["port"]), str(site["scheme"]))
     with _PROBED_LOCK:
         _PROBED[key] = (now, got)
+        if len(_PROBED) > 512:
+            for old_k in sorted(_PROBED, key=lambda k: _PROBED[k][0])[:256]:
+                _PROBED.pop(old_k, None)
     return got
 
 
@@ -486,23 +489,25 @@ def _states(
     out: dict[str, tuple[str, str]] = {}
     running: dict[Any, dict[str, Any]] = {}
     pool = ThreadPoolExecutor(PROBES)
-    for s in sites:
-        if _gone(ctx, s):
-            out[s["id"]] = ("off", "The server it runs on is gone from OpsDesk.")
-            continue
-        if not (enabled and s.get("on")):
-            out[s["id"]] = ("off", "Not online." if not s.get("on") else "Public access is off.")
-            continue
-        if certified is not None and s["zone"] not in certified:
-            out[s["id"]] = ("down", "It has no certificate, so it is not online.")
-            continue
-        address = _site_address(ctx, s)
-        if not address:
-            out[s["id"]] = ("unknown", "The server it runs on has no address in OpsDesk.")
-            continue
-        running[pool.submit(_probe_site, ctx, s, address)] = s
-    done, _late = wait(running, timeout=VIEW_SECS)
-    pool.shutdown(wait=False, cancel_futures=True)
+    try:
+        for s in sites:
+            if _gone(ctx, s):
+                out[s["id"]] = ("off", "The server it runs on is gone from OpsDesk.")
+                continue
+            if not (enabled and s.get("on")):
+                out[s["id"]] = ("off", "Not online." if not s.get("on") else "Public access is off.")
+                continue
+            if certified is not None and s["zone"] not in certified:
+                out[s["id"]] = ("down", "It has no certificate, so it is not online.")
+                continue
+            address = _site_address(ctx, s)
+            if not address:
+                out[s["id"]] = ("unknown", "The server it runs on has no address in OpsDesk.")
+                continue
+            running[pool.submit(_probe_site, ctx, s, address)] = s
+        done, _late = wait(running, timeout=VIEW_SECS)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
     for fut, s in running.items():
         try:
             got = fut.result() if fut in done else None
@@ -634,9 +639,11 @@ def apps(ctx: OpContext, inp: AppsInput) -> AppsResult:
             if one not in found and int(port) not in REFUSED_PORTS:
                 found.append(one)
     pool = ThreadPoolExecutor(PROBES)
-    running = {pool.submit(_probe, ctx, address, port, ""): (name, port) for name, port in found}
-    done, _late = wait(running, timeout=APPS_SECS)
-    pool.shutdown(wait=False, cancel_futures=True)
+    try:
+        running = {pool.submit(_probe, ctx, address, port, ""): (name, port) for name, port in found}
+        done, _late = wait(running, timeout=APPS_SECS)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
     out = []
     for fut, (name, port) in running.items():
         try:

@@ -1,7 +1,7 @@
 // The + button: what can be made on the page that is open. A page marks its own add forms and buttons
 // with data-plus="Label", or offers actions with usePlus(). A page with neither gets "Add a device".
 import { X } from "lucide-preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Plus } from "./icons";
 import { goBack, navigate } from "./router";
 import { connectRegistry } from "./views/docker/connect";
@@ -13,10 +13,13 @@ let offered: (() => MenuItem[]) | null = null;
 
 /** Put this page's own actions in the + menu while it is open. */
 export function usePlus(items: () => MenuItem[]) {
+  const ref = useRef(items);
+  ref.current = items;
   useEffect(() => {
-    offered = items;
-    return () => void (offered === items && (offered = null));
-  });
+    const read = () => ref.current();
+    offered = read;
+    return () => void (offered === read && (offered = null));
+  }, []);
 }
 
 /** Bring a form into view and start it, or press the button that opens it. */

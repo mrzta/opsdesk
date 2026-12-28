@@ -496,11 +496,11 @@ func (c *Client) Run(ctx context.Context, out chan<- Update) {
 		}
 		failures++
 		var be *busyError
-		if errors.As(err, &be) && be.hasWait {
+		if errors.As(err, &be) && be.hasWait && be.wait > 0 {
 			if !c.emit(ctx, out, Update{Link: Offline, Status: last, At: lastAt, Why: be.Error()}) {
 				return
 			}
-			if be.wait > 0 && !sleepCtx(ctx, be.wait) {
+			if !sleepCtx(ctx, be.wait) {
 				return
 			}
 			continue
@@ -509,6 +509,13 @@ func (c *Client) Run(ctx context.Context, out chan<- Update) {
 			return
 		}
 		needWait = true
+	}
+}
+
+// CloseIdleConnections closes any idle HTTP connections held by this client.
+func (c *Client) CloseIdleConnections() {
+	if c != nil && c.http != nil {
+		c.http.CloseIdleConnections()
 	}
 }
 
@@ -633,6 +640,7 @@ func (c *Client) stream(ctx context.Context, out chan<- Update, last **Status, l
 			continue
 		}
 		if strings.HasPrefix(line, ":") {
+			lastActivity.Store(time.Now().Round(0).UnixNano())
 			continue
 		}
 		field, value, found := strings.Cut(line, ":")

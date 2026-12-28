@@ -113,7 +113,7 @@ fi
 if [ ! -f "$STATE/tls/cert.pem" ]; then
   HOST=$(hostname)
   SAN="DNS:$HOST"; for a in $HOST_IP ${OPSDESK_WEB_IP:-} $OPSDESK_VPN_BIND; do SAN="$SAN,IP:$a"; done
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 -subj "/CN=$HOST" \
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 7300 -subj "/CN=$HOST" \
     -addext "subjectAltName=$SAN" -keyout "$STATE/tls/key.pem" -out "$STATE/tls/cert.pem" 2>/dev/null
   chmod 0600 "$STATE/tls/key.pem"
 fi
@@ -154,6 +154,7 @@ rm -f "$STOPPING" /run/opsdesk-job-*
   echo "the helper daemon stopped; starting it again" >&2
   sleep 1
 done) &
+helper_sup=$!
 for _ in $(seq 50); do [ -S /run/opsdesk/helper.sock ] && break; sleep 0.2; done
 [ -S /run/opsdesk/helper.sock ] || echo "warning: the helper daemon did not start; the web interface will report it" >&2
 
@@ -162,7 +163,9 @@ install -d -m 0750 -o "$WEB" -g opsdesk-online /run/opsdesk-gate
 export OPSDESK_VPN_GATE=/run/opsdesk-gate/gate.sock
 online_out=$("$HELPER" online-start 2>&1) || echo "warning: the sites online were not started: $online_out" >&2
 opsdesk-online &
+online_pid=$!
 opsdesk-jobs &
+jobs_pid=$!
 # No capabilities, no new privileges, no root: a flaw in the web interface gives an attacker this user, not the container.
 opsdesk-as-web env HOME=/tmp "$PY" -m gunicorn -c /usr/lib/opsdesk-vpn/gunicorn.conf.py app:app &
 web=$!
@@ -185,4 +188,5 @@ while [ "$n" -lt 20 ]; do
   n=$((n + 1))
   sleep 1
 done
+kill -TERM "$online_pid" "$jobs_pid" "$helper_sup" 2>/dev/null || true
 exit "$code"

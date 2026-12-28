@@ -1,7 +1,8 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { read } from "../api";
-import { useAttention, useDevices, useRates, useTimeline } from "../store";
-import type { AttentionItem, Device } from "../types";
+import { failText } from "../crash";
+import { onStream, useAttention, useDevices, useRates } from "../store";
+import type { AttentionItem, Device, TimelineData } from "../types";
 import type { ClientHistory } from "../views/device/vpn-chart";
 
 export type StreamHistory = {
@@ -23,11 +24,39 @@ export function useStreamData() {
   const { devices, loaded, error } = useDevices();
   const attention = useAttention();
   const rates = useRates();
-  const timeline = useTimeline({ limit: 6 });
+  const [timeline, setTimeline] = useState<TimelineData | null>(null);
+  const [timelineError, setTimelineError] = useState("");
   const [histories, setHistories] = useState<Record<string, StreamHistory>>({});
+  const historiesRef = useRef(histories);
+  historiesRef.current = histories;
   const [historyError, setHistoryError] = useState("");
-  const active = attention.items.filter((item) => !item.dismissed);
+  const active = useMemo(() => attention.items.filter((item) => !item.dismissed), [attention.items]);
 
+  // Own 6-item timeline read so it never collides with TimelineView's shared filter in store.ts.
+  useEffect(() => {
+    let live = true;
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      void read<TimelineData>("timeline.feed", { limit: 6 }).then(
+        (res) => live && (setTimeline(res), setTimelineError("")),
+        (err) => live && setTimelineError(failText(err)),
+      );
+    };
+    load();
+    const offActivity = onStream("activity", () => {
+      clearTimeout(soon);
+      soon = setTimeout(load, 1500);
+    });
+    const offHello = onStream("hello", load);
+    return () => {
+      live = false;
+      clearTimeout(soon);
+      offActivity();
+      offHello();
+    };
+  }, []);
+
+  const clientKey = devices.map((device) => `${device.id}:${device.vpn?.name ?? ""}`).join("|");
   useEffect(() => {
     let live = true;
     const clients = devices.filter((device) => !!device.vpn?.name);
@@ -37,48 +66,84 @@ export function useStreamData() {
       return () => { live = false; };
     }
     setHistoryError("");
-    // Devices that are gone, or have no VPN name any more, take their history with them.
     const kept = new Set(clients.map((device) => device.id));
-    setHistories((old) => Object.fromEntries(Object.entries(old).filter(([id]) => kept.has(id))));
+    setHistories((old) => {
+      const next: Record<string, StreamHistory> = {};
+      let pruned = false;
+      for (const [id, h] of Object.entries(old)) {
+        if (kept.has(id)) next[id] = h;
+        else pruned = true;
+      }
+      return pruned ? next : old;
+    });
+    // Only fetch histories for devices we do not already hold (or whose VPN name changed).
+    const todo = clients.filter((d) => historiesRef.current[d.id]?.name !== d.vpn!.name);
+    if (!todo.length) return () => { live = false; };
     let index = 0;
+    const batch: Record<string, StreamHistory> = {};
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
+      flushTimer = undefined;
+      if (!live || !Object.keys(batch).length) return;
+      const chunk = { ...batch };
+      for (const k of Object.keys(chunk)) delete batch[k];
+      setHistories((old) => ({ ...old, ...chunk }));
+    };
     const next = () => {
-      if (!live || index >= clients.length) return;
-      const device = clients[index++];
+      if (!live || index >= todo.length) {
+        if (Object.keys(batch).length) flush();
+        return;
+      }
+      const device = todo[index++];
       void read<ClientHistory>("activity.client_history", { name: device.vpn!.name, range_key: "24h" }).then(
         (result) => {
           if (!live) return;
-          setHistories((old) => ({
-            ...old,
-            [device.id]: {
-              name: device.vpn!.name,
-              points: result.points.map((point) => point.rx + point.tx),
-              starts: result.points.map((point) => point.start),
-              labels: result.points.map((point) => point.label),
-              missing: result.points.map((point) => point.rx + point.tx === 0),
-              hasData: result.points.some((point) => point.rx + point.tx > 0),
-            },
-          }));
+          batch[device.id] = {
+            name: device.vpn!.name,
+            points: result.points.map((point) => point.rx + point.tx),
+            starts: result.points.map((point) => point.start),
+            labels: result.points.map((point) => point.label),
+            missing: result.points.map((point) => point.rx + point.tx === 0),
+            hasData: result.points.some((point) => point.rx + point.tx > 0),
+          };
+          if (!flushTimer) flushTimer = setTimeout(flush, 50);
           next();
         },
-        (error) => {
+        (err) => {
           if (!live) return;
-          setHistoryError((error as Error).message);
+          setHistoryError((err as Error).message);
           next();
         },
       );
     };
     for (let n = 0; n < 4; n++) next();
-    return () => { live = false; };
-  }, [devices.map((device) => `${device.id}:${device.vpn?.name ?? ""}`).join("|")]);
+    return () => {
+      live = false;
+      clearTimeout(flushTimer);
+    };
+  }, [clientKey]);
 
-  const ribbons: StreamRibbon[] = devices.map((device) => ({
-    device,
-    history: histories[device.id] ?? null,
-    problems: active.filter((item) =>
-      item.target.kind === "device" &&
-      (item.target.id === device.id || item.target.id === device.host_id),
-    ),
-  }));
+  const ribbons: StreamRibbon[] = useMemo(() => {
+    const byTarget = new Map<string, AttentionItem[]>();
+    for (const item of active) {
+      if (item.target.kind !== "device") continue;
+      let list = byTarget.get(item.target.id);
+      if (!list) {
+        list = [];
+        byTarget.set(item.target.id, list);
+      }
+      list.push(item);
+    }
+    return devices.map((device) => {
+      const p1 = byTarget.get(device.id) ?? [];
+      const p2 = device.host_id && device.host_id !== device.id ? byTarget.get(device.host_id) ?? [] : [];
+      return {
+        device,
+        history: histories[device.id] ?? null,
+        problems: p2.length ? [...p1, ...p2] : p1,
+      };
+    });
+  }, [devices, histories, active]);
 
   return {
     devices,
@@ -88,8 +153,8 @@ export function useStreamData() {
     attentionLoaded: attention.loaded,
     attentionError: attention.error,
     rates,
-    timeline: timeline.data,
-    timelineError: timeline.error,
+    timeline,
+    timelineError,
     histories,
     historyError,
     ribbons,

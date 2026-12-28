@@ -117,6 +117,11 @@ func TestTakeover(t *testing.T) {
 		}, asked: []askKind{askWider}},
 		"the answer came too late": {old: true, set: func(x *try) {
 			x.yes, x.j.agreed, x.j.answer = true, nil, time.Nanosecond
+			orig := x.j.question
+			x.j.question = func(ctx context.Context, k askKind, s *wire.Settings, wider []string) bool {
+				time.Sleep(25 * time.Millisecond)
+				return orig(ctx, k, s, wider)
+			}
 		}, want: "open for too long", asked: []askKind{askRoute}, runs: true},
 		"new PC":          {set: func(x *try) { x.yes, x.j.agreed, x.j.reach = true, nil, nil }, asked: []askKind{askRoute}},
 		"new PC, says no": {set: func(x *try) { x.j.agreed, x.j.reach = nil, nil }, want: "did not allow", asked: []askKind{askRoute}},
@@ -305,6 +310,25 @@ func TestSetupWindow(t *testing.T) {
 		t.Fatalf("new server: %+v", v)
 	}
 
+	// The same code on a PC that has a VPN here: it is asked first, and Enter keeps the old one.
+	m = setupModel{Kind: fromFile, Code: true, Page: pageAsk, Ask: askReplace, Route: homeSettings()}
+	if v = m.View(); v.Main != "Replace" || v.Default != btnSecond || v.Route == "" || !strings.Contains(v.Text, "are deleted") ||
+		m.Press(btnMain) != actYes || m.Press(btnSecond) != actNo {
+		t.Fatalf("replace: %+v", v)
+	}
+	if v = (&setupModel{Kind: newPC}).View(); !strings.Contains(v.Text, "New server? Paste the link") {
+		t.Fatalf("the link of a new server is not explained: %s", v.Text)
+	}
+	// After the account was made with the link: one yes for the VPN, and "Not now" closes the window.
+	m = setupModel{Kind: fromFile, Code: true, Account: true, Back: true, Page: pageReady, Route: homeSettings()}
+	if v = m.View(); v.Main != "Turn it on" || v.Second != "Not now" || m.Press(btnSecond) != actClose {
+		t.Fatalf("the VPN of a new server: %+v", v)
+	}
+	m.Page = pageDone
+	if v = m.View(); v.Main != "Done" || v.Heading != "The VPN is on" {
+		t.Fatalf("the VPN of a new server is on: %+v", v)
+	}
+
 	for want, s := range map[string]*wire.Settings{
 		"All internet traffic.":  homeSettings("0.0.0.0/1", "128.0.0.0/1"),
 		"All internet traffic. ": homeSettings("::/0"),
@@ -339,7 +363,7 @@ func TestSetupWindow(t *testing.T) {
 	}
 
 	// Every page: a way out, words on each button, no jargon.
-	for _, name := range []string{"ready", "offline", "working", "wider", "failed", "done", "connect"} {
+	for _, name := range []string{"ready", "offline", "working", "wider", "failed", "done", "replace", "connect"} {
 		m, ok := exampleSetup(name)
 		v := m.View()
 		if !ok || v.Heading == "" || v.Text == "" || v.Main == "" && name != "working" || v.Second == "" && name != "done" || len(v.Steps) > 6 {

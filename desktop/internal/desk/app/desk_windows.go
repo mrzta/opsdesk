@@ -7,15 +7,18 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"wintray/brand"
 	"wintray/internal/desk/address"
 	"wintray/internal/desk/bridge"
+	"wintray/internal/desk/link"
 	"wintray/internal/desk/probe"
 	"wintray/internal/desk/store"
 	"wintray/internal/safe"
+	"wintray/internal/vpn/wire"
 	webwindow "wintray/internal/window"
 )
 
@@ -28,7 +31,9 @@ type Options struct {
 	OnBridge     func(bridge.Message)
 	OnMode       func(mode Mode, line string)
 	OnPlace      func()
-	OnAddress    func(origin string)
+	OnAddress    func(origin, pin string)
+	OnCode       func(code, origin string)  // the VPN of a new server; origin is "" when its page is not open here
+	OnOther      func(way string)           // "code" or "file": the start page's two other ways in
 	Pin          func(origin string) string // SHA-256 of the certificate the person accepted for it, or ""
 	RunLater     func(func())
 	Scheme       string
@@ -48,13 +53,19 @@ type Desk struct {
 	line         string
 	probeGen     atomic.Uint64
 	alive        atomic.Bool
+	done         chan struct{}
 	streamAway   bool
 	goneAt       time.Time
 	restarts     int
 	sessionKnown bool
 	signedIn     bool
 	scheme       string
+	link         link.Link // of a new server, until someone is signed in to it. Never saved
+	offer        offer
 }
+
+// offer is a server whose certificate the start page asks about.
+type offer struct{ origin, pin string }
 
 // New creates the full app view inside parent. It returns before the engine is ready.
 func New(parent uintptr, opts Options) (*Desk, error) {
@@ -62,7 +73,7 @@ func New(parent uintptr, opts Options) (*Desk, error) {
 		opts.Logf = func(format string, a ...any) { log.Printf("desk: "+format, a...) }
 	}
 	d := &Desk{opts: opts, parent: parent, settingsPath: opts.SettingsPath, mode: ModeStarting,
-		scheme: webwindow.NormalizeScheme(opts.Scheme)}
+		done: make(chan struct{}), scheme: webwindow.NormalizeScheme(opts.Scheme)}
 	d.alive.Store(true)
 	if opts.SettingsPath != "" {
 		settings, err := store.Load(opts.SettingsPath)
@@ -88,10 +99,15 @@ func New(parent uintptr, opts Options) (*Desk, error) {
 
 func (d *Desk) controllerOptions() ControllerOptions {
 	return ControllerOptions{
-		Logf:           d.logf,
-		OnReady:        d.onReady,
-		OnConnect:      d.onConnect,
-		OnCancel:       func() { d.probeGen.Add(1) }, // "Change": stop trying the old address
+		Logf:      d.logf,
+		OnReady:   d.onReady,
+		OnConnect: d.onConnect,
+		OnCancel: func() { // "Change": stop trying the old address
+			d.probeGen.Add(1)
+			d.offer = offer{}
+		},
+		OnTrust:        d.onTrust,
+		OnOther:        d.opts.OnOther,
 		OnAway:         d.onPageAway,
 		Pin:            d.pin,
 		OnDesktop:      d.onDesktop,
@@ -162,11 +178,13 @@ func (d *Desk) saveSettings() error {
 	return store.Save(d.settingsPath, d.settings)
 }
 
-func (d *Desk) showStart(address, reason string) {
+func (d *Desk) showStart(address, reason string) { d.showStartWith(address, reason, false) }
+
+func (d *Desk) showStartWith(address, reason string, trust bool) {
 	d.sessionKnown = false
 	d.streamAway = false
 	if d.ctrl != nil && !d.ctrl.closed {
-		d.ctrl.ShowStart(address, reason)
+		d.ctrl.ShowStart(address, reason, trust)
 	}
 	if strings.TrimSpace(address) == "" {
 		d.setMode(ModeNotSetUp, "")
@@ -182,7 +200,11 @@ func (d *Desk) openServer(origin string) {
 		return
 	}
 	d.sessionKnown = false
-	d.ctrl.OpenServer(origin)
+	token := ""
+	if d.link.Origin == origin && !d.settings.SignedIn {
+		token = d.link.Token
+	}
+	d.ctrl.OpenServer(origin, token)
 	d.setMode(ModeStarting, "")
 }
 
@@ -234,10 +256,15 @@ func (d *Desk) onReady() {
 
 // pin is asked on the UI thread, where the settings live.
 func (d *Desk) pin(origin string) string {
-	if d.opts.Pin == nil {
-		return ""
+	if d.opts.Pin != nil {
+		if pin := d.opts.Pin(origin); pin != "" {
+			return pin
+		}
 	}
-	return d.opts.Pin(origin)
+	if d.settings.Address == origin {
+		return d.settings.PinSHA256
+	}
+	return ""
 }
 
 func checkServer(origin, pin string) *probe.Failure {
@@ -255,59 +282,150 @@ func (d *Desk) goSafe(what string, f func(), onPanic func()) {
 }
 
 func (d *Desk) onConnect(raw string) {
-	gen, pin := d.probeGen.Add(1), ""
-	if origin, err := address.Parse(raw); err == nil {
-		pin = d.pin(origin)
+	if wire.IsCode(raw) && d.opts.OnCode != nil {
+		d.probeGen.Add(1)
+		d.showStart(d.settings.Address, "") // the code is never shown or kept here
+		d.opts.OnCode(raw, "")
+		return
 	}
-	d.goSafe("address check", func() { d.checkAddress(gen, raw, pin) }, func() {
+	d.offer = offer{}
+	gen := d.probeGen.Add(1)
+	var origins []string
+	var err error
+	if link.Is(raw) {
+		if d.link, err = link.Parse(raw); err == nil && d.link.OnlyThere() {
+			d.link, err = link.Link{}, errors.New("This link only opens on the server itself. Run the installer on the server once more: it then shows a link for this PC.")
+		}
+		if raw = ""; err == nil {
+			raw, origins = d.link.Origin, []string{d.link.Origin}
+		}
+	} else {
+		origins, err = address.Candidates(raw)
+	}
+	if err != nil {
+		d.logf("[warn] address refused")
+		d.showStart(raw, err.Error())
+		return
+	}
+	// A link that was pasted before stays good for another address of the same server: its certificate says so.
+	tries := make([]offer, len(origins))
+	for i, origin := range origins {
+		if tries[i] = (offer{origin, d.link.Cert}); d.link.Cert == "" {
+			tries[i].pin = d.pin(origin)
+		}
+	}
+	d.goSafe("address check", func() { d.checkAddress(gen, tries) }, func() {
 		if gen == d.probeGen.Load() && d.ctrl != nil {
 			d.showStart(raw, "The address could not be checked. Try again.")
 		}
 	})
 }
 
-func (d *Desk) checkAddress(gen uint64, raw, pin string) {
-	origin, err := address.Parse(raw)
-	if err != nil {
-		d.post(func() {
-			if gen != d.probeGen.Load() || d.ctrl == nil {
-				return
-			}
-			d.logf("[warn] address refused")
-			d.showStart(raw, err.Error())
-		})
+// onTrust is the person's yes to the certificate the start page showed.
+func (d *Desk) onTrust() {
+	o := d.offer
+	d.offer = offer{}
+	if o.origin == "" {
+		d.showStart(d.settings.Address, "")
 		return
 	}
-	failure := checkServer(origin, pin)
+	d.useServer(o.origin, o.pin)
+}
+
+// Connect does what the start page does with a pasted link or a typed address.
+func (d *Desk) Connect(raw string) { d.onConnect(raw) }
+
+// checkAddress tries the addresses side by side and goes on with the best answer.
+func (d *Desk) checkAddress(gen uint64, tries []offer) {
+	failures, own := make([]*probe.Failure, len(tries)), make([]string, len(tries))
+	var wait sync.WaitGroup
+	for i, t := range tries {
+		wait.Go(func() {
+			if !safe.Do(d.logf, "address check", func() {
+				if failures[i] = checkServer(t.origin, t.pin); failures[i] != nil && failures[i].Kind == probe.BadCertificate {
+					ctx, cancel := context.WithTimeout(context.Background(), probe.Timeout+5*time.Second)
+					defer cancel()
+					own[i] = probe.OwnCertificate(ctx, t.origin)
+				}
+			}) {
+				failures[i] = &probe.Failure{Kind: probe.NotOpsDesk, Reason: "The address could not be checked. Try again."}
+			}
+		})
+	}
+	wait.Wait()
+	at := best(failures, own)
 	d.post(func() {
 		if gen != d.probeGen.Load() || d.ctrl == nil {
 			return
 		}
-		if failure != nil {
-			d.logf("[warn] server not usable: %s (%s)", failure.Reason, failure.Detail)
-			d.serverAway(origin, failure.Reason, failure.Kind == probe.NoAnswer)
-			return
-		}
-		d.useServer(origin)
+		d.checked(tries[at], failures[at], own[at])
 	})
 }
 
-func (d *Desk) useServer(origin string) {
-	if d.settings.Address != origin {
+// best picks an address that works, then one with a certificate the server made itself, then the first.
+func best(failures []*probe.Failure, own []string) int {
+	for i, f := range failures {
+		if f == nil {
+			return i
+		}
+	}
+	for i, pin := range own {
+		if pin != "" {
+			return i
+		}
+	}
+	return 0
+}
+
+func (d *Desk) checked(t offer, failure *probe.Failure, own string) {
+	if failure == nil {
+		if d.link.Token != "" {
+			d.link.Origin = t.origin
+		}
+		d.useServer(t.origin, t.pin)
+		return
+	}
+	if own != "" && t.pin == "" { // the first time: a new server makes its own certificate, and this is it from now on
+		d.logf("[info] certificate of %s remembered: %s", t.origin, own)
+		d.checked(offer{t.origin, own}, nil, "")
+		return
+	}
+	d.logf("[warn] server not usable: %s (%s)", failure.Reason, failure.Detail)
+	silent := failure.Kind == probe.NoAnswer || failure.Kind == probe.NameNotFound
+	switch {
+	case own != "":
+		d.link = link.Link{} // another certificate than the link's: it must not get the link's token
+		d.offer = offer{t.origin, own}
+		d.showStartWith(t.origin, changedText(own), true)
+	case silent && d.link.Code != "" && d.opts.OnCode != nil: // its page is closed or blocked, but the VPN may work
+		code := d.link.Code
+		d.link.Code = ""
+		d.showStart(t.origin, linkSilent)
+		d.opts.OnCode(code, "")
+	case silent && d.link.Token != "":
+		d.showStart(t.origin, linkSilent)
+	default:
+		d.serverAway(t.origin, failure.Reason, silent)
+	}
+}
+
+func (d *Desk) useServer(origin, pin string) {
+	if d.settings.Address != origin || d.settings.PinSHA256 != pin {
 		previous := d.settings
-		d.settings.Address, d.settings.SignedIn = origin, false // signing in was to the other server
+		if d.settings.Address != origin {
+			d.settings.SignedIn = false // signing in was to the other server
+		}
+		d.settings.Address, d.settings.PinSHA256 = origin, pin
 		if err := d.saveSettings(); err != nil {
 			d.logf("settings could not be saved: %v", err)
 			d.settings = previous
 			d.showStart(origin, "The address could not be saved. Try again.")
 			return
 		}
-	} else {
-		d.settings.Address = origin
 	}
 	d.logf("server reachable")
 	if d.opts.OnAddress != nil {
-		d.opts.OnAddress(origin)
+		d.opts.OnAddress(origin, pin)
 	}
 	d.openServer(origin)
 	if d.ctrl != nil {
@@ -335,7 +453,13 @@ func (d *Desk) serverAway(origin, reason string, retry bool) {
 	pin := d.pin(origin)
 	d.goSafe("server retry", func() {
 		for n := 0; ; n++ {
-			time.Sleep(retryPause(n))
+			t := time.NewTimer(retryPause(n))
+			select {
+			case <-d.done:
+				t.Stop()
+				return
+			case <-t.C:
+			}
 			if gen != d.probeGen.Load() || !d.alive.Load() {
 				return
 			}
@@ -346,7 +470,7 @@ func (d *Desk) serverAway(origin, reason string, retry bool) {
 						return
 					}
 					d.logf("server answers again")
-					d.useServer(origin)
+					d.useServer(origin, pin)
 				})
 				return
 			}
@@ -403,6 +527,13 @@ func (d *Desk) handleBridge(msg bridge.Message) {
 			d.logf("[info] sign-in: ended")
 		}
 		d.sessionKnown, d.signedIn = true, msg.On
+		if msg.On && d.link.Token != "" { // there is an account now, so the link is used up. Next: this PC's VPN
+			code := d.link.Code
+			d.link = link.Link{}
+			if code != "" && d.opts.OnCode != nil {
+				d.opts.OnCode(code, d.settings.Address)
+			}
+		}
 		if msg.On && !d.settings.SignedIn {
 			d.settings.SignedIn = true
 			if err := d.saveSettings(); err != nil {
@@ -509,7 +640,7 @@ func (d *Desk) SetAddress(raw string) {
 	if err != nil || origin == d.settings.Address {
 		return
 	}
-	d.settings.Address, d.settings.SignedIn = origin, false
+	d.settings.Address, d.settings.PinSHA256, d.settings.SignedIn = origin, "", false
 	if err := d.saveSettings(); err != nil {
 		d.logf("settings could not be saved: %v", err)
 		return
@@ -581,7 +712,9 @@ func (d *Desk) Focus() {
 }
 
 func (d *Desk) Destroy() {
-	d.alive.Store(false)
+	if d.alive.Swap(false) && d.done != nil {
+		close(d.done)
+	}
 	if d.ctrl != nil {
 		d.ctrl.Destroy()
 		d.ctrl = nil

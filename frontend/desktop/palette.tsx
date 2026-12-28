@@ -92,18 +92,24 @@ export function askRestart(device: Device) {
 }
 
 export function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return open ? <PaletteOpen onClose={onClose} /> : null;
+}
+
+function PaletteOpen({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const before = useRef<HTMLElement | null>(null);
+  const backdropDown = useRef(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const { devices, loaded, error } = useDevices();
   const host = useHost();
 
-  const entries = useMemo<Entry[]>(() => {
-    const machineEntries: Entry[] = [];
+  const entries = useMemo<(Entry & { id: string })[]>(() => {
+    const machineEntries: (Entry & { id: string })[] = [];
     for (const device of devices) {
       machineEntries.push({
+        id: `m:${device.id}`,
         label: device.name,
         hint: device.kind === "server" ? "Machine" : "Device",
         words: `${device.name} machine server device ${device.address} ${device.type}`,
@@ -111,6 +117,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
       });
       if (canFiles(device)) {
         machineEntries.push({
+          id: `f:${device.id}`,
           label: `Open files · ${device.name}`,
           hint: "Machine",
           words: `files ${device.name} machine`,
@@ -119,6 +126,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
       }
       if (canTerminal(device)) {
         machineEntries.push({
+          id: `t:${device.id}`,
           label: `Open a terminal · ${device.name}`,
           hint: "Machine",
           words: `terminal shell ${device.name} machine`,
@@ -127,6 +135,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
       }
       if (device.managed && device.host_id && !notConnected(device)) {
         machineEntries.push({
+          id: `r:${device.id}`,
           label: `Restart ${device.name}`,
           hint: "Machine",
           words: `restart ${device.name} machine`,
@@ -134,14 +143,16 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
         });
       }
     }
-    const pcEntries: Entry[] = host.vpn ? [
+    const pcEntries: (Entry & { id: string })[] = host.vpn ? [
       {
+        id: "host:vpn",
         label: host.kind === "phone" ? "This phone's VPN" : "This PC's VPN",
         hint: host.kind === "phone" ? "This phone" : "This PC",
         words: host.kind === "phone" ? "this phone vpn connect protection exit" : "this pc vpn connect protection exit",
         run: openVpnSection,
       },
       {
+        id: "host:settings",
         label: host.kind === "phone" ? "This phone settings" : "This PC settings",
         hint: host.kind === "phone" ? "This phone" : "This PC",
         words: host.kind === "phone" ? "this phone settings alerts access" : "this pc settings start with windows alerts access",
@@ -150,12 +161,14 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
     ] : [];
     return [
       {
+        id: "page:home",
         label: "Home",
         hint: "Overview and what needs you",
         words: "home overview",
         run: goHome,
       },
       ...PAGES.map((page) => ({
+        id: `page:${page.path}`,
         label: page.label,
         hint: page.hint,
         words: `${page.label} ${page.hint}`,
@@ -163,6 +176,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
       })),
       // What "Add" on Domains offers, in the same words.
       ...CHOICES.map((c) => ({
+        id: `add:${c.id}`,
         label: c.title,
         hint: c.says,
         words: `${c.title} ${c.says} domain dns`,
@@ -189,18 +203,21 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   useEffect(() => {
     const dialogElement = dialog.current;
     if (!dialogElement) return;
-    if (open && !dialogElement.open) {
-      before.current = document.activeElement as HTMLElement | null;
-      setQuery("");
-      setActive(0);
+    before.current = document.activeElement as HTMLElement | null;
+    if (!dialogElement.open) {
       dialogElement.showModal();
       input.current?.focus();
-    } else if (!open && dialogElement.open) {
-      dialogElement.close();
     }
-  }, [open]);
+    return () => {
+      if (dialogElement.open) dialogElement.close();
+    };
+  }, []);
 
   function close() {
+    if (dialog.current?.open) {
+      dialog.current.close();
+      return;
+    }
     onClose();
   }
 
@@ -213,7 +230,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   function keys(event: KeyboardEvent) {
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActive((index) => Math.min(index + 1, results.length - 1));
+      setActive((index) => (results.length ? Math.min(index + 1, results.length - 1) : 0));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       setActive((index) => Math.max(index - 1, 0));
@@ -230,7 +247,12 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
       aria-label="Search or do something"
       onCancel={(event) => { event.preventDefault(); close(); }}
       onClose={() => { onClose(); before.current?.focus?.({ preventScroll: true }); }}
-      onClick={(event) => event.target === event.currentTarget && close()}
+      onPointerDown={(event) => { backdropDown.current = event.target === event.currentTarget; }}
+      onClick={(event) => {
+        const hit = backdropDown.current && event.target === event.currentTarget;
+        backdropDown.current = false;
+        if (hit) close();
+      }}
     >
       <div class="cp-box" onKeyDown={keys}>
         <label class="cp-field">
@@ -259,7 +281,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
           {loaded && results.length === 0 && <li class="cp-state">Nothing matches "{query}".</li>}
           {results.map((entry, index) => (
             <li
-              key={`${entry.label}-${entry.hint}`}
+              key={entry.id}
               id={`cp-${index}`}
               role="option"
               aria-selected={index === active}
@@ -281,6 +303,9 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
 export function usePaletteKey(toggle: () => void) {
   useEffect(() => {
     const on = (event: KeyboardEvent) => {
+      if (location.pathname.includes("/terminal")) return;
+      const openDialog = document.querySelector("dialog[open]");
+      if (openDialog && !openDialog.classList.contains("cp-dialog")) return;
       const target = event.target as HTMLElement | null;
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || "") || !!target?.isContentEditable;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {

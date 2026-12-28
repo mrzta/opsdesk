@@ -1,6 +1,6 @@
 // Updates in the desktop app: machines on the left, the chosen one on the right; Schedule and History as
 // tabs. Weaknesses are on Security.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { call } from "../../../src/api";
 import { decode, navigate, useSearch } from "../../../src/router";
 import { useDevices, useTick } from "../../../src/store";
@@ -45,17 +45,27 @@ export function Screen({ path }: { path: string }) {
   const host = devices.find((d) => d.id === asked)?.host_id ?? asked;
   const server = data?.servers.find((s) => s.host_id === host);
   const installing = !!server?.install && ["searching", "downloading", "installing"].includes(server.install.state);
+  const [checkingAll, setCheckingAll] = useState(false);
+  const reloadRef = useRef(overview.reload);
+  reloadRef.current = overview.reload;
   useEffect(() => {
     if (!installing) return;
-    const t = setInterval(() => !document.hidden && void overview.reload(), 5000);
+    const t = setInterval(() => !document.hidden && void reloadRef.current(true), 5000);
     return () => clearInterval(t);
   }, [installing]);
 
   useItemScroll(tab || (server?.host_id ?? ""));
 
   const linux = managed(devices);
-  const checkAll = () =>
-    void quietly(() => checkEvery(linux, (host_id) => call("patching.refresh", { host_id }), refreshStores), "Checked every server.", refreshStores);
+  const checkAll = () => {
+    if (checkingAll) return;
+    setCheckingAll(true);
+    void quietly(
+      () => checkEvery(linux, (host_id) => call("patching.refresh", { host_id }), refreshStores),
+      "Checked every server.",
+      refreshStores,
+    ).finally(() => setCheckingAll(false));
+  };
   const showCves = (hostId: string) => navigate(`/updates/security?cves=${encodeURIComponent(hostId)}`);
   const head = devicesLoaded ? fleetStatus(devices) : undefined;
   const w = waitingCount(devices);
@@ -74,7 +84,7 @@ export function Screen({ path }: { path: string }) {
         tabs={tabs}
         actions={(
           <>
-            <button type="button" class="dk-btn up-sm" disabled={!linux.length} onClick={checkAll}>Check all</button>
+            <button type="button" class="dk-btn up-sm" disabled={!linux.length || checkingAll} onClick={checkAll}>{checkingAll ? "Checking…" : "Check all"}</button>
             <button type="button" class="dk-btn up-sm primary" disabled={!linux.length || running} onClick={updateAll}>Update all…</button>
           </>
         )}
@@ -98,7 +108,16 @@ export function Screen({ path }: { path: string }) {
           ) : (
             <div class={`ph-split up-split${server ? " up-selected" : ""}`}>
               <MachineList servers={data.servers} devices={devices} selected={server?.host_id ?? ""} />
-              <div class="up-pane" key={server?.host_id ?? ""} onKeyDown={(e) => e.key === "Escape" && server && show("/updates")}>
+              <div
+                class="up-pane"
+                key={server?.host_id ?? ""}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape" || !server || e.defaultPrevented) return;
+                  const t = e.target as HTMLElement | null;
+                  if (document.querySelector("dialog[open]") || t?.closest("input, textarea, select, [role='menu']")) return;
+                  show("/updates");
+                }}
+              >
                 {server ? (
                   <>
                     <button type="button" class="dk-link phone-back" onClick={() => show("/updates")}>All machines</button>

@@ -907,3 +907,24 @@ func TestNewsAcrossServerRestart(t *testing.T) {
 		t.Fatalf("Fresh alerts over restart = %v, want %v", freshIDs, want)
 	}
 }
+
+func TestRunZeroRetryAfterUsesBackoff(t *testing.T) {
+	var hits atomic.Int32
+	srv, pin := startTLS(t, func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	c, err := New(Settings{Address: srv.URL, PinSHA256: pin}, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel, out, _ := startRun(t, c, 16)
+	_ = nextUpdate(t, out, 2*time.Second) // Connecting
+	_ = nextUpdate(t, out, 2*time.Second) // Offline after first 429
+	time.Sleep(150 * time.Millisecond)
+	cancel()
+	if got := hits.Load(); got > 2 {
+		t.Fatalf("Retry-After: 0 caused tight reconnect loop (%d hits in 150ms)", got)
+	}
+}

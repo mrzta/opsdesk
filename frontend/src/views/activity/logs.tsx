@@ -207,8 +207,10 @@ export function LogsView() {
   useEffect(() => {
     if (!ready) return;
     const epoch = epochRef.current;
+    let inFlight = false;
     const timer = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || inFlight) return;
+      inFlight = true;
       const after = Math.max(seenRef.current, highest(linesRef.current), highest(pendingRef.current));
       const ask = (from: Record<string, number>) => read<LogsResult>("logs.list", { app, device, level, q, limit: 200, ...from });
       // More new lines than one answer holds would leave a hole: then take the newest afresh.
@@ -235,7 +237,9 @@ export function LogsView() {
         () => {
           // A live poll failure does not replace the last successful list.
         },
-      );
+      ).finally(() => {
+        inFlight = false;
+      });
     }, 10_000);
     return () => clearInterval(timer);
   }, [filterKey, ready]);

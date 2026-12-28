@@ -6,7 +6,13 @@ import { onHello, onStream } from "./store";
 import { startTask } from "./progress";
 
 const list = new Map<string, ServerTransfer>();
-const watchers = new Set<(t: ServerTransfer) => void>();
+const watchers = new Map<string, Set<(t: ServerTransfer) => void>>();
+
+function notifyWatchers(t: ServerTransfer) {
+  const set = watchers.get(t.id);
+  if (!set) return;
+  for (const w of [...set]) w(t);
+}
 
 async function load() {
   try {
@@ -14,6 +20,7 @@ async function load() {
     list.clear();
     for (const t of r.transfers) list.set(t.id, t);
     show();
+    for (const t of r.transfers) notifyWatchers(t);
   } catch {
     // the next connection tries again
   }
@@ -28,27 +35,43 @@ export function startTransfers() {
     if (!t) return;
     list.set(t.id, t);
     show();
-    watchers.forEach((w) => w(t));
+    notifyWatchers(t);
   });
   onStream("job_removed", (data) => {
     const id = String((data as { id: string }).id).replace(/^transfer:/, "");
+    watchers.delete(id);
     if (list.delete(id)) show();
   });
   onHello(() => void load());
   void load();
 }
 
-/** A transfer the page just queued: call `done` when it has ended. */
-export function follow(id: string, done: (t: ServerTransfer) => void) {
+/** A transfer the page just queued: call `done` when it has ended. Returns an unsubscribe callback. */
+export function follow(id: string, done: (t: ServerTransfer) => void): () => void {
   void load(); // show it now rather than at the next poll of the stream
   const known = list.get(id);
-  if (known && ["done", "failed", "stopped"].includes(known.state)) return done(known);
+  if (known && ["done", "failed", "stopped"].includes(known.state)) {
+    done(known);
+    return () => {};
+  }
   const on = (n: ServerTransfer) => {
     if (n.id !== id || !["done", "failed", "stopped"].includes(n.state)) return;
-    watchers.delete(on);
+    unsub();
     done(n);
   };
-  watchers.add(on);
+  let set = watchers.get(id);
+  if (!set) {
+    set = new Set();
+    watchers.set(id, set);
+  }
+  set.add(on);
+  const unsub = () => {
+    const s = watchers.get(id);
+    if (!s) return;
+    s.delete(on);
+    if (!s.size) watchers.delete(id);
+  };
+  return unsub;
 }
 
 async function act(what: "stop" | "retry" | "dismiss", id: string) {

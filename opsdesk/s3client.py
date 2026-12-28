@@ -218,7 +218,12 @@ class S3Client:
 
     def _xml(self, method, path, query=None, body=b"", headers=None):
         _, _, raw = self.request(method, path, query, body, headers)
-        return ET.fromstring(raw) if raw.strip() else None  # noqa: S314 - expat (2.4+) refuses entity expansion; endpoint is admin-configured
+        if not raw.strip():
+            return None
+        try:
+            return ET.fromstring(raw)  # noqa: S314 - expat (2.4+) refuses entity expansion; endpoint is admin-configured
+        except ET.ParseError as e:
+            raise S3Error(0, "InvalidResponse", "endpoint returned invalid XML: %s" % e) from None
 
     # ------------------------------------------------------------ buckets
     def list_buckets(self):
@@ -425,24 +430,40 @@ class S3Client:
         return len(keys)
 
     def list_object_versions(self, bucket, prefix=""):
-        q = {"versions": "", "prefix": prefix}
-        root = self._xml("GET", "/%s" % bucket, q)
         out = []
-        for el in root if root is not None else []:
-            t = _strip(el.tag)
-            if t not in ("Version", "DeleteMarker"):
-                continue
-            out.append(
-                {
-                    "key": _xml_text(el, "Key"),
-                    "version_id": _xml_text(el, "VersionId"),
-                    "last_modified": _xml_text(el, "LastModified"),
-                    "size": int(_xml_text(el, "Size") or 0),
-                    "etag": _xml_text(el, "ETag").strip('"'),
-                    "is_latest": _xml_text(el, "IsLatest") == "true",
-                    "delete_marker": t == "DeleteMarker",
-                }
-            )
+        key_marker = ""
+        version_marker = ""
+        for _ in range(50):
+            q = {"versions": "", "prefix": prefix}
+            if key_marker:
+                q["key-marker"] = key_marker
+            if version_marker:
+                q["version-id-marker"] = version_marker
+            root = self._xml("GET", "/%s" % bucket, q)
+            if root is None:
+                break
+            for el in root:
+                t = _strip(el.tag)
+                if t not in ("Version", "DeleteMarker"):
+                    continue
+                out.append(
+                    {
+                        "key": _xml_text(el, "Key"),
+                        "version_id": _xml_text(el, "VersionId"),
+                        "last_modified": _xml_text(el, "LastModified"),
+                        "size": int(_xml_text(el, "Size") or 0),
+                        "etag": _xml_text(el, "ETag").strip('"'),
+                        "is_latest": _xml_text(el, "IsLatest") == "true",
+                        "delete_marker": t == "DeleteMarker",
+                    }
+                )
+            if _xml_text(root, "IsTruncated") != "true":
+                break
+            next_key = _xml_text(root, "NextKeyMarker")
+            next_ver = _xml_text(root, "NextVersionIdMarker")
+            if not next_key or (next_key == key_marker and next_ver == version_marker):
+                break
+            key_marker, version_marker = next_key, next_ver
         return out
 
     def delete_object_version(self, bucket, key, version_id):
@@ -451,13 +472,12 @@ class S3Client:
 
     # ------------------------------------------------------------ multipart uploads
     def create_multipart_upload(self, bucket, key, content_type="application/octet-stream"):
-        _, _, raw = self.request(
+        root = self._xml(
             "POST",
             "/%s/%s" % (bucket, key),
             {"uploads": ""},
             headers={"content-type": content_type},
         )
-        root = ET.fromstring(raw) if raw.strip() else None  # noqa: S314
         upload_id = _xml_text(root, "UploadId") if root is not None else ""
         if not upload_id:
             raise S3Error(0, "InvalidResponse", "the endpoint did not return an upload id")

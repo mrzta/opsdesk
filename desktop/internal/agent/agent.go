@@ -293,8 +293,11 @@ func (a *Agent) session(ctx context.Context) (connected bool, wait time.Duration
 			case "event":
 				event = value
 			case "data":
-				if len(data)+len(value) > maxEventBytes {
+				if len(data)+len(value)+1 > maxEventBytes {
 					return true, 0, errors.New(brand.This.Name + " sent an event that is too large.")
+				}
+				if len(data) > 0 {
+					data = append(data, '\n')
 				}
 				data = append(data, value...)
 			}

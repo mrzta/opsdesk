@@ -13,6 +13,7 @@ import (
 )
 
 func TestRecentMuteAndManage(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
 	path := filepath.Join(t.TempDir(), "alerts.json")
 	for _, bad := range []string{"{damaged", strings.Repeat(" ", maxRecentBytes+1) + "[]"} {
 		os.WriteFile(path, []byte(bad), 0o600)

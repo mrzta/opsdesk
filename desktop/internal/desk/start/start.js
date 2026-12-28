@@ -7,6 +7,7 @@
   const connect = document.getElementById("connect");
   const retry = document.getElementById("retry");
   const change = document.getElementById("change");
+  const trust = document.getElementById("trust");
   let busy = false;
 
   function post(action, extra) {
@@ -15,6 +16,7 @@
   }
 
   function showIdle() {
+    trust.hidden = true;
     reason.hidden = true;
     reason.textContent = "";
     checking.hidden = true;
@@ -27,6 +29,7 @@
 
   function showBusy() {
     busy = true;
+    trust.hidden = true;
     reason.hidden = true;
     reason.textContent = "";
     checking.hidden = false;
@@ -37,7 +40,8 @@
     input.disabled = true;
   }
 
-  function showError(text) {
+  function showError(text, canTrust) {
+    trust.hidden = !canTrust;
     reason.textContent = text;
     reason.hidden = false;
     checking.hidden = true;
@@ -53,6 +57,7 @@
     if (busy) return;
     showBusy();
     post("connect", { address: input.value });
+    if (/^\s*OPSDESK1|\/setup\?token=/i.test(input.value)) input.value = ""; // it holds a key: the app has it now
   }
 
   form.addEventListener("submit", (event) => {
@@ -64,6 +69,12 @@
     busy = false;
     send();
   });
+  trust.addEventListener("click", () => {
+    if (busy) return;
+    showBusy();
+    post("trust");
+  });
+  for (const way of ["code", "file"]) document.getElementById(way).addEventListener("click", () => post(way));
   change.addEventListener("click", () => {
     busy = false;
     post("cancel");
@@ -86,7 +97,7 @@
         input.value = message.address;
       }
       if (typeof message.reason === "string" && message.reason !== "") {
-        showError(message.reason);
+        showError(message.reason, message.trust === true);
       } else {
         showIdle();
       }

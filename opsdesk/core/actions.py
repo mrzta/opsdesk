@@ -97,11 +97,20 @@ def _signing_key(container: Container) -> bytes:
         with os.fdopen(fd, "wb") as f:
             os.fchmod(f.fileno(), 0o600)
             f.write(key)
-        os.replace(tmp, path)
-    except BaseException:
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            with open(path, "rb") as f:
+                existing = f.read()
+            if len(existing) >= 32:
+                return existing
+            os.replace(tmp, path)
+            return key
+    finally:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
-        raise
     return key
 
 

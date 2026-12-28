@@ -200,8 +200,8 @@ func (d disp) dispID(name string) (int32, error) {
 	)
 	runtime.KeepAlive(ptr)
 	runtime.KeepAlive(names)
-	d.logf("GetIDsOfNames %s hr=0x%08X", name, uint32(hr))
 	if failed(hr) {
+		d.logf("GetIDsOfNames %s hr=0x%08X", name, uint32(hr))
 		return 0, &NameError{Name: name, Code: int32(uint32(hr))}
 	}
 	return id, nil
@@ -264,8 +264,8 @@ func (d disp) invoke(name string, flags uint16, args ...variant) (variant, error
 	}
 	runtime.KeepAlive(vars)
 	runtime.KeepAlive(&params)
-	d.logf("%s %s hr=0x%08X", flagsName(flags), name, uint32(hr))
 	if failed(hr) {
+		d.logf("%s %s hr=0x%08X", flagsName(flags), name, uint32(hr))
 		res.clear()
 		if details.scode != 0 || details.wCode != 0 {
 			d.logf("%s %s exception scode=0x%08X wCode=%d", flagsName(flags), name, uint32(details.scode), details.wCode)
@@ -408,6 +408,9 @@ func objectArg(d disp) variant {
 }
 
 func coCreate(clsid windows.GUID, logf logFunc) (disp, error) {
+	if coCreateInstance.Find() != nil {
+		return disp{}, errors.New("COM is not available for Windows Update.")
+	}
 	var p unsafe.Pointer
 	iid := iidIDispatch
 	hr, _, _ := syscall.SyscallN(
@@ -432,7 +435,7 @@ func coCreate(clsid windows.GUID, logf logFunc) (disp, error) {
 func initCom(logf logFunc) (func(), error) {
 	runtime.LockOSThread()
 	if setThreadPriority.Find() == nil {
-		setThreadPriority.Call(uintptr(windows.CurrentThread()), ^uintptr(1)) // THREAD_PRIORITY_BELOW_NORMAL (-2)
+		setThreadPriority.Call(uintptr(windows.CurrentThread()), ^uintptr(0)) // THREAD_PRIORITY_BELOW_NORMAL (-1)
 	}
 	err := windows.CoInitializeEx(0, 2) // COINIT_APARTMENTTHREADED
 	if err != nil {

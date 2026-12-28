@@ -57,6 +57,7 @@ type Request struct {
 	On         bool      `json:"on,omitempty"`          // block, leaks
 	Widen      bool      `json:"widen,omitempty"`       // the person agreed to more traffic or other DNS
 	PrivateKey string    `json:"private_key,omitempty"` // import only: from the person's own .conf
+	Replace    bool      `json:"replace,omitempty"`     // import only: the person agreed that it takes the place of the VPN that is here
 	UpdateIDs  []string  `json:"update_ids,omitempty"`  // updates only: waiting updates chosen on the server
 	Package    *Package  `json:"package,omitempty"`     // install_update only
 	LogGen     string    `json:"log_gen,omitempty"`     // service_log only: file generation wanted
@@ -260,13 +261,17 @@ func covers(ranges []string, p netip.Prefix) bool {
 // Wider lists what s would do that was not agreed: more traffic, or other DNS servers.
 func (s *Settings) Wider(agreed *Settings) []string {
 	var out []string
+	var agreedAllowed, agreedDNS []string
+	if agreed != nil {
+		agreedAllowed, agreedDNS = agreed.Allowed, agreed.DNS
+	}
 	for _, r := range s.Allowed {
-		if p, err := netip.ParsePrefix(r); err != nil || !covers(agreed.Allowed, p) {
+		if p, err := netip.ParsePrefix(r); err != nil || !covers(agreedAllowed, p) {
 			out = append(out, r)
 		}
 	}
 	for _, d := range s.DNS {
-		if !slices.Contains(agreed.DNS, d) {
+		if !slices.Contains(agreedDNS, d) {
 			out = append(out, "DNS "+d)
 		}
 	}

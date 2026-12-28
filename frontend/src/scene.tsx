@@ -1,7 +1,7 @@
 // The 3D picture: servers as towers on a floor (taller is busier), everything else as small blocks in front.
 // Plain SVG drawn from the numbers, no library: colours come from depth.css, so it follows light and dark.
 import type { JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { Tone } from "./types";
 
 export type Thing = {
@@ -185,12 +185,13 @@ function draw(floors: Floor[], W: number, onPick: (id: string) => void, label: s
   }
   const floorTop = Math.min(...plans.map((_, f) => at(f, 0, 0)[1])), floorEnd = Math.max(...plans.map((p, f) => at(f, p.n, p.m, -EDGE)[1]));
   const y0 = Math.min(floorTop, ...set.map((p) => p.y), ...plans.flatMap((p, f) => p.at.map((t) => at(f, t.x, t.y, t.h)[1]))) - 8, H = Math.ceil(floorEnd + s * 0.7 + 16 - y0);
+  const blurId = `sc-blur-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return (
     <svg viewBox={`0 ${Math.floor(y0)} ${W} ${H}`} height={H} role="group" aria-label={label}>
-      <defs><filter id="sc-blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7" /></filter></defs>
+      <defs><filter id={blurId} x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7" /></filter></defs>
       {plans.map(floor)}
       {wires}
-      <g opacity="0.7" filter="url(#sc-blur)">{plans.flatMap((p, f) => p.at.filter((t) => t.tower).map((t) => shade(t, f)))}</g>
+      <g opacity="0.7" filter={`url(#${blurId})`}>{plans.flatMap((p, f) => p.at.filter((t) => t.tower).map((t) => shade(t, f)))}</g>
       {solids}
       {set.map((p) => (
         <g key={p.t.id} class={`sc-pin${p.t.fresh ? " fresh" : ""}`} aria-hidden="true" onClick={() => onPick(p.t.id)}>
@@ -206,18 +207,19 @@ function draw(floors: Floor[], W: number, onPick: (id: string) => void, label: s
 
 /** How full something is, as a glass with liquid in it. */
 export function Tank({ id, pct, tone }: { id: string; pct: number; tone: Tone }) {
+  const safeId = `tk-${id.replace(/[^a-zA-Z0-9_-]/g, "_")}-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const c = v(tone === "bad" || tone === "warn" ? tone : "wire"), top = 20, H = 104, y = top + H * (1 - Math.max(2, Math.min(100, pct)) / 100), r = 13;
   const wall = `M11 ${top}V${top + H}A39 ${r} 0 0 0 89 ${top + H}V${top}`;
   return (
     <svg viewBox="0 0 100 146" aria-hidden="true">
       <defs>
-        <linearGradient id={`tk-${id}`}>
+        <linearGradient id={safeId}>
           <stop offset="0" stop-color={mix(c, "black", 34)} /><stop offset=".3" stop-color={mix(c, "white", 24)} /><stop offset=".6" stop-color={c} /><stop offset="1" stop-color={mix(c, "black", 46)} />
         </linearGradient>
       </defs>
       <ellipse cx="50" cy={top + H + 7} rx="46" ry={r + 2} fill={v("cast3")} />
       <path d={`${wall}Z`} fill={v("glass")} />
-      <path d={`M11 ${y}V${top + H}A39 ${r} 0 0 0 89 ${top + H}V${y}Z`} fill={`url(#tk-${id})`} />
+      <path d={`M11 ${y}V${top + H}A39 ${r} 0 0 0 89 ${top + H}V${y}Z`} fill={`url(#${safeId})`} />
       <ellipse cx="50" cy={y} rx="39" ry={r} fill={mix(c, "white", 38)} />
       <path d={wall} fill="none" stroke={v("hi3")} stroke-width="1.5" />
       <ellipse cx="50" cy={top} rx="39" ry={r} fill={v("glass")} fill-opacity="0.35" stroke={v("hi3")} stroke-width="1.5" />

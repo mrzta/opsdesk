@@ -206,7 +206,14 @@ func (handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status cha
 			l, err := listen(f)
 			if err == nil {
 				mu.Lock()
-				pipe = l
+				select {
+				case <-stop:
+					mu.Unlock()
+					l.Close()
+					return
+				default:
+					pipe = l
+				}
 				mu.Unlock()
 				slots := make(chan struct{}, 8) // more callers wait
 				for {
@@ -221,7 +228,13 @@ func (handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status cha
 						l.Close()
 						break
 					}
-					slots <- struct{}{}
+					select {
+					case slots <- struct{}{}:
+					case <-stop:
+						c.Close()
+						l.Close()
+						return
+					}
 					go func() {
 						defer func() { <-slots }()
 						defer safe.Recover(f.log, "pipe request")

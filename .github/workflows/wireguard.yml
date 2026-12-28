@@ -1,0 +1,151 @@
+# Every Monday: is there a newer WireGuard for the Windows app? Then it is put in, the installer is built, the app's
+# tests run, and a pull request waits for a yes. Nothing is published here. Only the last job may write, and it runs
+# nothing of what was downloaded. It needs Settings, Actions, General, "Allow GitHub Actions to create and approve pull
+# requests"; without that the branch is there and the run says where to open the pull request by hand.
+name: wireguard
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wireguard
+  cancel-in-progress: false
+env:
+  GO_VERSION: "1.27.5"
+jobs:
+  look:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      news: ${{ steps.look.outputs.news }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Look for a newer WireGuard
+        id: look
+        run: |
+          set -euo pipefail
+          news=$(python3 packaging/update-wireguard.py)
+          if [ -z "$news" ]; then echo "WireGuard is current" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          other=$(git status --porcelain | cut -c4- | grep -vxE 'CHANGELOG\.md|desktop/(build\.sh|go\.mod|go\.sum)' || true)
+          if [ -n "$other" ]; then echo "::error::unexpected changes: $other"; exit 1; fi
+          git diff --binary > wireguard.patch
+          echo "news=$news" >> "$GITHUB_OUTPUT"
+          echo "Newer: $news" >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.look.outputs.news != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: patch
+          path: wireguard.patch
+          retention-days: 7
+
+  screens:
+    needs: look
+    if: needs.look.outputs.news != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build the screens the app shows
+        run: |
+          cd frontend
+          npm ci --no-audit --no-fund
+          npm run build:desktop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screens
+          path: desktop/internal/desk/page/dist
+          retention-days: 1
+
+  windows:
+    needs: [look, screens]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: patch
+          path: patch
+      - run: git apply patch/wireguard.patch
+      - uses: actions/download-artifact@v8
+        with:
+          name: screens
+          path: desktop/internal/desk/page/dist
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Tests
+        shell: bash
+        run: cd desktop && go vet ./internal/vpn/... && go test ./...
+      - name: Build the installer
+        shell: powershell
+        run: .\desktop\windows-build.ps1 "desktop-v$((Get-Content .github\version -Raw).Trim())" "$env:RUNNER_TEMP\tools"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-to-try
+          path: desktop/*-x64.msi
+          if-no-files-found: error
+          retention-days: 14
+
+  propose:
+    needs: [look, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NEWS: ${{ needs.look.outputs.news }}
+      BASE: ${{ github.event.repository.default_branch }}
+      BRANCH: wireguard-update
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: patch
+          path: ${{ runner.temp }}/patch
+      - name: Open the pull request
+        run: |
+          set -euo pipefail
+          git switch -c "$BRANCH"
+          git apply --index "$RUNNER_TEMP/patch/wireguard.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "Windows app: newest WireGuard ($NEWS)"
+          gh auth setup-git
+          git push -q --force origin "$BRANCH"
+          title="Windows app: newest WireGuard ($NEWS)"
+          body="A newer WireGuard is out: $NEWS.
+
+          The Windows app's tests passed and its installer was built with it. To try it first, download *installer-to-try* from [this run]($RUN); it is not signed. Nobody has connected with it yet.
+
+          Merging publishes nothing by itself: PCs get it with the next version of the app."
+          open=$(gh pr list --head "$BRANCH" --base "$BASE" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --title "$title" --body "$body"
+          elif ! gh pr create --head "$BRANCH" --base "$BASE" --title "$title" --body "$body"; then
+            echo "::error::GitHub did not let this job open the pull request. Open it here: $GITHUB_SERVER_URL/$GH_REPO/compare/$BASE...$BRANCH?expand=1"
+            exit 1
+          fi

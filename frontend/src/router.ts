@@ -20,13 +20,13 @@ export function goBack() {
 }
 
 // A page with typed text that is not saved yet asks before it is left: by a link, a menu or Back.
-type Guard = { path: string; url: string; state: unknown; ask: () => Promise<boolean> };
+type Guard = { path: string; hash: string; url: string; state: unknown; ask: () => Promise<boolean> };
 let guard: Guard | null = null;
 let asking = false;
 
 /** Ask before the current page is left, until the returned function is called. */
 export function guardLeave(ask: () => Promise<boolean>): () => void {
-  const mine = { path: location.pathname, url: location.pathname + location.search, state: history.state, ask };
+  const mine = { path: location.pathname, hash: location.hash, url: location.pathname + location.search + location.hash, state: history.state, ask };
   guard = mine;
   return () => {
     if (guard === mine) guard = null;
@@ -36,7 +36,7 @@ export function guardLeave(ask: () => Promise<boolean>): () => void {
 // Added before any page listens, so a held-back change of page is not seen by them.
 addEventListener("popstate", (e) => {
   const held = guard;
-  if (!held || (location.pathname === held.path && !location.hash.startsWith("#/"))) return;
+  if (!held || (location.pathname === held.path && location.hash === held.hash)) return;
   e.stopImmediatePropagation();
   const byBrowser = e.isTrusted; // Back or Forward; otherwise the app has just added the new page itself
   const to = location.href;
@@ -46,12 +46,13 @@ addEventListener("popstate", (e) => {
   if (asking) return;
   asking = true;
   void held.ask().then((leave) => {
-    asking = false;
     if (!leave) return;
     if (guard === held) guard = null;
     if (byBrowser) return history.back();
     history.pushState(state, "", to);
     dispatchEvent(new PopStateEvent("popstate"));
+  }).finally(() => {
+    asking = false;
   });
 }, true);
 
@@ -89,7 +90,7 @@ export function useLocation(): { path: string; search: URLSearchParams } {
   useEffect(() => {
     const on = () => setLoc({ path: currentPath(), search: new URLSearchParams(location.search) });
     addEventListener("popstate", on);
-    if (currentPath() !== loc.path) on(); // a redirect may have come before this was listening
+    if (currentPath() !== loc.path || location.search !== (loc.search.size ? `?${loc.search}` : "")) on();
     return () => removeEventListener("popstate", on);
   }, []);
   return loc;
@@ -98,7 +99,7 @@ export function useLocation(): { path: string; search: URLSearchParams } {
 /** Same-origin links inside /app route in the page; the rest load normally. */
 export function onLinkClick(e: MouseEvent) {
   const a = (e.target as Element | null)?.closest?.("a");
-  if (!a || a.target === "_blank" || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  if (!a || a.target === "_blank" || a.hasAttribute("download") || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const href = a.getAttribute("href") ?? "";
   if (href.startsWith(LINK + "/") || href === LINK) {
     e.preventDefault();

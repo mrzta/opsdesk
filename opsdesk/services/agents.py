@@ -9,6 +9,7 @@ server's memory or threads: 6 connected PCs, 4 waiting jobs (2 of them terminals
 """
 
 import base64
+import contextlib
 import hashlib
 import logging
 import math
@@ -79,15 +80,26 @@ class Job:
 
 
 class Connection:
+    MAX_EVENTS = 512
+
     def __init__(self, hub: AgentHub, device: str, ip: str, token_hash: str):
         self.hub = hub
         self.device = device
         self.ip = ip
         self.token_hash = token_hash
-        self.events: queue.Queue[dict[str, Any] | None] = queue.Queue()
+        self.events: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=self.MAX_EVENTS)
         self.closed = False
         self.replaced = False
         self.jobs: dict[str, Job] = {}
+
+    def signal_close(self) -> None:
+        while True:
+            try:
+                self.events.put_nowait(None)
+                return
+            except queue.Full:
+                with contextlib.suppress(queue.Empty):
+                    self.events.get_nowait()
 
 
 class AgentHub:
@@ -172,7 +184,7 @@ class AgentHub:
                 old.closed = True
                 old.replaced = True
                 old_jobs = list(old.jobs.values())
-                old.events.put(None)
+                old.signal_close()
             conn = Connection(self, device, str(ip or "-"), str(token_hash or ""))
             self._connections[device] = conn
         # A job that was still waiting on the old connection is failed, never sent again.
@@ -191,7 +203,7 @@ class AgentHub:
                 self._connections.pop(conn.device, None)
                 was_current = True
             conn.closed = True
-            conn.events.put(None)
+            conn.signal_close()
             jobs = list(conn.jobs.values())
         self._fail_jobs(jobs, "The PC disconnected before it answered.")
         if was_current and self.on_disconnect is not None:
@@ -205,6 +217,8 @@ class AgentHub:
             return self._connections.get(conn.device) is conn and not conn.closed
 
     def _hello(self, conn: Connection) -> None:
+        if not self.current(conn):
+            return
         try:
             result = self.call(conn.device, "hello", {}, timeout=15)
         except Exception as e:  # noqa: BLE001 - the PC may go away right after connecting
@@ -223,7 +237,10 @@ class AgentHub:
         with self._lock:
             if job.state != "pending" or conn.closed:
                 raise AgentError("not_connected", "The PC is not connected.", 409)
-            conn.events.put({"event": event, "data": data})
+            try:
+                conn.events.put_nowait({"event": event, "data": data})
+            except queue.Full:
+                raise AgentError("busy", "The PC connection is backed up.", 503) from None
 
     # ------------------------------------------------------------------ jobs
     def start(

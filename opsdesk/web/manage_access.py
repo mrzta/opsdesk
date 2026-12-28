@@ -69,6 +69,8 @@ def device_for_hash(container, token_hash: str, ip: str) -> str | None:
 
 def manage_device(request) -> str | None:
     """The device name for a manage token from its own VPN address, or None."""
+    if getattr(g, "_managed_device_checked", False):
+        return getattr(g, "_managed_device", None)
     info = getattr(g, "app_token", None)
     if not info:
         return None
@@ -77,5 +79,9 @@ def manage_device(request) -> str | None:
     if request.endpoint == "agent.vpn_confirm":
         # It comes from the spare address of the key being tried. The helper, which gave that address
         # out, refuses the confirmation from any other.
-        return _token_device(container(), str(info.get("hash") or ""))
-    return device_for_hash(container(), str(info.get("hash") or ""), request.remote_addr or "")
+        device = _token_device(container(), str(info.get("hash") or ""))
+    else:
+        device = device_for_hash(container(), str(info.get("hash") or ""), request.remote_addr or "")
+    g._managed_device_checked = True
+    g._managed_device = device
+    return device

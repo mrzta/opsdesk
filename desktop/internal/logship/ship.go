@@ -206,7 +206,10 @@ func (s *Shipper) Start(parent context.Context) {
 		if parent == nil {
 			parent = context.Background()
 		}
-		s.ctx, s.cancel = context.WithCancel(parent)
+		ctx, cancel := context.WithCancel(parent)
+		s.mu.Lock()
+		s.ctx, s.cancel = ctx, cancel
+		s.mu.Unlock()
 		go s.run()
 	})
 }
@@ -216,8 +219,11 @@ func (s *Shipper) Close() {
 	if s == nil {
 		return
 	}
-	if s.cancel != nil {
-		s.cancel()
+	s.mu.Lock()
+	cancel := s.cancel
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
 		<-s.done
 	}
 }
@@ -299,8 +305,8 @@ func (s *Shipper) maybeSend(ctx context.Context) {
 
 func (s *Shipper) collect(ctx context.Context, includeService bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if ctx.Err() != nil {
+		s.mu.Unlock()
 		return
 	}
 	now := s.now()
@@ -319,55 +325,77 @@ func (s *Shipper) collect(ctx context.Context, includeService bool) {
 			dropped = true
 		}
 	}
+	var svc *ServiceSource
+	var svcCur savedPos
+	var svcEpoch uint64
 	if includeService && s.opts.Service != nil && s.opts.Service.Read != nil && ctx.Err() == nil {
-		svc := s.opts.Service
-		cur, ok := s.read[svc.Name]
+		svc = s.opts.Service
+		var ok bool
+		svcCur, ok = s.read[svc.Name]
 		if !ok {
-			cur = s.saved[svc.Name]
+			svcCur = s.saved[svc.Name]
 		}
-		lines, err := svc.Read(ctx, cur.Gen, cur.Offset)
-		if err == nil && len(lines) > 0 {
-			for _, rl := range lines {
-				if ctx.Err() != nil {
-					break
-				}
-				if rl.Gen == "" || rl.Offset < 0 {
-					continue
-				}
-				if rl.Gen == cur.Gen && rl.Offset <= cur.Offset {
-					continue
-				}
-				cur = savedPos{Gen: rl.Gen, Offset: rl.Offset}
-				at := rl.At
-				if at == 0 {
-					at = unixFloat(now)
-				}
-				level, part, text := Classify(rl.Text, svc.Part)
-				if strings.TrimSpace(text) == "" || text == "[empty]" {
-					continue
-				}
-				line := core.LogLine{
-					Ref:   rl.Gen + ":" + strconv.FormatInt(rl.Offset, 10),
-					At:    at,
-					Level: level,
-					Part:  part,
-					Text:  text,
-				}
-				s.addPendingLocked(pendingLine{
-					Line:   line,
-					Source: svc.Name,
-					Pos:    cur,
-					Size:   lineSize(line),
-				})
-			}
-			s.read[svc.Name] = cur
-			if s.dropOldestLocked() {
-				dropped = true
-			}
-		}
+		svcEpoch = s.epoch
 	}
 	if dropped {
 		s.saveStateLocked()
+	}
+	s.mu.Unlock()
+
+	if svc != nil {
+		lines, err := svc.Read(ctx, svcCur.Gen, svcCur.Offset)
+		if err == nil && len(lines) > 0 && ctx.Err() == nil {
+			s.mu.Lock()
+			if s.epoch == svcEpoch {
+				cur, ok := s.read[svc.Name]
+				if !ok {
+					cur = s.saved[svc.Name]
+				}
+				svcDropped := false
+				now = s.now()
+				for _, rl := range lines {
+					if ctx.Err() != nil {
+						break
+					}
+					if rl.Gen == "" || rl.Offset < 0 {
+						continue
+					}
+					if rl.Gen == cur.Gen && rl.Offset <= cur.Offset {
+						continue
+					}
+					cur = savedPos{Gen: rl.Gen, Offset: rl.Offset}
+					at := rl.At
+					if at == 0 {
+						at = unixFloat(now)
+					}
+					level, part, text := Classify(rl.Text, svc.Part)
+					if strings.TrimSpace(text) == "" || text == "[empty]" {
+						continue
+					}
+					line := core.LogLine{
+						Ref:   rl.Gen + ":" + strconv.FormatInt(rl.Offset, 10),
+						At:    at,
+						Level: level,
+						Part:  part,
+						Text:  text,
+					}
+					s.addPendingLocked(pendingLine{
+						Line:   line,
+						Source: svc.Name,
+						Pos:    cur,
+						Size:   lineSize(line),
+					})
+				}
+				s.read[svc.Name] = cur
+				if s.dropOldestLocked() {
+					svcDropped = true
+				}
+				if svcDropped {
+					s.saveStateLocked()
+				}
+			}
+			s.mu.Unlock()
+		}
 	}
 }
 
@@ -388,6 +416,7 @@ func (s *Shipper) dropOldestLocked() bool {
 	changed := false
 	for s.pendingBytes > maxPendingBytes && len(s.pending) > 0 {
 		p := s.pending[0]
+		s.pending[0] = pendingLine{}
 		s.pending = s.pending[1:]
 		s.pendingBytes -= p.Size
 		if s.pendingBytes < 0 {
@@ -395,6 +424,9 @@ func (s *Shipper) dropOldestLocked() bool {
 		}
 		s.saved[p.Source] = p.Pos
 		changed = true
+	}
+	if len(s.pending) == 0 {
+		s.pending = nil
 	}
 	return changed
 }
@@ -473,11 +505,7 @@ func (s *Shipper) readFileSource(src FileSource, cur savedPos, now time.Time) sa
 			return cur // wait quietly for the file to appear (rotation in progress)
 		}
 		if cur.Head == "" {
-			if cur.Offset == 0 {
-				cur.Head = curHead
-			} else {
-				cur.Head = curHead
-			}
+			cur.Head = curHead
 		} else if curHead != cur.Head || curSz < cur.Offset {
 			// The current file was replaced by a rotated one.
 			oldEx, _, oldHead := fileHead(oldPath)
@@ -686,6 +714,7 @@ func (s *Shipper) sendOnce(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
+	defer client.CloseIdleConnections()
 	_, err = client.SendLogs(ctx, payload)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -718,6 +747,7 @@ func (s *Shipper) sendOnce(ctx context.Context) bool {
 	}
 	for i := 0; i < n; i++ {
 		p := s.pending[i]
+		s.pending[i] = pendingLine{}
 		s.pendingBytes -= p.Size
 		s.saved[p.Source] = p.Pos
 	}
@@ -725,6 +755,9 @@ func (s *Shipper) sendOnce(ctx context.Context) bool {
 		s.pendingBytes = 0
 	}
 	s.pending = s.pending[n:]
+	if len(s.pending) == 0 {
+		s.pending = nil
+	}
 	s.saveStateLocked()
 	return true
 }

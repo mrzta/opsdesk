@@ -20,11 +20,19 @@ function emit() {
   for (const l of listeners) l();
 }
 
+let settingsAsked = 0;
+let settingsGot = 0;
+
 export async function loadSettings() {
+  const turn = ++settingsAsked;
   try {
-    settings = (await read<{ settings: SettingsRecord }>("settings.summary")).settings;
+    const res = await read<{ settings: SettingsRecord }>("settings.summary");
+    if (turn < settingsGot) return;
+    settingsGot = turn;
+    settings = res.settings;
     settingsError = "";
   } catch (e) {
+    if (turn < settingsGot) return;
     settingsError = failText(e);
   }
   emit();
@@ -44,6 +52,8 @@ function wire() {
   wired = true;
   onStream("settings", (d) => {
     settings = d as SettingsRecord;
+    settingsGot = ++settingsAsked;
+    settingsError = "";
     emit();
   });
   onStream("job", (d) => {

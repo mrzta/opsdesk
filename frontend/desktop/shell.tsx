@@ -204,6 +204,7 @@ export function Shell({ onSearch, site }: { onSearch: () => void; site?: Site })
     if (moreMarked.current) {
       moreMarked.current = false;
       moreClosing.current = true;
+      setTimeout(() => { moreClosing.current = false; }, 350);
       history.back();
       return;
     }

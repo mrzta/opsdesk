@@ -31,9 +31,9 @@ def cached(key: str, fetch: Callable[[], Any], ttl: float = CACHE_SECS) -> dict[
             val = fetch() or {}
         except (HelperError, ValueError, AttributeError) as e:
             degraded(_log, "cached %s" % key, e)
-            _cache[key] = (now, {}, min(ttl, FAIL_RETRY_SECS))
+            _cache[key] = (time.monotonic(), {}, min(ttl, FAIL_RETRY_SECS))
             return {}
-        _cache[key] = (now, val, ttl)
+        _cache[key] = (time.monotonic(), val, ttl)
         return val
 
 

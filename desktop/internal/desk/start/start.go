@@ -15,7 +15,7 @@ import (
 )
 
 // MaxMessage is the largest message accepted from the start page.
-const MaxMessage = 2048
+const MaxMessage = 4096
 
 //go:embed index.html start.css start.js
 var files embed.FS
@@ -60,7 +60,7 @@ type Message struct {
 	Address string
 }
 
-// ParseMessage accepts only a ready, cancel or connect message, with no extra or duplicate fields.
+// ParseMessage accepts only the messages of start.js, with no extra or duplicate fields.
 func ParseMessage(raw string) (Message, error) {
 	if raw == "" || len(raw) > MaxMessage {
 		return Message{}, errors.New("bad message")
@@ -111,7 +111,7 @@ func ParseMessage(raw string) (Message, error) {
 	}
 	msg := Message{Action: action}
 	switch action {
-	case "ready", "cancel":
+	case "ready", "cancel", "trust", "code", "file":
 		if len(fields) != 1 {
 			return Message{}, errors.New("unexpected field")
 		}
@@ -126,7 +126,7 @@ func ParseMessage(raw string) (Message, error) {
 		if err := json.Unmarshal(rawAddress, &msg.Address); err != nil {
 			return Message{}, errors.New("address must be text")
 		}
-		if len(msg.Address) > 1024 {
+		if len(msg.Address) > 2000 {
 			return Message{}, errors.New("address too long")
 		}
 	default:
@@ -135,13 +135,15 @@ func ParseMessage(raw string) (Message, error) {
 	return msg, nil
 }
 
-// StateMessage is the JSON sent to the start page to show an address and optional reason.
-func StateMessage(address, reason string) string {
-	// A struct of three strings always encodes.
+// StateMessage is the JSON sent to the start page to show an address and optional reason. trust: the
+// reason is about the server's certificate, and the person can accept it.
+func StateMessage(address, reason string, trust bool) string {
+	// A struct of strings and a bool always encodes.
 	b, _ := json.Marshal(struct {
 		Type    string `json:"type"`
 		Address string `json:"address"`
 		Reason  string `json:"reason"`
-	}{Type: "state", Address: address, Reason: reason})
+		Trust   bool   `json:"trust"`
+	}{Type: "state", Address: address, Reason: reason, Trust: trust})
 	return string(b)
 }

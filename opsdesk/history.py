@@ -108,7 +108,17 @@ def monitoring_v3(db):
                 raise
 
 
-MONITORING_MIGRATIONS = ((1, MACHINE_SCHEMA), (2, MONITORING_V2_SCHEMA), (3, monitoring_v3))
+MONITORING_V4_INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_machine_samples_ts ON machine_samples (ts);
+CREATE INDEX IF NOT EXISTS idx_machine_hourly_hour ON machine_hourly (hour);
+"""
+
+MONITORING_MIGRATIONS = (
+    (1, MACHINE_SCHEMA),
+    (2, MONITORING_V2_SCHEMA),
+    (3, monitoring_v3),
+    (4, MONITORING_V4_INDEXES),
+)
 
 # Service checks ("Services" page): definitions, the latest result, and per-minute results
 # rolled up as counts per hour (for the 24 h uptime and future history views).
@@ -164,7 +174,8 @@ def services_v2(db):
         db.execute(statement)
 
 
-SERVICE_MIGRATIONS = ((1, SERVICE_SCHEMA), (2, services_v2))
+SERVICE_V3_INDEXES = "CREATE INDEX IF NOT EXISTS idx_service_hourly_only_hour ON service_hourly (hour);"
+SERVICE_MIGRATIONS = ((1, SERVICE_SCHEMA), (2, services_v2), (3, SERVICE_V3_INDEXES))
 # The traffic map (removed in 2.17) kept its tables in this file: dropped on first open.
 LEGACY_TABLES = (
     "flow_minute",
@@ -213,6 +224,12 @@ def connect(path):
     return db
 
 
+HISTORY_V3_INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_hourly_hour ON hourly (hour);
+CREATE INDEX IF NOT EXISTS idx_daily_day ON daily (day);
+"""
+
+
 class History:
     def __init__(self, path):
         self.path = str(path)
@@ -220,7 +237,11 @@ class History:
         self.db = connect(self.path)
         self.db.row_factory = sqlite3.Row
         with self._lock, self.db:
-            migrate(self.db, "history", ((1, SCHEMA + DROP_LEGACY), (2, ADDRESS_SCHEMA)))
+            migrate(
+                self.db,
+                "history",
+                ((1, SCHEMA + DROP_LEGACY), (2, ADDRESS_SCHEMA), (3, HISTORY_V3_INDEXES)),
+            )
             migrate(self.db, "monitoring", MONITORING_MIGRATIONS)
             migrate(self.db, "services", SERVICE_MIGRATIONS)
 

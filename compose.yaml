@@ -1,5 +1,7 @@
 # OpsDesk VPN: a WireGuard server and its web interface in one container.
 #
+# Installed with docker/install.sh? Then there is nothing to change here: it already did all of this, and
+# your settings are in .env. By hand, on a server in your own network:
 #   echo "HOST_IP=192.168.1.10" > .env     this server's own address on your network
 #   docker compose up -d
 #   docker compose logs opsdesk            prints a one-time link: create the admin account, then the VPN
@@ -41,8 +43,8 @@ services:
       net.ipv4.ip_forward: 1
     ports:
       - "${VPN_PORT:-51820}:${VPN_PORT:-51820}/udp"
-      # Only on this address. Docker's ports pass by ufw, so never publish the web interface on all.
-      # A server with only a public address: WEB_IP=127.0.0.1, and open it through SSH or the VPN.
+      # Only on this address, behind HTTPS and the account. Docker's ports pass by ufw.
+      # WEB_IP=127.0.0.1 closes it to everything but the VPN and this server itself.
       - "${WEB_IP:-${HOST_IP:?put HOST_IP=<this server's address> in .env}}:${OPSDESK_VPN_PORT:-8090}:${OPSDESK_VPN_PORT:-8090}"
 
     environment:
@@ -53,6 +55,7 @@ services:
       OPSDESK_VPN_AUTH: ${OPSDESK_VPN_AUTH:-password}
       OPSDESK_VPN_SERVER_NAME: ${OPSDESK_VPN_SERVER_NAME:-}
       OPSDESK_VPN_CANONICAL_URL: ${OPSDESK_VPN_CANONICAL_URL:-}
+      OPSDESK_TRUSTED_PROXY: ${OPSDESK_TRUSTED_PROXY:-}
       OPSDESK_VPN_LOG_LEVEL: ${OPSDESK_VPN_LOG_LEVEL:-WARNING}
       OPSDESK_VPN_RESTORE_URL: ${OPSDESK_VPN_RESTORE_URL:-}
       OPSDESK_VPN_RESTORE_SHA256: ${OPSDESK_VPN_RESTORE_SHA256:-}

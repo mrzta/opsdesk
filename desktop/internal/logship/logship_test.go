@@ -413,3 +413,46 @@ func TestLogShip(t *testing.T) {
 		}
 	})
 }
+
+func TestForgetDoesNotBlockOnServiceRead(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	s := New(Options{
+		StatePath: filepath.Join(t.TempDir(), "state.json"),
+		Service: &ServiceSource{
+			Name: "vpn-service",
+			Part: "vpn",
+			Read: func(_ context.Context, _ string, _ int64) ([]RemoteLine, error) {
+				close(started)
+				<-release
+				return []RemoteLine{{Gen: "g1", Offset: 10, Text: "old line"}}, nil
+			},
+		},
+		Now: func() time.Time { return time.Unix(1_700_000_000, 0) },
+	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.collect(context.Background(), true)
+	}()
+	<-started
+	forgetDone := make(chan struct{})
+	go func() {
+		defer close(forgetDone)
+		s.Forget()
+	}()
+	select {
+	case <-forgetDone:
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("Forget blocked while svc.Read was in progress")
+	}
+	close(release)
+	<-done
+	s.mu.Lock()
+	n := len(s.pending)
+	s.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("stale lines appended after Forget(): %d", n)
+	}
+}

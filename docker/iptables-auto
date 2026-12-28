@@ -17,6 +17,9 @@ if [ -z "$variant" ]; then
   else
     variant=nft
   fi
-  { echo "$variant" > /run/opsdesk-iptables-variant; } 2>/dev/null || true
+  {
+    tmp=/run/opsdesk-iptables-variant.$$
+    echo "$variant" > "$tmp" && mv -f "$tmp" /run/opsdesk-iptables-variant
+  } 2>/dev/null || true
 fi
 exec "$(dirname "$0")/$base-$variant$suffix" "$@"

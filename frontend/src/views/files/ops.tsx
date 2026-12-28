@@ -1,6 +1,6 @@
 // What the file explorer does in every store: the clipboard, dragging, pasting, uploading, deleting. Kept outside the
 // page component so a copy or an upload carries on (and can still ask) while you look elsewhere.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { ApiFailure, download, send, sendPiece, zipFile } from "../../api";
 import { ask } from "../../modal";
 import { startTask } from "../../progress";
@@ -95,10 +95,13 @@ export const getDragged = () => dragged;
 /** Tell every open list and the folder tree that something changed. */
 export const changed = () => dispatchEvent(new Event("files-changed"));
 export function useChanged(fn: () => void) {
+  const ref = useRef(fn);
+  ref.current = fn;
   useEffect(() => {
-    addEventListener("files-changed", fn);
-    return () => removeEventListener("files-changed", fn);
-  });
+    const on = () => ref.current();
+    addEventListener("files-changed", on);
+    return () => removeEventListener("files-changed", on);
+  }, []);
 }
 
 /** Like Windows: within one store a drag moves, to another it copies; Ctrl copies, Shift moves. */
@@ -282,17 +285,20 @@ export async function uploadInto(to: Place, ups: Up[], ids = new Map<Up, string>
     try {
       const taken: Record<string, string> = {};
       for (let i = 0; i < ups.length; i += 500) {
+        if (abort.signal.aborted) return task.finish("Upload stopped");
         Object.assign(taken, await namesTaken(to, ups.slice(i, i + 500).map((u) => u.path)));
       }
+      if (abort.signal.aborted) return task.finish("Upload stopped");
       const there = Object.keys(taken);
       if (there.length) {
         const said = await askConflict(there, there.length);
-        if (!said) return task.remove();
+        if (!said || abort.signal.aborted) return task.remove();
         if (said === "skip") left = left.filter((u) => !(u.path in taken));
         if (said === "keep") left = left.map((u) => ({ ...u, path: taken[u.path] ?? u.path }));
       }
       if (!left.length) return task.finish("Nothing to upload: every file was skipped");
     } catch (e) {
+      if (abort.signal.aborted) return task.finish("Upload stopped");
       return task.fail(errMessage(e), () => void uploadInto(to, ups));
     }
   }
@@ -314,7 +320,12 @@ export async function uploadInto(to: Place, ups: Up[], ids = new Map<Up, string>
     for (;;) {
       const u = (takesBig && bigs.shift()) || smalls.shift();
       if (!u || abort.signal.aborted) return;
-      notes.push(await uploadOne(to, u, ids, (b) => (have.set(u, b), show()), () => task.update({ detail: "Connection lost. It carries on by itself" }), abort.signal));
+      try {
+        notes.push(await uploadOne(to, u, ids, (b) => (have.set(u, b), show()), () => task.update({ detail: "Connection lost. It carries on by itself" }), abort.signal));
+      } catch (e) {
+        abort.abort(); // stop sibling lanes immediately instead of waiting for retries
+        throw e;
+      }
       done.add(u);
       show();
     }
@@ -423,7 +434,7 @@ function DeleteBody({ from, versioned, close }: { from: Picked; versioned: boole
       <p role="status">{error || (size ? `${count(size.files, "file")}, ${bytes(size.bytes)}.` : "Counting the files…")}</p>
       <p>{from.kind === "s3" && versioned ? "This bucket has versioning on, so the old versions stay under Versions." : "There is no recycle bin: this can't be undone."}</p>
       <div class="btn-row">
-        <button type="button" class="btn danger" disabled={!size} onClick={() => close(true)}>Delete</button>
+        <button type="button" class="btn danger" disabled={!size && !error} onClick={() => close(true)}>Delete</button>
         <button type="button" class="btn secondary" autoFocus onClick={() => close()}>Cancel</button>
       </div>
     </>

@@ -146,26 +146,29 @@ export function useRead<T>(op: string, input: Record<string, unknown> = {}, ever
   const key = op + JSON.stringify(input);
   const latest = useRef(key);
   latest.current = key;
+  const mounted = useRef(true);
   const busy = useRef(""); // what is being read now: the timer does not ask for the same thing twice
   const reload = (timed = false) => {
     if (timed && busy.current === key) return Promise.resolve();
     busy.current = key;
     return (op === "security.cves" ? (loadCves(true) as Promise<T>) : read<T>(op, input as Record<string, string>))
       .then(
-        (r) => void (latest.current === key && (setData(r), setError(""))),
-        (e) => void (latest.current === key && setError(errText(e))),
+        (r) => void (mounted.current && latest.current === key && (setData(r), setError(""))),
+        (e) => void (mounted.current && latest.current === key && setError(errText(e))),
       )
       .finally(() => {
         if (busy.current === key) busy.current = "";
       });
   };
   useEffect(() => {
+    mounted.current = true;
     void reload();
     const again = () => void (!document.hidden && reload());
     addEventListener("up:changed", again);
     document.addEventListener("visibilitychange", again);
     const t = every ? setInterval(() => void (!document.hidden && reload(true)), every) : 0;
     return () => {
+      mounted.current = false;
       removeEventListener("up:changed", again);
       document.removeEventListener("visibilitychange", again);
       clearInterval(t);

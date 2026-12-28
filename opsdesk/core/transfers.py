@@ -123,6 +123,7 @@ class _End:
 
     def __init__(self, ctx: OpContext, spot: dict[str, str]):
         self.ctx, self.spot = ctx, spot
+        self._lock = threading.Lock()
         self.stack: contextlib.ExitStack | None = None
         self._store: Any = None
 
@@ -130,23 +131,32 @@ class _End:
     def store(self) -> Any:
         from opsdesk.core import files_explorer as fx
 
-        if self._store is None:
-            stack = contextlib.ExitStack()
-            try:
-                self._store = stack.enter_context(
-                    fx._store(self.ctx, self.spot["kind"], self.spot["cid"], self.spot.get("bucket", ""))
-                )
-            except BaseException:
-                stack.close()
-                raise
+        with self._lock:
+            if self._store is not None:
+                return self._store
+        stack = contextlib.ExitStack()
+        try:
+            opened = stack.enter_context(
+                fx._store(self.ctx, self.spot["kind"], self.spot["cid"], self.spot.get("bucket", ""))
+            )
+        except BaseException:
+            stack.close()
+            raise
+        with self._lock:
+            if self._store is not None:
+                with contextlib.suppress(Exception):
+                    stack.close()
+                return self._store
+            self._store = opened
             self.stack = stack
-        return self._store
+            return self._store
 
     def reset(self) -> None:
-        if self.stack is not None:
+        with self._lock:
+            stack, self.stack, self._store = self.stack, None, None
+        if stack is not None:
             with contextlib.suppress(Exception):
-                self.stack.close()
-        self.stack, self._store = None, None
+                stack.close()
 
 
 class Queue:
@@ -305,7 +315,9 @@ class Queue:
             self.stops.setdefault(tid, threading.Event()).set()
             if tid in self.running:
                 rec["state"] = "stopping"
-                threading.Timer(STOP_WAIT, self._hang_up, args=(tid, self.running[tid])).start()
+                timer = threading.Timer(STOP_WAIT, self._hang_up, args=(tid, self.running[tid]))
+                timer.daemon = True
+                timer.start()
                 return dict(rec)
             rec["state"] = "stopped"
             rec["finished"] = int(self.c.clock.time())
@@ -349,6 +361,7 @@ class Queue:
             self.recs.pop(rec["id"], None)
             self.stops.pop(rec["id"], None)
             self.speed.pop(rec["id"], None)
+            self.saved.pop(rec["id"], None)
         for plan in (False, True):
             with contextlib.suppress(OSError):
                 os.remove(self._path(rec["id"], plan))
@@ -693,9 +706,10 @@ class _Run:
             with self.q.lock:
                 self.rec["bytes_total"] = int(self.rec["bytes_total"]) + now - size
                 self.plan["files"][i] = [a, b, now]
-                _discard(dst, cur)
+                old_cur = dict(cur)
                 cur.clear()
                 cur.update(i=i, size=now)
+            _discard(dst, old_cur)
             size = now
         try:
             if isinstance(dst, fx.S3Store):
@@ -864,6 +878,12 @@ class _Run:
                     self.q._progress(self.rec, len(buf))
             finally:
                 reader.close()
+            if len(buf) != size:
+                raise CoreError(
+                    "transfer_failed",
+                    "%s ended at %d of %d bytes." % (_name(a), len(buf), size),
+                    status=502,
+                )
             dst.client.put_object(dst.bucket, b, bytes(buf), kind)
         else:
             try:

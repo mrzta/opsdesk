@@ -54,7 +54,9 @@ func runUpdates(state *appState) {
 	state.upd.with, state.upd.began = update.New(core.Version), time.Now()
 	update.Clean(downloadDir())
 	go safe.Loop(appLog, "update timer", nil, func() {
-		for range time.Tick(time.Minute) {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for range t.C {
 			post(state, func() {
 				if state.upd.looked && time.Now().Round(0).Sub(state.upd.at) >= 24*time.Hour {
 					state.upd.handled = ""

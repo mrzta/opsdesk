@@ -71,7 +71,12 @@ export function Screen({ hostId, name, onState, onAgain }: Props) {
         if (announce) setNote("Nothing is selected. Use Select all first.");
         return false;
       }
-      navigator.clipboard.writeText(text).then(
+      const write = navigator.clipboard?.writeText?.(text);
+      if (!write) {
+        setNote("Could not copy. Try Ctrl Insert.");
+        return false;
+      }
+      write.then(
         () => announce && setNote("Copied."),
         () => setNote("Could not copy. Try Ctrl Insert."),
       );

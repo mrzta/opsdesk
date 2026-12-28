@@ -51,10 +51,14 @@ function App() {
   }, []);
   useEffect(() => {
     let again: ReturnType<typeof setTimeout> | undefined;
+    let activeStop: AbortController | null = null;
+    let activeTimer: ReturnType<typeof setTimeout> | undefined;
     let done = false;
     const out = () => {
       done = true;
       clearTimeout(again);
+      clearTimeout(activeTimer);
+      activeStop?.abort();
       setSignedIn(false);
       saySession(false);
     };
@@ -69,13 +73,17 @@ function App() {
     const ask = () => {
       // A request that never ends must not stop the asking.
       const stop = new AbortController();
+      activeStop = stop;
       const timer = setTimeout(() => stop.abort(), 45_000);
+      activeTimer = timer;
       fetch("/api/v1/session", { credentials: "same-origin", signal: stop.signal })
         .then(async (r) => {
           if (done) return;
           if (r.status === 401) return out();
           if (!r.ok) return askLater();
-          setNoVpn((await r.json().catch(() => null))?.vpn_ready === false);
+          const body = await r.json().catch(() => null);
+          const payload = body?.result ?? body;
+          setNoVpn(payload?.vpn_ready === false);
           setSignedIn((was) => was ?? true);
           saySession(true);
         }, askLater)
@@ -87,6 +95,8 @@ function App() {
       removeEventListener(SIGNED_OUT, out);
       clearTimeout(again);
       clearTimeout(soon);
+      clearTimeout(activeTimer);
+      activeStop?.abort();
     };
   }, []);
   // "Try again" on the VPN page while this page is open: reconnect, and keep what is on it.
@@ -94,7 +104,11 @@ function App() {
     if ((m as { reconnect?: unknown }).reconnect === true) reconnectNow();
   }), []);
   useEffect(() => {
-    if (signedIn) void loadServerScheme();
+    if (!signedIn) return;
+    void loadServerScheme();
+    startTransfers();
+    startNotify();
+    startBusy();
   }, [signedIn]);
   if (signedIn === null) return null;
   // Loading afresh keeps the address, and every list and stream starts again with the new session.
@@ -111,9 +125,6 @@ function App() {
 }
 
 startCrashReports();
-startTransfers();
 setMode("admin"); // the app has one mode: everything
 // The last resort: if even the frame fails, a message with Reload rather than a blank window.
 render(<Boundary name="app"><App /></Boundary>, document.getElementById("app")!);
-startNotify();
-startBusy();

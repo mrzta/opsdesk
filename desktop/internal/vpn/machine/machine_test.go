@@ -574,6 +574,50 @@ func TestEveryday(t *testing.T) {
 			t.Fatalf("%+v", s)
 		}
 	})
+	t.Run("import replaces the VPN that is here", func(t *testing.T) {
+		const newServer = "new.example.com:51820"
+		in := func(replace bool) func(*wire.Request) {
+			return func(r *wire.Request) {
+				changed(func(s *wire.Settings) { s.Server = wire.Place{Endpoint: newServer, PublicKey: otherKey} })(r)
+				r.PrivateKey, r.Replace = otherKey, replace
+			}
+		}
+		w := connected(t)
+		w.must(wire.OpBlock, func(r *wire.Request) { r.On = true })
+		w.must(wire.OpLeaks, nil) // switched off
+		before := string(w.disk)
+		if r := w.do(wire.OpImport, in(false)); r.Error == "" || string(w.disk) != before {
+			t.Fatal("replaced without a yes")
+		}
+		w.saveFails = true
+		if r := w.do(wire.OpImport, in(true)); r.Error == "" || w.up == nil || w.up.Private != "new" || w.m.s.Current.Private != "new" {
+			t.Fatal("the old VPN is gone although the new one could not be saved")
+		}
+		w.saveFails = false
+		w.guarded = true
+		s := w.must(wire.OpImport, in(true))
+		if w.up.Private != otherKey || s.Server != newServer || !s.Imported || !s.Block || !w.m.s.LeaksAllowed || w.gap {
+			t.Fatalf("%+v, gap %v", s, w.gap)
+		}
+		if strings.Contains(string(w.disk), `"private":"new"`) {
+			t.Fatal("the old key is still there")
+		}
+		w.restart()
+		w.run(3 * time.Second)
+		if s := w.must(wire.OpStatus, nil); !s.Connected || s.Server != newServer {
+			t.Fatalf("after a restart: %+v", s)
+		}
+	})
+	t.Run("import waits while a key is being changed", func(t *testing.T) {
+		w := connected(t)
+		w.begin()
+		if r := w.do(wire.OpImport, func(r *wire.Request) {
+			changed(func(*wire.Settings) {})(r)
+			r.PrivateKey, r.Replace = otherKey, true
+		}); r.Error != errBusy.Error() {
+			t.Fatalf("%+v", r)
+		}
+	})
 	t.Run("no key in an answer", func(t *testing.T) {
 		w := connected(t)
 		data, _ := json.Marshal(w.do(wire.OpStatus, nil))
@@ -582,6 +626,27 @@ func TestEveryday(t *testing.T) {
 		}
 		if r := w.do("run", nil); r.Error == "" {
 			t.Fatal("unknown operation accepted")
+		}
+	})
+	t.Run("legacy state without agreed migrates on start", func(t *testing.T) {
+		w := connected(t)
+		var st State
+		if err := json.Unmarshal(w.disk, &st); err != nil {
+			t.Fatal(err)
+		}
+		st.Agreed = nil
+		var err error
+		if w.disk, err = json.Marshal(st); err != nil {
+			t.Fatal(err)
+		}
+		w.restart()
+		r := w.do(wire.OpApply, func(req *wire.Request) {
+			s := st.Current.Settings
+			s.MTU = 1380
+			req.Settings = &s
+		})
+		if r.Error != "" {
+			t.Fatalf("OpApply after legacy start failed: %s", r.Error)
 		}
 	})
 }

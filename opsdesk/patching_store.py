@@ -145,6 +145,13 @@ class PatchStore:
                     (5, add_freezes),
                     (6, add_pc_and_seen),
                     (7, add_installed),
+                    (
+                        8,
+                        "CREATE INDEX IF NOT EXISTS idx_patch_snapshots_ts ON patch_snapshots (ts);\n"
+                        "CREATE INDEX IF NOT EXISTS idx_patch_runs_ts ON patch_runs (ts);\n"
+                        "CREATE INDEX IF NOT EXISTS idx_patch_package_seen_last_ts "
+                        "ON patch_package_seen (last_ts);",
+                    ),
                 ),
             )
 

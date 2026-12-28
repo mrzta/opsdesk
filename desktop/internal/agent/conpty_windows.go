@@ -47,6 +47,7 @@ type conpty struct {
 	console, job uintptr
 	in, out      *os.File
 	once         sync.Once
+	outOnce      sync.Once
 	mu           sync.Mutex // guards console
 	exited       chan struct{}
 	code         int
@@ -152,7 +153,11 @@ func (*windowsSystem) OpenTerminal(cols, rows int) (Terminal, error) {
 		syscall.CloseHandle(pi.Process)
 		return nil, fail
 	}
-	resumeThread.Call(uintptr(pi.Thread))
+	if r, _, _ := resumeThread.Call(uintptr(pi.Thread)); r == ^uintptr(0) {
+		syscall.TerminateProcess(pi.Process, 1)
+		syscall.CloseHandle(pi.Process)
+		return nil, fail
+	}
 	started = true
 	process := pi.Process
 	go func() {
@@ -168,10 +173,14 @@ func (*windowsSystem) OpenTerminal(cols, rows int) (Terminal, error) {
 	return t, nil
 }
 
+func (t *conpty) closeOut() {
+	t.outOnce.Do(func() { t.out.Close() })
+}
+
 func (t *conpty) Read(p []byte) (int, error) {
 	n, err := t.out.Read(p)
 	if err != nil {
-		t.out.Close()
+		t.closeOut()
 	}
 	return n, err
 }
@@ -203,6 +212,7 @@ func (t *conpty) Close() error {
 		t.mu.Unlock()
 		closePseudoConsole.Call(console)
 		t.in.Close()
+		t.closeOut()
 		syscall.CloseHandle(syscall.Handle(t.job))
 	})
 	return nil

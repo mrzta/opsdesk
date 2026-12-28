@@ -30,7 +30,8 @@ function here(): Place {
 }
 
 function go(hash: string) {
-  history.pushState(null, "", `/desktop/${hash}`);
+  const prev = (history.state as { depth?: number } | null)?.depth ?? 0;
+  history.pushState({ depth: prev + 1 }, "", `/desktop/${hash}`);
   dispatchEvent(new PopStateEvent("popstate"));
 }
 
@@ -54,8 +55,16 @@ export function usePlace(): Place {
     const on = () => set(here());
     const hash = () => {
       // A notification's click only sets the hash, whatever page is open.
-      if (IN_APP && location.hash === "#/files") history.replaceState(null, "", `${BASE}/files`); // shared from another app
-      else if (IN_APP && location.hash.startsWith("#/")) history.replaceState(null, "", `/desktop/${location.hash}`);
+      if (IN_APP && location.hash === "#/files") {
+        history.replaceState(history.state, "", `${BASE}/files`); // shared from another app
+        dispatchEvent(new PopStateEvent("popstate"));
+        return;
+      }
+      if (IN_APP && location.hash.startsWith("#/")) {
+        history.replaceState(history.state, "", `/desktop/${location.hash}`);
+        dispatchEvent(new PopStateEvent("popstate"));
+        return;
+      }
       on();
     };
     addEventListener("popstate", on);

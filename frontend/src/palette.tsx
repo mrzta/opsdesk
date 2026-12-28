@@ -61,7 +61,12 @@ function score(e: Entry, terms: string[]): number {
 }
 
 export function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return open ? <PaletteOpen onClose={onClose} /> : null;
+}
+
+function PaletteOpen({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const backdropDown = useRef(false);
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
   const { devices } = useDevices();
@@ -92,12 +97,11 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   useEffect(() => {
     const d = dialog.current;
     if (!d) return;
-    if (open && !d.open) {
-      setQ("");
-      setAt(0);
-      d.showModal();
-    } else if (!open && d.open) d.close();
-  }, [open]);
+    if (!d.open) d.showModal();
+    return () => {
+      if (d.open) d.close();
+    };
+  }, []);
 
   useEffect(() => setAt(0), [q]);
 
@@ -113,7 +117,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   function keys(e: KeyboardEvent) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setAt((i) => Math.min(i + 1, results.length - 1));
+      setAt((i) => (results.length ? Math.min(i + 1, results.length - 1) : 0));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setAt((i) => Math.max(i - 1, 0));
@@ -129,7 +133,12 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
       class="palette"
       aria-label="Jump to"
       onClose={onClose}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onPointerDown={(e) => { backdropDown.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        const hit = backdropDown.current && e.target === e.currentTarget;
+        backdropDown.current = false;
+        if (hit) onClose();
+      }}
     >
       <div class="palette-box" onKeyDown={keys}>
         <label class="palette-field">
@@ -175,6 +184,9 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
 export function usePaletteKey(toggle: () => void) {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (location.pathname.includes("/terminal")) return;
+      const openDialog = document.querySelector("dialog[open]");
+      if (openDialog && !openDialog.classList.contains("palette")) return;
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement)?.tagName) || (e.target as HTMLElement)?.isContentEditable;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();

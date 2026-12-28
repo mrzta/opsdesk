@@ -7,6 +7,23 @@ import (
 	"wintray/brand"
 )
 
+func TestCandidates(t *testing.T) {
+	for in, want := range map[string]string{
+		"uk.example.com":             "https://uk.example.com https://uk.example.com:8090",
+		" https://203.0.113.9/ ":     "https://203.0.113.9 https://203.0.113.9:8090",
+		"203.0.113.9:8090":           "https://203.0.113.9:8090",
+		"https://uk.example.com:443": "https://uk.example.com",
+		"[2001:db8::1]":              "https://[2001:db8::1] https://[2001:db8::1]:8090",
+	} {
+		if got, err := Candidates(in); err != nil || strings.Join(got, " ") != want {
+			t.Errorf("Candidates(%q) = %v, %v", in, got, err)
+		}
+	}
+	if got, err := Candidates("http://uk.example.com"); err == nil {
+		t.Errorf("accepted: %v", got)
+	}
+}
+
 func TestParse(t *testing.T) {
 	good := map[string]string{
 		"https://opsdesk.example.com":                     "https://opsdesk.example.com",

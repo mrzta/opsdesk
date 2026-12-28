@@ -658,6 +658,7 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 	}
 	if taskbarCreatedMsg != 0 && msg == taskbarCreatedMsg {
 		shellNotify.Call(NIM_ADD, uintptr(unsafe.Pointer(&state.tray)))
+		refreshTray(state)
 		return 0
 	}
 	if openWndMsg != 0 && msg == openWndMsg {
@@ -1037,7 +1038,7 @@ func handleMenuCommand(state *appState, command int, snap menuSnap) {
 			messageBoxText(err.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
 		}
 	case 9005:
-		openSetup(state, newPC, false)
+		connectPC(state)
 	case 9006:
 		checkCertificate(state)
 	case 9007:
@@ -1063,7 +1064,7 @@ func handleMenuCommand(state *appState, command int, snap menuSnap) {
 
 func openServer(state *appState) {
 	if state.settings.Address == "" {
-		openSetup(state, newPC, false)
+		connectPC(state)
 		return
 	}
 	openPage(state, "/app")

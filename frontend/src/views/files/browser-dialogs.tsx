@@ -1,5 +1,6 @@
 // File-browser dialogs for editing, facts, sharing and previews.
 import { Download } from "lucide-preact";
+import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { bytes } from "../../format";
 import { errMessage, op } from "../network/common";
@@ -49,7 +50,7 @@ export function Meta({ cid, bucket, id }: { cid: string; bucket: string; id: str
       <dt>Content</dt><dd>{d.content_type}</dd>
       <dt>Storage class</dt><dd>{d.storage_class}</dd>
       <dt>ETag</dt><dd>{d.etag}</dd>
-      {Object.entries(d.metadata ?? {}).map(([k, v]) => <><dt>{k}</dt><dd>{v}</dd></>)}
+      {Object.entries(d.metadata ?? {}).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
     </>
   );
 }
@@ -59,10 +60,20 @@ export function Viewer({ items, first, srcOf, save, edit }: { items: Item[]; fir
   const i = items[n] ?? first;
   const step = (d: number) => setN((x) => Math.max(0, Math.min(items.length - 1, x + d)));
   useEffect(() => {
-    const on = (e: KeyboardEvent) => (e.key === "ArrowRight" ? step(1) : e.key === "ArrowLeft" ? step(-1) : undefined);
+    const on = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || "") || target?.isContentEditable) return;
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        step(1);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        step(-1);
+      }
+    };
     addEventListener("keydown", on);
     return () => removeEventListener("keydown", on);
-  }, []);
+  }, [items.length]);
   return (
     <div class="fm-view">
       {items.length > 1 && <p><strong>{i.name}</strong> · {n + 1} of {items.length}</p>}
@@ -159,13 +170,18 @@ export function Share({ cid, bucket, item }: { cid: string; bucket: string; item
   const [expires, setExpires] = useState("3600");
   const [url, setUrl] = useState("");
   const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   async function make() {
+    if (busy) return;
+    setBusy(true);
     setNote("");
     try {
       setUrl((await op<{ url: string }>("s3.presign", { cid, bucket, key: item, expires })).url);
     } catch (e) {
       setNote(errMessage(e));
+    } finally {
+      setBusy(false);
     }
   }
   return (
@@ -182,7 +198,7 @@ export function Share({ cid, bucket, item }: { cid: string; bucket: string; item
         {url ? (
           <button type="button" class="btn" onClick={() => void copyText(url).then((ok) => (ok ? setNote("Copied.") : (field.current?.select(), setNote("Select the link and copy it."))))}>Copy link</button>
         ) : (
-          <button type="button" class="btn" onClick={() => void make()}>Make the link</button>
+          <button type="button" class="btn" disabled={busy} onClick={() => void make()}>{busy ? "Making…" : "Make the link"}</button>
         )}
       </div>
     </>
