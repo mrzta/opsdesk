@@ -9,7 +9,6 @@ import os
 import re
 import subprocess
 import threading
-import time
 import urllib.request
 from collections.abc import Callable
 from typing import Any
@@ -461,31 +460,16 @@ def daily_renewal(w: World) -> None:
     for zone in zones:
         w.made(zone)
     w.made("lab.example.org", script="echo 'urn:ietf:params:acme:error:rateLimited' >&2; exit 1")
-    web = []  # stands in for the container, which a new main certificate restarts
-    for side in (w.both.old, w.both.new):
-        web.append(subprocess.Popen(["sleep", "60"]))
-        (side.dir / "run" / "opsdesk.pid").write_text(str(web[-1].pid))
     w.ask("cert-renew")
     w.status()
-    for p in web:
-        p.wait(10)
-    for side in (w.both.old, w.both.new):
-        web.append(subprocess.Popen(["sleep", "60"]))
-        (side.dir / "run" / "opsdesk.pid").write_text(str(web[-1].pid))
     w.made("lab.example.org", days=5)
     w.done("cert-renew")  # the one that failed is fetched, the others are not due
     w.ask("cert-renew")
     w.status()
     for zone in zones:
         w.ask("cert-files", "zone=" + zone)
-    time.sleep(3)
-    if [p.poll() for p in web[2:]] != [None, None]:
-        w.both.diffs.append("restarted without a new main certificate")
     w.made("int.example.org", days=80)
     w.done("cert-renew", "zone=int.example.org")
-    for p in web[2:]:
-        p.wait(10)
-    w.both.remove("run/opsdesk.pid")
     w.ask("cert-renew", "zone=home.test.example")
     # All of them fail, and more is said than fits.
     for zone in zones:

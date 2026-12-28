@@ -357,9 +357,6 @@ func (c *Call) cmdCertRenew(args []string) error {
 		if err != nil {
 			failed = append(failed, zone+": "+err.Error())
 		}
-		if isNew && zone == c.zone {
-			c.restartSoon()
-		}
 		changed = changed || isNew
 	}
 	if len(failed) > 0 {
