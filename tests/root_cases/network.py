@@ -368,8 +368,8 @@ def state(both: Both, **st: Any) -> None:
 
 
 def exits(both: Both) -> None:
-    """router and nas offer their internet, and answer."""
-    state(both, links={"router": link(1), "nas": link(2)})
+    """nas and router offer their internet, and answer."""
+    state(both, links={"nas": link(1), "router": link(2)})
     both.ask("net-apply")
     receives(both, opsx1=100, opsx2=100)
     both.ask("links-check")
@@ -542,14 +542,14 @@ def exit_chosen(both: Both) -> None:
     exits(both)
     both.ask("links-status")
     for argv in (
-        "phone router",
-        "phone router",
-        "laptop router home",
-        "camera nas home",
-        "camera nas block",
         "phone nas",
-        "laptop nas",
-        "nas router",
+        "phone nas",
+        "laptop nas home",
+        "camera router home",
+        "camera router block",
+        "phone router",
+        "laptop router",
+        "router nas",
         "phone",
         "phone",
         "tv",
@@ -563,26 +563,26 @@ def exit_chosen(both: Both) -> None:
     each(
         both,
         "exit-set",
-        "phone nas maybe\nphone nas home x\nghost nas\n../x\nnas nas\nphone tv\nphone ghost",
+        "phone router maybe\nphone router home x\nghost router\n../x\nnas nas\nphone tv\nphone ghost",
     )
 
 
 def exit_ipv4_only(both: Both) -> None:
     rewrite(both, CONF, lambda t: t.replace("SUBNET6=", "NOTHING="))
     exits(both)
-    each(both, "exit-set", "phone router\nphone")
+    each(both, "exit-set", "phone nas\nphone")
 
 
 def exit_without_dns(both: Both) -> None:
     both.remove("etc/opsdesk-vpn/dnsmasq.conf")
     exits(both)
-    each(both, "exit-set", "phone router\nphone nas\nphone")
+    each(both, "exit-set", "phone nas\nphone router\nphone")
 
 
 def exit_lost(both: Both) -> None:
-    """phone may go out here while router does not answer, laptop may not."""
+    """phone may go out here while nas does not answer, laptop may not."""
     exits(both)
-    each(both, "exit-set", "phone router home\nlaptop router block")
+    each(both, "exit-set", "phone nas home\nlaptop nas block")
     guard(both, "10.8.0.3")
     both.ask("links-check")
     later(both, 40)
@@ -600,43 +600,43 @@ def exit_lost(both: Both) -> None:
     both.ask("links-check")
     later(both, 100)
     both.ask("links-check")
-    each(both, "exit-set", "phone router block\nlaptop nas\nphone")
+    each(both, "exit-set", "phone nas block\nlaptop router\nphone")
 
 
 def node_off_or_gone(both: Both) -> None:
     """The devices of an exit that is off or gone are not let out here, unless they chose that."""
     exits(both)
-    each(both, "exit-set", "phone router home\nlaptop router")
+    each(both, "exit-set", "phone nas home\nlaptop nas")
     guard(both, "10.8.0.3")
     conf, listed = "etc/wireguard/wg0.conf", "etc/wireguard/configs/clients.txt"
     before = {(s, p): (s.dir / p).read_text() for s in (both.old, both.new) for p in (conf, listed)}
 
     def off(text: str) -> str:
-        begin, end = "### begin router ###", "### end router ###\n"
+        begin, end = "### begin nas ###", "### end nas ###\n"
         a, b = text.index(begin), text.index(end) + len(end)
         return text[:a] + "".join("#[disabled] " + ln for ln in text[a:b].splitlines(True)) + text[b:]
 
     rewrite(both, conf, off)
     for name in ("links-status", "links-check", "net-apply", "links-status"):
         both.ask(name)
-    both.ask("exit-set", "tv", "router")
-    rewrite(both, listed, lambda t: "".join(ln for ln in t.splitlines(True) if not ln.startswith("router ")))
+    both.ask("exit-set", "tv", "nas")
+    rewrite(both, listed, lambda t: "".join(ln for ln in t.splitlines(True) if not ln.startswith("nas ")))
     both.ask("net-apply")
     both.ask("links-status")
-    chosen: dict[str, Any] = {"exits": {"phone": "router", "laptop": "router"}, "exit_home": ["phone"]}
+    chosen: dict[str, Any] = {"exits": {"phone": "nas", "laptop": "nas"}, "exit_home": ["phone"]}
     state(both, **chosen)
     both.ask("net-apply")
     both.ask("links-status")
     for (side, p), text in before.items():
         (side.dir / p).write_text(text)
-    state(both, links={"router": link(1), "nas": link(2)}, **chosen)
+    state(both, links={"nas": link(1), "router": link(2)}, **chosen)
     both.ask("links-check")
     both.ask("links-check")
 
 
 def after_a_restart(both: Both) -> None:
     exits(both)
-    each(both, "exit-set", "phone router\nlaptop nas home")
+    each(both, "exit-set", "phone nas\nlaptop router home")
     for part in ("ip link add opsx1", ""):  # a link that can't be made lets nobody out here either
         lose_cards(both, 1, 2)
         both.write("kernel.json", json.dumps(KERNEL))
@@ -656,7 +656,7 @@ def after_a_restart(both: Both) -> None:
 def exit_refused(both: Both) -> None:
     """Whatever fails, the change is taken back."""
     exits(both)
-    both.ask("exit-set", "phone", "router")
+    both.ask("exit-set", "phone", "nas")
     guard(both, "10.8.0.2")
     for part, times in (
         ("iptables", 2),
@@ -674,12 +674,12 @@ def exit_refused(both: Both) -> None:
     ):
         failing(both)
         still_there(both)
-        both.ask("exit-set", "phone", "router", "block")
+        both.ask("exit-set", "phone", "nas", "block")
         failing(both, part, times=times)
-        both.ask("exit-set", "phone", "nas", "home")
+        both.ask("exit-set", "phone", "router", "home")
         both.ask("links-status")
     failing(both)
-    both.ask("exit-set", "phone", "router")
+    both.ask("exit-set", "phone", "nas")
     for part in ("ip -4 rule add pref 5180", "ip -6 rule add pref 5180", "ip link add"):
         lose_cards(both, 1, 2)
         edit(both, "kernel.json", lambda k: k.update(rules={"-4": [], "-6": []}))
@@ -692,12 +692,14 @@ def exit_refused(both: Both) -> None:
 def nothing_new(both: Both) -> None:
     """The half-minute check writes no file when nothing changed."""
     exits(both)
-    both.ask("exit-set", "phone", "router")
+    both.ask("exit-set", "phone", "nas")
     both.ask("links-check")
 
     def written() -> dict[Any, int]:
         kept = [both.new.dir / d for d in ("etc", "run", "state", "log")]
-        return {p: p.stat().st_mtime_ns for d in kept for p in d.rglob("*") if p.is_file()}
+        files = [p for d in kept for p in d.rglob("*") if p.is_file()]
+        # An exit's DNS that does not run is started again each time, and here none ever runs.
+        return {p: p.stat().st_mtime_ns for p in files if "dns" not in p.parent.name}
 
     before = written()
     both.ask("links-check")
@@ -714,34 +716,34 @@ def link_set(both: Both) -> None:
         both.ask("link-set", name, json.dumps(what))
 
     exits(both)
-    each(both, "exit-set", "phone router home\nlaptop nas")
-    offer("router", exit=True, pub=key(9))  # another key: the old peer goes
-    offer("router", exit=True, lans=[LAN, "172.20.5.7/16"])
-    both.ask("exit-set", "tv", "router")
-    offer("router", exit=False, lans=[LAN])  # its devices use this server again
+    each(both, "exit-set", "phone nas home\nlaptop router")
+    offer("nas", exit=True, pub=key(9))  # another key: the old peer goes
+    offer("nas", exit=True, lans=[LAN, "172.20.5.7/16"])
+    both.ask("exit-set", "tv", "nas")
+    offer("nas", exit=False, lans=[LAN])  # its devices use this server again
     both.ask("links-status")
-    offer("nas", lans=["8.8.8.0/24"])
-    offer("nas", lans=["here"])
-    offer("nas", lans=["10.8.0.0/24"])
-    offer("nas", exit=True, pub="x")
+    offer("router", lans=["8.8.8.0/24"])
+    offer("router", lans=["here"])
+    offer("router", lans=["10.8.0.0/24"])
+    offer("router", exit=True, pub="x")
     offer("tv", exit=True)
     offer("ghost", exit=True)
-    both.ask("link-set", "nas")
+    both.ask("link-set", "router")
     failing(both, "iptables-restore", "-I OPSDESK-FWD")
-    offer("nas")
-    both.ask("links-status")
-    offer("nas")
     offer("router")
+    both.ask("links-status")
+    offer("router")
+    offer("nas")
     both.ask("links-status")
     both.ask("links-check")
 
 
 def lan_handed_over(both: Both) -> None:
-    state(both, links={"router": link(1, False, LAN), "nas": link(2, True, LAN, "172.20.0.0/16")})
+    state(both, links={"nas": link(1, False, LAN), "router": link(2, True, LAN, "172.20.0.0/16")})
     both.ask("net-apply")
     both.ask("links-status")
     receives(both, opsx2=5)
-    both.ask("links-check")  # only nas answers
+    both.ask("links-check")  # only router answers
     receives(both, opsx1=5, opsx2=6)
     both.ask("links-check")  # the one in use stays
     later(both, 80)
@@ -810,8 +812,8 @@ def provider_and_nodes(both: Both) -> None:
     exits(both)
     listed = "phone %s 1700000000 168296450\n" % key(1)
     both.write("etc/wireguard/configs/clients.txt", listed, 0o644)
-    put(both, "router")  # a server that is no device any more
-    both.ask("provider-remove", "router")
+    put(both, "nas")  # a server that is no device any more
+    both.ask("provider-remove", "nas")
     put(both, "PIA-UK")
     failing(both, "iptables-restore", "-I OPSDESK-FWD")
     both.ask("provider-remove", "PIA-UK")
