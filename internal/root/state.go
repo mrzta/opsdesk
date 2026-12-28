@@ -223,10 +223,14 @@ func ownServer(upstream string) bool {
 	return err == nil && !public(a)
 }
 
-// actionLog adds a line about the network to the log of what was done. It never fails a change.
+// actionLog adds a line about the network to the log of what was done.
 func (h *Helper) actionLog(before, after, note string) {
-	line := strings.TrimSpace(fmt.Sprintf("%s action=net_apply before=%s after=%s %s",
-		time.Now().Format("2006-01-02T15:04:05-0700"), before, after, note))
+	h.logAction("net_apply", strings.TrimSpace(fmt.Sprintf("before=%s after=%s %s", before, after, note)))
+}
+
+// logAction adds a line to that log. It never fails a change.
+func (h *Helper) logAction(action, text string) {
+	line := fmt.Sprintf("%s action=%s %s", time.Now().Format("2006-01-02T15:04:05-0700"), action, text)
 	f, err := os.OpenFile(filepath.Join(h.Log, "actions.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644) //nolint:gosec // the web interface shows it
 	if err == nil {
 		_, _ = f.WriteString(line + "\n")

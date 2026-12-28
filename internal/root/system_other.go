@@ -13,7 +13,9 @@ import (
 
 func lock(string, bool) (func(), error) { return func() {}, nil }
 
-func sameOwner(path string, st fs.FileInfo) error { return os.Chmod(path, st.Mode()) }
+func giveTo(string, fs.FileInfo) error { return nil }
+
+func openPlain(path string) (*os.File, error) { return os.Open(path) }
 
 func ownedByUs(fs.FileInfo) bool { return true }
 
