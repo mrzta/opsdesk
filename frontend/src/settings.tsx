@@ -68,6 +68,7 @@ function Server() {
             <label class="field"><span>Address devices connect to</span><input required value={now.host} onInput={(e) => setV({ ...now, host: e.currentTarget.value })} /></label>
             <label class="field"><span>UDP port</span><input required inputMode="numeric" value={now.port} onInput={(e) => setV({ ...now, port: e.currentTarget.value })} /></label>
           </div>
+          {v && <p class="warn">Devices may lose the VPN until they have their new file or QR code, the one you are using too.</p>}
           {v && <div class="btn-row"><button class="btn" disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</button><button type="button" class="btn secondary" onClick={() => setV(null)}>Cancel</button></div>}
         </form>
       )}

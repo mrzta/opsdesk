@@ -3,6 +3,7 @@ import { Download, Laptop, Link as LinkIcon, Pencil, QrCode, Router, Server, Sma
 import { useEffect, useState } from "preact/hooks";
 import { CopyButton, Said, Switch, useAct } from "./act";
 import { call, fetchRaw, read } from "./api";
+import { openVpnSection, useHost } from "./bridge";
 import { type Device, type Links, rate } from "./data";
 import { failText } from "./crash";
 import { ask } from "./modal";
@@ -48,6 +49,7 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
         <button type="button" class="name" title="Details" onClick={() => openDetails(d, reload)}>{d.display}<Pencil size={13} aria-hidden="true" /></button>
         <small>
           <span>{d.ip}</span>
+          {d.this_device && <span class="tag">This device</span>}
           <span>{d.state_text}</span>
           {d.online && <span class="rates">↓ {rate(d.rate_down)} ↑ {rate(d.rate_up)}</span>}
           <span title="Used this month">{d.month_h}</span>
@@ -76,7 +78,9 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
           busy={act.busy}
           onChange={(on) => void (on && d.expiry.state === "expired"
             ? openDetails(d, reload)
-            : act.run(() => call(on ? "clients.enable" : "clients.disable", { name: d.name }), () => (on ? "On." : "Off.")))}
+            : on
+              ? act.run(() => call("clients.enable", { name: d.name }), () => "On.")
+              : openTurnOff(d, reload))}
         />
         <button type="button" class="icon" title="QR code" aria-label={`QR code of ${d.display}`} onClick={() => openQr(d)}><QrCode size={17} aria-hidden="true" /></button>
         <button type="button" class="icon" title="One-time link" aria-label={`One-time link for ${d.display}`} onClick={() => openLink(d)}><LinkIcon size={17} aria-hidden="true" /></button>
@@ -142,7 +146,35 @@ function OneTimeLink({ d }: { d: Named }) {
 }
 const openLink = (d: Named) => void ask<void>(`Link for ${d.display}`, () => <OneTimeLink d={d} />);
 
-function Remove({ d, reload, close }: { d: Named; reload: Reload; close: () => void }) {
+/** Off here means the server refuses the device, which is not the same as disconnecting it. */
+function TurnOff({ d, reload, close }: { d: Device; reload: Reload; close: () => void }) {
+  const act = useAct(reload);
+  const host = useHost();
+  if (d.this_device)
+    return (
+      <div class="flow">
+        <p>You are using {d.display} right now. Turned off here, it would lose the VPN and could not turn itself on again.</p>
+        <p>{host.vpn ? "To stop using the VPN, disconnect on its own VPN page." : "To stop using the VPN, disconnect in the app on this device."}</p>
+        <div class="btn-row">
+          {host.vpn && <button type="button" class="btn" onClick={() => (close(), openVpnSection())}>Open the VPN page</button>}
+          <button type="button" class="btn secondary" onClick={close}>Cancel</button>
+        </div>
+      </div>
+    );
+  return (
+    <div class="flow">
+      <p>The server refuses this device until you turn it on again here. If all its internet goes through the VPN, it has none until someone disconnects on the device itself.</p>
+      <Said act={act} />
+      <div class="btn-row">
+        <button type="button" class="btn danger" disabled={act.busy} onClick={async () => (await act.run(() => call("clients.disable", { name: d.name }), () => "")) && close()}>{act.busy ? "Turning off…" : "Turn off"}</button>
+        <button type="button" class="btn secondary" disabled={act.busy} onClick={close}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+const openTurnOff = (d: Device, reload: Reload) => void ask<void>(d.this_device ? "This is the device you are using" : `Turn off ${d.display}?`, (close) => <TurnOff d={d} reload={reload} close={() => close()} />);
+
+function Remove({ d, reload, close }: { d: Named & { this_device?: boolean }; reload: Reload; close: () => void }) {
   const act = useAct(reload);
   const [left, setLeft] = useState<string[]>([]);
   async function remove() {
@@ -155,6 +187,7 @@ function Remove({ d, reload, close }: { d: Named; reload: Reload; close: () => v
     return <div class="flow"><p>{d.display} is removed. Please note:</p>{left.map((x) => <p key={x}>{x}</p>)}<div class="btn-row"><button type="button" class="btn" onClick={close}>OK</button></div></div>;
   return (
     <div class="flow">
+      {d.this_device && <p class="warn">You are using this device right now. It loses the VPN at once, and this page with it. Disconnect the VPN on it afterwards, or it has no internet.</p>}
       <p>Its key stops working right away and can't be brought back. To use the device again, add it as a new one.</p>
       <Said act={act} />
       <div class="btn-row">
@@ -164,7 +197,7 @@ function Remove({ d, reload, close }: { d: Named; reload: Reload; close: () => v
     </div>
   );
 }
-const openRemove = (d: Named, reload: Reload) => void ask<void>(`Remove ${d.display}?`, (close) => <Remove d={d} reload={reload} close={() => close()} />);
+const openRemove = (d: Named & { this_device?: boolean }, reload: Reload) => void ask<void>(`Remove ${d.display}?`, (close) => <Remove d={d} reload={reload} close={() => close()} />);
 
 function Details({ d, reload, close }: { d: Device; reload: Reload; close: () => void }) {
   const act = useAct(reload);

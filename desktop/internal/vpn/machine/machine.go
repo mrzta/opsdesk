@@ -201,6 +201,10 @@ func (m *Machine) start(p Profile) {
 
 const notStarted = "The VPN could not be started. It tries again by itself."
 
+// noAnswer is said while the server stays silent. A device that was turned off on the server looks just
+// like a server that is down, so both are named, and so is the way to get the normal internet back.
+const noAnswer = "Your server does not answer. It may be down, or this PC may be turned off there. Disconnect gives this PC its normal internet back."
+
 func (m *Machine) down() {
 	m.running, m.target = false, nil
 	if err := m.Engine.Down(); err != nil {
@@ -435,6 +439,9 @@ func (m *Machine) active() {
 	at, _, _ := m.Engine.Stats()
 	if !at.IsZero() && now.Sub(at) < StaleAfter && !at.Before(m.since) {
 		m.lookups = 0
+		if m.message == noAnswer {
+			m.message = ""
+		}
 		if places := m.places(); m.place < len(places) && m.place > 0 {
 			back := m.s.Current.Settings.Server
 			m.s.Current.Settings.Server = places[m.place]
@@ -469,6 +476,9 @@ func (m *Machine) active() {
 		return
 	}
 	m.lookup = now
+	if m.lookups >= 1 && m.message != noAnswer {
+		m.say(noAnswer)
+	}
 	if m.lookups++; m.lookups <= triesAPlace {
 		if err := m.Engine.Lookup(); err != nil {
 			m.Log("[warn] the server's name was not found: %v", err)
@@ -650,6 +660,11 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		m.s.Want, m.message = r.Op == wire.OpUp, ""
 		if err := m.save(); err != nil {
 			m.message = "The choice could not be saved, so a restart forgets it."
+		}
+		if m.s.Want {
+			m.Log("connecting: the person asked for it")
+		} else {
+			m.Log("disconnected: the person asked for it")
 		}
 		switch {
 		case !m.s.Want:

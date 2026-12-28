@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.1.1 (2026-12-28)
+
+- **A device can no longer turn itself off on the server.** The switch in the device list cut off the PC it was used on: no VPN, no names, and no
+  page left to turn it on again. It now points to Disconnect instead. For any other device it asks first and says what it does.
+- **Removing the device you are using, and changing the server's address or port,** warn that the VPN can stop.
+- **The Windows app says when your server does not answer,** and that Disconnect gives the normal internet back. The page has a button to the VPN
+  page while it loads or cannot be reached.
+- **The VPN service's log** has every Connect and Disconnect.
+
 ## 4.1.0 (2026-12-28)
 
 - **You can turn the web interface off,** in Settings. Browsers then get no page and no sign-in form. The Windows and Android apps need

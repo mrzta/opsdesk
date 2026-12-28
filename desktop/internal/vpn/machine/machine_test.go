@@ -384,6 +384,25 @@ func TestEveryday(t *testing.T) {
 			t.Fatal("not connected again")
 		}
 	})
+	t.Run("a server that refuses this PC is said, and Disconnect frees it", func(t *testing.T) {
+		w := connected(t)
+		w.silent = true // turned off on the server: no answer at all
+		if w.run(2 * time.Minute); w.must(wire.OpStatus, nil).Message != noAnswer {
+			t.Fatalf("not said: %q", w.must(wire.OpStatus, nil).Message)
+		}
+		w.silent = false
+		w.run(3 * time.Second)
+		if got := w.must(wire.OpStatus, nil); got.Message != "" || !got.Connected {
+			t.Fatalf("still said after it answers again: %+v", got)
+		}
+		w.silent = true
+		w.run(2 * time.Minute)
+		w.must(wire.OpDown, nil)
+		w.run(2 * time.Minute)
+		if got := w.must(wire.OpStatus, nil); w.up != nil || !w.rules.None() || got.Message != "" {
+			t.Fatalf("Disconnect did not give the normal internet back: %+v", got)
+		}
+	})
 	t.Run("open questions never trap the person", func(t *testing.T) {
 		w := connected(t)
 		mtu := func(n int) func(*wire.Request) { return changed(func(s *wire.Settings) { s.MTU = n }) }
