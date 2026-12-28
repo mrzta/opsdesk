@@ -124,7 +124,7 @@ def restored(both: Both, kind: str = "upload") -> None:
 def fails(both: Both) -> None:
     """A restore whose files cannot be written. Each language has its own words for why, and only for that."""
     said = "restore failed: writing files failed: .+?"
-    how = r"\. (?P<how>(files )?rolled back.+ \(automatic backup \S+\)\.)"
+    how = r"\. (?P<how>(files )?rolled back.+ \(automatic backup pre-restore-<backup id>\)\.)"
     restore(both)
     known(both, f"old=.{said}{how}. new=.{said}(?P=how).$")
 
