@@ -11,6 +11,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -24,14 +25,24 @@ class DirectExitTest {
         override val phone = MutableStateFlow(PhoneVpn("pixel", on = true, answered = true, traffic = TrafficMode.FULL))
         var exit: DirectExit? = null
         var lost = false
+        var said = ""
+
+        /** Whether the internet could go through the server at any moment. */
+        var opened = false
         override fun savedSettings() = SETTINGS
         override suspend fun replaceSettings(client: String, settings: String): String? = null
         override fun look() = Unit
         override fun straight() = exit
-        override fun straightLost() = lost
+        override fun straightLost() = exit?.held == true && exit?.name != "" || lost
         override suspend fun goStraight(exit: DirectExit?): String? {
             this.exit = exit
+            opened = opened || exit == null
+            if (exit?.held == false) lost = false
             return null
+        }
+
+        override fun trouble(why: String) {
+            said = why
         }
     }
 
@@ -44,6 +55,7 @@ class DirectExitTest {
         server.useHttps(HandshakeCertificates.Builder().heldCertificate(held).build().sslSocketFactory(), false)
         server.start(InetAddress.getByName("127.0.0.1"), 0)
         api = DeviceApi(phone, "127.0.0.1", "127.0.0.1", listOf(server.port))
+        DeviceApi.lastTry = 0L
         // The first connection only looks at the certificate and is refused by the app itself.
     }
 
@@ -65,7 +77,114 @@ class DirectExitTest {
         )
         assertEquals(TrafficMode.FULL, PhoneLogic.parseConfigSummary(all).traffic)
         assertTrue(ParityExit.sameDevice(SETTINGS, all))
-        assertEquals(EXIT, DirectExit.parse(EXIT.json()))
+        assertEquals(EXIT, DirectExit.saved(EXIT.json()))
+        assertEquals(2, Vpn.parse(all).peers.size)
+    }
+
+    @Test
+    fun `until the exit node is there only the server itself is reached`() {
+        val closed = DirectExit("PIA-Belgium").into(SETTINGS)
+        assertEquals(
+            listOf(
+                "[Interface]", "PrivateKey = $PRIVATE", "Address = 10.59.171.2/32", "DNS = 192.0.2.53",
+                "[Peer]", "PublicKey = ${DirectExit.NOBODY}", "AllowedIPs = 0.0.0.0/0, ::/0",
+                "[Peer]", "PublicKey = $PRIVATE", "Endpoint = vpn.example.com:51820", "AllowedIPs = 10.59.171.1/32",
+            ),
+            closed.lines(),
+        )
+        val peers = Vpn.parse(closed).peers
+        assertFalse(peers.first { it.publicKey.toBase64() == DirectExit.NOBODY }.endpoint.isPresent)
+        assertEquals(listOf("10.59.171.1/32"), peers.first { it.endpoint.isPresent }.allowedIps.map { it.toString() })
+        // Not known at all is as closed, except for a phone whose internet never goes through the VPN.
+        assertEquals(closed, DirectExit("").into(SETTINGS))
+        val own = SETTINGS.replace("0.0.0.0/0, ::/0", "10.59.171.0/24")
+        assertEquals(own, DirectExit("").into(own))
+        assertEquals(TrafficMode.FULL, PhoneLogic.parseConfigSummary(DirectExit("PIA-Belgium").into(own)).traffic)
+        assertTrue("Address = fd00::2/64" in DirectExit("").into(SETTINGS.replace("10.59.171.2/24, ", "")))
+        // Only "no exit node" opens it. What can't be read does not.
+        assertNull(DirectExit.saved(null))
+        for (bad in listOf("{", "{}", """{"name":"PIA","public_key":"short"}""")) assertEquals(DirectExit(""), DirectExit.saved(bad))
+        assertEquals(DirectExit("PIA"), DirectExit.saved(DirectExit("PIA").json()))
+        assertEquals("51820", DirectExit.port(SETTINGS))
+    }
+
+    private fun me(exit: String = "", before: String = "", can: Boolean = true) = says(
+        """{"me":{"exit":"$exit","direct_exit":"$before","can_set_exit":$can,"choices":["PIA-Belgium","office"],"direct":["PIA-Belgium"]}}""",
+    )
+
+    @Test
+    fun `a new phone asks first and goes straight there`() {
+        for ((exit, before) in listOf("PIA-Belgium" to "", "" to "PIA-Belgium")) {
+            DeviceApi.lastTry = 0L
+            phone.exit = DirectExit("")
+            me(exit, before)
+            says("""{"exit":"PIA-Belgium","direct":${EXIT.json()}}""")
+            assertEquals("PIA-Belgium", PhoneLogic.parseLinks(api.read("links.list")).exits["pixel"])
+            assertEquals(EXIT, phone.exit)
+            assertFalse("the server had it for a moment", phone.opened)
+        }
+    }
+
+    @Test
+    fun `a new phone waits closed until the answer is clear`() {
+        phone.exit = DirectExit("")
+        me(can = false)
+        assertThrows(ApiError::class.java) { api.read("links.list") }
+        assertTrue("could not say" in phone.said)
+        server.enqueue(MockResponse().setResponseCode(502).setBody("<html>"))
+        assertThrows(ApiError::class.java) { api.read("links.list") }
+        assertEquals(DirectExit(""), phone.exit)
+        assertFalse(phone.opened)
+
+        // "Your server", or an exit node that only the server reaches: then it opens.
+        for (exit in listOf("", "office")) {
+            phone.exit = DirectExit("")
+            me(exit)
+            api.read("links.list")
+            assertNull(exit, phone.exit)
+        }
+        // A server from before phones could go anywhere by themselves carries it all.
+        phone.exit = DirectExit("")
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"ok":false,"error":{"code":"not_found","message":"No."}}"""))
+        assertThrows(ApiError::class.java) { api.read("links.list") }
+        assertNull(phone.exit)
+    }
+
+    @Test
+    fun `from the choice on nothing goes through the server`() {
+        val choose = { node: String -> api.change("links.set_exit", JSONObject().put("device", "pixel").put("node", node)) }
+        me()
+        api.read("links.list")
+        phone.opened = false
+        // The provider refuses: it stays closed, says why, and is tried again.
+        val refused = MockResponse().setResponseCode(502).setBody("""{"ok":false,"error":{"code":"provider_failed","message":"PIA is away."}}""")
+        server.enqueue(refused)
+        assertEquals("PIA is away.", assertThrows(ApiError::class.java) { choose("PIA-Belgium") }.message)
+        assertEquals(DirectExit("PIA-Belgium"), phone.exit)
+        assertEquals("PIA is away.", phone.said)
+        me()
+        says("""{"exit":"PIA-Belgium","direct":${EXIT.json()}}""")
+        api.read("links.list")
+        assertEquals(EXIT, phone.exit)
+
+        // It stops answering, and is made known again with the same key: the connection itself is not touched.
+        phone.lost = true
+        DeviceApi.lastTry = 0L
+        me()
+        server.enqueue(refused)
+        val links = PhoneLogic.parseLinks(api.read("links.list"))
+        assertEquals(EXIT, phone.exit)
+        assertTrue(PhoneLogic.exitRoute(links, "pixel").bad)
+        assertFalse("the server had it for a moment", phone.opened)
+
+        // Your server is the person's choice, also for a phone that can't ask it.
+        says("""{"exit":""}""")
+        choose("")
+        assertNull(phone.exit)
+        phone.exit = DirectExit("")
+        server.enqueue(MockResponse().setResponseCode(502).setBody("<html>"))
+        choose("")
+        assertNull(phone.exit)
     }
 
     @Test
@@ -73,7 +192,6 @@ class DirectExitTest {
         for ((field, bad) in listOf("endpoint" to "203.0.113.9:1\nPostUp = x", "address" to "::1", "public_key" to "short", "name" to "")) {
             assertNull(field, DirectExit.parse(JSONObject(EXIT.json()).put(field, bad)))
         }
-        assertNull(DirectExit.parse("{"))
     }
 
     @Test

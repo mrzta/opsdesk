@@ -103,7 +103,8 @@ The certificate rule:
   `<address>/api/health` with a trust manager that records the leaf certificate and refuses it. The
   app shows **Is this your server?** (or **The certificate has changed** when a previous pin existed)
   with the SHA-256 fingerprint in uppercase colon-separated form. After **It matches, continue**, the
-  fingerprint is saved and the app checks `<address>/login` again before saving the server.
+  fingerprint is saved and the app checks `<address>/login` again before saving the server. The link that a new
+  server's installer shows brings the fingerprint with it (`Address.certificate`): when it is this one, nobody is asked.
 - With a pin, `Api` uses `Tls.Pinned`: it accepts only the leaf certificate with that SHA-256
   fingerprint and checks `checkValidity()`; its `HostnameVerifier` also checks the pinned
   fingerprint instead of the host name. The WebView's `onReceivedSslError` proceeds only for the same
@@ -132,8 +133,8 @@ All preferences are app-private and excluded from cloud backup and device transf
 
 `SessionStore` (`SessionStore.kt`), SharedPreferences file `server`:
 
-- Plain: `address`, `pin`, `vpn_client`, `vpn_on`, `update_checked`,
-  `update_found`.
+- Plain: `address`, `pin`, `vpn_client`, `vpn_on`, `vpn_worked` (the server has answered with these settings), `direct_exit` (below),
+  `update_checked`, `update_found`.
 - Encrypted: `session` (the session cookie) and `vpn` (the complete WireGuard settings, including its
   private key). Both are sealed with AES-256-GCM (12-byte random IV prepended, Base64 NO_WRAP) using a
   256-bit key in AndroidKeyStore under alias `session`. If the key is gone or the value cannot be
@@ -219,6 +220,15 @@ clears the remembered exit for the device. `Vpn.forget` (**Remove from this phon
 and clears the local client and settings; the server device stays. It does not call `clients.remove`.
 
 ### The exit node
+
+Where the internet goes is `direct_exit` (`DirectExit.kt`): nothing saved is out through the server, a full entry is this phone's own
+connection to an exit node, and an entry without a key is one that is still to be made, or without a name not even known.
+Then everything is sent to a WireGuard peer that nobody has, DNS too, and only the server's own address is reached, so that the
+app can ask it. That is so after every set-up and from the moment an exit node is chosen that the phone can reach by itself; only
+a clear answer ("Your server", an exit only the server reaches, a server from before 4.2) or the person's own choice opens the way
+through the server. The first page says what it waits for and after 10 seconds offers **Go out through your server**.
+
+When the server never answers after a set-up the VPN is switched off again after 30 seconds (`Vpn.giveUp`).
 
 `ExitController` (`PhoneExit.kt`) reads `links.list` and sends `links.set_exit`, using only this
 phone's own client name:
@@ -400,6 +410,10 @@ be stopped or is not answering, and set up the phone on the **VPN** page. The ex
 1. Connect the VPN with the round button; confirm it says **Connected** with a green ring, the tunnel is on in
    Android's VPN settings and the device is online in OpsDesk.
 2. With no exit chosen, confirm **Going out through** says **Your server**.
+   With an exit that the phone reaches by itself, record the server's own network card (`tcpdump -ni eth0 not port 51820`) while the phone is set up
+   again, connects, chooses the exit, changes it, restarts and loses it: none of its internet or DNS may be in it. The page says
+   **Connecting to <node>…** meanwhile, never **Connected**. Then set up the phone with the server's UDP port closed: after half a minute
+   the VPN is off, the page names the port and the browser works.
 3. Tap the exit row: the list has **Your server** first, then the exit nodes and whether they answer, with a
    check on the current one, and says what happens when it stops answering.
 4. Choose a reachable exit node; confirm the row changes only after the server confirms and the

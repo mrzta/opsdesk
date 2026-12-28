@@ -7,6 +7,8 @@ data class FirstWords(val title: String, val line: String, val tap: String, val 
 
 /** The words of the first page. */
 object FirstLogic {
+    private const val DIRECT = "Straight from this phone, not through your server. The provider sees this phone's address and the sites you visit"
+
     fun words(phone: PhoneVpn, nowMs: Long, applying: Boolean = false): FirstWords {
         val tone = ParityLogic.tone(phone, applying)
         val (title, line) = ParityLogic.headline(phone, nowMs, applying)
@@ -66,7 +68,7 @@ object FirstLogic {
 
     fun exitState(row: ExitRow, traffic: TrafficMode): String = when {
         row.tone == Tone.WARN || row.option.node.isNotEmpty() -> when (row.tone) {
-            Tone.OK -> if (row.option.direct) "Straight from this phone, not through your server" else "Exit node, answering"
+            Tone.OK -> if (row.option.direct) DIRECT else "Through your server, which can see the sites you visit"
             Tone.BAD -> "Not answering"
             else -> row.state
         }

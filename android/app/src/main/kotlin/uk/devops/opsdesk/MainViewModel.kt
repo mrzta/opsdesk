@@ -115,7 +115,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             state.update { it.copy(address = typed, error = why) }
             return
         }
-        connect(address, if (address == store.address) store.pin else null)
+        connect(address, if (address == store.address) store.pin else null, Address.certificate(typed))
     }
 
     /** The user compared the fingerprint and accepted this certificate. */
@@ -124,19 +124,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         connect(state.value.address, cert.sha256)
     }
 
-    private fun connect(address: String, pin: String?) {
+    /** [known] is the certificate that the installer's link names: that one needs no question. */
+    private fun connect(address: String, pin: String?, known: String? = null) {
         if (state.value.busy) return
         state.update { it.copy(address = address, busy = true, error = null) }
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { Api(address, pin).start() }
+                var use = pin
+                try {
+                    withContext(Dispatchers.IO) { Api(address, use).start() }
+                } catch (e: UntrustedCertificate) {
+                    if (e.changed || e.sha256 != known) throw e
+                    use = known
+                    withContext(Dispatchers.IO) { Api(address, use).start() }
+                }
                 if (address != store.address) {
                     if (store.address != null) home.log.clear() // it is for the server that goes
                     forgetSession()
                     withContext(disk) { Passkeys.forget(home) } // it was made for the server that goes
                 }
-                store.saveServer(address, pin)
-                state.update { it.copy(step = Step.DESK, certificate = null, server = Server(address, pin)) }
+                store.saveServer(address, use)
+                state.update { it.copy(step = Step.DESK, certificate = null, server = Server(address, use)) }
                 newPage(startAfresh = true)
                 check()
             } catch (e: UntrustedCertificate) {

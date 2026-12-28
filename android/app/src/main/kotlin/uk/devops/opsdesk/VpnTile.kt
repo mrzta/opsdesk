@@ -44,6 +44,7 @@ class VpnTile : TileService() {
                 phone.busy -> "One moment"
                 phone.error != null -> "Problem"
                 phone.on && phone.answered -> "Connected"
+                phone.on && phone.held -> "Connecting"
                 phone.on && phone.lastHandshakeMs > 0L -> "No answer"
                 phone.on && phone.connectedSinceMs > 0L &&
                     (System.currentTimeMillis() - phone.connectedSinceMs) >= WidgetLogic.NO_ANSWER_AFTER_MS -> "No answer"

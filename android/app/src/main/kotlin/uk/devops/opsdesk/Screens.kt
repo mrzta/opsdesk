@@ -159,7 +159,7 @@ private fun Stop(why: String, modifier: Modifier, retry: (() -> Unit)?, model: M
 private fun ServerForm(ui: Ui, model: MainViewModel) = Form("Your OpsDesk server", ui) {
     var address by rememberSaveable(ui.address) { mutableStateOf(ui.address) }
     BackHandler(enabled = ui.server != null) { model.backToServer() }
-    Text("The address of your server, with its port.", style = Words.text)
+    Text("The address of your server, with its port. New server? Paste the link its installer showed.", style = Words.text)
     Field(
         "Address",
         address,

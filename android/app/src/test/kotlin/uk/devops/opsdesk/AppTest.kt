@@ -51,6 +51,23 @@ class AppTest {
     }
 
     @Test
+    fun `the installer's link brings the certificate`() {
+        val hex = "0123456789abcdef".repeat(4)
+        val shown = hex.uppercase().chunked(2).joinToString(":")
+        val link = "https://203.0.113.9:8090/setup?token=abcdefgh"
+        assertEquals("https://203.0.113.9:8090", Address.normalize("$link#cert=\n$hex"))
+        assertEquals(shown, Address.certificate("$link#cert=$hex"))
+        assertEquals(shown, Address.certificate(" $link#cert=${hex.take(20)}\n  ${hex.drop(20)} "))
+        for (bad in listOf(link, "$link#", "$link#cert=${hex.drop(1)}", "$link#OPSDESK1ABC", "203.0.113.9:8090", "https://203.0.113.9/#cert=$hex")) {
+            assertNull(bad, Address.certificate(bad))
+        }
+        // The same code that the Windows app and the installer are tested with.
+        val code = java.io.File("../../desktop/internal/vpn/wire/testdata/code.txt").readText().trim()
+        assertEquals("03:D6:6D:D0:88:35:C1:CA:3F:12:8C:CE:AC:D1:F3:1A:C9:41:63:09:6B:20:F4:45:AE:84:28:5B:C0:83:2D:72", Address.certificate("$link#$code"))
+        assertNull(Address.certificate("$link#${code.dropLast(3)}AAA"))
+    }
+
+    @Test
     fun `an unknown certificate is refused before anything is sent`() {
         val e = assertThrows(UntrustedCertificate::class.java) { Api(base, null).start() }
         assertEquals(pin, e.sha256)

@@ -81,6 +81,7 @@ object WidgetLogic {
             phone.on && phone.busy -> WidgetVpnStatus.TURNING_OFF
             !phone.on -> WidgetVpnStatus.OFF
             phone.answered -> WidgetVpnStatus.ON
+            phone.held -> WidgetVpnStatus.CONNECTING
             phone.error != null -> WidgetVpnStatus.NO_ANSWER
             phone.lastHandshakeMs > 0L -> WidgetVpnStatus.NO_ANSWER
             phone.connectedSinceMs > 0L && (nowMs - phone.connectedSinceMs) >= NO_ANSWER_AFTER_MS ->

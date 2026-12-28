@@ -155,6 +155,21 @@ class PhoneRulesTest {
         assertEquals("8.8.4.4", FirstLogic.seen(on, "office", mapOf("office" to "8.8.4.4"), "9.9.9.9"))
         assertEquals("The address of office", FirstLogic.seen(on, "office", emptyMap(), "9.9.9.9"))
 
+        // While nothing goes out it says what it waits for, never that it is connected, and after a while why.
+        val held = off.copy(on = true, exit = "", held = true, connectedSinceMs = 1_000L)
+        val soon = 3_000L
+        assertTrue("Contacting your server" in FirstLogic.words(held, soon).line)
+        assertTrue("Nothing goes out until then" in FirstLogic.words(held.copy(lastHandshakeMs = 1L), soon).line)
+        assertTrue("does not answer" in FirstLogic.words(held, now).line)
+        val chosen = held.copy(exit = "PIA-Belgium", trouble = "PIA is away.", lastHandshakeMs = 1L)
+        assertEquals(FirstWords("Connecting to PIA-Belgium…", "Nothing goes out until it is there.", "Tap to disconnect", Tone.WARN), FirstLogic.words(chosen, soon))
+        assertTrue(FirstLogic.words(chosen, now).line.startsWith("PIA is away. Nothing goes out"))
+        assertTrue("It does not answer" in FirstLogic.words(chosen.copy(held = false, trouble = ""), now).line)
+        assertEquals(listOf(false, true, false), listOf(ParityLogic.waitsLong(chosen, soon), ParityLogic.waitsLong(chosen, now), ParityLogic.waitsLong(on, now)))
+        assertEquals("On hold", ParityLogic.internet(chosen, "PIA-Belgium", true).value)
+        assertEquals("Not known yet", FirstLogic.seen(chosen, "PIA-Belgium", emptyMap(), "9.9.9.9"))
+        assertEquals(WidgetVpnStatus.CONNECTING, WidgetLogic.describe(chosen, "PIA-Belgium", false, now).status)
+
         assertEquals(500L, FirstLogic.speed(1_000L, 2_000L, 2_000L))
         assertNull(FirstLogic.speed(2_000L, 1_000L, 2_000L))
         assertNull(FirstLogic.speed(0L, 1_000L, 0L))

@@ -257,7 +257,8 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                 } else {
                     FirstTop { onSection("pc") }
                     phone.client.let { client ->
-                        val (exit, lost) = if (client == null) null to false else ParityLogic.exitNow(exitState, client)
+                        val (listed, lost) = if (client == null) null to false else ParityLogic.exitNow(exitState, client)
+                        val exit = phone.exit?.ifEmpty { null } ?: listed.takeIf { phone.exit == null }
                         FirstButton(FirstLogic.words(phone, nowMs, exitState.reloadingConfig), phone.on) {
                             if (client != null) connectOrDisconnect() else if (api != null) showSetup = true else signIn()
                         }
@@ -265,6 +266,11 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                             Press("Set up from your server", { if (api != null) showSetup = true else signIn() }, Modifier.fillMaxWidth(), PressKind.MAIN)
                             Press("Import a WireGuard file", pickFile, Modifier.fillMaxWidth())
                         } else {
+                            if (ParityLogic.waitsLong(phone, nowMs)) {
+                                Press("Go out through your server", {
+                                    if (exitApi != null) launchExitChange("") else context.app.scope.launch { host.vpn.goStraight(null) }
+                                }, Modifier.fillMaxWidth(), enabled = !exitState.changing)
+                            }
                             Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                                 FirstRow(
                                     if (phone.on) "Going out through" else "Will go out through",
@@ -585,9 +591,10 @@ private fun ProtectionGroup(
     }
     SettingRow(
         "DNS through the VPN",
-        "While the VPN is on, this phone looks up names at this server.",
+        "While the VPN is on, this phone looks up names only there.",
         when {
             phone.client == null -> "Not set up"
+            phone.held -> "None until the exit node is there"
             phone.dnsServers.isNotEmpty() -> phone.dnsServers.joinToString(", ")
             else -> "None in the settings"
         },
