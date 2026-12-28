@@ -190,6 +190,9 @@ func (a *archive) read() error {
 		if err != nil {
 			return damaged(err)
 		}
+		if h.Typeflag == tar.TypeDir {
+			h.Name = strings.TrimRight(h.Name, "/")
+		}
 		most := int64(maxFile)
 		if h.Name == historyDB {
 			most = maxHistory
@@ -203,7 +206,7 @@ func (a *archive) read() error {
 		case slices.Contains(strings.Split(h.Name, "/"), ".."):
 			return die("%s: path goes outside the backup (..)", h.Name)
 		case h.Typeflag == tar.TypeDir:
-			dirs = append(dirs, strings.TrimRight(h.Name, "/"))
+			dirs = append(dirs, h.Name)
 			continue
 		case h.Typeflag != tar.TypeReg:
 			return die("%s: %s not allowed", h.Name, cmp.Or(badKinds[h.Typeflag], "special file"))
