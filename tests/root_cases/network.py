@@ -8,7 +8,9 @@ import socket
 from typing import Any
 
 from root_stubs import others
-from root_tools import Both, key
+from root_tools import TIME_KEYS, Both, key
+
+TIME_KEYS.add("lost")  # for how many seconds a link has not answered
 
 
 def kernel(root, tool, fakesys, args):
