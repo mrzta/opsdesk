@@ -309,8 +309,9 @@ def test_logs_store_after_pagination_does_not_drop_burst(tmp_path):
 
     store = LogsStore(tmp_path / "logs.db")
     try:
+        start = time.time() - 60  # older than two weeks would not be kept
         items = [
-            {"at": 1000.0 + i, "app": "server", "device": "", "level": "warn", "part": "t", "text": f"m{i}"}
+            {"at": start + i, "app": "server", "device": "", "level": "warn", "part": "t", "text": f"m{i}"}
             for i in range(10)
         ]
         store.add(items, prune=False)

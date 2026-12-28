@@ -1018,10 +1018,11 @@ def test_reverse_proxy(tmp_path):
 
     def seen(env, sender, **headers):
         with open_app(tmp_path, "proxy", env=env) as (am, _, _, _):
-            am.app.add_url_rule("/seen", "seen", lambda: [request.remote_addr, request.host])
+            # In place of a page it has: the app has answered requests, so takes no new ones.
+            am.app.view_functions["health.api_health"] = lambda: [request.remote_addr, request.host]
             am.app.before_request_funcs = {}  # no sign-in: only the address matters here
             got = am.app.test_client().get(
-                "/seen", headers=headers, environ_overrides={"REMOTE_ADDR": sender}
+                "/api/health", headers=headers, environ_overrides={"REMOTE_ADDR": sender}
             )
             return tuple(got.get_json())
 

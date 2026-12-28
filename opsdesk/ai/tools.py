@@ -9,7 +9,6 @@ import logging
 from typing import Any
 
 from opsdesk.connectfrom import endpoint_host, labels_for_hosts
-from opsdesk.core.stores import history_store
 from opsdesk.logging_setup import best_effort, degraded
 from opsdesk.mounts_store import MountStore
 from opsdesk.services.clientmeta import expiry_status
@@ -126,6 +125,9 @@ class Toolbox:
         return self.helper.json(cmd, timeout=timeout)
 
     def _history(self):
+        # Not at the top: that module needs the container, which loads this one.
+        from opsdesk.core.stores import history_store
+
         return history_store(self.c)
 
     # ------------------------------------------------------------ tools
