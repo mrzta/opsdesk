@@ -41,7 +41,7 @@ func MakeFirstDevice(h *root.Helper, host string) error {
 			warn("%s: %v", cmd, err)
 		}
 	}
-	if _, err := h.Do([]string{"add", firstDevice, "split"}, nil); err != nil {
+	if _, err := h.Do([]string{"add", firstDevice, "full"}, nil); err != nil {
 		return err
 	}
 	conf, err := profile(h)
