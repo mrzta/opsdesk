@@ -316,3 +316,18 @@ func TestKnock(t *testing.T) {
 		}
 	}
 }
+
+func TestDamagedStateLetsNobodyOut(t *testing.T) {
+	c := testCall(t)
+	if err := writeNew(c.netFile(), `{"exits": {"phone": "PIA`, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, argv := range [][]string{{"net-apply"}, {"net-apply", "c2c=on"}, {"exit-set", "phone"}} {
+		if _, err := c.Do(argv, nil); err == nil || !strings.Contains(err.Error(), "is damaged; restore a backup") {
+			t.Error(argv, err)
+		}
+	}
+	if !strings.HasSuffix(readText(c.netFile()), "PIA") {
+		t.Error("the damaged file was replaced")
+	}
+}

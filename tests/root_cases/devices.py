@@ -22,6 +22,7 @@ PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 [ "$1" != syncconf ] || { echo "== $1"; cat "$3"; } >> "@ROOT@/loaded"
 [ ! -e "@ROOT@/refuse-$1" ] || { echo "Line unrecognized: refused" >&2; exit 1; }
 if [ "$1" = up ] && [ -e "@ROOT@/up-does-nothing" ]; then exit 0; fi
+[ "$1" != set ] || exit 0 # a link to an exit node
 exec "@PYTHON@" -I "@FAKESYS@" --root "@ROOT@" %s "$@"
 """
 TOOLS = {"wg": FAKE % "wg", "wg-quick": FAKE % "wg-quick"}

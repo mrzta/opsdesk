@@ -58,7 +58,20 @@ func (c *Call) loadNet() *netState {
 	return st
 }
 
-func (h *Helper) saveNet(st *netState) error { return writeJSON(h.netFile(), st, 0o644) }
+// saveNet refuses when the file is there but damaged: that reads as "no exits", and would let their devices out here.
+func (h *Helper) saveNet(st *netState) error {
+	if err := h.netIntact(); err != nil {
+		return err
+	}
+	return writeJSON(h.netFile(), st, 0o644)
+}
+
+func (h *Helper) netIntact() error {
+	if exists(h.netFile()) && !readJSON(h.netFile(), &netState{}) {
+		return die("%s is damaged; restore a backup, so that no device loses its exit node", h.netFile())
+	}
+	return nil
+}
 
 // activeLinks are the links whose node still exists, is on and offers something, by slot.
 func (c *Call) activeLinks(st *netState) ([]*link, error) {

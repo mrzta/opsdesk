@@ -178,7 +178,7 @@ func (c *container) checkRights() {
 			}
 		}
 	}
-	if strings.TrimSpace(readText(filepath.Join(c.Proc, "sys", "net", "ipv4", "ip_forward"))) == "0" {
+	if strings.TrimSpace(readText(filepath.Join(c.Sys, "net", "ipv4", "ip_forward"))) == "0" {
 		warn("IPv4 forwarding is off, so VPN devices cannot reach anything past this server.\n" +
 			"  Run on the host:  sysctl -w net.ipv4.ip_forward=1  (compose.yaml sets it for its own network).")
 	}

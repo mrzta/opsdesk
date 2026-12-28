@@ -190,7 +190,7 @@ func (c *Call) applyNetwork(st *netState) error {
 		}
 	}
 	p, err := c.planNet(st)
-	if err != nil {
+	if err = cmp.Or(c.netIntact(), err); err != nil {
 		return err
 	}
 	fwd, nat, dns := p.rules()

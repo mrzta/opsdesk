@@ -401,7 +401,7 @@ func (c *Call) cmdStatus([]string) error {
 	if t, err := time.ParseInLocation("Mon 2006-01-02 15:04:05 MST", since, time.Local); err == nil {
 		st["since"] = t.Unix()
 	}
-	if on, err := os.ReadFile(filepath.Join(c.Proc, "sys", "net", "ipv4", "ip_forward")); err == nil {
+	if on, err := os.ReadFile(filepath.Join(c.Sys, "net", "ipv4", "ip_forward")); err == nil {
 		st["ip_forward"] = strings.TrimSpace(string(on)) == "1"
 	}
 	return c.answer(st)
