@@ -5,8 +5,6 @@ import (
 	"log"
 	"maps"
 	"time"
-
-	"github.com/mrzta/opsdesk/internal/jsonstate"
 )
 
 // What the Windows and Android apps show: version, health, devices by name and exit nodes. No addresses, keys or
@@ -17,18 +15,31 @@ func RegisterAppStatus(r *Registry) {
 	define(r, "app.status", ModeRead, "Read health, device online state and exit nodes for the Windows and Android apps.", "",
 		"version:str, server_name:str, health:dict[str, Any], alerts:list[dict[str, Any]], devices:list[dict[str, Any]], "+
 			"exits:dict[str, Any], missing:list[str], me:dict[str, Any], tray:dict[str, Any] | None, tray_error:str",
-		func(ctx context.Context, op OpContext, _ appStatusInput) (any, error) { return AppStatus(ctx, op), nil })
+		func(ctx context.Context, op OpContext, in appStatusInput) (any, error) {
+			return AppStatus(ctx, op, in.NewestApp), nil
+		})
 }
 
 type appStatusInput struct {
 	NewestApp bool `json:"newest_app" def:"false"` // ask for the newest Windows app now
 }
 
-// AppStatus is shared by all callers for four seconds; only "me" is about the one who asks.
-func AppStatus(ctx context.Context, op OpContext) map[string]any {
+// AppStatus is shared by all callers for four seconds; only "me" is about the one who asks. With newest it asks
+// for the newest Windows app now, at most twice a minute.
+func AppStatus(ctx context.Context, op OpContext, newest bool) map[string]any {
 	shared := op.Cache.Get("app_status", 4*time.Second, func() (map[string]any, error) { return sharedStatus(ctx, op), nil })
 	out := maps.Clone(shared)
 	out["me"] = aboutMe(ctx, op)
+	if newest {
+		delete(out, "tray")
+		app, said := op.Updates.RefreshApp(ctx, 30)
+		if app != nil {
+			out["tray"] = app
+		}
+		if said != "" {
+			out["tray_error"] = said
+		}
+	}
 	return out
 }
 
@@ -124,13 +135,8 @@ func sharedStatus(ctx context.Context, op OpContext) map[string]any {
 		"alerts":  []any{}, // apps before 4.0 expect it
 		"devices": devices, "exits": map[string]any{"nodes": nodes, "devices": exits}, "missing": missing,
 	}
-	var saved struct {
-		Last struct {
-			Tray struct{ Version, URL string }
-		} `json:"last_check"`
-	}
-	if _, err := jsonstate.ReadJSON(op.Config.UpdateSettingsFile, &saved); err == nil && saved.Last.Tray.Version != "" && saved.Last.Tray.URL != "" {
-		out["tray"] = map[string]any{"version": saved.Last.Tray.Version, "url": saved.Last.Tray.URL}
+	if app, ok := op.Updates.Load().Last["tray"].(map[string]any); ok && str(app["version"]) != "" && str(app["url"]) != "" {
+		out["tray"] = map[string]any{"version": app["version"], "url": app["url"]}
 	}
 	return out
 }

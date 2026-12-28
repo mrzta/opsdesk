@@ -29,9 +29,11 @@ import (
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/history"
 	"github.com/mrzta/opsdesk/internal/invites"
+	"github.com/mrzta/opsdesk/internal/logs"
 	"github.com/mrzta/opsdesk/internal/passkey"
 	"github.com/mrzta/opsdesk/internal/proxy"
 	"github.com/mrzta/opsdesk/internal/status"
+	"github.com/mrzta/opsdesk/internal/updates"
 )
 
 const (
@@ -43,7 +45,7 @@ const (
 	maxAppStreamsEach  = 2
 	defaultOpBodyLimit = 1024 * 1024
 	logsSendBodyLimit  = 256*1024 + 64*1024
-	backupBodyLimit    = 32*1024*1024 + 64*1024
+	backupBodyLimit    = core.BackupMost + 64*1024
 	defaultFormLimit   = 16 * 1024
 	webOffCommand      = "docker exec opsdesk opsdesk-vpn-passwd --web-on"
 )
@@ -111,9 +113,8 @@ type Server struct {
 	opens      *invites.RequestLimiter
 	gzipped    sync.Map // static files, compressed
 
-	certMu    sync.Mutex
-	cert      map[string]any
-	certUntil time.Time
+	Logs    *logs.Store
+	updates *updates.Service
 
 	streamMu sync.Mutex
 	streams  []*streamSlot
@@ -137,6 +138,9 @@ func New(cfg config.Config, hc helper.Client) *Server {
 	core.RegisterDomains(reg)
 	core.RegisterServer(reg)
 	core.RegisterNetwork(reg)
+	core.RegisterBackups(reg)
+	core.RegisterUpdates(reg)
+	core.RegisterLogs(reg)
 
 	if hc != nil {
 		if _, alreadyCached := hc.(*helper.CachedClient); !alreadyCached {
@@ -178,6 +182,8 @@ func New(cfg config.Config, hc helper.Client) *Server {
 		Config:              cfg,
 		Helper:              hc,
 		Status:              status.New(hc),
+		Logs:                &logs.Store{Path: cfg.LogsDB},
+		updates:             updates.New(cfg),
 		History:             histStore,
 		Rates:               core.NewRateTracker(),
 		Registry:            reg,
@@ -232,6 +238,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /i/{token}/open", s.handleInviteOpen)
 	mux.HandleFunc("GET /i/{token}/qr.svg", s.handleInviteQR)
 	mux.HandleFunc("GET /i/{token}/download", s.handleInviteDownload)
+	mux.HandleFunc("GET /api/v1/files/backup", s.handleBackup)
+	mux.HandleFunc("POST /api/v1/files/backup", s.handleBackupUpload)
 	mux.HandleFunc("GET /api/v1/files/clients/{name}/qr.svg", s.handleClientQR)
 	mux.HandleFunc("GET /api/v1/files/clients/{name}/config", s.handleClientConfig)
 	if rp != nil {
@@ -248,7 +256,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return s.withRequestMeta(s.withSecurityHeaders(s.withGate(exact)))
+	return s.withRequestMeta(s.withSecurityHeaders(s.withFreshReads(s.withGate(exact))))
 }
 
 func (s *Server) withRequestMeta(next http.Handler) http.Handler {
@@ -410,8 +418,8 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired token"})
 				return
 			}
-			if !s.appTokenAllowed(r, tok, ip) {
-				writeV1Error(w, http.StatusForbidden, "forbidden", "This app token cannot access that.")
+			if refusal := s.appTokenRefused(r, tok, ip); refusal != "" {
+				writeV1Error(w, http.StatusForbidden, "forbidden", refusal)
 				return
 			}
 			ctx := context.WithValue(r.Context(), ctxAppToken, tok)
@@ -517,16 +525,20 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			s.renderWebOff(w)
 			return
 		}
+		next.ServeHTTP(w, r)
+	})
+}
 
-		// Point 6: clear caches BEFORE the response bytes go out (not after ServeHTTP finishes).
-		shouldDrop := r.Method == http.MethodPost && path != "/api/v1/ops/client.report_error" && path != "/api/v1/ops/logs.send"
-		if shouldDrop {
-			dw := &dropBeforeWriteWriter{ResponseWriter: w, drop: s.dropCaches}
-			next.ServeHTTP(dw, r)
-			dw.ensureDropped()
+// withFreshReads forgets what was read before a change, before the answer goes out.
+func (s *Server) withFreshReads(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path == "/api/v1/ops/client.report_error" || r.URL.Path == "/api/v1/ops/logs.send" {
+			next.ServeHTTP(w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		dw := &dropBeforeWriteWriter{ResponseWriter: w, drop: s.dropCaches}
+		next.ServeHTTP(dw, r)
+		dw.ensureDropped()
 	})
 }
 
@@ -623,26 +635,30 @@ func (s *Server) fromTokenDevice(ctx context.Context, tok *apptokens.Token, ip s
 	return clientIP == ip
 }
 
-func (s *Server) appTokenAllowed(r *http.Request, tok *apptokens.Token, ip string) bool {
+// appTokenRefused is why an app token may not make this request, or "".
+func (s *Server) appTokenRefused(r *http.Request, tok *apptokens.Token, ip string) string {
 	path := r.URL.Path
+	op, isOp := strings.CutPrefix(path, "/api/v1/ops/")
 	switch {
-	case r.Method == http.MethodGet && path == "/api/stream":
-		return true
-	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/ops/"):
-		opID := strings.TrimPrefix(path, "/api/v1/ops/")
-		return apptokens.AllowedReadOps[opID]
-	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/ops/"):
-		opID := strings.TrimPrefix(path, "/api/v1/ops/")
-		if !apptokens.WriteScopeAllowed(tok, opID) {
-			return false
+	case r.Method == http.MethodGet && (path == "/api/stream" || isOp && apptokens.AllowedReadOps[op]):
+		return ""
+	case r.Method == http.MethodPost && op == "logs.send":
+		if !apptokens.WriteScopeAllowed(tok, op) {
+			return "This app token cannot send logs."
 		}
-		if opID == "app.set_exit" && !s.fromTokenDevice(r.Context(), tok, ip) {
-			return false
+		return ""
+	case r.Method == http.MethodPost && op == "app.set_exit":
+		if !apptokens.WriteScopeAllowed(tok, op) {
+			return "This app token cannot set an exit node."
 		}
-		return true
-	default:
-		return false
+		if !s.fromTokenDevice(r.Context(), tok, ip) {
+			return "This app token is not from its own device."
+		}
+		return ""
+	case isMutatingMethod(r.Method):
+		return "This app token cannot change anything."
 	}
+	return "This app token cannot access that."
 }
 
 func isMutatingMethod(method string) bool {
@@ -660,7 +676,7 @@ func csrfFromRequest(w http.ResponseWriter, r *http.Request) string {
 	limit := bodyLimitForPath(r.URL.Path)
 	if strings.HasPrefix(ct, "multipart/form-data") {
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
-		if err := r.ParseMultipartForm(min(limit, defaultOpBodyLimit)); err == nil {
+		if err := r.ParseMultipartForm(limit); err == nil { // in memory: the container's /tmp is small
 			if v := r.MultipartForm.Value["csrf"]; len(v) > 0 && v[0] != "" {
 				return v[0]
 			}
@@ -764,6 +780,8 @@ func (s *Server) opCtx(r *http.Request) core.OpContext {
 		PCs:            s.pcs,
 		Providers:      s.providers,
 		Status:         s.Status,
+		Logs:           s.Logs,
+		Updates:        s.updates,
 		AppToken:       tok,
 		CallerIP:       ip,
 		CallerUser:     callerUser,
@@ -934,7 +952,7 @@ func (s *Server) currentStatusPayload(ctx context.Context, tok *apptokens.Token,
 	}
 	op := s.opCtx(nil)
 	op.AppToken, op.CallerIP = tok, ip
-	return core.AppStatus(ctx, op)
+	return core.AppStatus(ctx, op, false)
 }
 
 func (s *Server) handleV1GetOp(rp *httputil.ReverseProxy) http.HandlerFunc {

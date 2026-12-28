@@ -474,18 +474,7 @@ func (s *Server) sleepFailDelay() {
 
 // vpnReady is whether this machine has its VPN. Unknown counts as yes: only a clear "no" opens the setup.
 func (s *Server) vpnReady(ctx context.Context) bool {
-	if s.Helper == nil {
-		return true
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	var got struct {
-		Configured *bool `json:"configured"`
-	}
-	if err := s.Helper.JSON(ctx, &got, "server-ready"); err != nil || got.Configured == nil {
-		return true
-	}
-	return *got.Configured
+	return core.OpContext{Helper: s.Helper}.VPNReady(ctx)
 }
 
 func (s *Server) passkeyLimit(w http.ResponseWriter, r *http.Request) (key string, wait int) {

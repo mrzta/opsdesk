@@ -1,11 +1,11 @@
-// Package history provides read-only access to history.db via modernc.org/sqlite,
-// matching the queries in opsdesk/history.py. Missing or damaged databases fail
-// gracefully so clients.list keeps working.
+// Package history keeps the traffic and the events of every device in history.db. A missing or damaged file
+// never stops a page: it only shows less.
 package history
 
 import (
 	"database/sql"
 	"os"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // Pure-Go SQLite driver (no CGO).
@@ -33,6 +33,7 @@ type EventRow struct {
 // Store reads activity history from a SQLite history.db file.
 type Store struct {
 	Path string
+	mu   sync.Mutex // of writers
 }
 
 // New returns a Store pointing at path.

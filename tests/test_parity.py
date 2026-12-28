@@ -477,6 +477,17 @@ def _start_pair(
         "py_state": py_state,
         "go_state": go_state,
         "tokens": tokens,
+        "root": ROOT,
+        "job": {
+            "go": ([str(go_bin), "collect-history"], {**go_env, "OPSDESK_VPN_BACKEND": "system"}),
+            "py": (
+                [sys.executable, "app.py", "collect-history"],
+                {
+                    k: v.replace(str(go_state), str(py_state)).replace(str(go_sock), str(py_sock))
+                    for k, v in {**go_env, "OPSDESK_VPN_BACKEND": "system"}.items()
+                },
+            ),
+        },
     }
     try:
         _wait_http(py_port, log_paths, "python")

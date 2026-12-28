@@ -1,5 +1,9 @@
 """What both servers are asked, by area. Each area gets two fresh servers, signed in."""
 
+import base64
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from parity_tools import Both, totp
@@ -269,7 +273,7 @@ def exits(both: Both) -> None:
     ask("device: this server", "POST", choose, {"exit": "", "public_key": key}, phone, status=200)
     op("links.list", case="phone back")
 
-    token = {"result.token": ("app token", "token"), "result.token_id": ("token id", "token id")}
+    token = {"result.token": ("app token", "token"), "result.app.id": ("token id", "token id")}
     more = {"name": "App1", "expires_days": 90, "scope": "exit", "device": "phone"}
     op("app_tokens.create", {**right, **more}, learn=token)
 
@@ -324,7 +328,7 @@ def dns(both: Both) -> None:
     op("dns.check", {"servers": []}, case="none")
     op("dns.rewrite", {"clients": []}, case="none", status=400)
     op("dns.rewrite", {"clients": ["phone", "a b"]}, case="bad name", status=400)
-    op("dns.zone_enable", case="no zone given")
+    op("dns.zone_enable", {}, case="no zone given")
     op("dns.zone_delete_record", {"name": "nas"}, case="any answer")
     for case, body in {
         "no such record": {"name": "tv"},
@@ -334,7 +338,7 @@ def dns(both: Both) -> None:
     }.items():
         op("dns.zone_update_record", body, case=case, status=404)
     op("dns.zone_update_record", {"name": "nas", "rtype": "a"}, case="nothing new")
-    op("dns.zone_apply_client_dns", case="no devices")
+    op("dns.zone_apply_client_dns", {}, case="no devices")
     op("dns.zone_apply_client_dns", {"clients": ["a b"]}, case="bad name", status=400)
     block = {"part": "blocking", "blocking": True, "lists": ["https://example.org/l"]}
     op("dns.server_save", block, case="blocking")
@@ -347,7 +351,7 @@ def dns(both: Both) -> None:
 
 def dns_refused(both: Both) -> None:
     for op_id, body in DNS_CHANGES:
-        both.op(op_id, body, case="refused")
+        both.op(op_id, body, case="refused", status=None)
     both.op("network.summary", case="nothing answers")
 
 
@@ -382,13 +386,13 @@ def server(both: Both) -> None:
     op = both.op
     for op_id, body in SERVER_CHANGES:
         op(op_id, body)
-    op("server.restart", case="not confirmed", status=400)
+    op("server.restart", {}, case="not confirmed", status=400)
     op("server.cert_settings_save", {"clear_token": True}, case="cleared")
-    op("server.cert_settings_save", case="kept")
+    op("server.cert_settings_save", {}, case="kept")
     apply = {"lan_access": False, "client_to_client": False}
     op("network.apply", {**apply, "split_clients": ["a b"]}, case="bad name", status=400)
     op("network.apply", {**apply, "lan_subnet": " 203.0.113.0/24 ", "exact": True}, case="all off")
-    op("network.adopt_c2c", case="not confirmed", status=400)
+    op("network.adopt_c2c", {}, case="not confirmed", status=400)
     op("domains.add", {"domain": "x.test", "no_certificate": True, "devices": True}, case="no key")
     op("domains.set", {"domain": "x.test"}, case="off")
     op("network.summary")
@@ -396,7 +400,7 @@ def server(both: Both) -> None:
 
 def server_refused(both: Both) -> None:
     for op_id, body in SERVER_CHANGES:
-        both.op(op_id, body, case="refused")
+        both.op(op_id, body, case="refused", status=None)
     both.op("network.summary", case="nothing answers")
 
 
@@ -573,6 +577,191 @@ def pcs(both: Both) -> None:
     ask("settings: two-factor off", "GET", agent + "settings", headers=bearer("10.8.0.2"), status=403)
 
 
+FEED = {
+    "releases": [
+        {
+            "tag_name": "desktop-v90.1.0",
+            "assets": [
+                {"name": "SHA256SUMS"},
+                {
+                    "name": "OpsDesk-90.1.0-x64.msi",
+                    "browser_download_url": "https://x.example/d/OpsDesk-90.1.0-x64.msi",
+                },
+                {"name": "OpsDesk-90.1.0-x64.msi.sig"},
+            ],
+        },
+        {"tag_name": "desktop-v91.0.0", "assets": [{"name": "OpsDesk-91.0.0-x64.msi"}]},
+        {"tag_name": "v90.0.0", "name": "Ninety", "body": "One<br>two\n\n\n\n```\nsum\n```\nend"},
+        {"tag_name": "v95.0.0", "prerelease": True, "created_at": "2026-12-01T00:00:00Z"},
+        {"tag_name": "v96.0.0", "draft": True},
+        {"tag_name": "v1.0.0"},
+    ],
+    "tags": [
+        {"name": "v90.10.0", "commit": {"created": "2026-12-02T00:00:00Z"}},
+        {"name": "v90.0.0"},
+        {"name": "app-v99.0.0"},
+        {"name": "nightly"},
+    ],
+    "contents/CHANGELOG.md": {
+        "content": base64.b64encode(b"# News\n## [90.10.0] - now\n- New\n\n## 90.1.0\n- Old\n").decode()
+    },
+}
+
+
+class _Feed(BaseHTTPRequestHandler):
+    """A Gitea server with releases, for whoever has the token."""
+
+    def do_GET(self) -> None:
+        found = FEED.get(self.path.split("?")[0].removeprefix("/api/v1/repos/me/vpn/"))
+        allowed = self.headers.get("Authorization") == "token feed-secret"
+        self.send_response(200 if found and allowed else 404)
+        self.end_headers()
+        self.wfile.write(json.dumps(found if allowed else {}).encode())
+
+    def log_message(self, *_args: Any) -> None:
+        pass
+
+
+def updates(both: Both) -> None:
+    """The check for new versions, and then the work of one minute."""
+    op = both.op
+    feed = ThreadingHTTPServer(("127.0.0.1", 0), _Feed)
+    threading.Thread(target=feed.serve_forever, daemon=True).start()
+    try:
+        source = {"server_url": f" http://127.0.0.1:{feed.server_port}/ ", "repo": " me/vpn "}
+        op("updates.overview", case="never checked")
+        op("updates.save_settings", {**source, "server_url": "ftp://x"}, case="bad address", status=400)
+        op("updates.save_settings", {**source, "repo": "vpn"}, case="bad name", status=400)
+        op("updates.save_settings", source, case="no token", status=400)
+        op("updates.save_settings", {**source, "save_anyway": True}, case="anyway")
+        op("updates.check", {}, case="refused")
+        op("updates.save_settings", {**source, "token": " feed-secret "})
+        op("updates.check", {})
+        op("updates.overview")
+        op("updates.save_settings", {**source, "include_prereleases": True}, case="early ones too")
+        op("updates.check", {}, case="early ones too")
+        op("app.status", case="with the app")
+        op("app.status", case="newest app", query="?newest_app=true")
+
+        for side in (both.py, both.go):
+            meta = json.loads((side.state / "clients.json").read_text(encoding="utf-8"))
+            meta["clients"].setdefault("phone", {})["expires_at"] = 1_700_000_000
+            (side.state / "clients.json").write_text(json.dumps(meta), encoding="utf-8")
+            lines = "2026-12-20 10:00:00,125 WARNING opsdesk.helper [-] slow password=x\n"
+            lines += "  more\njob x failed\nhalf"
+            (side.state / "system.log").write_text(lines, encoding="utf-8")
+        both.jobs("first minute")
+        both.jobs("second minute")
+        op("logs.list", case="from the system log")
+        op("updates.save_settings", {"token_clear": True}, case="no source")
+        op("updates.overview", case="no source")
+    finally:
+        feed.shutdown()
+
+
+def logs(both: Both) -> None:
+    op = both.op
+    line = {"at": 1_790_000_000.5, "level": "warn", "part": "vpn", "text": "one", "ref": "a:1"}
+    send = {"app": "windows", "device": " pc ", "version": "4.2.0"}
+    for case, body in {
+        "unknown app": {"app": "x", "lines": [line]},
+        "no reference": {**send, "lines": [{**line, "ref": ""}]},
+        "bad time": {**send, "lines": [{**line, "at": "now"}]},
+        "no time": {**send, "lines": [{**line, "at": True}]},
+        "bad level": {**send, "lines": [{**line, "level": "loud"}]},
+        "bad part": {**send, "lines": [{**line, "part": "x"}]},
+        "no text": {**send, "lines": [{**line, "text": 1}]},
+        "no line": {**send, "lines": ["x"]},
+        "too many": {**send, "lines": [line] * 201},
+        "too long": {**send, "lines": [{**line, "text": "x" * 260_000}]},
+    }.items():
+        op("logs.send", body, case=case, status=400)
+    secrets = "GET https://a.example/x?key=1 Bearer abc password=hunter2 " + "A" * 43 + "=\r\n\tat y\x07"
+    more = [
+        line,
+        {**line, "ref": "a:2", "level": " ERROR ", "text": secrets, "at": 1_790_000_100},
+        {**line, "ref": "a:3", "level": "info", "text": "x" * 2100, "at": 1_790_000_100},
+        {**line, "ref": "a:4", "at": 1_000_000_000, "text": "too old"},
+    ]
+    op("logs.send", {**send, "lines": more})
+    op("logs.send", {**send, "lines": more}, case="again")
+    op("logs.send", {"app": "Android", "lines": [line]}, case="android")
+    op("logs.send", {**send, "lines": []}, case="nothing")
+    op("logs.list")
+    for case, query in {
+        "one app": "?app=android",
+        "one device": "?device=pc&limit=1",
+        "warnings": "?level=warn",
+        "information": "?level=info",
+        "text": "?q=BEARER",
+        "older": "?before=2",
+        "older than nothing": "?before=99",
+        "newer": "?after=1&limit=2",
+    }.items():
+        op("logs.list", case=case, query=query)
+    op("logs.list", case="bad level", query="?level=loud", status=400)
+    op("logs.list", case="bad number", query="?limit=x", status=400)
+
+    crash = {
+        "where": " page\n",
+        "message": "broke token=abc /i/code",
+        "stack": "at x\n at y",
+        "version": "4.2.0",
+    }
+    op("client.report_error", crash)
+    op("client.report_error", {**crash, "app": "app", "stack": ""}, case="windows")
+    op("client.report_error", {"where": "", "message": "", "app": "x"}, case="empty")
+    op("client.report_error", {"where": "x"}, case="no message", status=400)
+    op("logs.list", case="with the errors", query="?level=error")
+    for n in range(20):
+        op("client.report_error", {"where": "x", "message": str(n)}, case=f"number {n}")
+    op("logs.list", case="not all of them", query="?q=x:")
+
+    right = {"password": "correct horse battery staple", "expires_days": 90}
+    for scope in ("look", "exit"):
+        learn = {
+            "result.token": (f"{scope} token", "token"),
+            "result.app.id": (f"{scope} token id", "token id"),
+        }
+        new = {**right, "name": scope, "scope": scope, "device": "phone" if scope == "exit" else ""}
+        op("app_tokens.create", new, case=scope, learn=learn)
+
+    def app(scope: str) -> dict[str, Any]:
+        return {"Authorization": lambda side: "Bearer " + side.values[f"{scope} token"]}
+
+    op("logs.send", {**send, "lines": [line]}, case="look", headers=app("look"), status=403)
+    op("app.set_exit", {"exit": ""}, case="look", headers=app("look"), status=403)
+    op("logs.send", {**send, "lines": [line]}, case="its own device", headers=app("exit"))
+    op("logs.list", case="app", headers=app("exit"), status=403)
+    op("logs.list", case="phone", query="?device=phone")
+
+
+def backups(both: Both) -> None:
+    op, ask, files = both.op, both.ask, "/api/v1/files/backup"
+    staged = "upload-20261212-101500-0a1b2c3d"
+
+    def upload(data: str, name: str = "b.tar.gz", field: str = "archive") -> tuple[str, dict[str, str]]:
+        body = (
+            f'--XX\r\nContent-Disposition: form-data; name="{field}"; filename="{name}"\r\n'
+            f"Content-Type: application/gzip\r\n\r\n{data}\r\n--XX--\r\n"
+        )
+        return body, {"Content-Type": "multipart/form-data; boundary=XX"}
+
+    ask("backup", "GET", files)
+    ask("backup uploaded", "POST", files, *upload("abc"))
+    ask("backup uploaded: empty", "POST", files, *upload(""), status=400)
+    ask("backup uploaded: other field", "POST", files, *upload("abc", field="file"), status=400)
+    ask("backup uploaded: no form", "POST", files, {}, status=400)
+    op("backups.preview", query=f"?backup_id={staged}", status=None)
+    op("backups.preview", case="bad id", query="?backup_id=x", status=404)
+    op("backups.restore", {"backup_id": staged}, case="not confirmed", status=400)
+    op("backups.restore", {"backup_id": "../x", "ack": True}, case="bad id", status=404)
+    op("backups.restore", {"backup_id": staged, "ack": True}, status=None)
+    op("backups.discard", {"backup_id": staged}, status=None)
+    op("backups.discard", {"backup_id": "pre-restore-20261212-101600-0a1b2c3d"}, case="automatic")
+    op("backups.discard", {"backup_id": "x"}, case="bad id", status=404)
+
+
 REFUSED = {
     verb: "no: " + verb for verb in ("add", "on", "off", "remove", "conf", "net-status", "dns-rewrite")
 }
@@ -601,6 +790,13 @@ AREAS: dict[str, tuple[Any, dict[str, Any]]] = {
             *("net-adopt-c2c", "domains-status", "domain-add", "domain-set", "domain-key", "cert-files"),
             *("domain-remove", "status", "info", "net-status"),
         ),
+    ),
+    "updates": (updates, {}),
+    "logs": (logs, {}),
+    "backups": (backups, {}),
+    "backups refused": (
+        backups,
+        _busy("backup-create", "backup-stage", "backup-preview", "backup-restore", "backup-discard"),
     ),
     "pages": (pages, {}),
     "pcs": (pcs, {}),

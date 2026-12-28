@@ -227,6 +227,9 @@ func truthy(v any) bool {
 }
 
 func rows(v any) []map[string]any {
+	if made, ok := v.([]map[string]any); ok { // by this program rather than read from JSON
+		return made
+	}
 	list, _ := v.([]any)
 	out := make([]map[string]any, 0, len(list))
 	for _, item := range list {

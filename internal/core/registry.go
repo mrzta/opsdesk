@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"slices"
 	"sort"
 	"strings"
@@ -20,8 +21,10 @@ import (
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/history"
 	"github.com/mrzta/opsdesk/internal/invites"
+	"github.com/mrzta/opsdesk/internal/logs"
 	"github.com/mrzta/opsdesk/internal/passkey"
 	"github.com/mrzta/opsdesk/internal/status"
+	"github.com/mrzta/opsdesk/internal/updates"
 )
 
 // Mode distinguishes read-only operations from state-changing ones.
@@ -55,6 +58,8 @@ type OpContext struct {
 	PCs            *PCStore
 	Providers      *Providers
 	Status         *status.Service
+	Logs           *logs.Store
+	Updates        *updates.Service
 	AppToken       *apptokens.Token // the app that asks; nil for a person
 	CallerIP       string
 	CallerUser     string
@@ -197,7 +202,13 @@ func (r *Registry) Execute(ctx context.Context, id string, op OpContext, input j
 	}
 	out, err := spec.Handler(ctx, op, input)
 	if err != nil {
-		return nil, helperFailed(err)
+		err = helperFailed(err)
+		if known, ok := err.(*OpError); ok {
+			log.Printf("op=%s code=%s status=%d: %s", id, known.Code, known.Status, known.Message)
+		} else {
+			log.Printf("ERROR op=%s: %v", id, err)
+		}
+		return nil, err
 	}
 	return out, nil
 }

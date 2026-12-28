@@ -40,7 +40,7 @@ func (s *Server) handleDevice(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	full, out := core.AppStatus(r.Context(), op), map[string]any{}
+	full, out := core.AppStatus(r.Context(), op, r.URL.Query().Get("newest_app") == "true"), map[string]any{}
 	for _, k := range []string{"version", "server_name", "missing", "me", "tray", "tray_error"} {
 		if v, has := full[k]; has {
 			out[k] = v

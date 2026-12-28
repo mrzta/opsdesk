@@ -20,7 +20,7 @@ wireguard/
 *.tgz
 *.bak*
 *.log
-logs/
+/logs/
 var/
 # Python / editors
 __pycache__/

@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import subprocess
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -33,6 +34,9 @@ SHAPES = {
 TIME_KEYS = {
     *(
         "created",
+        "ts",
+        "checked_at",
+        "tray_ts",
         "seen",
         "confirmed",
         "last_used",
@@ -147,6 +151,7 @@ class Side:
             ):  # a QR code: qrencode is a stand-in, see QRENCODE
                 value = "svg: " + base64.b64decode(value.split(",", 1)[1]).decode("utf-8", "replace")
             value = re.sub(r"enc:v1:[A-Za-z0-9+/]+=*", "<sealed>", value)
+            value = re.sub(r"(opsdesk-vpn-backup-[\w.-]*)-\d{8}-\d{6}", r"\1-<time>", value)
             for k in sorted(self.known, key=len, reverse=True):
                 value = value.replace(k, self.known[k])
             return value
@@ -165,7 +170,9 @@ class Side:
         if rel.endswith(".db"):
             con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
             try:
-                return list(con.iterdump())
+                rows = list(con.iterdump())
+                # Without the time of the request; what a test sends is compared in the answers.
+                return [re.sub(r"\b1[78]\d{8}(\.\d+)?\b", "<time>", self.named(row)) for row in rows]
             finally:
                 con.close()
         raw = path.read_bytes()
@@ -255,6 +262,7 @@ class Both:
         self.py = Side("py", pair["py_port"], pair["py_calls"], pair["py_state"])
         self.go = Side("go", pair["go_port"], pair["go_calls"], pair["go_state"])
         self.request, self.diffs = request, diffs
+        self.job, self.root = pair.get("job", {}), pair.get("root")
         self.seen: dict[str, dict[str, bool]] = {}
         self.headers: dict[str, str] = {}  # sent with everything
 
@@ -315,15 +323,32 @@ class Both:
             self.diffs.append(f"{label}: " + "; ".join(found)[:3000])
         return not found
 
-    def op(self, op_id: str, body: Any = None, *, case: str = "ok", status: int = 200, **more: Any) -> bool:
+    def op(
+        self, op_id: str, body: Any = None, *, case: str = "ok", status: int | None = 200, **more: Any
+    ) -> bool:
         """One operation: a GET without a body, otherwise a POST."""
         method = "GET" if body is None else "POST"
         path = f"/api/v1/ops/{op_id}{more.pop('query', '')}"
         good = self.ask(f"{op_id} ({case})", method, path, body, status=status, **more)
         seen = self.seen.setdefault(op_id, {"worked": False, "same": True})
-        seen["worked"] |= status == 200 and good
+        seen["worked"] |= good and self.py.last["status"] == 200
         seen["same"] &= good
         return good
+
+    def jobs(self, label: str) -> None:
+        """The work of one minute, as the container starts it: what it prints, asks and saves."""
+        calls = {}
+        for side in (self.py, self.go):
+            before = len(side.helper_calls())
+            command, env = self.job[side.name]
+            done = subprocess.run(
+                command, env=env, cwd=self.root, capture_output=True, text=True, check=False
+            )
+            found = json.loads(done.stdout) if done.returncode == 0 else done.stderr[-2000:]
+            side.last = {"status": done.returncode, "headers": {}, "set_cookie": "", "json": found, "raw": ""}
+            calls[side.name] = side.helper_calls()[before:]
+        if found := compare(self.py, self.go, calls["py"], calls["go"]):
+            self.diffs.append(f"{label}: " + "; ".join(found)[:3000])
 
     def matching(self) -> list[str]:
         """The operations that worked at least once and were the same in every case tried."""

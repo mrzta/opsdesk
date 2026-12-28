@@ -256,23 +256,29 @@ func serverSetup(ctx context.Context, op OpContext, in serverSetupInput) (any, e
 	if truthy(made["firewall_opened"]) {
 		notes = append(notes, "Opened UDP port "+port+" in this server's firewall (ufw).")
 	}
-	// The VPN works without these, so a failure is a note, not an error.
+	notes = append(notes, op.finishNewServer(ctx)...)
+	op.logAction("server_setup", "ok", field{Key: "host", Value: in.Host}, field{Key: "port", Value: port}, field{Key: "address", Value: str(made["address"])})
+	op.dropState()
+	return map[string]any{"address": made["address"], "port": made["port"], "behind_router": truthy(made["behind_router"]), "notes": notes}, nil
+}
+
+// finishNewServer sets up the rest of a new VPN. It works without, so a failure is a note, not an error.
+func (o OpContext) finishNewServer(ctx context.Context) []string {
+	notes := []string{}
 	for _, x := range [][2]string{
 		{"net-apply", "Internet access for devices is not set up yet"},
 		{"dns-setup", "DNS with ad blocking is not set up yet"},
 		{"app-restart", "Restart OpsDesk once so that it also answers on the VPN address"},
 	} {
-		if err := op.helperRun(ctx, 300*time.Second, x[0]); err != nil {
+		if err := o.helperRun(ctx, 300*time.Second, x[0]); err != nil {
 			log.Printf("new server: %s failed: %v", x[0], err)
 			notes = append(notes, x[1]+": "+err.Error())
 		}
 	}
-	if note := op.portMismatch(ctx); note != "" {
+	if note := o.portMismatch(ctx); note != "" {
 		notes = append(notes, note)
 	}
-	op.logAction("server_setup", "ok", field{Key: "host", Value: in.Host}, field{Key: "port", Value: port}, field{Key: "address", Value: str(made["address"])})
-	op.dropState()
-	return map[string]any{"address": made["address"], "port": made["port"], "behind_router": truthy(made["behind_router"]), "notes": notes}, nil
+	return notes
 }
 
 func (o OpContext) helperRun(ctx context.Context, timeout time.Duration, argv ...string) error {

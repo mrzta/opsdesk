@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/helper"
+	"github.com/mrzta/opsdesk/internal/logs"
 	"github.com/mrzta/opsdesk/internal/server"
 )
 
@@ -59,8 +61,7 @@ func main() {
 	case "set-password":
 		os.Exit(runSetPassword(cfg, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	case "collect-history":
-		fmt.Fprintf(os.Stderr, "subcommand %q is not yet migrated to Go; use python3 app.py %s\n", cmd, cmd)
-		os.Exit(1)
+		os.Exit(runCollect(cfg))
 	default:
 		fmt.Fprintf(os.Stderr, "usage: opsdesk serve | version | set-password | collect-history\n")
 		os.Exit(2)
@@ -73,6 +74,12 @@ func runServe(cfg config.Config) {
 	}
 
 	srv := server.New(cfg, helper.NewSocketClient(cfg.HelperSocket))
+	keep := srv.Logs
+	if cfg.Backend == "fake" { // the demo keeps no lines of its own
+		keep = nil
+	}
+	stopLog := logs.Start(keep, cfg.Version, os.Getenv("OPSDESK_VPN_LOG_LEVEL"))
+	defer stopLog()
 	if raw := os.Getenv("OPSDESK_VPN_PYTHON_UPSTREAM"); raw != "" {
 		u, err := url.Parse(raw)
 		if err != nil || u.Scheme == "" || u.Host == "" {
@@ -112,6 +119,10 @@ func runServe(cfg config.Config) {
 		_ = httpSrv.Shutdown(shutdownCtx)
 	}()
 
+	if cfg.Backend != "fake" {
+		go srv.RunJobs(ctx)
+	}
+
 	var wg sync.WaitGroup
 	errCh := make(chan error, len(cfg.BindAddresses))
 	for _, host := range cfg.BindAddresses {
@@ -120,7 +131,7 @@ func runServe(cfg config.Config) {
 		if err != nil {
 			log.Fatalf("listen %s failed: %v", addr, err)
 		}
-		log.Printf("opsdesk (go) %s listening on %s (tls=%v helper=%s)", cfg.Version, addr, tlsCfg != nil, cfg.HelperSocket)
+		log.Printf("INFO opsdesk %s listening on %s (tls=%v helper=%s)", cfg.Version, addr, tlsCfg != nil, cfg.HelperSocket)
 		wg.Add(1)
 		go func(l net.Listener) {
 			defer wg.Done()
@@ -135,12 +146,26 @@ func runServe(cfg config.Config) {
 			}
 		}(ln)
 	}
+	logs.Notice("OpsDesk VPN %s started", cfg.Version)
 	wg.Wait()
 	select {
 	case err := <-errCh:
-		log.Fatalf("server failed: %v", err)
+		log.Printf("ERROR server failed: %v", err)
+		stopLog()
+		os.Exit(1)
 	default:
 	}
+	logs.Notice("OpsDesk VPN stopped")
+}
+
+// runCollect does the work of one minute and prints what it found.
+func runCollect(cfg config.Config) int {
+	defer logs.Start(nil, cfg.Version, os.Getenv("OPSDESK_VPN_LOG_LEVEL"))()
+	found := server.New(cfg, helper.NewSocketClient(cfg.HelperSocket)).Collect(context.Background())
+	if err := json.NewEncoder(os.Stdout).Encode(found); err != nil {
+		return 1
+	}
+	return 0
 }
 
 // validateFakeLoopbackBind matches gunicorn.conf.py: the fake backend without

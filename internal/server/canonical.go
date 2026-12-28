@@ -21,8 +21,7 @@ import (
 // certificate covers that name and it resolves.
 
 const (
-	certTTL   = time.Minute
-	certRetry = 5 * time.Second
+	certTTL = time.Minute
 )
 
 var (
@@ -95,23 +94,13 @@ func certCovers(cert map[string]any, host, zone string, now int64) bool {
 	return false
 }
 
-// certStatus is kept for a minute of its own: a change elsewhere does not drop it.
 func (s *Server) certStatus(ctx context.Context) map[string]any {
-	s.certMu.Lock()
-	defer s.certMu.Unlock()
-	if time.Now().Before(s.certUntil) {
-		return s.cert
-	}
-	var cert map[string]any
-	keep := certTTL
 	if s.Helper == nil {
 		return nil
 	}
-	if err := s.Helper.JSON(ctx, &cert, "cert-status"); err != nil {
-		cert, keep = nil, certRetry
-	}
-	s.cert, s.certUntil = cert, time.Now().Add(keep)
-	return cert
+	return s.cache.Get("cert-status", certTTL, func() (cert map[string]any, err error) {
+		return cert, s.Helper.JSON(ctx, &cert, "cert-status")
+	})
 }
 
 func (s *Server) canonicalURL(ctx context.Context) string {
