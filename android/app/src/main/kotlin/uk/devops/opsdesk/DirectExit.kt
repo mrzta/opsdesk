@@ -60,13 +60,13 @@ data class DirectExit(
             }
         }
         val server = serverOf(mine)
-        val end = if (held) listOf("PublicKey = $NOBODY") else listOf("PublicKey = $publicKey", "Endpoint = $endpoint", "PersistentKeepalive = 25")
+        val all = "AllowedIPs = 0.0.0.0/0, ::/0" // IPv6 goes in as well and ends there: it must not go around the VPN
+        val end = if (held) listOf("PublicKey = $NOBODY", all) else listOf("PublicKey = $publicKey", "Endpoint = $endpoint", all, "PersistentKeepalive = 25")
         val addresses = listOf(address, mine).filter { it.isNotEmpty() }.joinToString(", ") { "$it/32" }.ifEmpty { any }
         return (
             listOf("[Interface]") + own + "Address = $addresses" +
                 "DNS = ${if (held) NOWHERE else dns.joinToString(", ")}" +
-                // IPv6 goes in as well and ends there: it must not go around the VPN.
-                "[Peer]" + end + "AllowedIPs = 0.0.0.0/0, ::/0" +
+                "[Peer]" + end +
                 if (server.isEmpty()) emptyList() else listOf("[Peer]") + peer + "AllowedIPs = $server/32"
             ).joinToString("\n")
     }

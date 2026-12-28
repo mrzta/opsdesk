@@ -152,7 +152,9 @@ class DirectExitTest {
 
     @Test
     fun `from the choice on nothing goes through the server`() {
-        val choose = { node: String -> api.change("links.set_exit", JSONObject().put("device", "pixel").put("node", node)) }
+        fun choose(node: String) {
+            api.change("links.set_exit", JSONObject().put("device", "pixel").put("node", node))
+        }
         me()
         api.read("links.list")
         phone.opened = false
