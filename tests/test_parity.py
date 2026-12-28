@@ -497,6 +497,7 @@ def test_python_go_parity(tmp_path: Path) -> None:
 
         # Enumerate Flask url_map routes.
         from conftest import FakeHelper  # type: ignore[import-not-found]
+
         from opsdesk.config import Config
         from opsdesk.web.factory import create_app
 
