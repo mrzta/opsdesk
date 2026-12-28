@@ -27,6 +27,16 @@ jobs:
       - run: sudo -H env "PATH=$PATH" "GITHUB_STEP_SUMMARY=${GITHUB_STEP_SUMMARY:-}" sh scripts/ci.sh "$PART"
         env:
           PART: ${{ matrix.part }}
+      # What was tested, to try on a server before it is released.
+      - if: matrix.part == 'image'
+        run: sudo docker save opsdesk:test | gzip > image.tgz
+      - if: matrix.part == 'image'
+        uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: image.tgz
+          retention-days: 3
+          compression-level: 0
   checks:
     needs: part
     if: always()

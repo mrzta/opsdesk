@@ -19,6 +19,7 @@ func testCall(t *testing.T) *Call {
 	for path, text := range map[string]string{
 		c.serverConf():     "INTERFACE=wg0\nPORT=51820\nHOST=vpn.example.net\nSUBNET=10.8.0.0/24\nSUBNET6=fd11:5ee::/64\nPROFILE_HOME=/srv/home\n",
 		c.clientsFile():    "phone PUB1 1700000000 168296450\nnas PUB2 1700000001 168296451\n",
+		c.lockFile():       "",
 		c.profile("phone"): "[Interface]\nDNS = 10.8.0.1, home.example\n\n[Peer]\nAllowedIPs = 0.0.0.0/0, ::/0\n",
 	} {
 		if err := writeNew(path, text, 0o600); err != nil {

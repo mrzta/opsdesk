@@ -55,8 +55,8 @@ def main(root, *argv):
     try:
         h.dispatch(list(argv))
     except SystemExit as e:
-        if getattr(e, "msg", ""):  # once more: what was done after it may have written to the log
-            sys.stderr.write(e.msg + "\n")
+        if why := getattr(e, "msg", ""):  # once more: what was done after it may have written to the log
+            sys.stderr.write(why + "\n")
         raise
     except Exception as e:  # noqa: BLE001 - as the daemon answers
         sys.stderr.write("helper failed: %s\n" % e)
