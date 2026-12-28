@@ -8,7 +8,7 @@ fail=0
 # A missing image has no findings either: that must not count as clean.
 docker image inspect "$img" >/dev/null || { echo "no such image: $img"; exit 1; }
 found=$(docker run --rm --entrypoint sh "$img" -c '
-  apps="/usr/lib/opsdesk-vpn/opsdesk /usr/lib/opsdesk-vpn/bin /usr/lib/opsdesk-vpn/templates /usr/lib/opsdesk-vpn/static /usr/lib/opsdesk-vpn/app.py /usr/lib/opsdesk-vpn/gunicorn.conf.py /usr/lib/opsdesk-vpn/pyproject.toml /root /etc/opsdesk-vpn"
+  apps="/usr/lib/opsdesk-vpn /usr/bin/opsdesk /root /etc/opsdesk-vpn"
   # Real tokens and key material (a key header followed by base64), not placeholders.
   grep -rIlE "dckr_pat_[A-Za-z0-9_-]{20}|ghp_[A-Za-z0-9]{30}|glpat-[A-Za-z0-9_-]{20}|xox[bp]-[0-9]|AKIA[0-9A-Z]{16}" $apps 2>/dev/null
   grep -rIlzE "PRIVATE KEY-----[[:space:]]+[A-Za-z0-9+/]{40}" $apps 2>/dev/null
@@ -23,7 +23,7 @@ if [ -n "$env_hits" ]; then echo "secret-looking environment in $img:"; echo "$e
 hist=$(docker history --no-trunc --format '{{.CreatedBy}}' "$img" | grep -iE "dckr_pat_|DOCKERHUB_TOKEN|password=|token=" || true)
 if [ -n "$hist" ]; then echo "secret-looking build history in $img"; fail=1; fi
 # The owner's own servers, domains and accounts do not belong in an image anyone can pull.
-own=$(docker run --rm --entrypoint sh "$img" -c 'cd /usr/lib/opsdesk-vpn && grep -rIliE "dev-ops[.]uk|zeshan|tariq@|hurricane|duckdns[.]org" opsdesk bin/opsdesk* templates static app.py gunicorn.conf.py pyproject.toml /usr/local/bin /usr/local/lib/opsdesk* 2>/dev/null' || true)
+own=$(docker run --rm --entrypoint sh "$img" -c 'grep -rliE "dev-ops[.]uk|zeshan|tariq@|hurricane|duckdns[.]org" /usr/bin/opsdesk /usr/lib/opsdesk-vpn/static /usr/lib/opsdesk-vpn/desktop' || true)
 if [ -n "$own" ]; then echo "own server or domain names in $img:"; echo "$own"; fail=1; fi
 labels=$(docker inspect "$img" --format '{{json .Config.Labels}}' | grep -iE "dev-ops[.]uk|zeshan" || true)
 if [ -n "$labels" ]; then echo "own names in the labels of $img"; fail=1; fi

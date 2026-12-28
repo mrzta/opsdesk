@@ -161,12 +161,12 @@ STATE=/var/lib/opsdesk-vpn
 if ! docker exec opsdesk test -f $STATE/admin.json; then
   if [ -z "$moving" ] && [ "$file" = compose.yaml ] && is_public "$host"; then
     if ! docker exec opsdesk test -f $STATE/first-device && ! docker exec opsdesk test -f /etc/opsdesk-vpn/server.conf; then
-      docker exec opsdesk opsdesk-first-device make "$host" || true
+      docker exec opsdesk opsdesk first-device make "$host" || true
       docker restart opsdesk >/dev/null # with the new network, and a certificate for its addresses
       wait_healthy
       [ "$state" = healthy ] || { docker compose logs --tail 30 opsdesk >&2; go_back "The container did not restart cleanly"; }
     fi
-    ! docker exec opsdesk test -f $STATE/first-device || code=$(docker exec opsdesk opsdesk-first-device code) || code=""
+    ! docker exec opsdesk test -f $STATE/first-device || code=$(docker exec opsdesk opsdesk first-device code) || code=""
   fi
   token=$(docker exec opsdesk cat $STATE/setup-token 2>/dev/null) || token=""
   cert=$(docker exec opsdesk cat $STATE/tls/cert.pem | sed -n '/BEGIN CERT/,/END CERT/p;/END CERT/q' | grep -v -e '-----' | base64 -d | sha256sum | cut -c1-64) || cert=""

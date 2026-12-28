@@ -26,7 +26,7 @@ func (s *Server) Collect(ctx context.Context) map[string]any {
 	return core.Collect(ctx, s.opCtx(nil))
 }
 
-// RunJobs does the work of every minute until ctx ends.
+// RunJobs does the work of every minute until ctx ends, and finishes that of the last one.
 func (s *Server) RunJobs(ctx context.Context) {
 	_ = os.RemoveAll(s.Config.Path("spool")) // where the Python server kept uploads
 	next := time.NewTimer(firstRun)
@@ -43,7 +43,7 @@ func (s *Server) RunJobs(ctx context.Context) {
 					log.Printf("ERROR jobs: %v\n%s", p, debug.Stack())
 				}
 			}()
-			s.Collect(ctx)
+			s.Collect(context.WithoutCancel(ctx))
 		}()
 		next.Reset(runEvery)
 	}

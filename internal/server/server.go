@@ -10,9 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httputil"
 	"net/netip"
-	"net/url"
 	"os"
 	"path"
 	"strconv"
@@ -77,26 +75,25 @@ type streamSlot struct {
 
 // Server serves the migrated OpsDesk HTTP endpoints.
 type Server struct {
-	Config         config.Config
-	Helper         helper.Client
-	Status         *status.Service
-	History        *history.Store
-	Rates          *core.RateTracker
-	Registry       *core.Registry
-	AppTokens      *apptokens.Store
-	ActionLog      *actionlog.Logger
-	Accounts       *auth.AccountStore
-	Auth           *auth.AuthService
-	AuthSessions   *auth.SessionStore
-	CookieCodec    *auth.CookieCodec
-	Sessions       SessionChecker
-	Limiter        *auth.RateLimiter
-	AdminExists    func() bool
-	TOTPEnabled    func() bool
-	DeviceIP       func(ctx context.Context, device string) string
-	StreamStatus   func(ctx context.Context, tok *apptokens.Token, ip string) map[string]any
-	Now            func() time.Time
-	PythonUpstream *url.URL
+	Config       config.Config
+	Helper       helper.Client
+	Status       *status.Service
+	History      *history.Store
+	Rates        *core.RateTracker
+	Registry     *core.Registry
+	AppTokens    *apptokens.Store
+	ActionLog    *actionlog.Logger
+	Accounts     *auth.AccountStore
+	Auth         *auth.AuthService
+	AuthSessions *auth.SessionStore
+	CookieCodec  *auth.CookieCodec
+	Sessions     SessionChecker
+	Limiter      *auth.RateLimiter
+	AdminExists  func() bool
+	TOTPEnabled  func() bool
+	DeviceIP     func(ctx context.Context, device string) string
+	StreamStatus func(ctx context.Context, tok *apptokens.Token, ip string) map[string]any
+	Now          func() time.Time
 
 	// Overridable timings for tests.
 	StreamCheckInterval time.Duration
@@ -202,18 +199,13 @@ func New(cfg config.Config, hc helper.Client) *Server {
 // Handler returns the root http.Handler wrapped with request-id/timing,
 // security headers, Bearer/session/CSRF gate, and web-interface switch.
 func (s *Server) Handler() http.Handler {
-	var rp *httputil.ReverseProxy
-	if s.PythonUpstream != nil {
-		rp = httputil.NewSingleHostReverseProxy(s.PythonUpstream)
-	}
-
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/v1", s.handleV1Index)
 	mux.HandleFunc("GET /api/v1/session", s.handleV1Session)
 	mux.HandleFunc("GET /api/stream", s.handleStream)
-	mux.HandleFunc("GET /api/v1/ops/{opID}", s.handleV1GetOp(rp))
-	mux.HandleFunc("POST /api/v1/ops/{opID}", s.handleV1PostOp(rp))
+	mux.HandleFunc("GET /api/v1/ops/{opID}", s.handleV1GetOp)
+	mux.HandleFunc("POST /api/v1/ops/{opID}", s.handleV1PostOp)
 	mux.HandleFunc("GET /api/v1/device", s.handleDevice)
 	mux.HandleFunc("POST /api/v1/device/exit", s.handleDeviceExit)
 	mux.HandleFunc("GET /setup", s.handleFirstRun)
@@ -242,11 +234,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/files/backup", s.handleBackupUpload)
 	mux.HandleFunc("GET /api/v1/files/clients/{name}/qr.svg", s.handleClientQR)
 	mux.HandleFunc("GET /api/v1/files/clients/{name}/config", s.handleClientConfig)
-	if rp != nil {
-		mux.Handle("/", rp)
-	} else {
-		mux.HandleFunc("/", s.noRoute(mux))
-	}
+	mux.HandleFunc("/", s.noRoute(mux))
 
 	exact := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Go's router would send whoever asks for /static/../x to /x.
@@ -856,6 +844,15 @@ func (s *Server) closeStreamSlot(slot *streamSlot) {
 	s.streams = kept
 }
 
+// EndStreams ends the live streams, which would hold up a stop.
+func (s *Server) EndStreams() {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	for _, sl := range s.streams {
+		sl.cancel()
+	}
+}
+
 func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	tok, _ := r.Context().Value(ctxAppToken).(*apptokens.Token)
 	if tok == nil {
@@ -955,55 +952,43 @@ func (s *Server) currentStatusPayload(ctx context.Context, tok *apptokens.Token,
 	return core.AppStatus(ctx, op, false)
 }
 
-func (s *Server) handleV1GetOp(rp *httputil.ReverseProxy) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		opID := r.PathValue("opID")
-		spec, ok := s.Registry.Get(opID)
-		if !ok || spec.Private {
-			if rp != nil {
-				rp.ServeHTTP(w, r)
-				return
-			}
-			writeV1Error(w, http.StatusNotFound, "not_found", "No such operation.")
-			return
-		}
-		if spec.Mode != core.ModeRead {
-			writeV1Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "This operation changes something: use POST.")
-			return
-		}
-		s.execAndWrite(w, r, spec, core.QueryData(r.URL.Query()), true)
+func (s *Server) handleV1GetOp(w http.ResponseWriter, r *http.Request) {
+	opID := r.PathValue("opID")
+	spec, ok := s.Registry.Get(opID)
+	if !ok || spec.Private {
+		writeV1Error(w, http.StatusNotFound, "not_found", "No such operation.")
+		return
 	}
+	if spec.Mode != core.ModeRead {
+		writeV1Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "This operation changes something: use POST.")
+		return
+	}
+	s.execAndWrite(w, r, spec, core.QueryData(r.URL.Query()), true)
 }
 
-func (s *Server) handleV1PostOp(rp *httputil.ReverseProxy) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		opID := r.PathValue("opID")
-		spec, ok := s.Registry.Get(opID)
-		if !ok || spec.Private {
-			if rp != nil {
-				rp.ServeHTTP(w, r)
-				return
-			}
-			writeV1Error(w, http.StatusNotFound, "not_found", "No such operation.")
-			return
-		}
-		limit := bodyLimitForPath(r.URL.Path)
-		raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
-		if err != nil {
-			writeV1Error(w, http.StatusBadRequest, "bad_input", err.Error())
-			return
-		}
-		if int64(len(raw)) > limit {
-			writeV1Error(w, http.StatusRequestEntityTooLarge, "request_entity_too_large", "Request body too large.")
-			return
-		}
-		data, err := core.DecodeBody(raw)
-		if err != nil {
-			writeV1Error(w, http.StatusBadRequest, "invalid_input", err.Error())
-			return
-		}
-		s.execAndWrite(w, r, spec, data, false)
+func (s *Server) handleV1PostOp(w http.ResponseWriter, r *http.Request) {
+	opID := r.PathValue("opID")
+	spec, ok := s.Registry.Get(opID)
+	if !ok || spec.Private {
+		writeV1Error(w, http.StatusNotFound, "not_found", "No such operation.")
+		return
 	}
+	limit := bodyLimitForPath(r.URL.Path)
+	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil {
+		writeV1Error(w, http.StatusBadRequest, "bad_input", err.Error())
+		return
+	}
+	if int64(len(raw)) > limit {
+		writeV1Error(w, http.StatusRequestEntityTooLarge, "request_entity_too_large", "Request body too large.")
+		return
+	}
+	data, err := core.DecodeBody(raw)
+	if err != nil {
+		writeV1Error(w, http.StatusBadRequest, "invalid_input", err.Error())
+		return
+	}
+	s.execAndWrite(w, r, spec, data, false)
 }
 
 func (s *Server) execAndWrite(w http.ResponseWriter, r *http.Request, spec core.Spec, data map[string]any, fromQuery bool) {

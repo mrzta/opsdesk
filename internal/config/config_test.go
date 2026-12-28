@@ -1,17 +1,9 @@
 package config
 
-import (
-	"os"
-	"path/filepath"
-	"testing"
-)
+import "testing"
 
 func TestFromEnvDefaults(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "pyproject.toml"), []byte("[project]\nname = \"opsdesk\"\nversion = \"4.1.0\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := FromEnv(dir, func(k string) (string, bool) {
+	cfg, err := FromEnv("4.1.0", func(k string) (string, bool) {
 		switch k {
 		case "OPSDESK_VPN_CANONICAL_URL":
 			return "https://vpn.example.com///", true

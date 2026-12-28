@@ -824,7 +824,15 @@ NEW = "parity-new-pass-2"
 def test_python_go_parity(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     go_bin = tmp_path / "opsdesk"
     subprocess.run(
-        ["go", "build", "-o", str(go_bin), "./cmd/opsdesk"],
+        [
+            "go",
+            "build",
+            "-ldflags",
+            f"-X main.buildVersion={APP_VERSION}",
+            "-o",
+            str(go_bin),
+            "./cmd/opsdesk",
+        ],
         cwd=str(ROOT),
         check=True,
     )
