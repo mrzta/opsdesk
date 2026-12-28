@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.3.0 (2026-12-28)
+
+- **The server is one Go program now.** It does the same with much less: the download is 42 MB instead of 73, it uses about 100 MB of memory, and a
+  restart takes 5 seconds. Update as always; your devices, keys, exits and settings stay, and you can go back to 4.2.0.
+- **A renewed certificate no longer restarts the server.**
+- **A damaged list of exit nodes lets nobody out.** The server now says so instead of taking it as "no exits".
+- **"This server uses its own DNS" works in Docker.** It never could before.
+- **Setting up:** the installer offers to install Docker, says what to do when a port is taken or the processor does not fit, and gives a server at
+  Amazon, Google, Oracle or Azure a link that opens. The first PC sends everything through the VPN.
+- **Settings shows where and when each browser signed in.**
+
 ## 4.2.0 (2026-12-28)
 
 **Update the server first, then the apps.**
