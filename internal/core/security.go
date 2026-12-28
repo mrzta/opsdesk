@@ -6,9 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os/exec"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/mrzta/opsdesk/internal/actionlog"
 	"github.com/mrzta/opsdesk/internal/apptokens"
@@ -62,15 +64,26 @@ func DescribeAgent(ua string) string {
 	return browser
 }
 
-func qrDataURI(text string) string {
-	cmd := exec.Command("qrencode", "-t", "SVG", "-l", "L", "-m", "2", "-o", "-")
+// QRCode is the text as an SVG picture, or nil when qrencode is missing or refuses.
+func QRCode(text string) []byte {
+	ctx, stop := context.WithTimeout(context.Background(), 20*time.Second)
+	defer stop()
+	cmd := exec.CommandContext(ctx, "qrencode", "-t", "SVG", "-l", "L", "-m", "2", "-o", "-")
 	cmd.Stdin = strings.NewReader(text)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil || out.Len() == 0 {
+	out, err := cmd.Output()
+	if err != nil || len(out) == 0 {
+		log.Printf("cannot make a QR code: %v", err)
+		return nil
+	}
+	return out
+}
+
+func qrDataURI(text string) string {
+	svg := QRCode(text)
+	if svg == nil {
 		return ""
 	}
-	return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(out.Bytes())
+	return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(svg)
 }
 
 func parseEmptyInput(raw json.RawMessage) (map[string]any, error) {

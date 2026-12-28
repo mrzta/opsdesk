@@ -157,6 +157,11 @@ func (s *Store) writeLocked(rows []Token) error {
 
 // Create validates inputs, appends a new token, and returns (rawToken, record).
 func (s *Store) Create(name string, expiryDays int, scope, device string) (string, Token, error) {
+	return s.CreateOnTrial(name, expiryDays, scope, device, 0)
+}
+
+// CreateOnTrial makes a token that ends after trial seconds, unless Keep is called first.
+func (s *Store) CreateOnTrial(name string, expiryDays int, scope, device string, trial int64) (string, Token, error) {
 	if !AllowedExpiryDays[expiryDays] {
 		return "", Token{}, fmt.Errorf("Expiry must be 30, 90, or 365 days.")
 	}
@@ -197,6 +202,9 @@ func (s *Store) Create(name string, expiryDays int, scope, device string) (strin
 		Expires: now + int64(expiryDays)*86400,
 		Scope:   scope,
 		Device:  device,
+	}
+	if trial > 0 {
+		row.Full, row.Expires = row.Expires, now+trial
 	}
 
 	err = s.lock.With(func() error {
@@ -407,5 +415,18 @@ func (s *Store) RevokeDevice(device, name, keep string) error {
 			return nil
 		}
 		return s.writeLocked(kept)
+	})
+}
+
+// Keep gives a token made on trial its full time.
+func (s *Store) Keep(id string) error {
+	return s.lock.With(func() error {
+		rows := s.readLocked()
+		i := slices.IndexFunc(rows, func(r Token) bool { return r.ID == id && r.Full > 0 })
+		if i < 0 {
+			return nil
+		}
+		rows[i].Expires, rows[i].Full = rows[i].Full, 0
+		return s.writeLocked(rows)
 	})
 }

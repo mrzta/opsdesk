@@ -104,6 +104,10 @@ type Server struct {
 	cache   core.Cache
 
 	challenges passkey.Challenges
+	pcs        *core.PCStore
+	joins      *invites.RequestLimiter
+	opens      *invites.RequestLimiter
+	gzipped    sync.Map // static files, compressed
 
 	certMu    sync.Mutex
 	cert      map[string]any
@@ -123,6 +127,7 @@ func New(cfg config.Config, hc helper.Client) *Server {
 	core.RegisterDevices(reg)
 	core.RegisterInvites(reg)
 	core.RegisterPasskeys(reg)
+	core.RegisterPCs(reg)
 
 	if hc != nil {
 		if _, alreadyCached := hc.(*helper.CachedClient); !alreadyCached {
@@ -155,6 +160,9 @@ func New(cfg config.Config, hc helper.Client) *Server {
 		authSvc = auth.NewAuthService(accounts, limiter, cfg.Auth != "none", authSessions)
 	}
 	return &Server{
+		pcs:                 core.NewPCStore(cfg.Path("pc-vpn.json")),
+		joins:               invites.NewRequestLimiter(30, 600),
+		opens:               invites.NewRequestLimiter(30, 600),
 		Meta:                clientmeta.NewStore(cfg.MetaFile(), hc),
 		Invites:             &invites.Store{Path: cfg.InvitesFile()},
 		Config:              cfg,
@@ -199,8 +207,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /login/passkey/options", s.handlePasskeyOptions)
 	mux.HandleFunc("POST /login/passkey", s.handlePasskeyLogin)
 	mux.HandleFunc("POST /logout", s.handleLogout)
+	mux.HandleFunc("POST /pc/join", s.handlePCJoin)
+	mux.HandleFunc("GET /api/agent/vpn/settings", s.pcRoute(pcSettings))
+	mux.HandleFunc("POST /api/agent/vpn/prepare", s.pcRoute(pcPrepare))
+	mux.HandleFunc("POST /api/agent/vpn/confirm", s.pcRoute(pcConfirm))
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) { redirect(w, "/app", http.StatusFound) })
+	mux.HandleFunc("GET /app", s.handleApp)
+	mux.HandleFunc("GET /app/", s.handleApp)
+	mux.HandleFunc("GET /static/", s.handleStatic)
+	mux.HandleFunc("GET /manifest.webmanifest", s.handleManifest)
+	mux.HandleFunc("GET /i/{token}", s.handleInvitePage)
+	mux.HandleFunc("POST /i/{token}/open", s.handleInviteOpen)
+	mux.HandleFunc("GET /i/{token}/qr.svg", s.handleInviteQR)
+	mux.HandleFunc("GET /i/{token}/download", s.handleInviteDownload)
+	mux.HandleFunc("GET /api/v1/files/clients/{name}/qr.svg", s.handleClientQR)
+	mux.HandleFunc("GET /api/v1/files/clients/{name}/config", s.handleClientConfig)
 	if rp != nil {
 		mux.Handle("/", rp)
+	} else {
+		mux.HandleFunc("/", s.noRoute(mux))
 	}
 
 	return s.withRequestMeta(s.withSecurityHeaders(s.withGate(mux)))
@@ -275,6 +300,9 @@ func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
 		if !strings.HasPrefix(r.URL.Path, "/static/") {
 			h.Set("Cache-Control", "no-store")
 		}
+		if strings.HasPrefix(r.URL.Path, "/i/") {
+			h.Set("X-Robots-Tag", "noindex, nofollow")
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -297,7 +325,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			}
 		}
 		if target := s.canonicalTarget(r); target != "" {
-			http.Redirect(w, r, target, http.StatusPermanentRedirect)
+			redirect(w, target, http.StatusPermanentRedirect)
 			return
 		}
 
@@ -401,7 +429,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 						"This page was open for too long. Enter your password again.", true)
 					return
 				}
-				writeAPIError(w, path, http.StatusBadRequest, "bad_request", "CSRF token missing or invalid")
+				s.httpError(w, path, http.StatusBadRequest, "CSRF token missing or invalid")
 				return
 			}
 		}
@@ -434,7 +462,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 					writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no admin account yet"})
 					return
 				}
-				http.Redirect(w, r, "/setup", http.StatusFound)
+				redirect(w, "/setup", http.StatusFound)
 				return
 			}
 			// 5. Require authenticated session BEFORE web_interface_switch (matching Python).
@@ -455,7 +483,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 						s.CookieCodec.WriteCookie(w, sd)
 					}
 				}
-				http.Redirect(w, r, "/login", http.StatusFound)
+				redirect(w, "/login", http.StatusFound)
 				return
 			}
 			ctx := context.WithValue(r.Context(), ctxSession, sess)
@@ -706,6 +734,7 @@ func (s *Server) opCtx(r *http.Request) core.OpContext {
 		DropState:      s.dropCaches,
 		Canonical:      s.canonicalURL,
 		Challenges:     &s.challenges,
+		PCs:            s.pcs,
 		CallerIP:       ip,
 		CallerUser:     callerUser,
 		SessionID:      sid,
@@ -953,14 +982,6 @@ func (s *Server) execAndWrite(w http.ResponseWriter, r *http.Request, spec core.
 		"ok":     true,
 		"result": result,
 	})
-}
-
-func writeAPIError(w http.ResponseWriter, path string, status int, code, message string) {
-	if strings.HasPrefix(path, "/api/v1/") || path == "/api/v1" {
-		writeV1Error(w, status, code, message)
-		return
-	}
-	writeJSON(w, status, map[string]string{"error": message})
 }
 
 func writeV1Error(w http.ResponseWriter, status int, code, message string) {

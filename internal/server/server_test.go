@@ -92,6 +92,22 @@ func TestA2_StaticPublicAndWebOffSelectiveBlock(t *testing.T) {
 	srv := New(config.Config{Version: "4.1.0", State: dir, Auth: "password"}, stubHelper{})
 	srv.PythonUpstream = u
 	h := srv.Handler()
+	srv.Config.Root = dir
+	for _, name := range []string{"static/site.css", "static/app/index.js", "secret"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{"/static/../secret", "/static/%2e%2e/secret", "/static/app"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		if rec.Code == http.StatusOK {
+			t.Errorf("%s was served", p)
+		}
+	}
 
 	for _, p := range []string{"/static/site.css", "/static/app/index.js"} {
 		rec := httptest.NewRecorder()
@@ -147,7 +163,7 @@ func TestA4_A8_CSRFFirstAlwaysAllMethodsAndFormField(t *testing.T) {
 	// /pc/join is exempt from CSRF.
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/pc/join", strings.NewReader("{}")))
-	if rec.Code == http.StatusBadRequest {
+	if strings.Contains(rec.Body.String(), "CSRF") {
 		t.Fatalf("/pc/join should be exempt from CSRF, got 400")
 	}
 }

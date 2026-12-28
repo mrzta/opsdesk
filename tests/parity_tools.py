@@ -26,6 +26,7 @@ SHAPES = {
     "challenge": r"[A-Za-z0-9_-]{43}",
     "passkey user": r"[A-Za-z0-9_-]{22}",
     "invite id": r"inv-[0-9a-f]{16}",
+    "pc code": r"[A-HJKMNP-Z2-9]{4}(-[A-HJKMNP-Z2-9]{4}){3}",
     "2fa key": r"[A-Z2-7]{4}( [A-Z2-7]{4}){7}",
     "recovery code": r"[a-hjkmnp-z2-9]{4}(-[a-hjkmnp-z2-9]{4}){3}",
 }
@@ -40,6 +41,8 @@ TIME_KEYS = {
         "time",
         "updated",
         "used_at",
+        "until",
+        "full",
         "revoked_at",
     ),
     *("invite_created", "invite_expires", "expires_at", "expired_at", "granted_at"),
@@ -48,6 +51,7 @@ TIME_SLACK = 20  # seconds between the two requests, with the one-second wait af
 # Says what the code would hold, instead of drawing it.
 QRENCODE = "#!/bin/sh\nprintf '<svg>%s: ' \"$*\"; cat; printf '</svg>'\n"
 ARGON2 = re.compile(r"(\$argon2id\$v=\d+\$m=\d+,t=\d+,p=\d+)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)")
+CSRF_FIELD = r'name="csrf" value="([A-Za-z0-9_-]{43})"'
 # Files that only one of the two needs, or that differ byte by byte although they say the same.
 IGNORED_FILES = {
     "secret_key": "the key each server signs its cookies with",
@@ -105,7 +109,10 @@ class Side:
         self.name, self.port, self.calls, self.state = name, port, calls, state
         self.cookie = ""
         self.csrf = ""
-        self.known: dict[str, str] = {}
+        # Where each is inside the VPN: the ports differ, and only one of the two runs without a certificate.
+        inside = f"10.8.0.1:{port}"
+        self.known = {f"{scheme}://{inside}": "<address>" for scheme in ("http", "https")}
+        self.known[inside] = "<host and port>"
         self.values: dict[str, Any] = {}
         self.last: dict[str, Any] = {}
 
@@ -123,6 +130,8 @@ class Side:
             if shape == "2fa key":
                 self.known[v.replace(" ", "")] = f"<{tag}>"  # as it is in the address of the QR code
             plain = re.sub(r"[\s-]", "", v).lower() if shape == "recovery code" else v
+            if shape == "pc code":
+                plain = v.replace("-", "")
             self.known[hashlib.sha256(plain.encode()).hexdigest()] = f"<sha256 of {tag}>"
         return None
 
@@ -188,6 +197,21 @@ class Side:
         return out
 
 
+def totp(side: Side, steps: int = 0) -> str:
+    """The code an authenticator app would show for this side's secret."""
+    from opsdesk.services.auth import TOTP_STEP, totp_code
+
+    return totp_code(side.values["2fa key"].replace(" ", ""), int(time.time()) // TOTP_STEP + steps)
+
+
+def page(raw: str) -> str:
+    """A page without the space between its tags, which no browser shows, and without its CSRF token."""
+    if "<html" not in raw:
+        return raw
+    raw = re.sub(CSRF_FIELD, 'name="csrf" value="<csrf>"', raw).replace("&#43;", "+")
+    return re.sub(r"\s+", " ", re.sub(r">\s+<", "><", raw)).strip()
+
+
 def cookies(header: str) -> list[list[str]]:
     """The attributes of each cookie that is set, without its value and its end date."""
     out = []
@@ -210,7 +234,7 @@ def compare(py: Side, go: Side, py_calls: list[str], go_calls: list[str]) -> lis
     out += diff(cookies(p["set_cookie"]), cookies(g["set_cookie"]), "cookie")
     if p["json"] is not None or g["json"] is not None:
         out += diff(py.named(p["json"]), go.named(g["json"]))
-    elif py.named(p["raw"]) != go.named(g["raw"]):
+    elif py.named(page(p["raw"])) != go.named(page(g["raw"])):
         out.append(f"body py={p['raw'][:300]!r} go={g['raw'][:300]!r}")
     a, b = Counter(py.named(py_calls)), Counter(go.named(go_calls))
     if set(a) != set(b):  # not how often: both keep some answers for a moment
@@ -235,7 +259,7 @@ class Both:
         method: str,
         path: str,
         body: Any = None,
-        headers: dict[str, str] | None = None,
+        headers: dict[str, Any] | None = None,
         learn: dict[str, tuple[str, str]] | None = None,
         status: int | None = None,
     ) -> bool:
@@ -245,7 +269,8 @@ class Both:
         calls = {}
         for side in (self.py, self.go):
             before = len(side.helper_calls())
-            hdrs = {**self.headers, **(headers or {})}
+            wanted = {**self.headers, **(headers or {})}
+            hdrs = {k: v(side) if callable(v) else v for k, v in wanted.items()}
             if side.cookie:
                 hdrs.setdefault("Cookie", side.cookie)
             if method == "POST" and side.csrf:
@@ -254,15 +279,22 @@ class Both:
             sent = body(side) if callable(body) else body
             if isinstance(sent, (dict, list)):
                 sent = json.dumps(sent)
-            side.last = self.request(side.port, method, path, sent, hdrs)
+            at = path.format_map(side.values)
+            side.last = self.request(side.port, method, at, sent, hdrs)
             calls[side.name] = side.helper_calls()[before:]
             m = re.search(r"\b(opsdeskvpn=[^;,]*)", side.last["set_cookie"])
             if m:
                 side.cookie = m[1]
+            if field := re.search(CSRF_FIELD, side.last["raw"]):
+                side.csrf = field[1]
+                side.known[side.csrf] = "<csrf>"
             for where, (name, shape) in (learn or {}).items():
                 value: Any = side.last["json"]
                 for step in where.split("."):
-                    value = value.get(step) if isinstance(value, dict) else None
+                    if isinstance(value, list) and step.isdigit():
+                        value = value[int(step)] if int(step) < len(value) else None
+                    else:
+                        value = value.get(step) if isinstance(value, dict) else None
                 wrong = side.learn(name, value, shape)
                 if wrong:
                     found.append(wrong)

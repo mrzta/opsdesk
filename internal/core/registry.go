@@ -51,6 +51,7 @@ type OpContext struct {
 	DropState      func()
 	Canonical      func(ctx context.Context) string
 	Challenges     *passkey.Challenges
+	PCs            *PCStore
 	CallerIP       string
 	CallerUser     string
 	SessionID      string

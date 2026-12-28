@@ -31,7 +31,7 @@ from typing import Any
 
 import pytest
 from parity_cases import AREAS
-from parity_tools import QRENCODE, Both, Side
+from parity_tools import QRENCODE, Both, page, totp
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = Path(__file__).resolve().parent / "parity_baseline.json"
@@ -46,6 +46,8 @@ IGNORED_HEADERS: dict[str, str] = {
     "server-timing": "measured request duration differs per run",
     "content-length": "JSON whitespace/key order differences alter raw byte length",
     "connection": "transport keep-alive header managed by HTTP server",
+    "etag": "each server marks a version of a static file in its own way",
+    "accept-ranges": "Go also offers a part of a static file",
     "set-cookie": "session cookies differ by server implementation (noted in migration plan)",
 }
 
@@ -390,6 +392,7 @@ def _start_pair(
     env_base = {
         **os.environ,
         "OPSDESK_TRUSTED_PROXY": proxy,
+        "OPSDESK_VPN_CANONICAL_URL": canonical,
         "TZ": "UTC",
         "PATH": f"{tools}{os.pathsep}{os.environ.get('PATH', '')}",
     }
@@ -649,7 +652,7 @@ def _check_all_routes(pair: dict[str, Any], tmp: Path, mode_label: str, unported
                     concrete, gr["json"]
                 ):
                     issues.append("json differs")
-            elif pr["raw"] != gr["raw"]:
+            elif page(pr["raw"]) != page(gr["raw"]):
                 issues.append("body differs")
             if issues:
                 unported.append(f"[{mode_label}] {method} {rule.rule}: " + ", ".join(issues))
@@ -673,13 +676,6 @@ FORM = {"Accept": "application/json", "Content-Type": "application/x-www-form-ur
 def _form(**fields: str) -> Any:
     """The fields of a sign-in form with each side's own CSRF token."""
     return lambda side: urllib.parse.urlencode({"csrf": side.csrf, **fields})
-
-
-def _totp(side: Side, steps: int = 0) -> str:
-    """The code an authenticator app would show for this side's secret."""
-    from opsdesk.services.auth import TOTP_STEP, totp_code
-
-    return totp_code(side.values["2fa key"].replace(" ", ""), int(time.time()) // TOTP_STEP + steps)
 
 
 def _sign_in(both: Both, password: str, code_next: bool = False) -> None:
@@ -747,7 +743,7 @@ def _run_security_parity(go_bin: Path, tmp_path: Path, diffs: list[str], matchin
         op("security.cancel_2fa", {})
         op("security.start_2fa", {"password": PASSWORD}, case="again", learn=key)
         op("security.confirm_2fa", {"code": "12345"}, case="wrong code", status=400)
-        op("security.confirm_2fa", lambda side: {"code": _totp(side, -1)}, learn=codes)
+        op("security.confirm_2fa", lambda side: {"code": totp(side, -1)}, learn=codes)
         op("security.view", case="2fa on")
         op("security.start_2fa", {"password": PASSWORD}, case="is on", status=400)
         op("security.cancel_2fa", {}, case="is on", status=400)
@@ -757,7 +753,7 @@ def _run_security_parity(go_bin: Path, tmp_path: Path, diffs: list[str], matchin
         _sign_in(both, PASSWORD, code_next=True)
         both.ask("2fa form", "GET", "/login/2fa", None, FORM, learn=csrf, status=200)
         both.ask("wrong 2fa code", "POST", "/login/2fa", _form(code="12345"), FORM)
-        both.ask("2fa code", "POST", "/login/2fa", lambda side: _form(code=_totp(side))(side), FORM)
+        both.ask("2fa code", "POST", "/login/2fa", lambda side: _form(code=totp(side))(side), FORM)
         both.ask("session", "GET", "/api/v1/session", learn={"result.csrf": ("csrf", "csrf")}, status=200)
 
         used = {"password": PASSWORD, "code": "12345"}

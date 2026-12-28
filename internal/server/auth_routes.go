@@ -154,7 +154,7 @@ func (s *Server) respondGo(w http.ResponseWriter, r *http.Request, target string
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "next": target})
 		return
 	}
-	http.Redirect(w, r, target, http.StatusFound)
+	redirect(w, target, http.StatusFound)
 }
 
 func (s *Server) renderWebOff(w http.ResponseWriter) {
@@ -283,7 +283,7 @@ func (s *Server) handleFirstRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if s.Config.Auth == "none" {
-		http.Redirect(w, r, "/", http.StatusFound)
+		redirect(w, "/", http.StatusFound)
 		return
 	}
 	sd := s.readCookieSession(r)

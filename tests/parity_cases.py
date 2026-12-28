@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from parity_tools import Both
+from parity_tools import Both, totp
 from test_passkeys import ORIGIN, Authenticator
 
 INVITE = {
@@ -129,10 +129,25 @@ def invites(both: Both) -> None:
     both.ask("invites.open is private", "POST", "/api/v1/ops/invites.open", {"token": "x"}, status=404)
     op("invites.lookup", {"token": "x" * 43}, case="unknown", status=404)
     op("invites.get_config", of("invite", granted_at=1), case="too late", status=403)
-    op(
-        "invites.get_config",
-        lambda side: {"token": side.values["invite"], "granted_at": side.last_time, "log_as": "invite_qr"},
-    )
+    link = "/i/{invite}"
+    form = {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Test 1",
+        "Accept": "text/html",
+    }
+    both.ask("link: QR code too early", "GET", link + "/qr.svg", status=403)
+    both.ask("link: page", "GET", link, headers=form, status=200)
+    both.ask("link: no such link", "GET", "/i/xyz", status=404)
+    both.ask("link: wrong csrf", "POST", link + "/open", "csrf=x", form, status=400)
+    both.ask("link: open", "POST", link + "/open", lambda side: "csrf=" + side.csrf, form, status=200)
+    both.ask("link: page again", "GET", link, status=200)
+    both.ask("link: QR code", "GET", link + "/qr.svg", status=200)
+    both.ask("link: file", "GET", link + "/download", status=200)
+    both.ask("link: open twice", "POST", link + "/open", lambda side: "csrf=" + side.csrf, form, status=200)
+    both.ask("link: elsewhere", "GET", link, headers={"Cookie": "a=b"}, status=200)
+    both.ask("link: file elsewhere", "GET", link + "/download", headers={"Cookie": "a=b"}, status=403)
+    op("invites.lookup", of("invite"), case="used")
+    op("invites.get_config", lambda side: {"token": side.values["invite"], "granted_at": side.last_time})
     op("invites.revoke", {"name": "phone"})
     op("invites.lookup", of("invite"), case="revoked")
     op("invites.create", {"name": "nas", "ttl": "7d"}, case="another", learn=INVITE)
@@ -152,6 +167,31 @@ def devices_refused(both: Both) -> None:
     op("clients.sheet_live", case="no profile", query="?name=phone")
     for action in ("enable", "disable", "rewrite-dns"):
         op("clients.bulk", {"action": action, "names": ["phone", "nas"]}, case=f"{action} refused")
+
+
+def pages(both: Both) -> None:
+    """What is no operation: the app's page, static files, a device's files and what is not there."""
+    ask = both.ask
+    ask("home", "GET", "/", status=302)
+    ask("app", "GET", "/app", status=200)
+    ask("app, deeper", "GET", "/app/devices/phone", status=200)
+    ask("manifest", "GET", "/manifest.webmanifest", status=200)
+    for name in ("site.css", "icon.svg", "icon-192.png", "login.js", "app/index.html"):
+        ask(f"static {name}", "GET", f"/static/{name}", status=200)
+    ask("static, stamped", "GET", "/static/site.css?v=1", status=200)
+    for name in ("none.css", "", "app", "../app.py", "%2e%2e/app.py"):
+        ask(f"static {name!r}", "GET", f"/static/{name}", status=404)
+    files = "/api/v1/files/clients/"
+    ask("device's QR code", "GET", files + "phone/qr.svg", status=200)
+    ask("device's file", "GET", files + "phone/config", status=200)
+    ask("unknown device's file", "GET", files + "nobody/config", status=404)
+    ask("no such page", "GET", "/nothing", status=404)
+    ask("no such answer", "GET", "/api/nothing", status=404)
+    ask("no such answer, v1", "GET", "/api/v1/nothing", status=404)
+    ask("wrong way", "GET", "/logout", status=405)
+    ask("wrong way, app", "POST", "/app", {}, status=405)
+    ask("sign-in page while signed in", "GET", "/login")
+    ask("signed out: a page to come back to", "GET", "/app/devices", headers={"Cookie": "a=b"}, status=302)
 
 
 def passkeys(both: Both) -> None:
@@ -234,6 +274,70 @@ def _id(key: Authenticator) -> str:
     return str(key.create({"challenge": ""})["id"])
 
 
+def pcs(both: Both) -> None:
+    """A PC with the app, from its one-time code to its confirmed key."""
+    op, ask, right = both.op, both.ask, {"password": "correct horse battery staple"}
+    key = "A" * 43 + "="
+    known = {"result.pc_code": ("pc code", "pc code")}
+
+    def recovery(n: int, **more: Any) -> Any:
+        return lambda side: {**right, "code": side.values["recovery code"][n], **more}
+
+    def join(**more: Any) -> Any:
+        return lambda side: {"code": side.values["pc code"], "public_key": key, **more}
+
+    def bearer(ip: str) -> dict[str, Any]:
+        return {"Authorization": lambda side: "Bearer " + side.values["pc token"], "X-Forwarded-For": ip}
+
+    op("clients.pc_code", {"name": "phone", **right}, case="no two-factor yet", status=400)
+    op("server.announce_move", {}, case="nothing to take back")
+    secret = {"result.key": ("2fa key", "2fa key")}
+    op("security.start_2fa", right, learn=secret)
+    codes = {"result.codes": ("recovery code", "recovery code")}
+    op("security.confirm_2fa", lambda side: {"code": totp(side)}, learn=codes)
+
+    op("clients.pc_code", {"name": "nobody", **right}, case="unknown device", status=400)
+    op("clients.pc_code", {"name": "phone", "password": "no"}, case="wrong password", status=403)
+    op("clients.pc_code", {"name": "phone", **right, "code": "1"}, case="wrong code", status=403)
+    op("clients.pc_code", recovery(0, name="phone"), learn=known)
+    for case, move in {
+        "no port": {"endpoint": "vpn.example.com"},
+        "bad port": {"endpoint": "vpn.example.com:70000"},
+        "bad host": {"endpoint": "-x:51820"},
+        "bad key": {"endpoint": "vpn.example.com:51820", "public_key": "x"},
+    }.items():
+        op("server.announce_move", {**move, **right}, case=case, status=400)
+    moved = {"endpoint": " new.example.com:51820 "}
+    op("server.announce_move", {**moved, "password": "no"}, case="wrong password", status=403)
+    op("server.announce_move", recovery(1, **moved))
+
+    ask("join: no key", "POST", "/pc/join", join(public_key="x"), status=400)
+    ask("join: nothing", "POST", "/pc/join", "", status=400)
+    ask("join: too much", "POST", "/pc/join", join(more="x" * 1100), status=400)
+    ask("join: wrong code", "POST", "/pc/join", {"code": "X", "public_key": key}, status=403)
+    token = {"token": ("pc token", "token")}
+    ask("join", "POST", "/pc/join", join(), learn=token, status=200)
+    ask("join: code used", "POST", "/pc/join", join(), status=403)
+    op("app_tokens.list", case="on trial", learn={"result.tokens.0.id": ("pc token id", "token id")})
+
+    agent = "/api/agent/vpn/"
+    ask("settings", "GET", agent + "settings", headers=bearer("10.8.0.2"), status=200)
+    ask("settings: elsewhere", "GET", agent + "settings", headers=bearer("10.8.0.3"), status=403)
+    ask("settings: no token", "GET", agent + "settings", status=403)
+    ask("prepare", "POST", agent + "prepare", {"public_key": key}, bearer("10.8.0.2"), status=200)
+    ask("confirm: elsewhere", "POST", agent + "confirm", {"public_key": key}, bearer("10.8.0.2"), status=409)
+    ask("confirm", "POST", agent + "confirm", {"public_key": key}, bearer("10.8.0.9"), status=200)
+    ask("token elsewhere", "GET", "/api/v1/ops/clients.list", headers=bearer("10.8.0.2"), status=403)
+    op("app_tokens.list", case="kept")
+    op("server.announce_move", {}, case="taken back")
+    ask("settings: not moving", "GET", agent + "settings", headers=bearer("10.8.0.2"), status=200)
+    for n in range(4):
+        ask(f"join: attempt {n}", "POST", "/pc/join", {"code": "X", "public_key": key})
+    ask("join: too many", "POST", "/pc/join", {"code": "X", "public_key": key}, status=429)
+    op("security.disable_2fa", recovery(2))
+    ask("settings: two-factor off", "GET", agent + "settings", headers=bearer("10.8.0.2"), status=403)
+
+
 REFUSED = {
     verb: "no: " + verb for verb in ("add", "on", "off", "remove", "conf", "net-status", "dns-rewrite")
 }
@@ -241,5 +345,7 @@ AREAS: dict[str, tuple[Any, dict[str, Any]]] = {
     "devices": (devices, {}),
     "invites": (invites, {}),
     "refused": (devices_refused, {"fail_map": REFUSED}),
+    "pages": (pages, {}),
+    "pcs": (pcs, {}),
     "passkeys": (passkeys, {"canonical": ORIGIN}),
 }

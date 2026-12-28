@@ -1,0 +1,13 @@
+{{define "title"}}Two-factor code{{end}}
+{{define "body"}}
+<h1>Two-factor code</h1>
+<p class="muted">Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+<form method="post" action="/login/2fa">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Code
+    <input name="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="32" required autofocus></label>
+  <button>Verify</button>
+</form>
+<p><a href="/login">Back to the password</a></p>
+{{end}}
