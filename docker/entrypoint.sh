@@ -83,6 +83,9 @@ if [ -f "$SERVER_CONF" ]; then
   if [ -n "$HOST_IP" ] && grep -q DOCKER-USER "/etc/wireguard/$IFACE.conf" 2>/dev/null; then
     iptables -N DOCKER-USER 2>/dev/null && iptables -A FORWARD -j DOCKER-USER
   fi
+  # A new start has no rules yet, and a device with an exit node must never go out here instead. So nothing is
+  # passed on until net-apply is through.
+  [ -e "/sys/class/net/$IFACE" ] || iptables -I FORWARD -i "$IFACE" -j DROP || true
   # In the host's network it is already up when only the container restarted: nobody drops.
   systemctl start "wg-quick@$IFACE" || echo "warning: WireGuard did not start (see above)" >&2
   # The network card's name changes with a new machine, or between the two kinds of Docker network.

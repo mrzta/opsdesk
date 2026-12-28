@@ -767,6 +767,15 @@ def _exit_dns(h, sub, mp, apply_network):
     assert at_home[-2:] == to("", 53) and not any("10531" in x for x in at_home)
     assert not any("-s 10.8.0.2" in " ".join(x) for x in h.link_rules(st, ["phone"])[0]), "one list for all"
 
+    # Whatever the routes say, this server's internet is closed to it. The rest stays as it is.
+    def out(home=()):
+        return [" ".join(x[2:]) for x in h.rule_plan(st, "eth0", False, home)["filter"]]
+
+    closed, open_ = "-s 10.8.0.2 -i wg0 -o eth0 -j DROP", "-s 10.8.0.0/24 -i wg0 -o eth0 -j ACCEPT"
+    lan = "-s 10.8.0.0/24 -i wg0 -o eth0 -d 192.168.0.0/16 -j ACCEPT"
+    assert out().index(lan) < out().index(closed) < out().index(open_)
+    assert closed not in out(["phone"]) and open_ in out(["phone"])
+
     # What happens in which order when the exit is chosen, left, and falls back.
     did: list[str] = []
     kernel: list[dict[str, Any]] = []
@@ -809,6 +818,13 @@ def _exit_dns(h, sub, mp, apply_network):
         did.clear()
         apply_network(st)
         assert "start 1" not in did and "forget 10.8.0.2" not in did, "nothing changed: nothing is cut"
+        kernel.clear()  # a new start, and the link can't be made: the device is closed off all the same
+        with m.context() as broken:
+            broken.setattr(h, "apply_links", lambda st: h.die("no such device"))
+            did.clear()
+            with pytest.raises(SystemExit):
+                apply_network(st)
+            assert "DNS exit" in did and "route add" in did
         running.clear()  # it died: links-check starts it again, and says so while it can't
         fails.append(1)
         did.clear()
