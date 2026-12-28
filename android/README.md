@@ -6,9 +6,8 @@ works without a sign-in: connect, exit node, protection and check for leaks. Set
 the app lock, Android Auto, app updates and sign-out. It also has a home-screen widget and a Quick Settings tile.
 
 The app uses the same `/login` and `/api/v1` as the web interface, so the server needs nothing extra.
-WireGuard is the official `com.wireguard.android:tunnel` library. The detailed architecture (packed
-page, bridge, certificate rule, storage, exit node, widget, tile, updates) and the
-real-phone test plan are in [`docs/ANDROID.md`](../docs/ANDROID.md).
+WireGuard is the official `com.wireguard.android:tunnel` library. What must never leak, and how, is in
+[`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
 
 ## Install or update
 
@@ -38,7 +37,7 @@ The server address, the accepted certificate fingerprint, the session cookie,
 this phone's VPN settings, whether the VPN should be on, the last known exit node, and small update
 flags. Also a log of what the app did (at most 1 MB), until your server has it. The session cookie and the VPN settings (including its private key) are
 encrypted with a key in the phone's keystore; all of it is left out of backups. Never the password.
-The server ends a session after 12 hours without use. The exact keys are in `docs/ANDROID.md`.
+The server ends a session after 12 hours without use.
 
 ## Build
 

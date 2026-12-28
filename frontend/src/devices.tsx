@@ -102,7 +102,7 @@ function Qr({ d, why }: { d: Named; why?: string }) {
   if (error) return <p class="error" role="alert">{error}</p>;
   return (
     <div class="flow center">
-      <p class="muted">{why ?? "On a phone, install the WireGuard app, tap +, and scan this code. On a computer, open the file with WireGuard or the OpsDesk app."}</p>
+      <p class="muted">{why ?? "An Android phone or Windows PC is better off with the OpsDesk app: it can go straight to an exit node, so this server never sees its traffic. For anything else, install the WireGuard app, tap +, and scan this code or open the file."}</p>
       {svg ? <img class="qr" src={`data:image/svg+xml,${encodeURIComponent(svg)}`} alt={`QR code of ${d.display}`} /> : <div class="qr wait" role="status" aria-label="Loading" />}
       <a class="btn" href={`${fileOf(d.name)}/config`} download={`${d.name}.conf`}><Download size={16} aria-hidden="true" />Download the file</a>
       <p class="muted">Whoever has this code or file can use your VPN as this device.</p>

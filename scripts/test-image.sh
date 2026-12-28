@@ -13,7 +13,7 @@ healthy() { (cd "$OPSDESK_DIR" && docker compose up -d --wait --wait-timeout 90)
 page() { "$@" curl -fsS -o /dev/null -m 10 --retry 3 --retry-all-errors --cacert "$OPSDESK_DIR/cert.pem" "$url"; }
 
 step "build"
-docker build -q --build-arg VERSION="$(cat .github/version)" -t "$OPSDESK_IMAGE" .
+docker build -q --build-arg VERSION="$(cat .github/version)" --build-arg APP_FEED=https://github.com/mrzta/opsdesk -t "$OPSDESK_IMAGE" .
 echo "size: $(docker image inspect -f '{{.Size}}' "$OPSDESK_IMAGE" | numfmt --to=si)"
 sh packaging/scan-image.sh "$OPSDESK_IMAGE"
 
@@ -92,6 +92,14 @@ echo "{\"key\":\"$key\",\"pub\":\"$(wg pubkey < $keys/exit.key)\",\"endpoint\":\
   docker exec -i opsdesk opsdesk helper provider-set away >/dev/null || fail "provider-set"
 inside opsdesk helper exit-set phone away >/dev/null || fail "exit-set"
 reached && [ "$(through)" -gt 300 ] || fail "the device does not go out through its exit"
+asks() { ip netns exec phone dig +time=2 +tries=1 "@$1" opsdesk-dns-check >/dev/null; }
+asks "$server" || fail "DNS for a device with an exit"
+inside opsdesk helper exit-direct phone away >/dev/null || fail "exit-direct"
+was=$(through)
+! reached && [ "$(through)" -lt $((was + 300)) ] || fail "LEAK: a device with its own link to an exit goes out here"
+! asks "$server" && ! asks 9.9.9.9 || fail "LEAK: names of a device with its own link to an exit are asked here"
+page ip netns exec phone || fail "the page for a device with its own link to an exit"
+inside opsdesk helper exit-set phone away >/dev/null && reached || fail "the lock stays after another choice"
 ip link delete exit
 ! reached || fail "LEAK: the exit is gone and the device goes out through this server"
 docker restart opsdesk >/dev/null
@@ -107,4 +115,17 @@ echo "$shown"
 echo "$shown" | grep -q "Password set for 'admin'" || fail "opsdesk-vpn-passwd"
 ! echo "$shown" | grep -q "$word" || fail "the password is shown while it is typed"
 [ "$(inside stat -c '%a %u' $STATE/admin.json)" = "600 10001" ] || fail "the owner of the admin account"
+
+step "in the host's network, as on a server that was moved in"
+(cd "$OPSDESK_DIR" && docker compose down)
+cp compose.host.yaml "$OPSDESK_DIR/compose.yaml"
+healthy # with the VPN that is there already
+number=$(ip -o link show wg0 | cut -d: -f1)
+[ -n "$number" ] || fail "WireGuard is not in the host's network"
+docker restart opsdesk >/dev/null
+healthy
+[ "$(ip -o link show wg0 | cut -d: -f1)" = "$number" ] || fail "WireGuard was started again, so every device dropped"
+dig +time=5 "@$(inside cut -d' ' -f2 /run/opsdesk.bind)" opsdesk-dns-check >/dev/null || fail "DNS"
+iptables -S OPSDESK-FWD | grep -q -- "-i wg0 -o .* -j ACCEPT" || fail "the firewall rules"
+! iptables -S FORWARD | grep -q -- "-i wg0 -j DROP" || fail "everything is still held back"
 echo "the image works"

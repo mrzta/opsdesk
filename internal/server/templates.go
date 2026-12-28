@@ -5,8 +5,6 @@ import (
 	"embed"
 	"html/template"
 	"net/http"
-
-	"github.com/mrzta/opsdesk/internal/brand"
 )
 
 type pageData struct {
@@ -47,7 +45,7 @@ var pageTemplates = func() map[string]*template.Template {
 func (s *Server) renderTemplate(w http.ResponseWriter, name string, status int, data pageData) {
 	data.static = s.staticDir()
 	if data.AppName == "" {
-		data.AppName = brand.DefaultAppName
+		data.AppName = "OpsDesk VPN"
 	}
 	if data.Hostname == "" {
 		data.Hostname = s.Config.ServerName

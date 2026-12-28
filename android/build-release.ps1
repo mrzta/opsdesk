@@ -18,21 +18,7 @@ $repoDir = (Resolve-Path (Join-Path $androidDir "..")).Path
 $frontendDir = Join-Path $repoDir "frontend"
 
 Write-Host "Checking Android release version"
-# The number of the server and the Windows app: pyproject.toml's, and one more for every commit since it was set.
-$base = $null
-foreach ($line in Get-Content (Join-Path $repoDir "pyproject.toml")) {
-    if (-not $base -and $line -match '^version = "(\d+)\.(\d+)\.(\d+)"') {
-        $base = @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
-    }
-}
-if (-not $base) { Fail "pyproject.toml has no three-part version" }
-if ((& git -C $repoDir rev-parse --is-shallow-repository) -ne "false") {
-    Fail "The version needs the whole history: git fetch --unshallow"
-}
-$chosen = & git -C $repoDir log -1 --format=%H -G "^version = " -- pyproject.toml
-$since = & git -C $repoDir rev-list --count "$chosen..HEAD"
-if ($LASTEXITCODE -ne 0) { Fail "The version could not be read from git" }
-$version = "$($base[0]).$($base[1]).$($base[2] + [int]$since)"
+$version = (Get-Content (Join-Path $repoDir ".github/version")).Trim()
 Write-Host "Version $version"
 
 function Compare-Version([string]$Left, [string]$Right) {
