@@ -914,12 +914,10 @@ def _run_round3a_auth_parity(
         )
         py_ck = _extract_cookie(pr_ok2["headers"]) or py_ck
         go_ck = _extract_cookie(gr_ok2["headers"]) or go_ck
-        py_csrf = json.loads(_req(pair["py_port"], "GET", "/api/v1/session", None, {"Cookie": py_ck})["body"])[
-            "result"
-        ]["csrf"]
-        go_csrf = json.loads(_req(pair["go_port"], "GET", "/api/v1/session", None, {"Cookie": go_ck})["body"])[
-            "result"
-        ]["csrf"]
+        py_s2 = _req(pair["py_port"], "GET", "/api/v1/session", None, {"Cookie": py_ck})
+        go_s2 = _req(pair["go_port"], "GET", "/api/v1/session", None, {"Cookie": go_ck})
+        py_csrf = json.loads(py_s2["body"])["result"]["csrf"]
+        go_csrf = json.loads(go_s2["body"])["result"]["csrf"]
 
         pr_cp_err, gr_cp_err = post_op(
             "security.change_password",
