@@ -209,10 +209,10 @@ def _seed_state(state: Path, *, with_tokens: bool = True) -> dict[str, str]:
     }
     (state / "clients.json").write_text(json.dumps(meta), encoding="utf-8")
 
-    # Create a real history.db using Python's own HistoryStore.
-    from opsdesk.history import HistoryStore
+    # Create a real history.db using Python's own History class.
+    from opsdesk.history import History
 
-    HistoryStore(str(state / "history.db"))
+    History(str(state / "history.db"))
 
     tokens = {
         "look": "odk_" + "a" * 40,
@@ -496,7 +496,7 @@ def test_python_go_parity(tmp_path: Path) -> None:
             _compare_pair(pw_pair, diffs, label, method, path, body, hdrs)
 
         # Enumerate Flask url_map routes.
-        from conftest import FakeHelper  # type: ignore[import-not-found]
+        from conftest import FakeHelper
 
         from opsdesk.config import Config
         from opsdesk.web.factory import create_app
