@@ -223,7 +223,7 @@ class ExitTest {
         }
         exits.choose("paris", api, ME, vpn)
         assertEquals(1, writes.get())
-        assertEquals(3, reads.get())
+        assertEquals(4, reads.get()) // the last one is for the address in the message
         assertNull(now.error)
         assertEquals("paris", now.lastKnownExit)
         assertEquals(1, vpn.applied.get())
