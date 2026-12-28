@@ -19,6 +19,6 @@ func ownedByUs(fs.FileInfo) bool { return true }
 
 func stop(int) {}
 
-func collect(int) {}
+func collect(string) {}
 
 func peerUID(*net.UnixConn) (int, error) { return -1, errors.ErrUnsupported }

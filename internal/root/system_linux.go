@@ -2,9 +2,11 @@ package root
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -54,11 +56,16 @@ func stop(pid int) {
 	}
 }
 
-// collect takes a program of ours that ended out of the list of processes. One that put itself in the background has
-// process 1 as its parent, which this package may be; for any other one this does nothing.
-func collect(pid int) {
-	if pid > 0 {
-		_, _ = syscall.Wait4(pid, nil, syscall.WNOHANG, nil)
+// collect takes the dead programs of this name out of the list of processes. One that puts itself in the background
+// gets process 1 as its parent, which this package may be, and so does the process that it made on the way there. For
+// anybody else's this does nothing. Not for a program that is still waited for: its result would be lost.
+func collect(name string) {
+	all, _ := filepath.Glob("/proc/[0-9]*/stat")
+	for _, path := range all {
+		pid := 0
+		if _, err := fmt.Sscanf(readText(path), "%d ("+name+") Z", &pid); err == nil {
+			_, _ = syscall.Wait4(pid, nil, syscall.WNOHANG, nil)
+		}
 	}
 }
 
