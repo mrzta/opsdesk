@@ -15,7 +15,7 @@ found=$(docker run --rm --entrypoint sh "$img" -c '
   find /var/lib/opsdesk-vpn /etc/opsdesk-vpn -mindepth 1 2>/dev/null
   find / -xdev \( -name "*.pem" -o -name "*.key" -o -name ".env" -o -name "admin.json" -o -name "secret_key" -o -name "master.key" \
        -o -name "setup-token" -o -name "adguard.conf" -o -name ".git" -o -name "id_rsa" -o -name "id_ed25519" \) 2>/dev/null \
-    | grep -vE "^/(proc|sys|etc/ssl|usr/share|usr/lib/ssl)/|^/usr/lib/opsdesk-vpn/(python|venv)/"
+    | grep -vE "^/(proc|sys|etc/ssl|usr/share|usr/lib/ssl)/"
 ' || true)
 if [ -n "$found" ]; then echo "secret-looking files in $img:"; echo "$found"; fail=1; fi
 env_hits=$(docker inspect "$img" --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -iE "token|passw|secret|_key=" || true)
