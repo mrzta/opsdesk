@@ -9,7 +9,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/mrzta/opsdesk/internal/actionlog"
+	"github.com/mrzta/opsdesk/internal/apptokens"
+	"github.com/mrzta/opsdesk/internal/auth"
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/history"
@@ -29,10 +33,40 @@ type OpContext struct {
 	Helper         helper.Client
 	Snapshot       func(ctx context.Context) (map[string]any, error)
 	InterfaceSince func(ctx context.Context) int64
+	FindClient     func(ctx context.Context, name string) (map[string]any, error)
 	History        *history.Store
 	Rates          *RateTracker
+	Accounts       *auth.AccountStore
+	Auth           *auth.AuthService
+	Sessions       *auth.SessionStore
+	AppTokens      *apptokens.Store
+	ActionLog      *actionlog.Logger
 	CallerIP       string
+	CallerUser     string
+	SessionID      string
 	Now            func() float64
+}
+
+func (o OpContext) nowSecs() float64 {
+	if o.Now != nil {
+		return o.Now()
+	}
+	return float64(time.Now().UnixNano()) / 1e9
+}
+
+func (o OpContext) logAction(action, result string, extra ...actionlog.Field) {
+	if o.ActionLog == nil {
+		return
+	}
+	user := o.CallerUser
+	if user == "" {
+		if o.Config.Auth == "none" {
+			user = "internal"
+		} else {
+			user = "-"
+		}
+	}
+	o.ActionLog.Record(action, user, o.CallerIP, "", result, extra...)
 }
 
 // OpError carries a structured error code and HTTP status matching CoreError.

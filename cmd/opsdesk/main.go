@@ -56,7 +56,9 @@ func main() {
 		runServe(cfg)
 	case "version":
 		fmt.Println(cfg.Version)
-	case "set-password", "collect-history":
+	case "set-password":
+		os.Exit(runSetPassword(cfg, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	case "collect-history":
 		fmt.Fprintf(os.Stderr, "subcommand %q is not yet migrated to Go; use python3 app.py %s\n", cmd, cmd)
 		os.Exit(1)
 	default:

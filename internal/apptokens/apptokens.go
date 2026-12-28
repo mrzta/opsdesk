@@ -299,6 +299,80 @@ func (s *Store) Revoke(id string) bool {
 	return removed
 }
 
+// Check validates token creation inputs without modifying the file.
+func (s *Store) Check(name string, expiryDays int, scope, device string) error {
+	if !AllowedExpiryDays[expiryDays] {
+		return fmt.Errorf("Expiry must be 30, 90, or 365 days.")
+	}
+	scope = strings.ToLower(strings.TrimSpace(scope))
+	if scope == "" {
+		scope = "look"
+	}
+	if !Scopes[scope] {
+		return fmt.Errorf("Scope must be look, exit, or manage.")
+	}
+	device = strings.TrimSpace(device)
+	if scope != "look" && device == "" {
+		return fmt.Errorf("Choose the device this app token belongs to.")
+	}
+	_, err := CleanName(name)
+	return err
+}
+
+// EnsureRoom checks that fewer than MaxTokens active tokens exist.
+func (s *Store) EnsureRoom() error {
+	now := s.nowUnix()
+	return s.lock.With(func() error {
+		active := 0
+		for _, r := range s.readLocked() {
+			if r.Expires > now {
+				active++
+			}
+		}
+		if active >= MaxTokens {
+			return fmt.Errorf("At most %d connected apps are allowed. Revoke one first.", MaxTokens)
+		}
+		return nil
+	})
+}
+
+// RevokeNamed removes one token by ID and returns its name (or "", false if not found).
+func (s *Store) RevokeNamed(id string) (string, bool) {
+	if !TokenIDRe.MatchString(id) {
+		return "", false
+	}
+	var name string
+	removed := false
+	_ = s.lock.With(func() error {
+		rows := s.readLocked()
+		kept := make([]Token, 0, len(rows))
+		for _, r := range rows {
+			if r.ID == id {
+				name = r.Name
+				removed = true
+				continue
+			}
+			kept = append(kept, r)
+		}
+		if removed {
+			return s.writeLocked(kept)
+		}
+		return nil
+	})
+	return name, removed
+}
+
+// RevokeAll removes all app tokens and returns how many were removed.
+func (s *Store) RevokeAll() int {
+	n := 0
+	_ = s.lock.With(func() error {
+		rows := s.readLocked()
+		n = len(rows)
+		return s.writeLocked([]Token{})
+	})
+	return n
+}
+
 // List returns active token metadata (never hashes).
 func (s *Store) List() []map[string]any {
 	now := s.nowUnix()

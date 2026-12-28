@@ -105,6 +105,8 @@ func New(cfg config.Config, hc helper.Client) *Server {
 	reg := core.NewRegistry()
 	core.RegisterHealth(reg)
 	core.RegisterClients(reg)
+	core.RegisterWebInterface(reg)
+	core.RegisterSecurity(reg)
 
 	if hc != nil {
 		if _, alreadyCached := hc.(*helper.CachedClient); !alreadyCached {
@@ -641,26 +643,42 @@ func wantsExactJSON(r *http.Request) bool {
 func (s *Server) opCtx(r *http.Request) core.OpContext {
 	var snapFn func(context.Context) (map[string]any, error)
 	var sinceFn func(context.Context) int64
+	var findFn func(context.Context, string) (map[string]any, error)
 	if s.Status != nil {
 		snapFn = s.Status.Snapshot
 		sinceFn = s.Status.InterfaceSince
+		findFn = s.Status.FindClient
 	}
-	var ip string
+	var ip, callerUser, sid string
 	if r != nil {
 		ip, _ = r.Context().Value(ctxClientIP).(string)
+		if sess, ok := r.Context().Value(ctxSession).(*Session); ok && sess != nil {
+			callerUser = sess.User
+		}
+		if s.CookieCodec != nil {
+			sid = s.readCookieSession(r).SID
+		}
 	}
 	var nowFn func() float64
 	if s.Now != nil {
-		nowFn = func() float64 { return float64(s.Now().Unix()) }
+		nowFn = func() float64 { return float64(s.Now().UnixNano()) / 1e9 }
 	}
 	return core.OpContext{
 		Config:         s.Config,
 		Helper:         s.Helper,
 		Snapshot:       snapFn,
 		InterfaceSince: sinceFn,
+		FindClient:     findFn,
 		History:        s.History,
 		Rates:          s.Rates,
+		Accounts:       s.Accounts,
+		Auth:           s.Auth,
+		Sessions:       s.AuthSessions,
+		AppTokens:      s.AppTokens,
+		ActionLog:      s.ActionLog,
 		CallerIP:       ip,
+		CallerUser:     callerUser,
+		SessionID:      sid,
 		Now:            nowFn,
 	}
 }
