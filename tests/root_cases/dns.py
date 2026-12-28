@@ -191,6 +191,8 @@ class Answers:
         with contextlib.suppress(OSError):
             while True:
                 query, who = self.udp.recvfrom(4096)
+                if not query:  # closed
+                    return
                 for message in self.reply(query, False):
                     self.udp.sendto(message, who)
 
@@ -310,8 +312,10 @@ def check(both: Both) -> None:
         both.ask("dns-check", "127.0.0.1", "silent.example.com", **env)
     for bad in ((), ("::1",), ("dns.example",), ("",), ("1.2.3",), ("1.2.3.4\n5",)):
         both.ask("dns-check", *bad)
-    for name in ("", "a..b", "a b", "x;y", "a" * 254):
+    for name in ("", "a..b", "a b", "x;y"):
         both.ask("dns-check", "127.0.0.1", name)
+    was, now = (f"bad test name '{'a' * n}'" for n in (254, 80))  # a long one is cut in the message
+    misused(both, was, now, "dns-check", "127.0.0.1", "a" * 254)
 
 
 def save(both: Both) -> None:

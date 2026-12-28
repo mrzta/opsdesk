@@ -7,7 +7,6 @@ import (
 	"compress/gzip"
 	"errors"
 	"fmt"
-	"io/fs"
 	"math/rand/v2"
 	"net/netip"
 	"os"
@@ -40,6 +39,7 @@ var dnsCommands = map[string]command{
 const (
 	dnsTestName = "example.com"
 	dnsWait     = 3 * time.Second
+	noDNS       = refusal("no DNS servers configured; set them first")
 )
 
 var (
@@ -213,6 +213,9 @@ func (c *Call) cmdDNSRewrite(args []string) error {
 	if len(chosen)+len(split) == 0 {
 		return die("no clients chosen")
 	}
+	if len(c.givenDNS()) == 0 {
+		return noDNS
+	}
 	names, skipped := []string{}, []string{}
 	for _, name := range chosen {
 		_, full, _, err := c.profileDNS(name)
@@ -230,6 +233,9 @@ func (c *Call) cmdDNSRewrite(args []string) error {
 
 // cmdDNSFixStale is for every device whose DNS is not what new ones get.
 func (c *Call) cmdDNSFixStale([]string) error {
+	if len(c.givenDNS()) == 0 {
+		return noDNS
+	}
 	all, err := c.devices()
 	if err != nil {
 		return err
@@ -251,9 +257,6 @@ func (c *Call) cmdDNSFixStale([]string) error {
 // a new one. The profiles as they were are kept with the backups.
 func (c *Call) rewriteDNS(names, skipped []string, search string) error {
 	want := c.givenDNS()
-	if len(want) == 0 {
-		return die("no DNS servers configured; set them first")
-	}
 	if search != "" && !slices.Contains(want, search) {
 		want = append(want, search)
 	}
@@ -325,7 +328,7 @@ func (c *Call) keepProfiles(names []string) (string, error) {
 // keepCopy saves something that is about to change, where the backups are.
 func (c *Call) keepCopy(name, text string) error {
 	dir := filepath.Join(c.State, "backups")
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	if st, err := os.Lstat(dir); err != nil || !st.IsDir() || !ownedByUs(st) {
