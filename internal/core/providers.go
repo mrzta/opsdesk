@@ -67,7 +67,7 @@ type savedAccount struct {
 type providerData struct {
 	Links  map[string]*savedLink `json:"links"`
 	PIA    *savedAccount         `json:"pia,omitempty"`
-	Direct map[string]string     `json:"direct,omitempty"` // 4.2.0 noted here who connects to an exit by itself
+	Direct map[string]string     `json:"direct,omitempty"` // where older versions noted who connects to an exit by itself
 }
 
 // Providers keeps the public VPNs in vpn-providers.json.
@@ -132,7 +132,7 @@ func (d providerData) direct(node string) bool {
 	return x != nil && x.Kind == "pia"
 }
 
-// LockDirect gives the helper what 4.2.0 noted here: from now on it carries nothing of those devices.
+// LockDirect gives the helper what older versions noted here: from now on it carries nothing of those devices.
 func (p *Providers) LockDirect(ctx context.Context, hc helper.Client) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()

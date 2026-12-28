@@ -84,7 +84,7 @@ func aboutMe(ctx context.Context, op OpContext) map[string]any {
 	}
 	me["choices"], me["direct"] = choices, direct
 	exits, _ := links["exits"].(map[string]any)
-	which := "exit" // what this server does for it: apps before 4.3 would take over a direct one again and again
+	which := "exit" // what this server does for it: older apps would take over a direct one again and again
 	if goesDirect(links, tok.Device) {
 		which = "direct_exit"
 	}

@@ -69,7 +69,7 @@ func TestADirectExitLocksFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	links := map[string]*savedLink{"PIA": {Kind: "pia", Place: "be"}, "office": {Kind: "file"}}
-	// As 4.2.0 left it: three devices, of which one is gone, and an exit that is gone.
+	// As older versions left it: three devices, of which one is gone, and an exit that is gone.
 	before := map[string]string{"tv": "PIA", "old": "PIA", "nas": "away"}
 	if err := p.save(providerData{Links: links, PIA: &savedAccount{"p1", sealed}, Direct: before}); err != nil {
 		t.Fatal(err)
@@ -110,11 +110,11 @@ func TestADirectExitLocksFirst(t *testing.T) {
 	if err != nil || list["exits"].(map[string]any)["phone"] != "PIA" || dns["direct"] != true || !strings.Contains(str(dns["text"]), "by itself") {
 		t.Fatal(list, err)
 	}
-	if me := aboutMe(ctx, op); me["direct_exit"] != "PIA" || me["exit"] != "" { // apps before 4.3 take over what is in "exit"
+	if me := aboutMe(ctx, op); me["direct_exit"] != "PIA" || me["exit"] != "" { // older apps take over what is in "exit"
 		t.Fatal(me)
 	}
 
-	// Another choice ends it. What 4.2.0 knew is locked first, and cannot undo the choice later.
+	// Another choice ends it. What older versions knew is locked first, and cannot undo the choice later.
 	h.calls = nil
 	if _, err := AppSetExit(ctx, op, "office"); err != nil {
 		t.Fatal(err)
