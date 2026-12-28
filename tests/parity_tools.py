@@ -1,8 +1,8 @@
 """How the Python and the Go server are compared: the whole answer, the helper calls and the saved files.
 
 Nothing is skipped because it is random. A random value (a token, a code) is learned from each side's own
-answer, its shape is checked, and it is replaced by the same name on both sides, wherever it turns up again: in
-a later answer, in a file, in a log, also as its SHA-256. Times may differ by the seconds between two requests.
+answer, its shape is checked, and it is replaced by the same name on both sides, wherever it turns up again:
+in later answers, files and logs, also as its SHA-256. Times may differ by the seconds between two requests.
 """
 
 from __future__ import annotations
