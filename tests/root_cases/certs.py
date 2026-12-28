@@ -84,7 +84,7 @@ class Cloudflare(http.server.BaseHTTPRequestHandler):
         path = self.path.removeprefix("/cloudflare")
         record = json.loads(body) if body else {}
         shape = {**record, "content": re.sub(r"-\w+", "-<random>", record.get("content", ""))}
-        self.server.asked.append((self.command, path, key, self.headers["Content-Type"], shape))
+        self.server.asked.append((self.command, path, key, body and self.headers["Content-Type"], shape))
         status, text = 200, ""
         reply: dict[str, Any] = {}
         zones, parts = KEYS.get(key), path.split("/")

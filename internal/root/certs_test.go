@@ -8,6 +8,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -74,7 +75,7 @@ func certCall(t *testing.T) (c *Call, left map[string]bool) {
 			t.Fatal(err)
 		}
 	}
-	if err := c.saveZone(st); err != nil {
+	if err := errors.Join(c.saveZone(st), os.MkdirAll(c.Run, 0o700)); err != nil {
 		t.Fatal(err)
 	}
 	return c, left
@@ -173,6 +174,21 @@ func TestDomainsEachWithAKeyThatWorks(t *testing.T) {
 	st.Enabled = true
 	_ = c.saveZone(st)
 	expect(t, c, "is not running; run: docker compose up -d", "", "domain-add", "zone=b.example")
+}
+
+func TestDomainsStayWhenDNSRefuses(t *testing.T) {
+	c, _ := certCall(t)
+	before := readText(c.zoneFile())
+	broke := errors.New("dnsmasq refuses it")
+	err := c.changeZones(func(st *zoneState) { st.Zone, st.Records = "b.example", nil }, func() error {
+		if c.zone != "b.example" || readText(c.zoneFile()) == before {
+			t.Error("the new domain is not there when it is applied")
+		}
+		return broke
+	})
+	if err != broke || readText(c.zoneFile()) != before {
+		t.Error(err, readText(c.zoneFile()))
+	}
 }
 
 func TestFirstDomain(t *testing.T) {
