@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/subtle"
 	"net/http"
 	"os"
@@ -17,16 +18,6 @@ const (
 	webOffMessage  = "The web interface is switched off. Use the OpsDesk app for Windows or Android. To turn it on again, open Settings in the app, or run this on the server: " + webOffCommand
 )
 
-func (s *Server) isCookieSecure(r *http.Request) bool {
-	if r.TLS != nil {
-		return true
-	}
-	if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		return true
-	}
-	return false
-}
-
 func (s *Server) readCookieSession(r *http.Request) auth.SessionData {
 	if s.CookieCodec == nil {
 		return auth.SessionData{}
@@ -40,7 +31,7 @@ func (s *Server) ensureCSRF(w http.ResponseWriter, r *http.Request, sd *auth.Ses
 		if err == nil {
 			sd.CSRF = tok
 			if s.CookieCodec != nil {
-				s.CookieCodec.WriteCookie(w, *sd, s.isCookieSecure(r))
+				s.CookieCodec.WriteCookie(w, *sd)
 			}
 		}
 	}
@@ -59,6 +50,11 @@ func (s *Server) logAction(action, user, ip, result string, extra ...actionlog.F
 		}
 	}
 	s.ActionLog.Record(action, user, ip, "", result, extra...)
+}
+
+func signedInAs(admin map[string]any) string {
+	user, _ := admin["user"].(string)
+	return user
 }
 
 func (s *Server) nowTime() time.Time {
@@ -111,9 +107,10 @@ func (s *Server) startAuthSession(w http.ResponseWriter, r *http.Request, admin 
 	user, _ := admin["user"].(string)
 	csrf, _ := auth.NewCSRFToken()
 	sd := auth.SessionData{
-		User: user,
-		FP:   auth.Fingerprint(admin),
-		CSRF: csrf,
+		User:      user,
+		Permanent: true,
+		FP:        auth.Fingerprint(admin),
+		CSRF:      csrf,
 	}
 	if s.AuthSessions != nil {
 		ip, _ := r.Context().Value(ctxClientIP).(string)
@@ -122,7 +119,7 @@ func (s *Server) startAuthSession(w http.ResponseWriter, r *http.Request, admin 
 		}
 	}
 	if s.CookieCodec != nil {
-		s.CookieCodec.WriteCookie(w, sd, s.isCookieSecure(r))
+		s.CookieCodec.WriteCookie(w, sd)
 	}
 	if strings.HasPrefix(wanted, "/app/") {
 		return wanted
@@ -229,7 +226,7 @@ func (s *Server) handleFirstRun(w http.ResponseWriter, r *http.Request) {
 		if s.Limiter != nil {
 			s.Limiter.RecordFail(ip)
 		}
-		s.logAction("first_run", "-", ip, "bad token")
+		s.logAction("first_run", sd.User, ip, "bad token")
 		s.respondPage(w, r, "first_run.html", http.StatusForbidden, &sd, pageData{
 			Valid: false,
 		}, map[string]any{"valid": false})
@@ -269,7 +266,7 @@ func (s *Server) handleFirstRun(w http.ResponseWriter, r *http.Request) {
 	_ = os.Remove(s.firstDevicePath())
 	admin, _ := s.Accounts.Load(true)
 	s.startAuthSession(w, r, admin, sd)
-	s.logAction("first_run", "-", ip, "", actionlog.Field{Key: "admin", Value: user})
+	s.logAction("first_run", user, ip, "", actionlog.Field{Key: "admin", Value: user})
 	s.respondGo(w, r, "/")
 }
 
@@ -286,7 +283,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	ip, _ := r.Context().Value(ctxClientIP).(string)
 	if s.Limiter != nil {
 		if wait := s.Limiter.RetryAfter(ip); wait > 0 {
-			s.logAction("login", "-", ip, "rate-limited")
+			s.logAction("login", sd.User, ip, "rate-limited")
 			s.renderLoginPage(w, r, http.StatusTooManyRequests, &sd,
 				"Too many attempts. Try again in "+auth.WaitText(wait)+".", false)
 			return
@@ -303,7 +300,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			s.Limiter.RecordFail(ip)
 		}
 		s.sleepFailDelay()
-		s.logAction("login", "-", ip, "failed")
+		s.logAction("login", sd.User, ip, "failed")
 		s.renderLoginPage(w, r, http.StatusUnauthorized, &sd, "Invalid username or password.", false)
 		return
 	}
@@ -318,7 +315,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			CSRF:      csrf,
 		}
 		if s.CookieCodec != nil {
-			s.CookieCodec.WriteCookie(w, nextSD, s.isCookieSecure(r))
+			s.CookieCodec.WriteCookie(w, nextSD)
 		}
 		s.logAction("login", "-", ip, "password ok, waiting for 2fa")
 		s.respondGo(w, r, "/login/2fa")
@@ -328,7 +325,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.Limiter.Reset(ip)
 	}
 	target := s.startAuthSession(w, r, admin, sd)
-	s.logAction("login", "-", ip, "")
+	s.logAction("login", signedInAs(admin), ip, "")
 	s.respondGo(w, r, target)
 }
 
@@ -358,7 +355,7 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 	if admin == nil {
 		sd.TwoFAUser, sd.TwoFAFP, sd.TwoFAAt = "", "", 0
 		if s.CookieCodec != nil {
-			s.CookieCodec.WriteCookie(w, sd, s.isCookieSecure(r))
+			s.CookieCodec.WriteCookie(w, sd)
 		}
 		s.respondGo(w, r, "/login")
 		return
@@ -379,7 +376,7 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if wait > 0 {
-		s.logAction("login", "-", ip, "2fa rate-limited")
+		s.logAction("login", sd.User, ip, "2fa rate-limited")
 		msg := "Too many attempts. Try again in " + auth.WaitText(wait) + "."
 		s.respondPage(w, r, "login_2fa.html", http.StatusTooManyRequests, &sd,
 			pageData{Error: msg}, map[string]any{"error": msg})
@@ -394,7 +391,7 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 			s.Auth.Limiter2FA.RecordFail("account")
 		}
 		s.sleepFailDelay()
-		s.logAction("login", "-", ip, "2fa failed")
+		s.logAction("login", sd.User, ip, "2fa failed")
 		msg := "That code is not right."
 		s.respondPage(w, r, "login_2fa.html", http.StatusUnauthorized, &sd,
 			pageData{Error: msg}, map[string]any{"error": msg})
@@ -409,9 +406,10 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 	}
 	target := s.startAuthSession(w, r, admin, sd)
 	if how == "recovery" {
-		s.logAction("login", "-", ip, "ok (recovery code)")
+		s.logAction("login", signedInAs(admin), ip, "ok (recovery code)",
+			actionlog.Field{Key: "recovery_left", Value: s.Accounts.RecoveryLeft()})
 	} else {
-		s.logAction("login", "-", ip, "ok (2fa)")
+		s.logAction("login", signedInAs(admin), ip, "ok (2fa)")
 	}
 	s.respondGo(w, r, target)
 }
@@ -428,7 +426,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		_ = s.AuthSessions.End(sd.SID)
 	}
 	if s.CookieCodec != nil {
-		s.CookieCodec.ClearCookie(w, s.isCookieSecure(r))
+		s.CookieCodec.ClearCookie(w)
 	}
 	s.respondGo(w, r, "/login")
 }
@@ -440,12 +438,7 @@ func (s *Server) handleV1Session(w http.ResponseWriter, r *http.Request) {
 		user = "internal"
 	}
 	csrf := s.ensureCSRF(w, r, &sd)
-	vpnReady := false
-	if s.Status != nil {
-		if _, err := s.Status.Snapshot(r.Context()); err == nil {
-			vpnReady = true
-		}
-	}
+	vpnReady := s.vpnReady(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true,
 		"result": map[string]any{
@@ -466,4 +459,20 @@ func (s *Server) sleepFailDelay() {
 	if d > 0 {
 		time.Sleep(d)
 	}
+}
+
+// vpnReady is whether this machine has its VPN. Unknown counts as yes: only a clear "no" opens the setup.
+func (s *Server) vpnReady(ctx context.Context) bool {
+	if s.Helper == nil {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var got struct {
+		Configured *bool `json:"configured"`
+	}
+	if err := s.Helper.JSON(ctx, &got, "server-ready"); err != nil || got.Configured == nil {
+		return true
+	}
+	return *got.Configured
 }

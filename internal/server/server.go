@@ -96,6 +96,10 @@ type Server struct {
 	StreamCheckInterval time.Duration
 	FailDelay           time.Duration
 
+	certMu    sync.Mutex
+	cert      map[string]any
+	certUntil time.Time
+
 	streamMu sync.Mutex
 	streams  []*streamSlot
 }
@@ -270,6 +274,17 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 		path := r.URL.Path
 		ip, _ := r.Context().Value(ctxClientIP).(string)
 
+		// A sign-in lasts twelve hours from the last request, not from the start.
+		if s.CookieCodec != nil {
+			if sd := s.CookieCodec.ReadRequest(r); sd.Permanent {
+				s.CookieCodec.WriteCookie(w, sd)
+			}
+		}
+		if target := s.canonicalTarget(r); target != "" {
+			http.Redirect(w, r, target, http.StatusPermanentRedirect)
+			return
+		}
+
 		// 1. Bearer app tokens are judged FIRST (before public paths and cookies).
 		if present, raw := apptokens.ExtractBearerToken(r.Header.Get("Authorization")); present {
 			key := "app:" + ip
@@ -382,13 +397,6 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			return
 		}
 
-		// Match Python canonical_redirect before_request: when CanonicalURL is empty,
-		// effective_canonical() reads cert-status (cached 60s via CachedClient).
-		if path != "/api/health" && !strings.HasPrefix(path, "/pc/") && s.Config.CanonicalURL == "" && s.Helper != nil {
-			var cert map[string]any
-			_ = s.Helper.JSON(r.Context(), &cert, "cert-status")
-		}
-
 		// 3. Public paths (including /static/*).
 		if isPublicPath(path) {
 			if !s.Config.WebInterfaceOn() && isWebInterfaceBlocked(r) {
@@ -428,7 +436,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 					if s.CookieCodec != nil {
 						sd := s.readCookieSession(r)
 						sd.TwoFANext = target
-						s.CookieCodec.WriteCookie(w, sd, s.isCookieSecure(r))
+						s.CookieCodec.WriteCookie(w, sd)
 					}
 				}
 				http.Redirect(w, r, "/login", http.StatusFound)

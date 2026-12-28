@@ -712,7 +712,7 @@ func handleAppTokensCreate(ctx context.Context, op OpContext, raw json.RawMessag
 		}
 		return nil, &OpError{Code: code, Message: err.Error(), Status: 400}
 	}
-	op.logAction("app_token_create", "", actionlog.Field{Key: "name", Value: row.Name})
+	op.logFor("app_token_create", row.Name, "")
 	return map[string]any{
 		"token": tok,
 		"app":   row.Public(),
@@ -733,7 +733,7 @@ func handleAppTokensRevoke(_ context.Context, op OpContext, raw json.RawMessage)
 	if !ok {
 		return nil, &OpError{Code: "not_found", Message: "That connected app was not found.", Status: 404}
 	}
-	op.logAction("app_token_revoke", "", actionlog.Field{Key: "name", Value: name})
+	op.logFor("app_token_revoke", name, "")
 	return map[string]any{"revoked": true}, nil
 }
 

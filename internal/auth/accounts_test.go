@@ -229,10 +229,16 @@ func TestCookieCodecAndLegacyFlaskCookie(t *testing.T) {
 	}
 
 	rr := httptest.NewRecorder()
-	codec.WriteCookie(rr, sd, true)
+	codec.WriteCookie(rr, sd)
 	ck := rr.Result().Cookies()
-	if len(ck) != 1 || ck[0].Name != SessionCookieName || !ck[0].HttpOnly || !ck[0].Secure || ck[0].MaxAge != DefaultLifeSec {
-		t.Fatalf("unexpected Set-Cookie: %+v", ck)
+	if len(ck) != 1 || ck[0].Name != SessionCookieName || !ck[0].HttpOnly || !ck[0].Secure || !ck[0].Expires.IsZero() {
+		t.Fatalf("not signed in yet: until the browser closes: %+v", ck)
+	}
+	sd.Permanent = true
+	codec.WriteCookie(rr, sd)
+	ck = rr.Result().Cookies()
+	if len(ck) != 1 || ck[0].Expires.Unix() != now.Unix()+DefaultLifeSec {
+		t.Fatalf("signed in: one cookie, for twelve hours: %+v", ck)
 	}
 }
 

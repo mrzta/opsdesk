@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,7 @@ type SessionData struct {
 	TwoFAAt   float64 `json:"twofa_at,omitempty"`
 	TwoFANext string  `json:"twofa_next,omitempty"`
 	SetupAt   float64 `json:"setup_at,omitempty"`
+	Permanent bool    `json:"permanent,omitempty"` // signed in: twelve hours, also after the browser closes
 	Exp       int64   `json:"exp,omitempty"`
 }
 
@@ -101,11 +103,9 @@ func (c *CookieCodec) sign(payloadB64 string) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// Encode serializes and signs sd into a cookie value.
+// Encode serializes and signs sd into a cookie value, good for twelve hours from now.
 func (c *CookieCodec) Encode(sd SessionData) (string, error) {
-	if sd.Exp == 0 {
-		sd.Exp = c.now().Unix() + DefaultLifeSec
-	}
+	sd.Exp = c.now().Unix() + DefaultLifeSec
 	raw, err := json.Marshal(sd)
 	if err != nil {
 		return "", err
@@ -152,36 +152,34 @@ func (c *CookieCodec) ReadRequest(r *http.Request) SessionData {
 	return c.Decode(ck.Value)
 }
 
-// WriteCookie sets the opsdeskvpn cookie on w with Secure, HttpOnly, SameSite=Lax, 12h MaxAge.
-func (c *CookieCodec) WriteCookie(w http.ResponseWriter, sd SessionData, secure bool) {
+// set replaces what this answer set before: one answer has one session cookie.
+func (c *CookieCodec) set(w http.ResponseWriter, ck *http.Cookie) {
+	ck.Name, ck.Path, ck.HttpOnly, ck.Secure, ck.SameSite = SessionCookieName, "/", true, true, http.SameSiteLaxMode
+	old := w.Header().Values("Set-Cookie")
+	w.Header()["Set-Cookie"] = slices.DeleteFunc(slices.Clone(old), func(v string) bool {
+		return strings.HasPrefix(v, SessionCookieName+"=")
+	})
+	http.SetCookie(w, ck)
+}
+
+// WriteCookie sets the session cookie: until the browser closes, or for twelve hours when signed in.
+func (c *CookieCodec) WriteCookie(w http.ResponseWriter, sd SessionData) {
 	if sd.IsEmpty() {
-		c.ClearCookie(w, secure)
+		c.ClearCookie(w)
 		return
 	}
 	val, err := c.Encode(sd)
 	if err != nil {
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookieName,
-		Value:    val,
-		Path:     "/",
-		MaxAge:   DefaultLifeSec,
-		HttpOnly: true,
-		Secure:   secure,
-		SameSite: http.SameSiteLaxMode,
-	})
+	ck := &http.Cookie{Value: val}
+	if sd.Permanent {
+		ck.Expires = c.now().Add(DefaultLifeSec * time.Second)
+	}
+	c.set(w, ck)
 }
 
-// ClearCookie expires the opsdeskvpn cookie on w.
-func (c *CookieCodec) ClearCookie(w http.ResponseWriter, secure bool) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookieName,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   secure,
-		SameSite: http.SameSiteLaxMode,
-	})
+// ClearCookie expires the session cookie.
+func (c *CookieCodec) ClearCookie(w http.ResponseWriter) {
+	c.set(w, &http.Cookie{MaxAge: -1, Expires: time.Unix(0, 0)})
 }

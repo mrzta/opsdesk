@@ -2,10 +2,14 @@
 # The checks, run before a commit and again by CI before it publishes the image: lint, format, types,
 # tests in parallel, the lock the image installs from, the new interface's build, and shellcheck.
 # Needs uv, shellcheck, and Node 20+ with npm.
+# With a name (lint, python, parity, go) only that part: GitHub runs them side by side.
 set -eu
+part=${1:-all}
+want() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 cd "$(dirname "$0")/.."
 step() { printf '\n== %s\n' "$*"; }
 
+if want lint; then
 step "lint, format, types"
 uv sync --locked --quiet
 uv run ruff check .
@@ -13,13 +17,19 @@ uv run ruff format --check .
 uv run mypy
 step "website (frontend/): types and build"
 sh frontend/build.sh
+fi
+if want python || want parity; then
 step "tests"
 # Two workers, not one per CPU: several agents and the CI runner share uk (5.9 GB); -n auto
 # from each of them at once ran it out of memory (2026-12-14). PYTEST_WORKERS overrides.
 PARITY_REPORT=$(mktemp)
 export PARITY_REPORT
 rc=0
-uv run pytest -q -n "${PYTEST_WORKERS:-2}" -p no:cacheprovider --cov=opsdesk --cov-report=term:skip-covered || rc=$?
+case $part in
+  parity) uv run pytest -q -p no:cacheprovider tests/test_parity.py tests/test_parity_tools.py || rc=$? ;;
+  python) uv run pytest -q -n "${PYTEST_WORKERS:-2}" -p no:cacheprovider --ignore=tests/test_parity.py --cov=opsdesk --cov-report=term:skip-covered || rc=$? ;;
+  *) uv run pytest -q -n "${PYTEST_WORKERS:-2}" -p no:cacheprovider --cov=opsdesk --cov-report=term:skip-covered || rc=$? ;;
+esac
 if [ -s "$PARITY_REPORT" ]; then
   printf '\n== Go parity report\n'
   cat "$PARITY_REPORT"
@@ -31,6 +41,8 @@ rm -f "$PARITY_REPORT"
 if [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
+fi
+if want go; then
 step "Go server (root module): format, vet, race tests, linux/amd64 build"
 if command -v go >/dev/null 2>&1; then
   unformatted=$(gofmt -l cmd internal)
@@ -45,6 +57,8 @@ else
   echo "go not installed; skipping Go server checks" >&2
   exit 1
 fi
+fi
+if want lint; then
 step "requirements.lock matches uv.lock (the image installs from it)"
 tmp=$(mktemp)
 uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o "$tmp" >/dev/null
@@ -54,4 +68,5 @@ step "shellcheck"
 shellcheck opsdesk-vpn-passwd frontend/build.sh devtools/run-fake.sh devtools/screenshot.sh scripts/ci.sh \
   docker/entrypoint.sh docker/jobs.sh docker/install.sh docker/systemctl docker/as-web docker/iptables-auto \
   packaging/fetch-python.sh packaging/fetch-lego.sh packaging/scan-image.sh packaging/trivy-scan.sh
+fi
 printf '\nall checks passed\n'

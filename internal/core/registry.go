@@ -54,7 +54,13 @@ func (o OpContext) nowSecs() float64 {
 	return float64(time.Now().UnixNano()) / 1e9
 }
 
+// logAction writes a line about no device in particular.
 func (o OpContext) logAction(action, result string, extra ...actionlog.Field) {
+	o.logFor(action, "", result, extra...)
+}
+
+// logFor writes a line about name: a device, or an app.
+func (o OpContext) logFor(action, name, result string, extra ...actionlog.Field) {
 	if o.ActionLog == nil {
 		return
 	}
@@ -66,7 +72,7 @@ func (o OpContext) logAction(action, result string, extra ...actionlog.Field) {
 			user = "-"
 		}
 	}
-	o.ActionLog.Record(action, user, o.CallerIP, "", result, extra...)
+	o.ActionLog.Record(action, user, o.CallerIP, name, result, extra...)
 }
 
 // OpError carries a structured error code and HTTP status matching CoreError.

@@ -6,6 +6,7 @@
 package apptokens
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -13,6 +14,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -388,5 +390,8 @@ func (s *Store) List() []map[string]any {
 	if out == nil {
 		return []map[string]any{}
 	}
+	slices.SortStableFunc(out, func(a, b map[string]any) int { // the newest first
+		return cmp.Compare(b["created"].(int64), a["created"].(int64))
+	})
 	return out
 }

@@ -146,6 +146,7 @@ cfg = Config(
     backend="system",
     server_name="parity-test",
     canonical_url="",
+    qrencode="qrencode",
     app_port=port,
     helper_socket=sock_path,
     version=version,
@@ -677,12 +678,14 @@ def _totp(side: Side, steps: int = 0) -> str:
     return totp_code(side.values["2fa key"].replace(" ", ""), int(time.time()) // TOTP_STEP + steps)
 
 
-def _sign_in(both: Both, password: str) -> None:
+def _sign_in(both: Both, password: str, code_next: bool = False) -> None:
     for side in (both.py, both.go):
         side.cookie = side.csrf = ""
     csrf = {"csrf": ("csrf", "csrf")}
     both.ask("sign-in form", "GET", "/login", None, FORM, learn=csrf, status=200)
     both.ask("sign-in", "POST", "/login", _form(username="admin", password=password), FORM)
+    if code_next:
+        return
     both.ask("session", "GET", "/api/v1/session", learn={"result.csrf": ("csrf", "csrf")}, status=200)
 
 
@@ -747,8 +750,7 @@ def _run_security_parity(go_bin: Path, tmp_path: Path, diffs: list[str], matchin
 
         both.ask("sign out", "POST", "/logout", _form(), FORM)
         both.ask("signed out again", "GET", "/api/v1/session")
-        _sign_in(both, PASSWORD)  # stops at the second step: its session is refused on both
-        both.diffs[:] = [d for d in both.diffs if not d.startswith("session: python answered 401")]
+        _sign_in(both, PASSWORD, code_next=True)
         both.ask("2fa form", "GET", "/login/2fa", None, FORM, learn=csrf, status=200)
         both.ask("wrong 2fa code", "POST", "/login/2fa", _form(code="12345"), FORM)
         both.ask("2fa code", "POST", "/login/2fa", lambda side: _form(code=_totp(side))(side), FORM)
