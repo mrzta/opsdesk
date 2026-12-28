@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import http.client
+import itertools
 import json
 import os
 import re
@@ -174,10 +175,16 @@ with app.app_context():
 """
 
 
+PORTS = itertools.count(21000)  # below those that Linux gives to outgoing connections
+
+
 def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
+    """Never the same twice: two pairs of servers start at the same time."""
+    for port in PORTS:
+        with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", port))
+            return port
+    raise AssertionError
 
 
 def _dump_logs(log_paths: dict[str, Path]) -> str:
