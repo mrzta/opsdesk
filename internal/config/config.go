@@ -89,8 +89,8 @@ func ParseBindAddresses(raw string) ([]string, error) {
 	return out, nil
 }
 
-// FromEnv reads it with a function like os.LookupEnv. The version is the program's own. static/ and the brand are in
-// the folder it runs in.
+// FromEnv reads it with a function like os.LookupEnv. The version is the program's own. static/ is in the folder it
+// runs in.
 func FromEnv(version string, lookup func(string) (string, bool)) (Config, error) {
 	get := func(key, fallback string) string {
 		if v, ok := lookup(key); ok && v != "" {

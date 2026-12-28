@@ -256,7 +256,7 @@ One `.tar.gz` holds the WireGuard folder, the exit nodes' keys, the network sett
 | `/etc/opsdesk-vpn/dnsmasq.conf` | root 0644 | dnsmasq's main config for DNS for VPN clients, written by the helper from OpsDesk's state (zone and blocklist in `/var/lib/opsdesk-vpn/dns/`) |
 | `/var/log/opsdesk-vpn/actions.log` | root 0640 | append-only text action log (in the logs volume) |
 | `/var/log/opsdesk-vpn/system.log` (+ `.1`) | root:opsdesk-vpn 0640 | server diagnostic log written by the root helper and its jobs, 1 MB with one older copy (no symlink following); `collect-history` reads new lines into `logs.db` |
-| `/usr/bin/opsdesk`, `/usr/lib/opsdesk-vpn/` | root | the program; `static/`, the brand, lego and the licence |
+| `/usr/bin/opsdesk`, `/usr/lib/opsdesk-vpn/` | root | the program; `static/`, lego and the licence |
 | WireGuard and the server settings (read and written only by the helper) | root | `/etc/wireguard/wg0.conf`, `/etc/wireguard/configs/*`, `/etc/opsdesk-vpn/server.conf`, `<install_home>/configs/*` |
 
 In-memory only: login failure table and the status snapshot (lost on restart; correct only

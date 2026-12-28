@@ -23,7 +23,7 @@ if [ -n "$env_hits" ]; then echo "secret-looking environment in $img:"; echo "$e
 hist=$(docker history --no-trunc --format '{{.CreatedBy}}' "$img" | grep -iE "dckr_pat_|DOCKERHUB_TOKEN|password=|token=" || true)
 if [ -n "$hist" ]; then echo "secret-looking build history in $img"; fail=1; fi
 # The owner's own servers, domains and accounts do not belong in an image anyone can pull.
-own=$(docker run --rm --entrypoint sh "$img" -c 'grep -rliE "dev-ops[.]uk|zeshan|tariq@|hurricane|duckdns[.]org" /usr/bin/opsdesk /usr/lib/opsdesk-vpn/static /usr/lib/opsdesk-vpn/desktop' || true)
+own=$(docker run --rm --entrypoint sh "$img" -c 'grep -rliE "dev-ops[.]uk|zeshan|tariq@|hurricane|duckdns[.]org" /usr/bin/opsdesk /usr/lib/opsdesk-vpn/static' || true)
 if [ -n "$own" ]; then echo "own server or domain names in $img:"; echo "$own"; fail=1; fi
 labels=$(docker inspect "$img" --format '{{json .Config.Labels}}' | grep -iE "dev-ops[.]uk|zeshan" || true)
 if [ -n "$labels" ]; then echo "own names in the labels of $img"; fail=1; fi

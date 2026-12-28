@@ -27,7 +27,6 @@ RUN CGO_ENABLED=0 go build -trimpath -tags timetzdata -ldflags "-s -w -X main.bu
       -o /out/usr/bin/opsdesk ./cmd/opsdesk
 WORKDIR /out/usr/lib/opsdesk-vpn
 COPY LICENSE ./
-COPY desktop/brand/brand.json desktop/brand/brand.json
 COPY static static
 COPY --from=ui /src/static/app static/app
 

@@ -238,6 +238,12 @@ func TestA6_A11_StreamChangesAndClosesOldestPerToken(t *testing.T) {
 	if statusCount < 2 {
 		t.Fatalf("expected >= 2 changing status events on /api/stream, got %d", statusCount)
 	}
+	srv.EndStreams() // the server stops
+	for sc.Scan() {
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the stream did not end")
+	}
 }
 
 func TestA7_A13_HSTSAndMetaHeaders(t *testing.T) {
