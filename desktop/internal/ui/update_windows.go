@@ -457,54 +457,16 @@ func deviceClient(ctx context.Context, settings core.Settings) (*core.Client, er
 	return core.NewDevice(core.Settings{Address: at, PinSHA256: pin}, serverInVPN)
 }
 
-// connectExit makes this PC's own connection to an exit node: the key is made here and the server makes it
-// known there. The service holds everything back first, so from the choice on nothing passes the server.
-func connectExit(ctx context.Context, state *appState, settings core.Settings, exit string) (*wire.Status, error) {
-	held, err := ask(wire.Request{Op: wire.OpExit, Exit: &wire.Exit{Name: exit}})
-	if err != nil {
-		return nil, err
-	}
-	post(state, func() { // shown at once: nothing goes out now
-		state.vpn.status = held.Status
-		pushWindow(state)
-	})
-	device, err := deviceClient(ctx, settings)
-	if err != nil {
-		return nil, err
-	}
-	defer device.CloseIdleConnections()
-	made, err := ask(wire.Request{Op: wire.OpExitKey})
-	if err != nil {
-		return nil, err
-	}
-	direct, _, err := device.DirectExit(ctx, exit, made.PublicKey)
-	if err != nil {
-		return nil, err
-	}
-	if direct == nil {
-		return nil, errors.New("The server can't connect this PC straight to that exit node now.")
-	}
-	out, err := ask(wire.Request{Op: wire.OpExit, Exit: direct})
-	return out.Status, err
-}
-
-// findExit asks the server where the internet of this PC goes and tells the service, which holds it back until then.
-func findExit(ctx context.Context, state *appState, settings core.Settings) (string, *wire.Status, error) {
-	device, err := deviceClient(ctx, settings)
-	if err != nil {
-		return "", nil, err
-	}
-	defer device.CloseIdleConnections()
-	exit, err := whereTo(device.Check(ctx))
-	if err != nil {
-		return "", nil, err
-	}
-	if exit != "" {
-		st, err := connectExit(ctx, state, settings, exit)
-		return exit, st, err
-	}
-	out, err := ask(wire.Request{Op: wire.OpExit})
-	return "", out.Status, err
+// exitWorkOf is that work on this PC, with the service and the server.
+func exitWorkOf(state *appState, settings core.Settings) exitWork {
+	return exitWork{ask: ask,
+		server: func(ctx context.Context) (exitServer, error) { return deviceClient(ctx, settings) },
+		held: func(st *wire.Status) {
+			post(state, func() {
+				state.vpn.status = st
+				pushWindow(state)
+			})
+		}}
 }
 
 // tendExit finds out where the internet goes while that is not known, connects again to an exit node that stopped
@@ -574,10 +536,10 @@ func changeExit(state *appState, exit string, quiet bool) {
 		var err error
 		switch {
 		case find:
-			exit, now, err = findExit(ctx, state, settings)
+			exit, now, err = exitWorkOf(state, settings).find(ctx)
 			direct = exit != ""
 		case direct:
-			now, err = connectExit(ctx, state, settings, exit)
+			now, err = exitWorkOf(state, settings).connect(ctx, exit)
 		default:
 			if newConfig, address, err = tellServer(ctx, settings, token, exit); err != nil && alone {
 				appLog("exit: the server was not told: %v", err) // it may be none of ours, and the person chose it
