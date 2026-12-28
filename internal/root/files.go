@@ -68,22 +68,30 @@ func writeJSON(path string, v any, mode fs.FileMode) error {
 }
 
 func replace(path, text string, prepare func(tmp string) error) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".opsdesk-vpn-") // only root reads it until it is prepared
+	tmp, err := stage(path, text, prepare)
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteString(text)
-	err = errors.Join(err, f.Close())
-	if err == nil {
-		err = prepare(f.Name())
+	if err = os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
 	}
-	if err == nil {
-		err = os.Rename(f.Name(), path)
+	return err
+}
+
+// stage writes what a file will hold next to it; a rename then puts it in place.
+func stage(path, text string, prepare func(tmp string) error) (tmp string, err error) {
+	f, err := os.CreateTemp(filepath.Dir(path), ".opsdesk-vpn-") // only root reads it until it is prepared
+	if err != nil {
+		return "", err
+	}
+	_, err = f.WriteString(text)
+	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
+		err = prepare(f.Name())
 	}
 	if err != nil {
 		_ = os.Remove(f.Name())
 	}
-	return err
+	return f.Name(), err
 }
 
 // removeFile is fine with one that is gone already.

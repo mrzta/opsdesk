@@ -223,7 +223,7 @@ func (c *Call) startWireGuard() error {
 		return nil
 	}
 	if r := c.run("wg-quick", "up", c.iface); r.code != 0 {
-		return die("WireGuard did not start: %s", r.why())
+		return fmt.Errorf("WireGuard did not start: %s", r.why())
 	}
 	return writeNew(c.sinceFile(), time.Now().Format("Mon 2006-01-02 15:04:05 MST")+"\n", 0o644)
 }
@@ -233,7 +233,7 @@ func (c *Call) stopWireGuard() error {
 		return nil
 	}
 	if r := c.run("wg-quick", "down", c.iface); r.code != 0 {
-		return die("WireGuard did not stop: %s", r.why())
+		return fmt.Errorf("WireGuard did not stop: %s", r.why())
 	}
 	return removeFile(c.sinceFile())
 }
@@ -243,9 +243,9 @@ func setLine(text, section, key, value string) string {
 	var out []string
 	here, done := false, false
 	line := key + " = " + value
-	insert := func() { // before the empty lines that end the section
+	insert := func() { // before the empty lines and comments that end the section: a device's block begins with one
 		at := len(out)
-		for at > 0 && strings.TrimSpace(out[at-1]) == "" {
+		for at > 0 && (strings.TrimSpace(out[at-1]) == "" || strings.HasPrefix(out[at-1], "#")) {
 			at--
 		}
 		out, done = slices.Insert(out, at, line), true

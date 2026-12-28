@@ -39,6 +39,11 @@ func chownLike(path string, st fs.FileInfo) error {
 	return nil
 }
 
+// openPlain opens a file to read, never through a link. One that is no ordinary file does not hold it up.
+func openPlain(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+}
+
 // ownedByUs: made by root, so by nobody else.
 func ownedByUs(st fs.FileInfo) bool {
 	s, ok := st.Sys().(*syscall.Stat_t)

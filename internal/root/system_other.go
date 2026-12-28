@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"net"
+	"os"
 )
 
 // The helper only runs on Linux. This is enough for its tests to run on the computer it is written on.
@@ -13,6 +14,8 @@ import (
 func lock(string, bool) (func(), error) { return func() {}, nil }
 
 func chownLike(string, fs.FileInfo) error { return nil }
+
+func openPlain(path string) (*os.File, error) { return os.Open(path) }
 
 func ownedByUs(fs.FileInfo) bool { return true }
 
