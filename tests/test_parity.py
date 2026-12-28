@@ -550,7 +550,8 @@ def _diff_json(py_val: Any, go_val: Any, path: str = "$") -> list[str]:
         for i, (pv, gv) in enumerate(zip(py_val, go_val, strict=True)):
             out.extend(_diff_json(pv, gv, f"{path}[{i}]"))
         return out
-    if py_val != go_val:
+    clock = path.endswith((".time", ".handshake_secs"))  # asked one after the other
+    if py_val != go_val and not (clock and abs(py_val - go_val) <= 2):
         return [f"{path}: py={py_val!r} go={go_val!r}"]
     return []
 
