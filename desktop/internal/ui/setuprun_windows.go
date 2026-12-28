@@ -599,12 +599,23 @@ func (r *setupRun) work(state *appState) {
 			}
 			return client.VPNPrepare(ctx, key)
 		}
-		job.confirm = func(ctx context.Context, _ *core.VPNReply, key string) error {
+		// It only counts through the new connection, where no name can be looked up yet: so to the server's own address
+		// there. A proxy at the saved address has another certificate than the server, which WireGuard proves here.
+		job.confirm = func(ctx context.Context, reply *core.VPNReply, key string) error {
 			client, err := saved()
 			if err != nil {
 				return &core.VPNError{Text: err.Error()}
 			}
-			return client.VPNConfirm(ctx, key)
+			client.At(reply.Settings.Check)
+			err = client.VPNConfirm(ctx, key)
+			var cert *core.CertError
+			token, _ := vault.Load(settings.Address)
+			if errors.As(err, &cert) {
+				if client, err = core.New(core.Settings{Address: "https://" + reply.Settings.Check, PinSHA256: cert.SHA256}, token); err == nil {
+					err = client.VPNConfirm(ctx, key)
+				}
+			}
+			return err
 		}
 		// This call is only answered for a PC that comes from its own VPN address.
 		job.reach = func(ctx context.Context) error {

@@ -67,9 +67,13 @@ func RulesFor(s wire.Settings, leaks, kill, up bool) Rules {
 	return r
 }
 
-// wanted is what should hold now. A first switch-over (nothing of our own yet) holds nothing back:
-// the old connection may have to come back.
+// wanted is what should hold now. A first switch-over (nothing of our own yet) holds nothing back, as the old
+// connection may have to come back: only while the old one is stopped for the test nothing goes past the VPN.
 func (m *Machine) wanted() Rules {
+	if m.s.Current == nil && m.s.Old != nil && m.target != nil && m.target.Full() &&
+		(m.s.Phase == Testing || m.s.Phase == Confirming || m.s.Phase == Undecided && m.trying) {
+		return m.exitRules(&ExitProfile{}, *m.target)
+	}
 	if !m.s.Want || m.s.Current == nil {
 		return Rules{}
 	}

@@ -133,6 +133,19 @@ func TestNeverThroughTheServer(t *testing.T) {
 			w.confirmed = true
 			w.must(wire.OpConfirm, nil)
 		},
+		"a PC with the WireGuard app": func(t *testing.T) {
+			w = newWorld(t, true)
+			w.never = "the test on a PC with the WireGuard app"
+			w.must(wire.OpNewKey, nil)
+			w.must(wire.OpSwitch, func(r *wire.Request) { settings(r); all(r) })
+			for range 3 {
+				if w.run(time.Second); !w.oldRuns && (!w.rules.Only || !w.rules.GuardsDNS()) {
+					t.Fatal("the internet goes past the VPN during the test")
+				}
+			}
+			w.confirmed = true
+			w.must(wire.OpConfirm, nil)
+		},
 		"a file": func(t *testing.T) {
 			w = newWorld(t, false)
 			w.never = "a file"

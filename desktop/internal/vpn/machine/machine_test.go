@@ -545,13 +545,19 @@ func TestEveryday(t *testing.T) {
 			t.Fatal("rules without the service")
 		}
 
-		w = newWorld(t, true) // while the first switch-over may still go back, nothing is held back
-		w.must(wire.OpBlock, on)
-		w.begin()
-		w.silent = true
-		for range 40 {
-			if w.run(time.Second); !w.rules.None() {
-				t.Fatal("the old connection could not come back")
+		// The first switch-over: while the old connection is stopped nothing goes past the VPN, and once it is back or
+		// there was none, nothing is held.
+		for _, old := range []bool{true, false} {
+			w = newWorld(t, old)
+			w.must(wire.OpBlock, on)
+			w.must(wire.OpNewKey, nil)
+			w.must(wire.OpSwitch, func(r *wire.Request) { settings(r); r.Settings.Allowed = []string{"0.0.0.0/0"} })
+			w.silent = true
+			for range 40 {
+				w.run(time.Second)
+				if stopped := old && !w.oldRuns; w.rules.Only != stopped || !stopped && !w.rules.None() {
+					t.Fatalf("old connection there %v, running %v: %+v", old, w.oldRuns, w.rules)
+				}
 			}
 		}
 	})

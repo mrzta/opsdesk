@@ -140,6 +140,14 @@ func NewDevice(s Settings, inVPN func() string) (*Client, error) {
 	return c, nil
 }
 
+// At makes every connection go to this host and port, whatever the saved address says. The certificate is still checked
+// for the saved address.
+func (c *Client) At(place string) {
+	tr := c.http.Transport.(*http.Transport)
+	dial := tr.DialContext
+	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) { return dial(ctx, network, place) }
+}
+
 // sign says who is asking: the token, or this PC itself.
 func (c *Client) sign(req *http.Request) {
 	if c.device {
