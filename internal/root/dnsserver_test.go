@@ -19,6 +19,7 @@ func dnsCall(t *testing.T, pids ...int) *Call {
 	t.Helper()
 	c := testCall(t)
 	c.Proc = filepath.Join(c.Run, "proc")
+	put(t, filepath.Join(c.Proc, "stat"), "") // the folder of the lock
 	put(t, c.zoneFile(), `{"enabled":true,"zone":"home.example","extra":[{"zone":"lab.example"}],"records":[
 		{"domain":"Phone.home.example.","answer":"10.8.0.2","kind":"A"},{"domain":"phone.home.example","answer":"FD11::2","kind":"AAAA"},
 		{"domain":"phone.home.example","answer":"10.8.0.2","kind":"A"},{"domain":"nas.lab.example","answer":"10.8.0.3"},

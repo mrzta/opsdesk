@@ -209,7 +209,7 @@ class World:
         for side in self.sides:
             if self.space(side) not in self.spaces:
                 continue
-            for _ in range(50):  # each takes its process file away
+            for _ in range(50):
                 pids = self.pids(side)
                 for pid in pids:
                     with contextlib.suppress(ProcessLookupError):
@@ -262,6 +262,8 @@ def settle(side: Side) -> None:
     path.write_text(json.dumps(DEFAULTS | saved))
     path.chmod(0o644)
     (side.dir / "run/opsdesk-vpn-dns/queries.log").unlink(missing_ok=True)
+    for pid in (side.dir / "run").rglob("*.pid"):  # dnsmasq is another user by the time it ends
+        pid.unlink()
     for conf in (side.dir / "run/opsdesk-vpn-dns").glob("exit*.conf"):
         text, n = re.subn(
             r"(?m)^# link \d+, names and blocklist \d{19} \d{19}\n\Z", "# link\n", conf.read_text()
@@ -566,6 +568,7 @@ def puts_back(w: World) -> None:
 def only_its_own(w: World) -> None:
     """Another program on port 53, one that got the old number of dnsmasq, and a dnsmasq that died."""
     both, pid_file = w.both, "run/opsdesk-vpn-dnsmasq.pid"
+    w.web[PRO] = b"ads.example\n"
 
     def take() -> list[socket.socket]:
         taken = [socket.socket(socket.AF_INET, k) for k in (socket.SOCK_DGRAM, socket.SOCK_STREAM)]
