@@ -108,6 +108,10 @@ healthy
 ! reached || fail "LEAK: after a restart the device goes out through this server"
 
 step "the password"
-printf 'correct horse battery\ncorrect horse battery\n' | docker exec -i opsdesk opsdesk-vpn-passwd || fail "opsdesk-vpn-passwd"
+word="correct horse battery"
+shown=$( (sleep 3; echo "$word"; sleep 2; echo "$word"; sleep 2) | script -qec "docker exec -it opsdesk opsdesk-vpn-passwd" /dev/null) || true
+echo "$shown"
+echo "$shown" | grep -q "Password set for 'admin'" || fail "opsdesk-vpn-passwd"
+! echo "$shown" | grep -q "$word" || fail "the password is shown while it is typed"
 [ "$(inside stat -c '%a %u' $STATE/admin.json)" = "600 10001" ] || fail "the owner of the admin account"
 echo "the image works"
