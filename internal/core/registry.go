@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/mrzta/opsdesk/internal/config"
@@ -38,11 +39,30 @@ func (e *OpError) Error() string {
 	return e.Message
 }
 
+// FieldDesc describes one input field in GET /api/v1 (matching registry.py:describe).
+type FieldDesc struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Required bool   `json:"required"`
+	Default  any    `json:"default"`
+	Secret   bool   `json:"secret,omitempty"`
+}
+
+// OutputDesc describes one output field in GET /api/v1 (matching registry.py:describe).
+type OutputDesc struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
 // Spec describes a registered operation exposed through /api/v1.
 type Spec struct {
-	ID      string `json:"id"`
-	Mode    Mode   `json:"mode"`
-	Summary string `json:"summary"`
+	ID      string                                                                      `json:"id"`
+	Area    string                                                                      `json:"area"`
+	Mode    Mode                                                                        `json:"mode"`
+	Summary string                                                                      `json:"summary"`
+	Inputs  []FieldDesc                                                                 `json:"inputs"`
+	Outputs []OutputDesc                                                                `json:"outputs"`
+	Errors  []string                                                                    `json:"errors"`
 	Handler func(ctx context.Context, op OpContext, input json.RawMessage) (any, error) `json:"-"`
 }
 
@@ -63,6 +83,18 @@ func (r *Registry) Register(spec Spec) {
 	defer r.mu.Unlock()
 	if _, exists := r.ops[spec.ID]; exists {
 		panic(fmt.Sprintf("duplicate operation: %s", spec.ID))
+	}
+	if spec.Area == "" {
+		spec.Area, _, _ = strings.Cut(spec.ID, ".")
+	}
+	if spec.Inputs == nil {
+		spec.Inputs = []FieldDesc{}
+	}
+	if spec.Outputs == nil {
+		spec.Outputs = []OutputDesc{}
+	}
+	if spec.Errors == nil {
+		spec.Errors = []string{}
 	}
 	r.ops[spec.ID] = spec
 }

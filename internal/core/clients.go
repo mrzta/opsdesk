@@ -33,8 +33,17 @@ func ValidClientName(name string) bool {
 func RegisterClients(r *Registry) {
 	r.Register(Spec{
 		ID:      "clients.list",
+		Area:    "clients",
 		Mode:    ModeRead,
-		Summary: "List WireGuard clients enriched with metadata, endpoint labels, and DNS status.",
+		Summary: "List all VPN clients with live status, metadata, traffic, and interface uptime.",
+		Inputs: []FieldDesc{
+			{Name: "with_spark", Type: "bool", Required: false, Default: true},
+			{Name: "now", Type: "float | None", Required: false, Default: nil},
+		},
+		Outputs: []OutputDesc{
+			{Name: "clients", Type: "list[dict[str, Any]]"},
+		},
+		Errors: []string{"helper_failed"},
 		Handler: func(ctx context.Context, op OpContext, _ json.RawMessage) (any, error) {
 			return ListClients(ctx, op)
 		},

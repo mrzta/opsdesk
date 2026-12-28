@@ -28,8 +28,16 @@ type HelperStatus struct {
 func RegisterHealth(r *Registry) {
 	r.Register(Spec{
 		ID:      "health.status",
+		Area:    "health",
 		Mode:    ModeRead,
 		Summary: "Summarise whether the WireGuard interface is up, for the header health pill.",
+		Inputs:  []FieldDesc{},
+		Outputs: []OutputDesc{
+			{Name: "state", Type: "str"},
+			{Name: "label", Type: "str"},
+			{Name: "detail", Type: "str"},
+		},
+		Errors: []string{},
 		Handler: func(ctx context.Context, op OpContext, _ json.RawMessage) (any, error) {
 			return HealthStatus(ctx, op), nil
 		},

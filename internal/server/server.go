@@ -1,25 +1,19 @@
 // Package server exposes the Go HTTP API matching opsdesk/web/.
-//
-// Security model (fail-closed):
-//   - Public routes: GET /api/health, GET /manifest.webmanifest, GET /sw.js,
-//     /login, /login/2fa, /login/passkey*, /setup, /i/*, /pc/join.
-//   - 4.1.0 web interface switch (<state>/web-interface-off): when off, browser
-//     HTML requests get 403 for pages, /login, and /setup; JSON sign-in, /api/*,
-//     /api/stream, /pc/join, and /i/* remain reachable.
-//   - Bearer app tokens (Authorization: Bearer ...) are judged strictly by the
-//     token alone (never fall back to a session cookie) and restricted to the
-//     exact allowlist in internal/apptokens.
-//   - Browser/session requests require an active session unless OPSDESK_VPN_AUTH=none,
-//     and POST requests require a matching X-CSRF-Token header.
 package server
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,21 +23,27 @@ import (
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/core"
 	"github.com/mrzta/opsdesk/internal/helper"
+	"github.com/mrzta/opsdesk/internal/proxy"
 )
 
 const (
-	apiV1Version    = 1
-	streamHeartbeat = 15 * time.Second
-	streamCheck     = 5 * time.Second
-	streamMaxLife   = 1800 * time.Second
-	maxAppStreams   = 6
+	apiV1Version       = 1
+	streamHeartbeat    = 15 * time.Second
+	streamCheck        = 5 * time.Second
+	streamMaxLife      = 1800 * time.Second
+	maxAppStreams      = 6
+	maxAppStreamsEach  = 2
+	defaultOpBodyLimit = 1024 * 1024
+	webOffCommand      = "docker exec opsdesk opsdesk-vpn-passwd --web-on"
 )
 
 type ctxKey string
 
 const (
-	ctxAppToken ctxKey = "app_token"
-	ctxSession  ctxKey = "session"
+	ctxAppToken  ctxKey = "app_token"
+	ctxSession   ctxKey = "session"
+	ctxRequestID ctxKey = "request_id"
+	ctxClientIP  ctxKey = "client_ip"
 )
 
 // Session represents an authenticated browser or app session.
@@ -52,9 +52,14 @@ type Session struct {
 	CSRFToken string
 }
 
-// SessionChecker resolves an authenticated session from an incoming request.
+// SessionChecker resolves an authenticated session (including CSRF token) from a request.
 type SessionChecker interface {
 	SessionFromRequest(r *http.Request) *Session
+}
+
+type streamSlot struct {
+	owner  string
+	cancel context.CancelFunc
 }
 
 // Server serves the migrated OpsDesk HTTP endpoints.
@@ -64,11 +69,18 @@ type Server struct {
 	Registry       *core.Registry
 	AppTokens      *apptokens.Store
 	Sessions       SessionChecker
+	Limiter        *auth.RateLimiter
+	TOTPEnabled    func() bool
+	DeviceIP       func(ctx context.Context, device string) string
+	StreamStatus   func(ctx context.Context, tok *apptokens.Token, ip string) map[string]any
 	Now            func() time.Time
 	PythonUpstream *url.URL
 
-	streamMu    sync.Mutex
-	openStreams int
+	// Overridable timings for tests.
+	StreamCheckInterval time.Duration
+
+	streamMu sync.Mutex
+	streams  []*streamSlot
 }
 
 // New constructs a Server with the real 4.1.0 operations currently ported to Go.
@@ -87,40 +99,97 @@ func New(cfg config.Config, hc helper.Client) *Server {
 		tokStore = apptokens.NewStore(cfg.AppTokensFile())
 	}
 	return &Server{
-		Config:    cfg,
-		Helper:    hc,
-		Registry:  reg,
-		AppTokens: tokStore,
-		Now:       time.Now,
+		Config:              cfg,
+		Helper:              hc,
+		Registry:            reg,
+		AppTokens:           tokStore,
+		Limiter:             auth.NewRateLimiter(5, 300),
+		Now:                 time.Now,
+		StreamCheckInterval: streamCheck,
 	}
 }
 
-// Handler returns the root http.Handler wrapped with security headers and the
-// fail-closed auth/web-interface gate.
+// Handler returns the root http.Handler wrapped with request-id/timing,
+// security headers, Bearer/session/CSRF gate, and web-interface switch.
 func (s *Server) Handler() http.Handler {
-	var proxy *httputil.ReverseProxy
+	var rp *httputil.ReverseProxy
 	if s.PythonUpstream != nil {
-		proxy = httputil.NewSingleHostReverseProxy(s.PythonUpstream)
+		rp = httputil.NewSingleHostReverseProxy(s.PythonUpstream)
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/v1", s.handleV1Index)
 	mux.HandleFunc("GET /api/stream", s.handleStream)
-	mux.HandleFunc("GET /api/v1/ops/{opID}", s.handleV1GetOp(proxy))
-	mux.HandleFunc("POST /api/v1/ops/{opID}", s.handleV1PostOp(proxy))
-	if proxy != nil {
-		mux.Handle("/", proxy)
+	mux.HandleFunc("GET /api/v1/ops/{opID}", s.handleV1GetOp(rp))
+	mux.HandleFunc("POST /api/v1/ops/{opID}", s.handleV1PostOp(rp))
+	if rp != nil {
+		mux.Handle("/", rp)
 	}
 
-	return s.withSecurityHeaders(s.withGate(mux))
+	return s.withRequestMeta(s.withSecurityHeaders(s.withGate(mux)))
+}
+
+func (s *Server) withRequestMeta(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		var idBuf [8]byte
+		_, _ = rand.Read(idBuf[:])
+		rid := hex.EncodeToString(idBuf[:])
+		ip := proxy.ClientIP(r, s.Config.TrustedProxies)
+
+		w.Header().Set("X-Request-Id", rid)
+		ctx := context.WithValue(r.Context(), ctxRequestID, rid)
+		ctx = context.WithValue(ctx, ctxClientIP, ip)
+
+		sw := &timingResponseWriter{ResponseWriter: w, started: started}
+		next.ServeHTTP(sw, r.WithContext(ctx))
+		if !sw.wroteHeader {
+			sw.setTiming()
+		}
+	})
+}
+
+type timingResponseWriter struct {
+	http.ResponseWriter
+	started     time.Time
+	wroteHeader bool
+}
+
+func (w *timingResponseWriter) setTiming() {
+	ms := float64(time.Since(w.started).Microseconds()) / 1000.0
+	w.Header().Set("Server-Timing", fmt.Sprintf("app;dur=%.1f", ms))
+}
+
+func (w *timingResponseWriter) WriteHeader(code int) {
+	if !w.wroteHeader {
+		w.setTiming()
+		w.wroteHeader = true
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *timingResponseWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.setTiming()
+		w.wroteHeader = true
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *timingResponseWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'")
-		h.Set("Strict-Transport-Security", "max-age=31536000")
+		if !hostIsIP(proxy.ClientHost(r, s.Config.TrustedProxies)) {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
@@ -134,41 +203,61 @@ func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+func hostIsIP(host string) bool {
+	stripped := proxy.StripPort(host)
+	_, err := netip.ParseAddr(stripped)
+	return err == nil
+}
+
 func (s *Server) withGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
+		ip, _ := r.Context().Value(ctxClientIP).(string)
 
-		// Always public health check.
-		if path == "/api/health" {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		// 4.1.0 web interface switch: when off, block browser HTML pages and sign-in forms.
-		if !s.Config.WebInterfaceOn() && isBrowserPageBlocked(r) {
-			http.Error(w, "The web interface is turned off on this server.", http.StatusForbidden)
-			return
-		}
-
-		// Other public routes (JSON sign-in, invites, PC join, PWA metadata).
-		if isPublicPath(path) {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		// Bearer app token: judged strictly by the token alone (never falls back to cookie).
+		// 1. Bearer app tokens are judged FIRST (before public paths and cookies).
 		if present, raw := apptokens.ExtractBearerToken(r.Header.Get("Authorization")); present {
-			if s.AppTokens == nil {
-				writeAPIError(w, path, http.StatusUnauthorized, "unauthorized", "Sign in required.")
-				return
+			key := "app:" + ip
+			if s.Limiter != nil {
+				if wait := s.Limiter.RetryAfter(key); wait > 0 {
+					w.Header().Set("Retry-After", strconv.Itoa(wait))
+					writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many attempts"})
+					return
+				}
 			}
-			tok := s.AppTokens.Verify(raw, r.RemoteAddr)
+			var tok *apptokens.Token
+			if s.AppTokens != nil {
+				tok = s.AppTokens.Verify(raw, ip)
+			}
 			if tok == nil {
-				writeAPIError(w, path, http.StatusUnauthorized, "unauthorized", "Invalid or expired app token.")
+				if s.Limiter != nil {
+					s.Limiter.RecordFail(key)
+				}
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired token"})
 				return
 			}
-			if !s.appTokenAllowed(r, tok) {
-				writeAPIError(w, path, http.StatusForbidden, "forbidden", "This app token cannot use that endpoint.")
+			if s.Limiter != nil {
+				s.Limiter.Reset(key)
+			}
+			scope := tok.Scope
+			if scope == "" {
+				scope = "look"
+			}
+			// Manage tokens require 2FA to remain enabled.
+			if scope == "manage" && !s.totpEnabled() {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired token"})
+				return
+			}
+			if strings.HasPrefix(path, "/api/agent/") {
+				if scope != "manage" || !s.fromTokenDevice(r.Context(), tok, ip) {
+					writeV1Error(w, http.StatusForbidden, "forbidden", "This token cannot manage a PC.")
+					return
+				}
+				ctx := context.WithValue(r.Context(), ctxAppToken, tok)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+			if !s.appTokenAllowed(r, tok, ip) {
+				writeV1Error(w, http.StatusForbidden, "forbidden", "This app token cannot access that.")
 				return
 			}
 			ctx := context.WithValue(r.Context(), ctxAppToken, tok)
@@ -176,33 +265,52 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			return
 		}
 
-		// Development mode with auth explicitly disabled.
+		// 2. CSRF is checked FIRST on mutating non-Bearer requests (even when auth=none),
+		// except /pc/join which is gated by a single-use code.
+		var sess *Session
+		if s.Sessions != nil {
+			sess = s.Sessions.SessionFromRequest(r)
+		}
+		if isMutatingMethod(r.Method) && path != "/pc/join" {
+			sent := csrfFromRequest(r)
+			expected := ""
+			if sess != nil {
+				expected = sess.CSRFToken
+			}
+			if !auth.VerifyCSRF(expected, sent) {
+				writeAPIError(w, path, http.StatusBadRequest, "bad_request", "CSRF token missing or invalid")
+				return
+			}
+		}
+
+		// 3. 4.1.0 web interface switch: blocks browser HTML pages, /static/app/*,
+		// /static/login.js, and /manifest.webmanifest; keeps JSON sign-in, JSON logout,
+		// /api/*, /api/stream, /pc/join, /i/*, and other static assets open.
+		if !s.Config.WebInterfaceOn() && isWebInterfaceBlocked(r) {
+			http.Error(w, "The web interface is turned off on this server. To turn it back on, run: "+webOffCommand, http.StatusForbidden)
+			return
+		}
+
+		// 4. Public paths (including /static/*).
+		if isPublicPath(path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// 5. Dev mode with auth explicitly disabled.
 		if s.Config.Auth == "none" {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		// Session-based auth (fail closed when no SessionChecker is wired or no valid session).
-		var sess *Session
-		if s.Sessions != nil {
-			sess = s.Sessions.SessionFromRequest(r)
-		}
+		// 6. Require authenticated session.
 		if sess == nil {
 			if strings.HasPrefix(path, "/api/") {
-				writeAPIError(w, path, http.StatusUnauthorized, "unauthorized", "Sign in required.")
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "login required"})
 				return
 			}
 			http.Redirect(w, r, "/login", http.StatusFound)
 			return
-		}
-
-		// CSRF enforcement for cookie-authenticated writes.
-		if r.Method == http.MethodPost {
-			provided := r.Header.Get("X-CSRF-Token")
-			if !auth.VerifyCSRF(sess.CSRFToken, provided) {
-				writeAPIError(w, path, http.StatusForbidden, "csrf_failed", "Missing or invalid CSRF token.")
-				return
-			}
 		}
 
 		ctx := context.WithValue(r.Context(), ctxSession, sess)
@@ -210,7 +318,42 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) appTokenAllowed(r *http.Request, tok *apptokens.Token) bool {
+func (s *Server) totpEnabled() bool {
+	if s.TOTPEnabled == nil {
+		return false
+	}
+	return s.TOTPEnabled()
+}
+
+func (s *Server) fromTokenDevice(ctx context.Context, tok *apptokens.Token, ip string) bool {
+	if tok == nil || tok.Device == "" || ip == "" {
+		return false
+	}
+	if s.DeviceIP != nil {
+		return s.DeviceIP(ctx, tok.Device) == ip
+	}
+	if s.Helper == nil {
+		return false
+	}
+	var st map[string]any
+	if err := s.Helper.JSON(ctx, &st, "status"); err != nil {
+		return false
+	}
+	clients, _ := st["clients"].([]any)
+	for _, item := range clients {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if name, _ := m["name"].(string); name == tok.Device {
+			clientIP, _ := m["ip"].(string)
+			return clientIP == ip
+		}
+	}
+	return false
+}
+
+func (s *Server) appTokenAllowed(r *http.Request, tok *apptokens.Token, ip string) bool {
 	path := r.URL.Path
 	switch {
 	case r.Method == http.MethodGet && path == "/api/stream":
@@ -220,10 +363,38 @@ func (s *Server) appTokenAllowed(r *http.Request, tok *apptokens.Token) bool {
 		return apptokens.AllowedReadOps[opID]
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/ops/"):
 		opID := strings.TrimPrefix(path, "/api/v1/ops/")
-		return apptokens.WriteScopeAllowed(tok, opID)
+		if !apptokens.WriteScopeAllowed(tok, opID) {
+			return false
+		}
+		if opID == "app.set_exit" && !s.fromTokenDevice(r.Context(), tok, ip) {
+			return false
+		}
+		return true
 	default:
 		return false
 	}
+}
+
+func isMutatingMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+func csrfFromRequest(r *http.Request) string {
+	if hdr := r.Header.Get("X-CSRF-Token"); hdr != "" {
+		return hdr
+	}
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.HasPrefix(ct, "application/x-www-form-urlencoded") || strings.HasPrefix(ct, "multipart/form-data") {
+		if err := r.ParseForm(); err == nil {
+			return r.PostForm.Get("csrf")
+		}
+	}
+	return ""
 }
 
 func isPublicPath(path string) bool {
@@ -232,26 +403,41 @@ func isPublicPath(path string) bool {
 		"/login", "/login/2fa", "/setup", "/pc/join":
 		return true
 	}
-	return strings.HasPrefix(path, "/login/passkey") || strings.HasPrefix(path, "/i/")
+	return strings.HasPrefix(path, "/static/") ||
+		strings.HasPrefix(path, "/login/passkey") ||
+		strings.HasPrefix(path, "/i/")
 }
 
-func isBrowserPageBlocked(r *http.Request) bool {
+func isWebInterfaceBlocked(r *http.Request) bool {
 	path := r.URL.Path
-	// APIs, stream, invites, PC join, and static assets stay reachable.
-	if strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/i/") ||
-		path == "/pc/join" || strings.HasPrefix(path, "/static/") ||
-		path == "/manifest.webmanifest" || path == "/sw.js" {
+	if strings.HasPrefix(path, "/static/") {
+		rel := strings.TrimPrefix(path, "/static/")
+		return strings.HasPrefix(rel, "app/") || rel == "login.js"
+	}
+	if path == "/manifest.webmanifest" {
+		return true
+	}
+	if strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/i/") || path == "/pc/join" || path == "/sw.js" {
 		return false
 	}
-	// JSON sign-in from the Windows and Android apps stays open.
-	if wantsJSON(r) && (path == "/login" || path == "/login/2fa" || strings.HasPrefix(path, "/login/passkey") || path == "/setup") {
+	if path == "/logout" && wantsExactJSON(r) {
+		return false
+	}
+	if wantsExactJSON(r) && (path == "/login" || path == "/login/2fa" || path == "/setup" || strings.HasPrefix(path, "/login/passkey")) {
 		return false
 	}
 	return true
 }
 
-func wantsJSON(r *http.Request) bool {
-	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json")
+// wantsExactJSON matches Accept containing the exact media type "application/json".
+func wantsExactJSON(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept"), ",") {
+		media, _, _ := strings.Cut(part, ";")
+		if strings.EqualFold(strings.TrimSpace(media), "application/json") {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) opCtx() core.OpContext {
@@ -286,8 +472,48 @@ func (s *Server) handleV1Index(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+func (s *Server) openStreamSlot(owner string, cancel context.CancelFunc) *streamSlot {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+
+	var mine []*streamSlot
+	for _, sl := range s.streams {
+		if sl.owner == owner {
+			mine = append(mine, sl)
+		}
+	}
+	if len(mine) >= maxAppStreamsEach {
+		oldest := mine[0]
+		oldest.cancel()
+		kept := s.streams[:0]
+		for _, sl := range s.streams {
+			if sl != oldest {
+				kept = append(kept, sl)
+			}
+		}
+		s.streams = kept
+	}
+	if len(s.streams) >= maxAppStreams {
+		return nil
+	}
+	slot := &streamSlot{owner: owner, cancel: cancel}
+	s.streams = append(s.streams, slot)
+	return slot
+}
+
+func (s *Server) closeStreamSlot(slot *streamSlot) {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	kept := s.streams[:0]
+	for _, sl := range s.streams {
+		if sl != slot {
+			kept = append(kept, sl)
+		}
+	}
+	s.streams = kept
+}
+
 func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
-	// Python opsdesk/web/blueprints/stream.py: app token only; 404 otherwise.
 	tok, _ := r.Context().Value(ctxAppToken).(*apptokens.Token)
 	if tok == nil {
 		http.NotFound(w, r)
@@ -295,24 +521,26 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeAPIError(w, r.URL.Path, http.StatusInternalServerError, "stream_unsupported", "streaming is not supported")
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming is not supported"})
 		return
 	}
 
-	s.streamMu.Lock()
-	if s.openStreams >= maxAppStreams {
-		s.streamMu.Unlock()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	slot := s.openStreamSlot(tok.Hash, cancel)
+	if slot == nil {
 		w.Header().Set("Retry-After", "30")
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "too many live streams open"})
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "too many live streams open"})
 		return
 	}
-	s.openStreams++
-	s.streamMu.Unlock()
-	defer func() {
-		s.streamMu.Lock()
-		s.openStreams--
-		s.streamMu.Unlock()
-	}()
+	defer s.closeStreamSlot(slot)
+
+	ip, _ := r.Context().Value(ctxClientIP).(string)
+	interval := s.StreamCheckInterval
+	if interval <= 0 {
+		interval = streamCheck
+	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
@@ -321,29 +549,47 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, "retry: 5000\n\n")
 	flusher.Flush()
 
-	if r.URL.Query().Get("once") == "1" {
-		s.writeStatusEvent(w, r)
-		flusher.Flush()
+	started := time.Now()
+	lastBeat := started
+	var lastJSON []byte
+
+	emitStatus := func() bool {
+		if s.AppTokens != nil && !s.AppTokens.ValidHash(tok.Hash) {
+			return false
+		}
+		if (tok.Scope == "manage") && !s.totpEnabled() {
+			return false
+		}
+		status := s.currentStatusPayload(ctx, tok, ip)
+		data, err := json.Marshal(status)
+		if err != nil {
+			return true
+		}
+		if !bytes.Equal(data, lastJSON) {
+			lastJSON = data
+			if _, err := io.WriteString(w, "event: status\ndata: "+string(data)+"\n\n"); err != nil {
+				return false
+			}
+			flusher.Flush()
+		}
+		return true
+	}
+
+	if !emitStatus() {
 		return
 	}
 
-	started := time.Now()
-	lastBeat := started
-	checkTick := time.NewTicker(streamCheck)
-	defer checkTick.Stop()
-
-	s.writeStatusEvent(w, r)
-	flusher.Flush()
-
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
-		case now := <-checkTick.C:
-			if s.AppTokens != nil && !s.AppTokens.ValidHash(tok.Hash) {
+		case now := <-ticker.C:
+			if now.Sub(started) > streamMaxLife {
 				return
 			}
-			if now.Sub(started) > streamMaxLife {
+			if !emitStatus() {
 				return
 			}
 			if now.Sub(lastBeat) >= streamHeartbeat {
@@ -357,22 +603,24 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) writeStatusEvent(w io.Writer, r *http.Request) {
-	health := core.HealthStatus(r.Context(), s.opCtx())
-	payload, _ := json.Marshal(map[string]any{
+func (s *Server) currentStatusPayload(ctx context.Context, tok *apptokens.Token, ip string) map[string]any {
+	if s.StreamStatus != nil {
+		return s.StreamStatus(ctx, tok, ip)
+	}
+	health := core.HealthStatus(ctx, s.opCtx())
+	return map[string]any{
 		"health":  health,
 		"version": s.Config.Version,
-	})
-	_, _ = io.WriteString(w, "event: status\ndata: "+string(payload)+"\n\n")
+	}
 }
 
-func (s *Server) handleV1GetOp(proxy *httputil.ReverseProxy) http.HandlerFunc {
+func (s *Server) handleV1GetOp(rp *httputil.ReverseProxy) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		opID := r.PathValue("opID")
 		spec, ok := s.Registry.Get(opID)
 		if !ok {
-			if proxy != nil {
-				proxy.ServeHTTP(w, r)
+			if rp != nil {
+				rp.ServeHTTP(w, r)
 				return
 			}
 			writeV1Error(w, http.StatusNotFound, "not_found", "unknown operation: "+opID)
@@ -400,20 +648,24 @@ func (s *Server) handleV1GetOp(proxy *httputil.ReverseProxy) http.HandlerFunc {
 	}
 }
 
-func (s *Server) handleV1PostOp(proxy *httputil.ReverseProxy) http.HandlerFunc {
+func (s *Server) handleV1PostOp(rp *httputil.ReverseProxy) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		opID := r.PathValue("opID")
 		if _, ok := s.Registry.Get(opID); !ok {
-			if proxy != nil {
-				proxy.ServeHTTP(w, r)
+			if rp != nil {
+				rp.ServeHTTP(w, r)
 				return
 			}
 			writeV1Error(w, http.StatusNotFound, "not_found", "unknown operation: "+opID)
 			return
 		}
-		raw, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+		raw, err := io.ReadAll(io.LimitReader(r.Body, defaultOpBodyLimit+1))
 		if err != nil {
 			writeV1Error(w, http.StatusBadRequest, "bad_input", err.Error())
+			return
+		}
+		if len(raw) > defaultOpBodyLimit {
+			writeV1Error(w, http.StatusRequestEntityTooLarge, "request_entity_too_large", "Request body too large.")
 			return
 		}
 		if strings.TrimSpace(string(raw)) == "" {

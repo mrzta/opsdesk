@@ -235,7 +235,9 @@ func (s *Store) Verify(raw, ip string) *Token {
 				continue
 			}
 			if subtle.ConstantTimeCompare([]byte(rows[i].Hash), []byte(wantHash)) == 1 {
-				if now-rows[i].LastUsed >= TouchEvery || rows[i].LastIP != ip {
+				// Python opsdesk/services/app_tokens.py: write at most once every TOUCH_EVERY (60 s),
+				// even when the address changes.
+				if now-rows[i].LastUsed >= TouchEvery {
 					rows[i].LastUsed = now
 					rows[i].LastIP = ip
 					dirty = true

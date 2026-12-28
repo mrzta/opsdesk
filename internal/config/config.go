@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/mrzta/opsdesk/internal/proxy"
 )
 
 const (
@@ -30,12 +32,13 @@ type Config struct {
 	LogsDB             string
 	SystemLog          string
 	UpdateSettingsFile string
-	Auth               string   // "password" or "none"
-	Backend            string   // "system" or "fake"
+	Auth               string // "password" or "none"
+	Backend            string // "system" or "fake"
 	Devtools           bool
 	ServerName         string
 	CanonicalURL       string
-	BindAddresses      []string // space-separated OPSDESK_VPN_BIND; 0.0.0.0 / :: refused
+	BindAddresses      []string       // space-separated OPSDESK_VPN_BIND; 0.0.0.0 / :: refused
+	TrustedProxies     []netip.Prefix // OPSDESK_TRUSTED_PROXY
 	AppPort            int
 	Version            string
 	HelperSocket       string
@@ -47,15 +50,15 @@ func (c Config) Path(name string) string {
 	return filepath.Join(c.State, name)
 }
 
-func (c Config) AdminFile() string          { return c.Path("admin.json") }
-func (c Config) SecretFile() string         { return c.Path("secret_key") }
-func (c Config) MetaFile() string           { return c.Path("clients.json") }
-func (c Config) InvitesFile() string        { return c.Path("invites.json") }
-func (c Config) AppTokensFile() string      { return c.Path("app-tokens.json") }
+func (c Config) AdminFile() string           { return c.Path("admin.json") }
+func (c Config) SecretFile() string          { return c.Path("secret_key") }
+func (c Config) MetaFile() string            { return c.Path("clients.json") }
+func (c Config) InvitesFile() string         { return c.Path("invites.json") }
+func (c Config) AppTokensFile() string       { return c.Path("app-tokens.json") }
 func (c Config) WebInterfaceOffFile() string { return c.Path("web-interface-off") }
-func (c Config) TLSCertFile() string        { return filepath.Join(c.State, "tls", "cert.pem") }
-func (c Config) TLSKeyFile() string         { return filepath.Join(c.State, "tls", "key.pem") }
-func (c Config) TLSZonesDir() string        { return filepath.Join(c.State, "tls", "zones") }
+func (c Config) TLSCertFile() string         { return filepath.Join(c.State, "tls", "cert.pem") }
+func (c Config) TLSKeyFile() string          { return filepath.Join(c.State, "tls", "key.pem") }
+func (c Config) TLSZonesDir() string         { return filepath.Join(c.State, "tls", "zones") }
 
 // WebInterfaceOn reports whether the 4.1.0 web interface switch is enabled.
 func (c Config) WebInterfaceOn() bool {
@@ -153,6 +156,7 @@ func FromEnv(root string, lookup func(string) (string, bool)) (Config, error) {
 		ServerName:         serverName,
 		CanonicalURL:       canonicalURL,
 		BindAddresses:      bindAddrs,
+		TrustedProxies:     proxy.ParseNetworks(get("OPSDESK_TRUSTED_PROXY", "")),
 		AppPort:            port,
 		Version:            ReadVersion(root),
 		HelperSocket:       get("OPSDESK_HELPER_SOCKET", DefaultHelperSocket),

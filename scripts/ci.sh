@@ -17,6 +17,20 @@ step "tests"
 # Two workers, not one per CPU: several agents and the CI runner share uk (5.9 GB); -n auto
 # from each of them at once ran it out of memory (2026-12-14). PYTEST_WORKERS overrides.
 uv run pytest -q -n "${PYTEST_WORKERS:-2}" -p no:cacheprovider --cov=opsdesk --cov-report=term:skip-covered
+step "Go server (root module): format, vet, race tests, linux/amd64 build"
+if command -v go >/dev/null 2>&1; then
+  unformatted=$(gofmt -l cmd internal)
+  if [ -n "$unformatted" ]; then
+    printf 'gofmt needed on:\n%s\n' "$unformatted" >&2
+    exit 1
+  fi
+  go vet ./...
+  go test -race -count=1 ./...
+  GOOS=linux GOARCH=amd64 go build ./cmd/...
+else
+  echo "go not installed; skipping Go server checks" >&2
+  exit 1
+fi
 step "requirements.lock matches uv.lock (the image installs from it)"
 tmp=$(mktemp)
 uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o "$tmp" >/dev/null
