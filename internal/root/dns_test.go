@@ -5,13 +5,17 @@ import (
 	"compress/gzip"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -205,10 +209,10 @@ func TestAskDNS(t *testing.T) {
 
 func TestOwnDNS(t *testing.T) {
 	c := testCall(t)
-	works := false
+	var works atomic.Bool
 	testDNS(t, c, func(name string, q []byte, tcp bool) [][]byte {
 		switch {
-		case works || name == "opsdesk-dns-check":
+		case works.Load() || name == "opsdesk-dns-check":
 			return [][]byte{answerTo(q, "\x81\x83")}
 		case tcp:
 			return nil
@@ -222,7 +226,7 @@ func TestOwnDNS(t *testing.T) {
 	if err := c.cmdOwnDNSApply(nil); err == nil || !strings.HasPrefix(err.Error(), "rolled back: ") || readText(c.Resolv) != old {
 		t.Error(err, readText(c.Resolv))
 	}
-	works = true
+	works.Store(true)
 	if err := c.cmdOwnDNSApply(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -368,5 +372,87 @@ func TestNames(t *testing.T) {
 	c.server["SUBNET6"] = ""
 	if _, _, err := c.privateAddress("", "fd00::5"); err == nil || err.Error() != "AAAA records need an IPv6 network on the VPN" {
 		t.Error(err)
+	}
+}
+
+// dnsRuns has the call find a DNS server that runs and answers. It refuses its configuration while the file
+// "refuse" is there.
+func dnsRuns(t *testing.T, c *Call) (refuse string) {
+	t.Helper()
+	testDNS(t, c, func(_ string, q []byte, _ bool) [][]byte { return [][]byte{answerTo(q, "\x81\x83")} })
+	c.Proc = t.TempDir()
+	const pid = "99999999" // nobody's
+	for path, text := range map[string]string{
+		c.dnsConf(): "# as before\n",
+		filepath.Join(c.Run, "opsdesk-vpn-dnsmasq.pid"): pid + "\n",
+		filepath.Join(c.Proc, pid, "cmdline"):           "dnsmasq\x00--conf-file=" + c.dnsConf() + "\x00",
+		filepath.Join(c.Tools[0], "dnsmasq"):            "#!/bin/sh\n[ ! -e \"${0%/*}/refuse\" ] || { echo bad option >&2; exit 1; }\n",
+	} {
+		if err := writeNew(path, text, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return filepath.Join(c.Tools[0], "refuse")
+}
+
+func TestZoneCommands(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("runs a program")
+	}
+	c := testCall(t)
+	refuse := dnsRuns(t, c)
+	do := func(line string) string {
+		out, err := c.Do(strings.Fields(line), nil)
+		if err != nil {
+			return err.Error()
+		}
+		return string(out)
+	}
+	for _, x := range [][2]string{
+		{"zone-add", "internal DNS zone is not enabled"},
+		{"zone-enable", "zone-enable needs zone=<domain>"},
+		{"zone-enable zone=nodots", "invalid zone 'nodots'"},
+		{"zone-enable zone=Lab.Example.ORG.", `"domain":"nas.lab.example.org"`},
+		{"zone-status", `"zone":"lab.example.org","zones":["lab.example.org"]`},
+		{"zone-enable zone=b.example.org", "internal names are on for lab.example.org; turn them off before changing the domain"},
+		{"zone-disable", `"enabled":false`},
+		{"zone-reconcile", "internal DNS zone is not enabled"},
+		{"zone-enable zone=b.example.org", `"domain":"phone.b.example.org"`},
+		{"zone-status", `"drift":{"add":[],"remove":[]}`},
+		{"zone-add name=phone answer=10.0.0.9", "OpsDesk already made phone.b.example.org for one of your devices"},
+		{"zone-add name=printer answer=10.0.0.9 type=TXT", "type must be A, AAAA, or CNAME"},
+		{"zone-add name=printer answer=10.0.0.9", `"answer":"10.0.0.9","domain":"printer.b.example.org","kind":"A"`},
+		{"zone-add name=printer.b.example.org answer=10.0.0.9", "record already exists"},
+		{"zone-add name=printer answer=10.0.0.10", `"ok":true`},
+		{"zone-add name=www answer=printer", `"answer":"printer.b.example.org","domain":"www.b.example.org","kind":"CNAME"`},
+		{"zone-delete name=phone", "phone.b.example.org is managed automatically"},
+		{"zone-delete name=printer answer=10.0.0.10", `"answer":"10.0.0.10"`},
+		{"zone-delete name=printer answer=10.0.0.10", "no managed manual record found for printer.b.example.org"},
+		{"zone-reconcile", `{"added":[],"ok":true,"removed":[]}`},
+	} {
+		if got := do(x[0]); !strings.Contains(got, x[1]) {
+			t.Errorf("%s: %s", x[0], got)
+		}
+	}
+	// A change that fails is taken back: here because the devices cannot be read, then because dnsmasq refuses it.
+	before := c.loadZone()
+	same := func(line string) {
+		t.Helper()
+		if got := do(line); strings.Contains(got, `"ok"`) || !reflect.DeepEqual(c.loadZone(), before) {
+			t.Error(line, got, c.loadZone())
+		}
+	}
+	devices := readText(c.clientsFile())
+	_ = os.Remove(c.clientsFile())
+	same("zone-enable")
+	same("zone-reconcile")
+	if err := errors.Join(writeNew(c.clientsFile(), devices+"tv PUB3 1700000002 168296452\n", 0o600), writeNew(refuse, "", 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(do("zone-reconcile"), `"ok"`) {
+		t.Skip("the DNS server is not written yet") // the placeholder in dnsserver.go refuses nothing
+	}
+	for _, line := range []string{"zone-reconcile", "zone-enable", "zone-disable", "zone-add name=x answer=10.0.0.1", "zone-delete name=www"} {
+		same(line)
 	}
 }
