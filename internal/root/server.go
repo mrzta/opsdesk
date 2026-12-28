@@ -352,7 +352,7 @@ func (c *Call) cmdServerSave(args []string) error {
 	if err != nil {
 		return err
 	}
-	return c.answer(map[string]any{"ok": true, "profiles_changed": without(slices.Collect(maps.Keys(profiles)), nil)})
+	return c.answer(map[string]any{"ok": true, "profiles_changed": append([]string{}, slices.Sorted(maps.Keys(profiles))...)})
 }
 
 // cmdServerSettle is for a backup that was restored on another machine, whose network card has another name.

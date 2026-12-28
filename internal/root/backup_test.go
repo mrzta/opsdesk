@@ -161,22 +161,15 @@ func TestBackupThereAndBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	first := func() *archive {
-		all, err := c.collect("")
-		if err != nil || all["links/3.key"].data != nil || len(all) != 7 {
-			t.Fatal(err, names(all))
-		}
-		all["state/online.json"] = savedFile{[]byte("{}"), 0o600} // of a version before 4.0
-		data, err := c.pack(all, map[string]string{"server": "box", "version": "4.2.0"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		a, err := readArchive(data, "")
-		if err != nil || a.Server != "box" || a.App != "4.2.0" || a.Clients != 2 || a.Version != backupVersion {
-			t.Fatal(err, a)
-		}
-		return a
-	}()
+	now, data, err := c.pack("", map[string]string{"server": "box", "version": "4.2.0"})
+	if err != nil || len(now) != 7 {
+		t.Fatal(err, names(now)) // without the damaged one
+	}
+	a, err := readArchive(data, "")
+	if err != nil || a.Server != "box" || a.App != "4.2.0" || a.Clients != 2 || a.Version != backupVersion || len(a.files) != 7 {
+		t.Fatal(err, a)
+	}
+	a.files["state/online.json"] = savedFile{[]byte("{}"), 0o600} // of a version before 4.0: it goes nowhere
 	if err := os.Remove(c.place("links/3.key", "")); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +185,7 @@ func TestBackupThereAndBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := c.putFiles(first.files, "", first.keeps); err != nil {
+	if err := c.putFiles(a.files, "", a.keeps); err != nil {
 		t.Fatal(err)
 	}
 	if got := everything(t, c); !maps.Equal(got, then) {

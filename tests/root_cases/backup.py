@@ -176,6 +176,8 @@ def change(both: Both) -> None:
     both.remove("etc/wireguard/configs/phone.conf")
     both.remove("etc/opsdesk-vpn/links/1.key")
     edit(both, "etc/wireguard/configs/clients.txt", lambda t: t + f"tv2 {key(9)} 1700000000 168296500\n")
+    peer = f"### begin tv2 ###\n[Peer]\nPublicKey = {key(9)}\nAllowedIPs = 10.8.0.52/32\n### end tv2 ###\n"
+    edit(both, "etc/wireguard/wg0.conf", lambda t: t + peer)
     edit(both, CONF, lambda t: t.replace("DNS1=10.8.0.1", "DNS1=9.9.9.9"))
     both.write("state/network.json", '{"lan_access": true}\n', 0o600)
     both.write("state/admin.json", '{"user": "other"}', 0o644)
@@ -280,7 +282,7 @@ def not_back(both: Both) -> None:
         upload(both, craft({**SMALL, "wireguard/wg0.conf": conf, "links/7.key": key(7)}, port=port))
         restore(both)
         assert [tree(side) for side in sides(both)] == then
-    both.ask("status")
+    both.ask("snapshot")
 
 
 def sealed(both: Both) -> str:

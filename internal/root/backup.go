@@ -109,18 +109,6 @@ func sum(data []byte) string { s := sha256.Sum256(data); return hex.EncodeToStri
 
 func area(arc string) string { name, _, _ := strings.Cut(arc, "/"); return name }
 
-// without is what is in a list and not in the other one, sorted.
-func without(list, other []string) []string {
-	out := []string{}
-	for _, x := range list {
-		if !slices.Contains(other, x) {
-			out = append(out, x)
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
-}
-
 func names(files map[string]savedFile) []string { return slices.Sorted(maps.Keys(files)) }
 
 // place is where a file of a backup goes on this server, or "": nowhere.
@@ -415,17 +403,20 @@ func clientNames(files map[string]savedFile) []string {
 	return out
 }
 
-// pack makes the archive. The labels say which server and version it is of.
-func (c *Call) pack(files map[string]savedFile, labels map[string]string) ([]byte, error) {
-	files = c.portable(files)
+// pack makes a backup of what is here now. The labels say which server and version it is of.
+func (c *Call) pack(home string, labels map[string]string) (now map[string]savedFile, packed []byte, err error) {
+	if now, err = c.collect(home); err != nil {
+		return nil, nil, err
+	}
+	files := c.portable(now)
 	host, _ := os.Hostname()
 	if !labelRe.MatchString(host) {
 		host = "server"
 	}
-	now := time.Now()
+	at := time.Now()
 	list := manifest{
 		Format: backupFormat, Version: backupVersion, App: cmp.Or(labels["version"], "unknown"),
-		Server: cmp.Or(labels["server"], host), Created: now.Unix(), CreatedUTC: now.UTC().Format("2006-01-02T15:04:05Z"),
+		Server: cmp.Or(labels["server"], host), Created: at.Unix(), CreatedUTC: at.UTC().Format("2006-01-02T15:04:05Z"),
 		Clients: len(clientNames(files)), Files: []listedFile{},
 	}
 	var out bytes.Buffer
@@ -433,7 +424,7 @@ func (c *Call) pack(files map[string]savedFile, labels map[string]string) ([]byt
 	tw := tar.NewWriter(gz)
 	add := func(name string, data []byte, mode fs.FileMode) error {
 		err := tw.WriteHeader(&tar.Header{
-			Name: name, Size: int64(len(data)), Mode: int64(mode), ModTime: now, Uname: "root", Gname: "root",
+			Name: name, Size: int64(len(data)), Mode: int64(mode), ModTime: at, Uname: "root", Gname: "root",
 		})
 		if err == nil {
 			_, err = tw.Write(data)
@@ -444,12 +435,12 @@ func (c *Call) pack(files map[string]savedFile, labels map[string]string) ([]byt
 		f := files[arc]
 		list.Files = append(list.Files, listedFile{arc, sum(f.data), len(f.data), fmt.Sprintf("%04o", f.mode)})
 		if err := add(arc, f.data, f.mode); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	text, err := json.MarshalIndent(list, "", " ")
 	err = errors.Join(err, add("manifest.json", text, 0o600), tw.Close(), gz.Close())
-	return out.Bytes(), err
+	return now, out.Bytes(), err
 }
 
 // ---- the backups that are stored here
@@ -534,11 +525,7 @@ func (c *Call) cmdBackupCreate(args []string) error {
 	if err != nil {
 		return err
 	}
-	files, err := c.collect(c.homeCopies())
-	var data []byte
-	if err == nil {
-		data, err = c.pack(files, asked)
-	}
+	_, data, err := c.pack(c.homeCopies(), asked)
 	if err != nil {
 		return die("backup failed: %v", err)
 	}
@@ -627,8 +614,8 @@ func (c *Call) putFiles(files map[string]savedFile, home string, keeps func(arc 
 			return err
 		}
 	}
-	for _, arc := range without(names(now), names(files)) {
-		if !keeps(arc) {
+	for arc := range now {
+		if _, ok := files[arc]; !ok && !keeps(arc) {
 			if err := removeFile(c.place(arc, home)); err != nil {
 				return err
 			}
@@ -641,22 +628,20 @@ func (c *Call) putFiles(files map[string]savedFile, home string, keeps func(arc 
 // a profile is for whose home it is in.
 func handOver(tmp, arc, home string, mode fs.FileMode) error {
 	var err error
-	switch arc {
-	case serverArc, "state/network.json":
+	switch in := area(arc); {
+	case arc == serverArc, arc == "state/network.json":
 		mode = 0o644
-	case adminArc, "state/clients.json":
+	case in == "links":
+		mode = 0o600
+	case in == "state":
 		mode = 0o600
 		if uid, gid := webIDs(); uid > 0 {
 			err = os.Chown(tmp, uid, gid)
 		}
-	default:
-		if area(arc) == "links" {
-			mode = 0o600
-		} else if area(arc) == "home-configs" {
-			var st fs.FileInfo
-			if st, err = os.Stat(home); err == nil {
-				err = chownLike(tmp, st)
-			}
+	case in == "home-configs":
+		var folder fs.FileInfo
+		if folder, err = os.Stat(home); err == nil {
+			err = chownLike(tmp, folder)
 		}
 	}
 	return errors.Join(err, os.Chmod(tmp, cmp.Or(mode, 0o600)))
@@ -669,12 +654,8 @@ func (c *Call) cmdBackupRestore(args []string) error {
 		return err
 	}
 	home := cmp.Or((&Call{server: a.server}).homeCopies(), c.homeCopies()) // the one the backup names, if it is here
-	before, err := c.collect(home)
-	var data []byte
-	if err == nil {
-		data, err = c.pack(before, asked)
-	}
-	var saved string
+	before, data, err := c.pack(home, asked)
+	saved := ""
 	if err == nil {
 		saved, err = c.store("pre-restore", data)
 	}
