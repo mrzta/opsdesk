@@ -59,6 +59,7 @@ func (s stubSessions) SessionFromRequest(*http.Request) *Session { return s.sess
 
 func TestA1_WebOffAllowsJSONLogout(t *testing.T) {
 	dir := t.TempDir()
+	seedAdmin(t, dir)
 	_ = os.WriteFile(filepath.Join(dir, "web-interface-off"), nil, 0o600)
 	srv := New(config.Config{Version: "4.1.0", State: dir, Auth: "password"}, stubHelper{})
 	srv.Sessions = stubSessions{sess: &Session{User: "admin", CSRFToken: "csrf-1"}}
@@ -183,8 +184,16 @@ func TestA5_V1DescribeShape(t *testing.T) {
 	}
 }
 
+func seedAdmin(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "admin.json"), []byte(`{"user":"admin"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestA6_A11_StreamChangesAndClosesOldestPerToken(t *testing.T) {
 	dir := t.TempDir()
+	seedAdmin(t, dir)
 	srv := New(
 		config.Config{Version: "4.1.0", State: dir, Auth: "password"},
 		stubHelper{status: core.HelperStatus{Active: "active", Interface: "up"}},
@@ -229,6 +238,7 @@ func TestA6_A11_StreamChangesAndClosesOldestPerToken(t *testing.T) {
 
 func TestA7_A13_HSTSAndMetaHeaders(t *testing.T) {
 	dir := t.TempDir()
+	seedAdmin(t, dir)
 	srv := New(config.Config{Version: "4.1.0", State: dir, Auth: "password"}, stubHelper{})
 	h := srv.Handler()
 
@@ -260,8 +270,29 @@ func TestA9_A10_AuthErrorBodiesAndBearerRateLimitAndManage(t *testing.T) {
 	srv.TOTPEnabled = func() bool { return false }
 	h := srv.Handler()
 
-	// Missing session under /api/ -> {"error":"login required"}.
+	// Without admin.json: /api/v1 returns {"error":"no admin account yet"} and tokens are refused.
 	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1", nil))
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"no admin account yet"`) {
+		t.Fatalf("no admin /api/v1 = %d %s", rec.Code, rec.Body.String())
+	}
+	lookRaw, _, err := srv.AppTokens.Create("Look", 90, "look", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqNoAdmin := httptest.NewRequest(http.MethodGet, "/api/v1/ops/app.status", nil)
+	reqNoAdmin.Header.Set("Authorization", "Bearer "+lookRaw)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, reqNoAdmin)
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"invalid or expired token"`) {
+		t.Fatalf("token with no admin = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Now create admin.json.
+	seedAdmin(t, dir)
+
+	// Missing session under /api/ -> {"error":"login required"}.
+	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1", nil))
 	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"login required"`) {
 		t.Fatalf("missing session = %d %s", rec.Code, rec.Body.String())
@@ -292,6 +323,7 @@ func TestA9_A10_AuthErrorBodiesAndBearerRateLimitAndManage(t *testing.T) {
 
 func TestRound2b_PasskeyLogoutWebOffAndMultipartCSRFAndConfirm(t *testing.T) {
 	dir := t.TempDir()
+	seedAdmin(t, dir)
 	_ = os.WriteFile(filepath.Join(dir, "web-interface-off"), nil, 0o600)
 	srv := New(config.Config{Version: "4.1.0", State: dir, Auth: "password"}, stubHelper{})
 	srv.Sessions = stubSessions{sess: &Session{User: "admin", CSRFToken: "csrf-ok"}}
@@ -352,6 +384,7 @@ func TestRound2b_PasskeyLogoutWebOffAndMultipartCSRFAndConfirm(t *testing.T) {
 
 func TestStreamClosesOldestThirdConnection(t *testing.T) {
 	dir := t.TempDir()
+	seedAdmin(t, dir)
 	srv := New(
 		config.Config{Version: "4.1.0", State: dir, Auth: "password"},
 		stubHelper{status: core.HelperStatus{Active: "active", Interface: "up"}},
@@ -473,6 +506,7 @@ func TestDropSnapshotAfterPostAndBodyLimits(t *testing.T) {
 	}
 
 	dir := t.TempDir()
+	seedAdmin(t, dir)
 	srv := New(config.Config{Version: "4.1.0", State: dir, Auth: "password"}, stubHelper{
 		status: core.HelperStatus{Active: "active", Interface: "up"},
 	})

@@ -13,6 +13,7 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,6 +76,7 @@ type Server struct {
 	AppTokens      *apptokens.Store
 	Sessions       SessionChecker
 	Limiter        *auth.RateLimiter
+	AdminExists    func() bool
 	TOTPEnabled    func() bool
 	DeviceIP       func(ctx context.Context, device string) string
 	StreamStatus   func(ctx context.Context, tok *apptokens.Token, ip string) map[string]any
@@ -202,6 +204,7 @@ func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+		h.Add("Vary", "Cookie")
 		if !strings.HasPrefix(r.URL.Path, "/static/") {
 			h.Set("Cache-Control", "no-store")
 		}
@@ -231,7 +234,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 				}
 			}
 			var tok *apptokens.Token
-			if s.AppTokens != nil {
+			if s.AppTokens != nil && s.adminExists() {
 				tok = s.AppTokens.Verify(raw, ip)
 			}
 			if tok == nil {
@@ -307,6 +310,15 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 
 		// 4. Dev mode with auth explicitly disabled.
 		if s.Config.Auth != "none" {
+			// First run: nothing works until admin.json exists (matching auth.py:206).
+			if !s.adminExists() {
+				if strings.HasPrefix(path, "/api/") {
+					writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no admin account yet"})
+					return
+				}
+				http.Redirect(w, r, "/setup", http.StatusFound)
+				return
+			}
 			// 5. Require authenticated session BEFORE web_interface_switch (matching Python).
 			if sess == nil {
 				if strings.HasPrefix(path, "/api/") {
@@ -355,6 +367,17 @@ func bodyLimitForPath(path string) int64 {
 	default:
 		return defaultFormLimit
 	}
+}
+
+func (s *Server) adminExists() bool {
+	if s.AdminExists != nil {
+		return s.AdminExists()
+	}
+	if s.Config.State == "" {
+		return false
+	}
+	_, err := os.Stat(s.Config.AdminFile())
+	return err == nil
 }
 
 func (s *Server) totpEnabled() bool {

@@ -73,9 +73,22 @@ func ListClients(ctx context.Context, op OpContext) (map[string]any, error) {
 	_ = op.Helper.JSON(ctx, &bypass, "dns-bypass-status")
 	dnsMap := dnsbypass.ByName(bypass)
 
-	meta := map[string]any{}
+	rawMeta := map[string]any{}
+	places := map[string]string{}
 	if op.Config.State != "" {
-		_, _ = jsonstate.ReadJSON(filepath.Join(op.Config.State, "clients.json"), &meta)
+		_, _ = jsonstate.ReadJSON(filepath.Join(op.Config.State, "clients.json"), &rawMeta)
+	}
+	// Support both v1 format {"version": 1, "clients": {...}, "places": {...}} and legacy flat format.
+	meta := rawMeta
+	if v, ok := rawMeta["clients"].(map[string]any); ok {
+		meta = v
+		if pm, ok := rawMeta["places"].(map[string]any); ok {
+			for k, pv := range pm {
+				if s, ok := pv.(string); ok {
+					places[k] = s
+				}
+			}
+		}
 	}
 
 	rawClients, _ := st["clients"].([]any)
@@ -116,7 +129,9 @@ func ListClients(ctx context.Context, op OpContext) (map[string]any, error) {
 		}
 		if ep, ok := m["endpoint"].(string); ok && ep != "" {
 			h := connectfrom.EndpointHost(ep)
-			if label := epLabels[h]; label != "" {
+			if p := places[h]; p != "" {
+				row["endpoint_label"] = p
+			} else if label := epLabels[h]; label != "" {
 				row["endpoint_label"] = label
 			}
 		}

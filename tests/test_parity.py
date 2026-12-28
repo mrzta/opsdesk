@@ -227,13 +227,42 @@ def _read_calls(path: Path) -> list[list[str]]:
     return out
 
 
-def _seed_state(state: Path, *, with_tokens: bool = True, web_off: bool = False) -> dict[str, str]:
+def _seed_state(
+    state: Path,
+    *,
+    with_tokens: bool = True,
+    with_admin: bool = False,
+    with_2fa: bool = False,
+    legacy_clients_meta: bool = False,
+    web_off: bool = False,
+) -> dict[str, str]:
     state.mkdir(parents=True, exist_ok=True)
-    meta = {
-        "phone": {"tunnel": "full", "type": "phone"},
-        "nas": {"tunnel": "split", "type": "server"},
-    }
+    if legacy_clients_meta:
+        meta: dict[str, Any] = {
+            "phone": {"tunnel": "full", "type": "phone"},
+            "nas": {"tunnel": "split", "type": "server"},
+        }
+    else:
+        meta = {
+            "version": 1,
+            "clients": {
+                "phone": {"tunnel": "full", "type": "phone"},
+                "nas": {"tunnel": "split", "type": "server"},
+            },
+            "places": {},
+        }
     (state / "clients.json").write_text(json.dumps(meta), encoding="utf-8")
+
+    if with_admin:
+        from opsdesk.services.auth import AccountStore, new_totp_secret
+
+        store = AccountStore(str(state / "admin.json"))
+        store.create_account("admin", "correct horse battery staple")
+        if with_2fa:
+            admin = store.load(unseal=False) or {}
+            admin["totp_secret"] = new_totp_secret()
+            admin["totp_enabled"] = True
+            store._write(admin)
 
     # Populate history.db with real traffic, hourly roll-ups, and online/offline events.
     from opsdesk.history import History
@@ -310,12 +339,22 @@ def _start_pair(
     tmp: Path,
     auth: str,
     *,
+    tag_suffix: str = "",
     fail_map: dict[str, str] | None = None,
+    with_admin: bool = False,
+    with_2fa: bool = False,
+    legacy_clients_meta: bool = False,
     web_off: bool = False,
 ) -> dict[str, Any]:
-    tag = f"{auth}-{'off' if web_off else 'on'}"
+    tag = f"{auth}-{'off' if web_off else 'on'}{tag_suffix}"
     seed = tmp / f"seed-{tag}"
-    tokens = _seed_state(seed, web_off=web_off)
+    tokens = _seed_state(
+        seed,
+        with_admin=with_admin,
+        with_2fa=with_2fa,
+        legacy_clients_meta=legacy_clients_meta,
+        web_off=web_off,
+    )
     py_state = tmp / f"py-state-{tag}"
     go_state = tmp / f"go-state-{tag}"
     shutil.copytree(seed, py_state)
@@ -636,8 +675,25 @@ def test_python_go_parity(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
             server_logs.append(_dump_logs(pair["log_paths"]))
         _stop_pair(pair)
 
-    # 2. OPSDESK_VPN_AUTH=password cases (web ON)
-    pw_on = _start_pair(go_bin, tmp_path / "pw-on", auth="password", web_off=False)
+    # 2. OPSDESK_VPN_AUTH=password, NO admin account (first-run refusal)
+    no_admin = _start_pair(go_bin, tmp_path / "no-admin", auth="password", with_admin=False)
+    try:
+        toks = no_admin["tokens"]
+        _compare_pair(no_admin, diffs, "no-admin /api/v1", "GET", "/api/v1")
+        _compare_pair(
+            no_admin,
+            diffs,
+            "no-admin look token refused",
+            "GET",
+            "/api/v1/ops/app.status",
+            None,
+            {"Authorization": "Bearer " + toks["look"]},
+        )
+    finally:
+        _stop_pair(no_admin)
+
+    # 3. OPSDESK_VPN_AUTH=password with admin (2FA off, web ON)
+    pw_on = _start_pair(go_bin, tmp_path / "pw-on", auth="password", with_admin=True, web_off=False)
     try:
         toks = pw_on["tokens"]
         auth_cases = [
@@ -676,31 +732,71 @@ def test_python_go_parity(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         for label, method, path, body, hdrs in auth_cases:
             _compare_pair(pw_on, diffs, label, method, path, body, hdrs)
 
-        # Repeated invalid Bearer failures -> 429 lockout
-        for i in range(6):
-            lbl = f"bearer lockout attempt {i + 1}"
-            _compare_pair(
-                pw_on,
-                diffs,
-                lbl,
-                "GET",
-                "/api/v1/ops/app.status",
-                None,
-                {"Authorization": "Bearer odk_badlockout"},
-            )
-
         _check_all_routes(pw_on, tmp_path, "web-on", unported_routes)
         _compare_state_files(pw_on, diffs, "auth=password web-on")
     finally:
         _stop_pair(pw_on)
 
-    # 3. OPSDESK_VPN_AUTH=password cases (web OFF)
-    pw_off = _start_pair(go_bin, tmp_path / "pw-off", auth="password", web_off=True)
+    # 4. OPSDESK_VPN_AUTH=password with admin + 2FA ON (web ON)
+    pw_2fa = _start_pair(
+        go_bin, tmp_path / "pw-2fa", auth="password", with_admin=True, with_2fa=True, web_off=False
+    )
+    try:
+        toks = pw_2fa["tokens"]
+        _compare_pair(
+            pw_2fa,
+            diffs,
+            "manage token with 2fa wrong IP",
+            "GET",
+            "/api/agent/vpn/settings",
+            None,
+            {"Authorization": "Bearer " + toks["manage"]},
+        )
+    finally:
+        _stop_pair(pw_2fa)
+
+    # 5. Fresh pair solely for Bearer lockout (attempt 1 -> 429 + Retry-After)
+    lock_pair = _start_pair(go_bin, tmp_path / "lockout", auth="password", with_admin=True)
+    try:
+        for i in range(6):
+            pr = _req(
+                lock_pair["py_port"],
+                "GET",
+                "/api/v1/ops/app.status",
+                None,
+                {"Authorization": "Bearer odk_badlockout"},
+            )
+            gr = _req(
+                lock_pair["go_port"],
+                "GET",
+                "/api/v1/ops/app.status",
+                None,
+                {"Authorization": "Bearer odk_badlockout"},
+            )
+            if pr["status"] != gr["status"] or pr["headers"].get("retry-after") != gr["headers"].get(
+                "retry-after"
+            ):
+                diffs.append(
+                    f"lockout attempt {i + 1}: py={pr['status']} ra={pr['headers'].get('retry-after')} "
+                    f"go={gr['status']} ra={gr['headers'].get('retry-after')}"
+                )
+    finally:
+        _stop_pair(lock_pair)
+
+    # 6. OPSDESK_VPN_AUTH=password with admin (web OFF)
+    pw_off = _start_pair(go_bin, tmp_path / "pw-off", auth="password", with_admin=True, web_off=True)
     try:
         _check_all_routes(pw_off, tmp_path, "web-off", unported_routes)
         _compare_state_files(pw_off, diffs, "auth=password web-off")
     finally:
         _stop_pair(pw_off)
+
+    # 7. Legacy flat clients.json case
+    leg_pair = _start_pair(go_bin, tmp_path / "legacy", auth="none", legacy_clients_meta=True)
+    try:
+        _compare_pair(leg_pair, diffs, "legacy clients.json", "GET", "/api/v1/ops/clients.list")
+    finally:
+        _stop_pair(leg_pair)
 
     score_line = f"{len(matching_ops)} of {TOTAL_OPS} operations match"
     report = [score_line]
