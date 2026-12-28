@@ -105,7 +105,7 @@ type zoneState struct {
 	Enabled bool        `json:"enabled"`
 	Zone    string      `json:"zone,omitempty"`
 	Records []record    `json:"records"`
-	Extra   []extraZone `json:"extra,omitempty"`
+	Extra   []extraZone `json:"extra,omitzero"`
 }
 
 type record struct {
@@ -136,6 +136,9 @@ func (h *Helper) loadZone() *zoneState {
 	}
 	if st.Records == nil {
 		st.Records = []record{}
+	}
+	for i := range st.Records { // an older file has a device's name as it was typed
+		st.Records[i].Domain = strings.ToLower(st.Records[i].Domain)
 	}
 	return st
 }
