@@ -39,6 +39,9 @@ var (
 func (h *Helper) serverConf() string { return filepath.Join(h.Etc, "server.conf") }
 func (h *Helper) configs() string    { return filepath.Join(h.WG, "configs") }
 
+// Settings are server.conf's; empty before there is a VPN.
+func (h *Helper) Settings() map[string]string { return readKV(h.serverConf()) }
+
 // configured: there is a VPN on this server.
 func (c *Call) configured() bool { return len(c.server) > 0 && exists(c.wgConf()) }
 

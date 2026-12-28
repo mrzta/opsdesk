@@ -217,6 +217,16 @@ func (c *Call) sinceFile() string { return filepath.Join(c.State, "opsdesk-"+c.i
 
 func (c *Call) wireGuardUp() bool { _, _, r := c.dump(); return r.code == 0 }
 
+// StartWireGuard is for when the container starts. In the host's network it is up already when only the container
+// was restarted, and nobody drops.
+func (h *Helper) StartWireGuard() error {
+	c := &Call{Helper: h}
+	if err := c.load(); err != nil {
+		return err
+	}
+	return c.startWireGuard()
+}
+
 func (c *Call) startWireGuard() error {
 	if c.wireGuardUp() {
 		return nil
