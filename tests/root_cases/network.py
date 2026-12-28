@@ -223,8 +223,8 @@ def old(h, root):
         save({k: v for k, v in st.items() if v or k not in ("links", "exits", "exit_home")})
 
     # Two leaks. After a start the filter let every device out here before the routes of those with an exit
-    # were there (see "leaked" in "after a restart" without this). And a link that can't be made ended the work
-    # there, so they never came.
+    # were there ("leaked" says so in "after a restart" without this). And when a link could not be made,
+    # those routes never came.
     def closed_plan(st, dev, docker_user, home=()):
         plan, ways = rule_plan(st, dev, docker_user, home), h.exit_ways(st, home)
         if dev and ways:
