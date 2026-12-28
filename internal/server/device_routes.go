@@ -1,0 +1,93 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"github.com/mrzta/opsdesk/internal/core"
+	"github.com/mrzta/opsdesk/internal/proxy"
+)
+
+// What a VPN device may see and change about itself, without anybody signing in: its own exit node. WireGuard ties
+// a device's address to its key, so a request from that address is that device. It hears about no other device.
+
+// A web page open on the device can't send this header: the browser asks first, and nothing here allows it.
+const deviceHeader = "X-OpsDesk-Device"
+
+// device is the context of the device that asks, or false once the refusal is written.
+func (s *Server) device(w http.ResponseWriter, r *http.Request) (core.OpContext, bool) {
+	op := s.opCtx(r)
+	op.SessionID, op.CallerUser = "", ""
+	// Behind a proxy nobody named in OPSDESK_TRUSTED_PROXY everyone has the proxy's address, maybe a device's.
+	unknownProxy := false
+	for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "Forwarded", "Via"} {
+		unknownProxy = unknownProxy || r.Header.Get(h) != ""
+	}
+	unknownProxy = unknownProxy && !proxy.IsTrusted(r.RemoteAddr, s.Config.TrustedProxies)
+	if r.Header.Get(deviceHeader) == "1" && !unknownProxy {
+		if name := core.DeviceAt(r.Context(), op, op.CallerIP); name != "" {
+			op.CallerUser, op.AppToken = "device:"+name, core.DeviceToken(name)
+			return op, true
+		}
+	}
+	writeV1Error(w, http.StatusForbidden, "forbidden", "Only a device on this server's VPN can use this.")
+	return op, false
+}
+
+// handleDevice has the shape of app.status, without the other devices.
+func (s *Server) handleDevice(w http.ResponseWriter, r *http.Request) {
+	op, ok := s.device(w, r)
+	if !ok {
+		return
+	}
+	full, out := core.AppStatus(r.Context(), op), map[string]any{}
+	for _, k := range []string{"version", "server_name", "missing", "me", "tray", "tray_error"} {
+		if v, has := full[k]; has {
+			out[k] = v
+		}
+	}
+	health, _ := full["health"].(map[string]any)
+	out["health"] = map[string]any{"state": health["state"], "label": health["label"], "detail": ""}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": out})
+}
+
+func (s *Server) handleDeviceExit(w http.ResponseWriter, r *http.Request) {
+	op, ok := s.device(w, r)
+	if !ok {
+		return
+	}
+	var body map[string]any
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, defaultFormLimit)).Decode(&body)
+	node, ok := body["exit"].(string)
+	if !ok || len([]rune(node)) > 100 {
+		writeV1Error(w, http.StatusBadRequest, "invalid_input", "Choose an exit node.")
+		return
+	}
+	if key, ok := body["public_key"].(string); ok {
+		direct, err := core.DirectExit(r.Context(), op, node, key)
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		if direct != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": map[string]any{
+				"exit": node, "new_config": false, "address": "", "direct": direct,
+			}})
+			return
+		}
+	}
+	if node != "" && core.OnlyVPN(r.Context(), op, op.AppToken.Device) {
+		// The server can't change what the device sends into the VPN, so the exit would do nothing.
+		writeV1Error(w, http.StatusConflict, "own_network_only",
+			"This device only uses the VPN for your own network. An exit node needs all traffic to use it.")
+		return
+	}
+	done, err := core.AppSetExit(r.Context(), op, node)
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": map[string]any{
+		"exit": done["exit"], "new_config": false, "address": done["address"],
+	}})
+}

@@ -142,7 +142,6 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h, version := w.Header(), fmt.Sprintf("%d-%d", st.ModTime().Unix(), st.Size())
-	h.Set("Cache-Control", "no-cache")
 	if r.URL.Query().Get("v") != "" || strings.HasPrefix(r.URL.Path, builtFiles) {
 		h.Set("Cache-Control", staticCache)
 	}

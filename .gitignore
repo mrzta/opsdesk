@@ -7,6 +7,7 @@ secret_key
 *.key
 *.crt
 !opsdesk/services/pia-ca.crt
+!internal/pia/ca.crt
 *_priv
 *_pub
 *_psk

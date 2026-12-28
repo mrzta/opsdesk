@@ -156,6 +156,7 @@ func (c *CookieCodec) ReadRequest(r *http.Request) SessionData {
 
 // set replaces what this answer set before: one answer has one session cookie.
 func (c *CookieCodec) set(w http.ResponseWriter, ck *http.Cookie) {
+	w.Header().Set("Vary", "Cookie")
 	ck.Name, ck.Path, ck.HttpOnly, ck.Secure, ck.SameSite = SessionCookieName, "/", true, true, http.SameSiteLaxMode
 	old := w.Header().Values("Set-Cookie")
 	w.Header()["Set-Cookie"] = slices.DeleteFunc(slices.Clone(old), func(v string) bool {

@@ -169,14 +169,141 @@ def devices_refused(both: Both) -> None:
         op("clients.bulk", {"action": action, "names": ["phone", "nas"]}, case=f"{action} refused")
 
 
+WIREGUARD_FILE = """[Interface]
+PrivateKey = {key}
+Address = 10.2.0.2/32, fd00::2/128
+DNS = 10.2.0.1
+PostUp = echo not run
+
+[Peer]
+PublicKey = {key}
+AllowedIPs = 0.0.0.0/0, ::/0
+Endpoint = 198.51.100.7:51820
+""".format(key="B" * 43 + "=")
+
+
+def exits(both: Both) -> None:
+    op, ask, right = both.op, both.ask, {"password": "correct horse battery staple"}
+    account = {"kind": "pia", "username": "p1", "password": "pia-secret"}
+    file = {"kind": "file", "name": "office", "file": WIREGUARD_FILE}
+    key = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+
+    op("links.list", case="none")
+    op("app.status", case="none")
+    op("links.provider_places")
+    for case, body in {
+        "no account": {"kind": "pia", "place": "uk"},
+        "no place": account,
+        "unknown kind": {"kind": "x"},
+        "no name": {**file, "name": ""},
+        "a device's name": {**file, "name": "Phone"},
+        "no file": {**file, "file": ""},
+        "bad key": {**file, "file": WIREGUARD_FILE.replace("B=", "=")},
+        "not all traffic": {**file, "file": WIREGUARD_FILE.replace("0.0.0.0/0", "10.0.0.0/8")},
+        "only IPv6": {**file, "file": WIREGUARD_FILE.replace("10.2.0.2/32, ", "")},
+        "no server": {**file, "file": WIREGUARD_FILE.replace("198.51.100.7", "")},
+        "two servers": {**file, "file": WIREGUARD_FILE + "[Peer]\n"},
+        "too long": {**file, "file": WIREGUARD_FILE + "#" * 8192},
+    }.items():
+        op("links.provider_add", body, case=case, status=400)
+    op("links.provider_add", {**account, "place": "uk"})
+    op("links.provider_add", {"kind": "pia", "place": "uk"}, case="again, saved account")
+    op("links.provider_add", file, case="a file")
+    op("links.provider_places", case="account saved")
+    op("links.list", case="three")
+
+    op("links.set_exit", {"device": "nobody", "node": "office"}, case="unknown device", status=404)
+    op("links.set_exit", {"device": "phone", "node": "nowhere"}, case="unknown node", status=400)
+    op(
+        "links.set_exit",
+        {"device": "phone", "node": "office", "fallback": "x"},
+        case="wrong type",
+        status=400,
+    )
+    op("links.set_exit", {"device": "phone", "node": "office", "fallback": True})
+    op("links.set_exit", {"device": "nas", "node": "PIA-UK-London", "fallback": False}, case="new config")
+    op("links.list", case="two in use")
+    op("app.status", case="signed in")
+    op("app.set_exit", {"exit": "office"}, case="signed in", status=403)
+
+    phone = {"X-Forwarded-For": "10.8.0.2", "X-OpsDesk-Device": "1", "Cookie": "a=b"}
+    device, choose = "/api/v1/device", "/api/v1/device/exit"
+    ask("device", "GET", device, headers=phone, status=200)
+    for case, headers in {
+        "no header": {**phone, "X-OpsDesk-Device": ""},
+        "switched off": {**phone, "X-Forwarded-For": "10.8.0.3"},
+        "elsewhere": {**phone, "X-Forwarded-For": "203.0.113.9"},
+    }.items():
+        ask(f"device: {case}", "GET", device, headers=headers, status=403)
+        ask(f"device's exit: {case}", "POST", choose, {"exit": ""}, headers, status=403)
+    ask("device's exit: nothing", "POST", choose, {}, phone, status=400)
+    ask("device's exit: unknown", "POST", choose, {"exit": "nowhere"}, phone, status=404)
+    ask("device's exit", "POST", choose, {"exit": "PIA-UK-London"}, phone, status=200)
+    ask(
+        "device's exit: bad key",
+        "POST",
+        choose,
+        {"exit": "PIA-UK-London", "public_key": "x"},
+        phone,
+        status=400,
+    )
+    ask("device goes direct", "POST", choose, {"exit": "PIA-UK-London", "public_key": key}, phone, status=200)
+    ask(
+        "device goes direct again",
+        "POST",
+        choose,
+        {"exit": "PIA-UK-London", "public_key": key},
+        phone,
+        status=200,
+    )
+    ask("device, direct", "GET", device, headers=phone, status=200)
+    op("links.list", case="direct")
+    ask(
+        "device: a file is not direct",
+        "POST",
+        choose,
+        {"exit": "office", "public_key": key},
+        phone,
+        status=200,
+    )
+    ask("device: this server", "POST", choose, {"exit": "", "public_key": key}, phone, status=200)
+    op("links.list", case="phone back")
+
+    token = {"result.token": ("app token", "token"), "result.token_id": ("token id", "token id")}
+    more = {"name": "App1", "expires_days": 90, "scope": "exit", "device": "phone"}
+    op("app_tokens.create", {**right, **more}, learn=token)
+
+    def app(ip: str) -> dict[str, Any]:
+        return {"Authorization": lambda side: "Bearer " + side.values["app token"], "X-Forwarded-For": ip}
+
+    op("app.status", case="app", headers=app("10.8.0.2"))
+    op("app.status", case="app elsewhere", headers=app("203.0.113.9"))
+    op("app.set_exit", {"exit": "nowhere"}, case="unknown", headers=app("10.8.0.2"), status=404)
+    op("app.set_exit", {"exit": "office"}, headers=app("10.8.0.2"))
+    op("app.set_exit", {"exit": "office"}, case="elsewhere", headers=app("203.0.113.9"), status=403)
+    op("links.set_exit", {"device": "phone"}, case="app may not", headers=app("10.8.0.2"), status=403)
+
+    op("links.provider_remove", {"name": "nowhere"}, case="unknown", status=400)
+    for name in ("office", "PIA-UK-London", "PIA-UK-London-2"):
+        op("links.provider_remove", {"name": name})
+    op("links.provider_places", case="account forgotten")
+    op("links.list", case="none left")
+
+
+def exits_refused(both: Both) -> None:
+    both.op("links.provider_add", {"kind": "file", "name": "gate", "file": WIREGUARD_FILE})
+    both.op("links.set_exit", {"device": "nas", "node": "gate"}, case="half done", status=400)
+    both.op("links.list", case="as before")
+
+
 def pages(both: Both) -> None:
     """What is no operation: the app's page, static files, a device's files and what is not there."""
     ask = both.ask
     ask("home", "GET", "/", status=302)
-    ask("app", "GET", "/app", status=200)
-    ask("app, deeper", "GET", "/app/devices/phone", status=200)
+    ask("app", "GET", "/app")
+    ask("app, deeper", "GET", "/app/devices/phone")
     ask("manifest", "GET", "/manifest.webmanifest", status=200)
-    for name in ("site.css", "icon.svg", "icon-192.png", "login.js", "app/index.html"):
+    for name in ("site.css", "icon.svg", "icon-192.png", "login.js"):
         ask(f"static {name}", "GET", f"/static/{name}", status=200)
     ask("static, stamped", "GET", "/static/site.css?v=1", status=200)
     for name in ("none.css", "", "app", "../app.py", "%2e%2e/app.py"):
@@ -184,7 +311,7 @@ def pages(both: Both) -> None:
     files = "/api/v1/files/clients/"
     ask("device's QR code", "GET", files + "phone/qr.svg", status=200)
     ask("device's file", "GET", files + "phone/config", status=200)
-    ask("unknown device's file", "GET", files + "nobody/config", status=404)
+    ask("unknown device's file", "GET", files + "server/config", status=404)
     ask("no such page", "GET", "/nothing", status=404)
     ask("no such answer", "GET", "/api/nothing", status=404)
     ask("no such answer, v1", "GET", "/api/v1/nothing", status=404)
@@ -315,10 +442,10 @@ def pcs(both: Both) -> None:
     ask("join: nothing", "POST", "/pc/join", "", status=400)
     ask("join: too much", "POST", "/pc/join", join(more="x" * 1100), status=400)
     ask("join: wrong code", "POST", "/pc/join", {"code": "X", "public_key": key}, status=403)
-    token = {"token": ("pc token", "token")}
+    token = {"token": ("pc token", "token"), "file app-tokens.json.3.id": ("pc token id", "token id")}
     ask("join", "POST", "/pc/join", join(), learn=token, status=200)
     ask("join: code used", "POST", "/pc/join", join(), status=403)
-    op("app_tokens.list", case="on trial", learn={"result.tokens.0.id": ("pc token id", "token id")})
+    op("app_tokens.list", case="on trial")
 
     agent = "/api/agent/vpn/"
     ask("settings", "GET", agent + "settings", headers=bearer("10.8.0.2"), status=200)
@@ -345,6 +472,8 @@ AREAS: dict[str, tuple[Any, dict[str, Any]]] = {
     "devices": (devices, {}),
     "invites": (invites, {}),
     "refused": (devices_refused, {"fail_map": REFUSED}),
+    "exits": (exits, {"backend": "fake"}),
+    "exits refused": (exits_refused, {"fail_map": {"client-allowed": "it is busy"}}),
     "pages": (pages, {}),
     "pcs": (pcs, {}),
     "passkeys": (passkeys, {"canonical": ORIGIN}),

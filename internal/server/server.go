@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -105,6 +106,7 @@ type Server struct {
 
 	challenges passkey.Challenges
 	pcs        *core.PCStore
+	providers  *core.Providers
 	joins      *invites.RequestLimiter
 	opens      *invites.RequestLimiter
 	gzipped    sync.Map // static files, compressed
@@ -128,6 +130,9 @@ func New(cfg config.Config, hc helper.Client) *Server {
 	core.RegisterInvites(reg)
 	core.RegisterPasskeys(reg)
 	core.RegisterPCs(reg)
+	core.RegisterLinks(reg)
+	core.RegisterProviders(reg)
+	core.RegisterAppStatus(reg)
 
 	if hc != nil {
 		if _, alreadyCached := hc.(*helper.CachedClient); !alreadyCached {
@@ -161,6 +166,7 @@ func New(cfg config.Config, hc helper.Client) *Server {
 	}
 	return &Server{
 		pcs:                 core.NewPCStore(cfg.Path("pc-vpn.json")),
+		providers:           core.NewProviders(cfg.Path("vpn-providers.json"), cfg.State, cfg.Backend == "fake"),
 		joins:               invites.NewRequestLimiter(30, 600),
 		opens:               invites.NewRequestLimiter(30, 600),
 		Meta:                clientmeta.NewStore(cfg.MetaFile(), hc),
@@ -198,6 +204,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stream", s.handleStream)
 	mux.HandleFunc("GET /api/v1/ops/{opID}", s.handleV1GetOp(rp))
 	mux.HandleFunc("POST /api/v1/ops/{opID}", s.handleV1PostOp(rp))
+	mux.HandleFunc("GET /api/v1/device", s.handleDevice)
+	mux.HandleFunc("POST /api/v1/device/exit", s.handleDeviceExit)
 	mux.HandleFunc("GET /setup", s.handleFirstRun)
 	mux.HandleFunc("POST /setup", s.handleFirstRun)
 	mux.HandleFunc("GET /login", s.handleLogin)
@@ -228,7 +236,15 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("/", s.noRoute(mux))
 	}
 
-	return s.withRequestMeta(s.withSecurityHeaders(s.withGate(mux)))
+	exact := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Go's router would send whoever asks for /static/../x to /x.
+		if at := path.Clean(r.URL.Path); at != r.URL.Path && at+"/" != r.URL.Path {
+			s.httpError(w, r.URL.Path, http.StatusNotFound, "")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+	return s.withRequestMeta(s.withSecurityHeaders(s.withGate(exact)))
 }
 
 func (s *Server) withRequestMeta(next http.Handler) http.Handler {
@@ -297,9 +313,7 @@ func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
-		if !strings.HasPrefix(r.URL.Path, "/static/") {
-			h.Set("Cache-Control", "no-store")
-		}
+		h.Set("Cache-Control", "no-store")
 		if strings.HasPrefix(r.URL.Path, "/i/") {
 			h.Set("X-Robots-Tag", "noindex, nofollow")
 		}
@@ -354,7 +368,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 					}
 					s.ActionLog.Record("app_token", user, ip, "", "failed")
 				}
-				w.Header().Add("Vary", "Cookie")
+				w.Header().Set("Vary", "Cookie")
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired token"})
 				return
 			}
@@ -368,6 +382,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			// Match Python auth.py:134: /api/agent/* is checked BEFORE manage+2FA 401
 			// and returns 403 "This token cannot manage a PC." on refusal.
 			if strings.HasPrefix(path, "/api/agent/") {
+				w.Header().Set("Vary", "Cookie")
 				if scope != "manage" || !s.totpEnabled() {
 					writeV1Error(w, http.StatusForbidden, "forbidden", "This token cannot manage a PC.")
 					return
@@ -413,7 +428,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 				sess = &Session{User: cookieSD.User, CSRFToken: cookieSD.CSRF}
 			}
 		}
-		if isMutatingMethod(r.Method) && path != "/pc/join" {
+		if isMutatingMethod(r.Method) && path != "/pc/join" && path != "/api/v1/device/exit" {
 			sent := csrfFromRequest(w, r)
 			expected := ""
 			if sess != nil && sess.CSRFToken != "" {
@@ -422,7 +437,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 				expected = cookieSD.CSRF
 			}
 			if !auth.VerifyCSRF(expected, sent) {
-				w.Header().Add("Vary", "Cookie")
+				w.Header().Set("Vary", "Cookie")
 				if path == "/login" && r.Method == http.MethodPost {
 					cookieSD.CSRF = ""
 					s.renderLoginPage(w, r, http.StatusBadRequest, &cookieSD,
@@ -436,7 +451,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 
 		// Always public health check (Python touches session for Vary: Cookie).
 		if path == "/api/health" {
-			w.Header().Add("Vary", "Cookie")
+			w.Header().Set("Vary", "Cookie")
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -444,11 +459,9 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 		// 3. Public paths (including /static/*).
 		if isPublicPath(path) {
 			if !s.Config.WebInterfaceOn() && isWebInterfaceBlocked(r) {
-				w.Header().Add("Vary", "Cookie")
 				s.renderWebOff(w)
 				return
 			}
-			w.Header().Add("Vary", "Cookie")
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -466,7 +479,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 				return
 			}
 			// 5. Require authenticated session BEFORE web_interface_switch (matching Python).
-			w.Header().Add("Vary", "Cookie")
+			w.Header().Set("Vary", "Cookie")
 			if sess == nil {
 				if strings.HasPrefix(path, "/api/") {
 					writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "login required"})
@@ -489,7 +502,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			ctx := context.WithValue(r.Context(), ctxSession, sess)
 			r = r.WithContext(ctx)
 		} else {
-			w.Header().Add("Vary", "Cookie")
+			w.Header().Set("Vary", "Cookie")
 		}
 
 		// 6. 4.1.0 web interface switch: blocks browser HTML pages, /static/app/*,
@@ -660,7 +673,7 @@ func csrfFromRequest(w http.ResponseWriter, r *http.Request) string {
 func isPublicPath(path string) bool {
 	switch path {
 	case "/api/health", "/manifest.webmanifest", "/sw.js",
-		"/login", "/login/2fa", "/setup", "/pc/join":
+		"/login", "/login/2fa", "/setup", "/pc/join", "/api/v1/device", "/api/v1/device/exit":
 		return true
 	}
 	return strings.HasPrefix(path, "/static/") ||
@@ -702,13 +715,21 @@ func (s *Server) opCtx(r *http.Request) core.OpContext {
 		findFn = s.Status.FindClient
 	}
 	var ip, callerUser, sid string
+	var tok *apptokens.Token
 	if r != nil {
 		ip, _ = r.Context().Value(ctxClientIP).(string)
 		if sess, ok := r.Context().Value(ctxSession).(*Session); ok && sess != nil {
 			callerUser = sess.User
 		}
-		if s.CookieCodec != nil {
-			sid = s.readCookieSession(r).SID
+		tok, _ = r.Context().Value(ctxAppToken).(*apptokens.Token)
+		if tok != nil {
+			callerUser = "app:" + tok.Name
+		} else if s.CookieCodec != nil {
+			sd := s.readCookieSession(r)
+			sid = sd.SID
+			if callerUser == "" { // signed in, on a page that asks nobody to be
+				callerUser = sd.User
+			}
 		}
 	}
 	var nowFn func() float64
@@ -735,6 +756,8 @@ func (s *Server) opCtx(r *http.Request) core.OpContext {
 		Canonical:      s.canonicalURL,
 		Challenges:     &s.challenges,
 		PCs:            s.pcs,
+		Providers:      s.providers,
+		AppToken:       tok,
 		CallerIP:       ip,
 		CallerUser:     callerUser,
 		SessionID:      sid,
@@ -902,11 +925,9 @@ func (s *Server) currentStatusPayload(ctx context.Context, tok *apptokens.Token,
 	if s.StreamStatus != nil {
 		return s.StreamStatus(ctx, tok, ip)
 	}
-	health := core.HealthStatus(ctx, s.opCtx(nil))
-	return map[string]any{
-		"health":  health,
-		"version": s.Config.Version,
-	}
+	op := s.opCtx(nil)
+	op.AppToken, op.CallerIP = tok, ip
+	return core.AppStatus(ctx, op)
 }
 
 func (s *Server) handleV1GetOp(rp *httputil.ReverseProxy) http.HandlerFunc {

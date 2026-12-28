@@ -1,0 +1,136 @@
+package core
+
+import (
+	"context"
+	"log"
+	"maps"
+	"time"
+
+	"github.com/mrzta/opsdesk/internal/jsonstate"
+)
+
+// What the Windows and Android apps show: version, health, devices by name and exit nodes. No addresses, keys or
+// configs. This is the only thing an app token may read.
+
+// RegisterAppStatus registers it.
+func RegisterAppStatus(r *Registry) {
+	define(r, "app.status", ModeRead, "Read health, device online state and exit nodes for the Windows and Android apps.", "",
+		"version:str, server_name:str, health:dict[str, Any], alerts:list[dict[str, Any]], devices:list[dict[str, Any]], "+
+			"exits:dict[str, Any], missing:list[str], me:dict[str, Any], tray:dict[str, Any] | None, tray_error:str",
+		func(ctx context.Context, op OpContext, _ appStatusInput) (any, error) { return AppStatus(ctx, op), nil })
+}
+
+type appStatusInput struct {
+	NewestApp bool `json:"newest_app" def:"false"` // ask for the newest Windows app now
+}
+
+// AppStatus is shared by all callers for four seconds; only "me" is about the one who asks.
+func AppStatus(ctx context.Context, op OpContext) map[string]any {
+	shared := op.Cache.Get("app_status", 4*time.Second, func() (map[string]any, error) { return sharedStatus(ctx, op), nil })
+	out := maps.Clone(shared)
+	out["me"] = aboutMe(ctx, op)
+	return out
+}
+
+func aboutMe(ctx context.Context, op OpContext) map[string]any {
+	me := map[string]any{"device": "", "exit": "", "choices": []string{}, "direct": []string{}, "can_set_exit": false, "scope": ""}
+	tok := op.AppToken
+	if tok == nil {
+		return me
+	}
+	me["scope"] = tok.Scope
+	if tok.Scope == "" {
+		me["scope"] = "look"
+	}
+	if tok.Scope != "exit" && tok.Scope != "manage" || tok.Device == "" {
+		return me
+	}
+	client, err := op.findClient(ctx, tok.Device)
+	if err != nil {
+		log.Printf("app status: cannot tell whose address this is: %v", err)
+	}
+	if client == nil || str(client["ip"]) != op.CallerIP {
+		return me
+	}
+	me["device"] = tok.Device
+	links, err := linksList(ctx, op)
+	if err != nil {
+		log.Printf("app status: cannot read the exit nodes: %v", err)
+		return me
+	}
+	providers := op.Providers.load()
+	choices, direct := []string{}, []string{} // direct: those the device can connect to by itself
+	for _, n := range rows(links["nodes"]) {
+		name := str(n["name"])
+		alone := providers.direct(name)
+		if truthy(n["exit"]) && (alone || asInt64(n["lost"]) == 0) {
+			choices = append(choices, name)
+			if alone {
+				direct = append(direct, name)
+			}
+		}
+	}
+	me["choices"], me["direct"] = choices, direct
+	// Only what this server does for it: a device knows its own connections best.
+	if _, alone := op.Providers.DirectExits()[tok.Device]; !alone {
+		exits, _ := links["exits"].(map[string]any)
+		me["exit"] = str(exits[tok.Device])
+	}
+	me["can_set_exit"] = tok.Scope == "exit" || op.Accounts.TOTPEnabled()
+	return me
+}
+
+func sharedStatus(ctx context.Context, op OpContext) map[string]any {
+	// What could not be read. An app must show "unknown" for these: an empty list is not good news.
+	missing := []string{}
+	h := HealthStatus(ctx, op)
+	detail := h.Detail
+	if h.State == "unknown" { // its detail is an error's own text: that stays in OpsDesk's log
+		detail = ""
+		missing = append(missing, "health")
+	}
+	devices := []map[string]any{}
+	list, err := clientRows(ctx, op, false, op.nowSecs())
+	if err != nil {
+		log.Printf("app status: cannot list the devices: %v", err)
+		missing = append(missing, "devices")
+	}
+	for _, d := range list {
+		name, tone := str(d["display"]), "idle"
+		if name == "" {
+			name = str(d["name"])
+		}
+		if truthy(d["online"]) {
+			tone = "ok"
+		}
+		devices = append(devices, map[string]any{
+			"id": d["name"], "name": name, "online": truthy(d["online"]), "state": d["state"], "tone": tone,
+			"label": d["state_text"], "managed": false,
+		})
+	}
+	nodes, exits := []map[string]any{}, any(map[string]any{})
+	if links, err := linksList(ctx, op); err != nil {
+		log.Printf("app status: cannot read the exit nodes: %v", err)
+		missing = append(missing, "exits")
+	} else {
+		exits = links["exits"]
+		for _, n := range rows(links["nodes"]) {
+			nodes = append(nodes, map[string]any{"name": n["name"], "exit": truthy(n["exit"]), "lost": asInt64(n["lost"])})
+		}
+	}
+	out := map[string]any{
+		"version": op.Config.Version, "server_name": op.Config.ServerName,
+		"health":  map[string]any{"state": h.State, "label": h.Label, "detail": detail},
+		"alerts":  []any{}, // apps before 4.0 expect it
+		"devices": devices, "exits": map[string]any{"nodes": nodes, "devices": exits}, "missing": missing,
+	}
+	var saved struct {
+		Last struct {
+			Tray struct{ Version, URL string }
+		} `json:"last_check"`
+	}
+	if _, err := jsonstate.ReadJSON(op.Config.UpdateSettingsFile, &saved); err == nil && saved.Last.Tray.Version != "" && saved.Last.Tray.URL != "" {
+		out["tray"] = map[string]any{"version": saved.Last.Tray.Version, "url": saved.Last.Tray.URL}
+	}
+	return out
+}

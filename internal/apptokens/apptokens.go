@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mrzta/opsdesk/internal/jsonstate"
@@ -124,6 +125,9 @@ type Store struct {
 	Path string
 	Now  func() time.Time
 	lock jsonstate.SharedLock
+
+	mu    sync.Mutex
+	exits map[string][]time.Time // exit changes of the last minute, by token
 }
 
 // NewStore creates a Store backed by path.
@@ -429,4 +433,21 @@ func (s *Store) Keep(id string) error {
 		rows[i].Expires, rows[i].Full = rows[i].Full, 0
 		return s.writeLocked(rows)
 	})
+}
+
+// TakeExitChange allows ten exit changes for each token in any minute.
+func (s *Store) TakeExitChange(id string) bool {
+	now := time.Unix(s.nowUnix(), 0)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.exits == nil {
+		s.exits = map[string][]time.Time{}
+	}
+	recent := slices.DeleteFunc(s.exits[id], func(t time.Time) bool { return now.Sub(t) >= time.Minute })
+	allowed := len(recent) < 10
+	if allowed {
+		recent = append(recent, now)
+	}
+	s.exits[id] = recent
+	return allowed
 }

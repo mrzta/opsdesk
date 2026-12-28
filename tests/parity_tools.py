@@ -114,12 +114,16 @@ class Side:
         self.known = {f"{scheme}://{inside}": "<address>" for scheme in ("http", "https")}
         self.known[inside] = "<host and port>"
         self.values: dict[str, Any] = {}
+        self.count: Counter[str] = Counter()
         self.last: dict[str, Any] = {}
 
     def learn(self, name: str, value: Any, shape: str) -> str | None:
         """Remember a random value. The answer is what is wrong with it, or None."""
         rows = value if isinstance(value, list) else [value]
         self.values[name] = value
+        self.count[name] += 1
+        if (n := self.count[name]) > 1 and shape != "csrf":
+            name = f"{name}, time {n}"  # an earlier one may still be in a file
         for i, v in enumerate(rows):
             if not isinstance(v, str) or not re.fullmatch(SHAPES[shape], v):
                 return f"{self.name}: {name} does not look like a {shape}"
@@ -290,6 +294,9 @@ class Both:
                 side.known[side.csrf] = "<csrf>"
             for where, (name, shape) in (learn or {}).items():
                 value: Any = side.last["json"]
+                if where.startswith("file "):  # not in any answer: "file app-tokens.json.3.id"
+                    rel, _, where = where[5:].partition(".json.")
+                    value = json.loads((side.state / (rel + ".json")).read_text(encoding="utf-8"))
                 for step in where.split("."):
                     if isinstance(value, list) and step.isdigit():
                         value = value[int(step)] if int(step) < len(value) else None

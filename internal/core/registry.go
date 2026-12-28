@@ -52,6 +52,8 @@ type OpContext struct {
 	Canonical      func(ctx context.Context) string
 	Challenges     *passkey.Challenges
 	PCs            *PCStore
+	Providers      *Providers
+	AppToken       *apptokens.Token // the app that asks; nil for a person
 	CallerIP       string
 	CallerUser     string
 	SessionID      string

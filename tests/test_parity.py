@@ -31,7 +31,7 @@ from typing import Any
 
 import pytest
 from parity_cases import AREAS
-from parity_tools import QRENCODE, Both, page, totp
+from parity_tools import QRENCODE, Both, diff, page, totp
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = Path(__file__).resolve().parent / "parity_baseline.json"
@@ -75,11 +75,11 @@ sock_path = sys.argv[2]
 calls_path = sys.argv[3]
 fail_map = json.loads(sys.argv[4]) if len(sys.argv) > 4 else {}
 
-sys.path.insert(0, str(root))
+sys.path[:0] = [str(root), str(root / "tests")]
 from opsdesk import helper_rpc
-from tests.conftest import FakeHelper
+from parity_helper import ParityHelper, shown
 
-fh = FakeHelper()
+fh = ParityHelper()
 fh.fail.update(fail_map)
 lock = threading.Lock()
 
@@ -93,7 +93,7 @@ def handle(conn):
         req = helper_rpc.recv(conn, helper_rpc.MAX_REQUEST)
         argv = [str(a) for a in req.get("argv") or []]
         stdin = helper_rpc.unb64(req.get("stdin"))
-        record(argv)
+        record(shown(argv, stdin))
         try:
             out = fh(*argv, input=stdin if stdin else None)
             if isinstance(out, str):
@@ -146,7 +146,7 @@ cfg = Config(
     system_log=os.path.join(state, "system.log"),
     update_settings_file=os.path.join(state, "updates.json"),
     auth=auth,
-    backend="system",
+    backend=os.environ["PARITY_BACKEND"],
     server_name="parity-test",
     canonical_url=os.environ.get("OPSDESK_VPN_CANONICAL_URL", ""),
     qrencode="qrencode",
@@ -362,6 +362,7 @@ def _start_pair(
     web_off: bool = False,
     proxy: str = "",
     canonical: str = "",
+    backend: str = "system",
 ) -> dict[str, Any]:
     tag = f"{auth}-{'off' if web_off else 'on'}{tag_suffix}"
     seed = tmp / f"seed-{tag}"
@@ -393,6 +394,7 @@ def _start_pair(
         **os.environ,
         "OPSDESK_TRUSTED_PROXY": proxy,
         "OPSDESK_VPN_CANONICAL_URL": canonical,
+        "PARITY_BACKEND": backend,
         "TZ": "UTC",
         "PATH": f"{tools}{os.pathsep}{os.environ.get('PATH', '')}",
     }
@@ -646,7 +648,7 @@ def _check_all_routes(pair: dict[str, Any], tmp: Path, mode_label: str, unported
             if pr["status"] != gr["status"]:
                 issues.append(f"status py={pr['status']} go={gr['status']}")
             if pr["headers"] != gr["headers"]:
-                issues.append("headers differ")
+                issues.append("headers " + "; ".join(diff(pr["headers"], gr["headers"])))
             if pr["json"] is not None or gr["json"] is not None:
                 if _strip_ignored_for_path(concrete, pr["json"]) != _strip_ignored_for_path(
                     concrete, gr["json"]
