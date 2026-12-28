@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +37,7 @@ type Helper struct {
 	DNSPort    int
 	Verify     time.Duration // how long a restarted WireGuard gets to be back
 
+	Web   http.RoundTripper // the way to the blocklists
 	later sync.WaitGroup
 }
 
@@ -46,6 +48,7 @@ func New() *Helper {
 		Log: "/var/log/opsdesk-vpn", Proc: "/proc", Resolv: "/etc/resolv.conf",
 		Tools:      []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/lib/opsdesk-vpn/bin"},
 		Cloudflare: "https://api.cloudflare.com/client/v4", CheckIP: "https://checkip.amazonaws.com",
+		Web:     &http.Transport{DisableKeepAlives: true}, // without a proxy, whatever the environment says
 		DNSPort: 53, Verify: 10 * time.Second,
 	}
 }
