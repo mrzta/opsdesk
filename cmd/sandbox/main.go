@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 4 || os.Args[2] != "helper" {
+	if len(os.Args) < 3 || os.Args[2] != "helper" {
 		fmt.Fprintln(os.Stderr, "usage: sandbox DIR helper COMMAND [ARGUMENTS]")
 		os.Exit(2)
 	}
