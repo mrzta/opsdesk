@@ -92,8 +92,8 @@ func (e *Exit) Validate() error {
 	}
 	for _, n := range e.Networks {
 		p, err := netip.ParsePrefix(n)
-		if err != nil || p != p.Masked() || !p.Addr().Is4() || p.Bits() < 8 {
-			return errors.New("an address range is not valid")
+		if err != nil || p != p.Masked() || !p.Addr().Is4() || !Private(n) {
+			return errors.New("the server wants addresses of the internet for itself beside the exit node")
 		}
 	}
 	s := e.Tunnel()
@@ -109,9 +109,7 @@ type Request struct {
 	PrivateKey string    `json:"private_key,omitempty"` // import only: from the person's own .conf
 	Replace    bool      `json:"replace,omitempty"`     // import only: the person agreed that it takes the place of the VPN that is here
 	Package    *Package  `json:"package,omitempty"`     // install_update only
-	Exit       *Exit     `json:"exit,omitempty"`        // exit only; none: out through the server
-	LogGen     string    `json:"log_gen,omitempty"`     // service_log only: file generation wanted
-	LogOffset  int64     `json:"log_offset,omitempty"`  // service_log only: byte offset in that file
+	Exit       *Exit     `json:"exit,omitempty"`        // exit only; none: out through the server; only a name: hold everything until it is made
 }
 
 // Package is a downloaded installer of this app. It is the one path the service takes: it only
@@ -138,8 +136,7 @@ const (
 	OpExitKey = "exit_key" // make a key for the exit node, answer the public half
 	OpExit    = "exit"     // connect straight to an exit node with that key, or no longer
 	OpInstall = "install_update"
-	OpForget  = "forget"      // uninstall with "remove my data": the tunnel, key and settings
-	OpLog     = "service_log" // read the service's own log tail, cut and cleaned
+	OpForget  = "forget" // uninstall with "remove my data": the tunnel, key and settings
 )
 
 // Protection is what was chosen and what the service really has in place. They differ while
@@ -176,27 +173,24 @@ type Status struct {
 	UpdateError   string `json:"update_error,omitempty"`
 
 	Exit     string `json:"exit,omitempty"`      // the exit node this PC connects to by itself
-	ExitLost bool   `json:"exit_lost,omitempty"` // it does not answer: the server has to make the key known again
+	ExitLost bool   `json:"exit_lost,omitempty"` // it does not answer or was just chosen: the server has to make the key known
+	Waiting  bool   `json:"waiting,omitempty"`   // the server has not said yet where the internet goes, so nothing goes out
 
 	Protection *Protection `json:"protection,omitempty"` // nil: a service from before there was any
 }
 
-// LogLine is one line of the service's own log. Gen names the file generation (old or
-// current) and Offset is the byte offset just past the line in that file.
-type LogLine struct {
-	Gen    string  `json:"gen"`
-	Offset int64   `json:"offset"`
-	At     float64 `json:"at"`
-	Text   string  `json:"text"`
-}
+// There reports whether the service runs a connection of this app, on or off.
+func (s *Status) There() bool { return s != nil && s.Phase != "" && s.Phase != "idle" }
+
+// OnHold reports whether nothing goes out because the exit node is not there yet, or not even known.
+func (s *Status) OnHold() bool { return s.Want && !s.Connected && (s.Waiting || s.Exit != "") }
 
 // Response is the answer.
 type Response struct {
-	Error     string    `json:"error,omitempty"`
-	Status    *Status   `json:"status,omitempty"`
-	PublicKey string    `json:"public_key,omitempty"`
-	Wider     []string  `json:"wider,omitempty"` // needs the person's yes first
-	Logs      []LogLine `json:"logs,omitempty"`  // service_log only: cut and cleaned lines
+	Error     string   `json:"error,omitempty"`
+	Status    *Status  `json:"status,omitempty"`
+	PublicKey string   `json:"public_key,omitempty"`
+	Wider     []string `json:"wider,omitempty"` // needs the person's yes first
 }
 
 // Key checks a base64 key of 32 bytes.
@@ -304,19 +298,62 @@ func (s *Settings) Validate() error {
 	return nil
 }
 
+// covers reports whether the ranges hold all of p, also several of them together.
 func covers(ranges []string, p netip.Prefix) bool {
-	return slices.ContainsFunc(ranges, func(r string) bool {
-		have, err := netip.ParsePrefix(r)
-		return err == nil && have.Addr().Is4() == p.Addr().Is4() && have.Bits() <= p.Bits() && have.Contains(p.Addr())
-	})
+	for at, end := p.Addr(), last(p); ; {
+		var to netip.Addr
+		for _, r := range ranges {
+			if have, err := netip.ParsePrefix(r); err == nil && have.Contains(at) && to.Less(last(have)) {
+				to = last(have)
+			}
+		}
+		if !to.IsValid() || !to.Less(end) {
+			return to.IsValid()
+		}
+		at = to.Next()
+	}
 }
 
-// Wider lists what s would do that was not agreed: more traffic, or other DNS servers.
-func (s *Settings) Wider(agreed *Settings) []string {
+// last is the last address of a range.
+func last(p netip.Prefix) netip.Addr {
+	b := p.Addr().AsSlice()
+	for i := p.Bits(); i < len(b)*8; i++ {
+		b[i/8] |= 0x80 >> (i % 8)
+	}
+	a, _ := netip.AddrFromSlice(b)
+	return a
+}
+
+// Addresses that are no part of the internet: for private use, and those for tests, examples and groups.
+var (
+	private = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"}
+	unused  = append([]string{"0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24",
+		"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3"}, private...)
+)
+
+// Private reports whether a range is for private use. Beside an exit node nothing else goes to the server.
+func Private(r string) bool {
+	p, err := netip.ParsePrefix(r)
+	return err == nil && covers(private, p)
+}
+
+// Less is before a range that would no longer go through the VPN.
+const Less = "not "
+
+// Wider lists what s would do that needs a yes: more traffic through the VPN or other DNS servers than was agreed,
+// or less traffic than now, which then goes past it.
+func (s *Settings) Wider(agreed, now *Settings) []string {
 	var out []string
 	var agreedAllowed, agreedDNS []string
 	if agreed != nil {
 		agreedAllowed, agreedDNS = agreed.Allowed, agreed.DNS
+	}
+	if now != nil {
+		for _, r := range now.Allowed {
+			if p, err := netip.ParsePrefix(r); err == nil && !covers(s.Allowed, p) {
+				out = append(out, Less+r)
+			}
+		}
 	}
 	for _, r := range s.Allowed {
 		if p, err := netip.ParsePrefix(r); err != nil || !covers(agreedAllowed, p) {
@@ -331,16 +368,20 @@ func (s *Settings) Wider(agreed *Settings) []string {
 	return out
 }
 
-// Full reports whether all internet traffic goes through the tunnel.
+// Full reports whether all internet traffic goes through the tunnel. A file may list it in many pieces, without the
+// private addresses and without the server's own.
 func (s *Settings) Full() bool {
-	return covers(s.Allowed, netip.MustParsePrefix("0.0.0.0/0")) ||
-		covers(s.Allowed, netip.MustParsePrefix("0.0.0.0/1")) && covers(s.Allowed, netip.MustParsePrefix("128.0.0.0/1"))
+	list := slices.Concat(s.Allowed, unused)
+	if host, _, err := net.SplitHostPort(s.Server.Endpoint); err == nil {
+		list = append(list, host+"/32") // a name is no range and counts for nothing
+	}
+	return covers(list, netip.MustParsePrefix("0.0.0.0/0"))
 }
 
 // Inside reports whether an address is reached through the tunnel.
 func (s *Settings) Inside(addr string) bool {
 	ip, err := netip.ParseAddr(addr)
-	return err == nil && (s.Full() && ip.Is4() || covers(s.Allowed, netip.PrefixFrom(ip, ip.BitLen())))
+	return err == nil && covers(s.Allowed, netip.PrefixFrom(ip, ip.BitLen()))
 }
 
 // Write sends one message: its length in 4 bytes, then JSON.

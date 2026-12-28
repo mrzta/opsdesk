@@ -12,8 +12,6 @@ func RegisterInvites(r *Registry) {
 	define(r, "invites.create", ModeWrite, "Create a one-time invite link for an existing VPN client.",
 		"invalid_name not_found helper_failed",
 		"name:str, invite_id:str, token:str, ttl:str, ttl_label:str, created:int, expires:int", createInvite)
-	define(r, "invites.revoke", ModeWrite, "Revoke a VPN client's active invite link if one exists.",
-		"invalid_name", "name:str, revoked:bool, invite_id:str", revokeInvite)
 	define(r, "invites.lookup", ModeRead, "Look up a public invite link's metadata and state without consuming it.",
 		"not_found", "invite_id:str, client:str, state:str, created:int, expires:int", lookupInvite)
 	define(r, "invites.open", ModeWrite, "Redeem an active one-time invite link, marking it used.",
@@ -44,7 +42,7 @@ func createInvite(ctx context.Context, op OpContext, in createInviteInput) (any,
 		return nil, err
 	}
 	ttl := in.TTL
-	if invites.TTLs[ttl] == 0 {
+	if invites.TTLs[ttl].Secs == 0 {
 		ttl = invites.DefaultTTL
 	}
 	rec, token, err := newInvite(op, in.Name, ttl)
@@ -52,27 +50,9 @@ func createInvite(ctx context.Context, op OpContext, in createInviteInput) (any,
 		return nil, err
 	}
 	return map[string]any{
-		"name": in.Name, "invite_id": rec.ID, "token": token, "ttl": ttl, "ttl_label": invites.TTLLabels[ttl],
+		"name": in.Name, "invite_id": rec.ID, "token": token, "ttl": ttl, "ttl_label": invites.TTLs[ttl].Label,
 		"created": rec.Created, "expires": rec.Expires,
 	}, nil
-}
-
-func revokeInvite(_ context.Context, op OpContext, in nameInput) (any, error) {
-	if err := checkName(in.Name); err != nil {
-		return nil, err
-	}
-	out := map[string]any{"name": in.Name, "revoked": false, "invite_id": ""}
-	if rec := op.Invites.ForClient(in.Name); rec != nil {
-		ended, err := op.Invites.Revoke(rec.ID)
-		if err != nil {
-			return nil, err
-		}
-		if ended {
-			op.logFor("invite_revoke", in.Name, "", field{Key: "invite", Value: rec.ID})
-			out["revoked"], out["invite_id"] = true, rec.ID
-		}
-	}
-	return out, nil
 }
 
 func inviteOf(op OpContext, token string) (*invites.Record, error) {
@@ -93,7 +73,7 @@ func lookupInvite(_ context.Context, op OpContext, in tokenInput) (any, error) {
 		return nil, err
 	}
 	return map[string]any{
-		"invite_id": rec.ID, "client": rec.Client, "state": invites.State(rec, op.now()), "created": rec.Created, "expires": rec.Expires,
+		"invite_id": rec.ID, "client": rec.Client, "state": rec.State(), "created": rec.Created, "expires": rec.Expires,
 	}, nil
 }
 
@@ -107,25 +87,18 @@ func openInvite(_ context.Context, op OpContext, in openInput) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := op.now()
-	out := map[string]any{
-		"invite_id": rec.ID, "client": rec.Client, "state": invites.State(rec, now), "granted": false, "granted_at": 0,
-	}
+	out := map[string]any{"invite_id": rec.ID, "client": rec.Client, "state": rec.State(), "granted": false, "granted_at": 0}
 	if out["state"] != "active" {
 		return out, nil
 	}
-	ip := op.CallerIP
-	if ip == "-" {
-		ip = ""
-	}
-	used, err := op.Invites.MarkUsed(rec.ID, ip, in.UserAgent)
+	opened, err := op.Invites.Open(in.Token, op.CallerIP, in.UserAgent)
 	if err != nil {
 		return nil, err
 	}
 	out["state"] = "used"
-	if used != nil {
+	if opened {
 		op.logFor("invite_open", rec.Client, "", field{Key: "invite", Value: rec.ID})
-		out["granted"], out["granted_at"] = true, now
+		out["granted"], out["granted_at"] = true, op.now()
 	}
 	return out, nil
 }
@@ -141,8 +114,7 @@ func inviteConfig(ctx context.Context, op OpContext, in inviteConfigInput) (any,
 	if err != nil {
 		return nil, err
 	}
-	now := op.now()
-	if age := now - in.GrantedAt; in.GrantedAt == 0 || age < 0 || age > invites.GrantSecs || invites.State(rec, now) != "used" {
+	if age := op.now() - in.GrantedAt; age < 0 || age > invites.GrantSecs || rec.State() != "used" {
 		return nil, fail("forbidden", "Invite access has expired.", 403)
 	}
 	conf, err := op.helperText(ctx, "conf", rec.Client)

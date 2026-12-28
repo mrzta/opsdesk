@@ -40,6 +40,15 @@ func TestVPNCalls(t *testing.T) {
 	if err := c.Reach(ctx); err != nil || got != "GET /  " {
 		t.Errorf("reach: %v, sent %q", err, got)
 	}
+	// To the server's own place in the VPN, for a name that nobody can look up now. Its certificate still counts.
+	named, err := New(Settings{Address: "https://example.com:1", PinSHA256: hex.EncodeToString(pin[:])}, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named.At(srv.Listener.Addr().String())
+	if err := named.Reach(ctx); err != nil {
+		t.Error("not reached at its own place:", err)
+	}
 	// A no is final; a server that is busy or broken is asked again.
 	for code, final := range map[int]bool{403: true, 409: true, 429: false, 502: false} {
 		status, answer = code, `{"ok":false,"error":{"code":"refused","message":"not through the new connection"}}`

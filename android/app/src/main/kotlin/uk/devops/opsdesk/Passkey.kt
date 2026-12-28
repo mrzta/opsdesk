@@ -112,7 +112,7 @@ class PasskeyServer(val at: String, val ids: Set<String>) {
     }
 }
 
-/** WebAuthn as opsdesk/services/passkeys.py checks it. No Android in here, so all of it is tested. */
+/** WebAuthn as the server's internal/passkey checks it. No Android in here, so all of it is tested. */
 object PasskeyRules {
     const val ALIAS = "passkey-"
     const val ES256 = -7

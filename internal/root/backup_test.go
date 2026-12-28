@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/mrzta/opsdesk/internal/secretbox"
 )
 
 const linkKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
@@ -221,7 +224,7 @@ func TestBackupThereAndBack(t *testing.T) {
 
 func TestTwoFactorInBackup(t *testing.T) {
 	c := testCall(t)
-	secret, err := c.seal("TOTPSECRET", "admin.totp")
+	secret, err := secretbox.Seal("TOTPSECRET", "admin.totp", c.State)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,8 +259,13 @@ func TestStoredBackups(t *testing.T) {
 	if err := c.cmdBackupPreview([]string{"id=" + shown.ID}); err != nil {
 		t.Error(err)
 	}
-	if err := c.cmdBackupDiscard([]string{"id=" + shown.ID}); err != nil {
-		t.Error(err)
+	// An upload that nobody restored goes with the next one after an hour.
+	late := time.Now().Add(-61 * time.Minute)
+	if err := os.Chtimes(filepath.Join(c.State, "backups", shown.ID+".tar.gz"), late, late); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.store("upload", nil); err != nil {
+		t.Fatal(err)
 	}
 	for args, want := range map[string]string{
 		"id=" + shown.ID: "no such backup: " + shown.ID, "id=../../etc/shadow": "bad backup id", "": "bad backup id", "server=a b": "bad server",
@@ -266,15 +274,12 @@ func TestStoredBackups(t *testing.T) {
 			t.Error(args, err)
 		}
 	}
-	if err := c.cmdBackupDiscard([]string{"id=pre-restore-20261212-000000-00000000"}); err == nil {
-		t.Error("an automatic backup was discarded")
-	}
 	for range 7 {
 		if _, err := c.store("pre-restore", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if left, _ := filepath.Glob(filepath.Join(c.State, "backups", "*")); len(left) != 5 {
+	if left, _ := filepath.Glob(filepath.Join(c.State, "backups", "pre-restore-*")); len(left) != 5 {
 		t.Error(left)
 	}
 }

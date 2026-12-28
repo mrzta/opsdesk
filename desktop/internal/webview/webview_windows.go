@@ -301,11 +301,3 @@ func GetBool(obj uintptr, slot int) bool {
 	}
 	return v != 0
 }
-
-func PutBool(obj uintptr, slot int, value bool) bool {
-	v := uintptr(0)
-	if value {
-		v = 1
-	}
-	return !HRFailed(Vcall(obj, slot, v))
-}

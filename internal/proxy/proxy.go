@@ -1,4 +1,5 @@
-// Package proxy ports opsdesk/web/proxy.py (OPSDESK_TRUSTED_PROXY).
+// Package proxy says who really asks when OPSDESK_TRUSTED_PROXY names a proxy in front of this server. What anybody
+// else claims in a header is not believed.
 package proxy
 
 import (
@@ -6,94 +7,59 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 var hostRe = regexp.MustCompile(`^(?:[A-Za-z0-9.-]{1,253}|\[[0-9A-Fa-f:.]{2,45}\])(?::[0-9]{1,5})?$`)
 
-// ParseNetworks parses space- or comma-separated IPs/CIDRs into prefixes.
-// Invalid entries are skipped, matching opsdesk/web/proxy.py:networks.
+// ParseNetworks reads addresses and networks with spaces or commas between them. What is neither is left out.
 func ParseNetworks(text string) []netip.Prefix {
 	var out []netip.Prefix
-	normalized := strings.ReplaceAll(text, ",", " ")
-	for _, word := range strings.Fields(normalized) {
+	for word := range strings.FieldsSeq(strings.ReplaceAll(text, ",", " ")) {
 		if p, err := netip.ParsePrefix(word); err == nil {
 			out = append(out, p.Masked())
-			continue
-		}
-		if a, err := netip.ParseAddr(word); err == nil {
+		} else if a, err := netip.ParseAddr(word); err == nil {
 			out = append(out, netip.PrefixFrom(a, a.BitLen()))
 		}
 	}
 	return out
 }
 
-// StripPort removes the TCP port from host:port or [v6]:port.
-func StripPort(remoteAddr string) string {
-	raw := strings.TrimSpace(remoteAddr)
-	if raw == "" {
-		return ""
+// StripPort is the address of host:port.
+func StripPort(address string) string {
+	if host, _, err := net.SplitHostPort(address); err == nil {
+		return host
 	}
-	if host, _, err := net.SplitHostPort(raw); err == nil {
-		return strings.Trim(host, "[]")
-	}
-	return strings.Trim(raw, "[]")
+	return strings.Trim(address, "[]")
 }
 
-// IsTrusted reports whether addr falls within any trusted prefix.
-func IsTrusted(addr string, trusted []netip.Prefix) bool {
-	if len(trusted) == 0 {
-		return false
-	}
-	ip, err := netip.ParseAddr(addr)
-	if err != nil {
-		return false
-	}
-	for _, p := range trusted {
-		if p.Contains(ip) {
-			return true
-		}
-	}
-	return false
+// IsTrusted is whether an address is one of the proxies.
+func IsTrusted(address string, trusted []netip.Prefix) bool {
+	ip, err := netip.ParseAddr(address)
+	return err == nil && slices.ContainsFunc(trusted, func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
-// ClientIP returns the visitor's IP address (port stripped), walking
-// X-Forwarded-For from the right when RemoteAddr is a trusted proxy.
+// ClientIP is the address of who asks: the last one in X-Forwarded-For that is not a trusted proxy.
 func ClientIP(r *http.Request, trusted []netip.Prefix) string {
 	ip := StripPort(r.RemoteAddr)
-	if !IsTrusted(ip, trusted) {
-		return ip
-	}
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		for i := len(parts) - 1; i >= 0; i-- {
-			hop := strings.TrimSpace(parts[i])
-			parsed, err := netip.ParseAddr(hop)
-			if err != nil {
-				break
-			}
-			ip = parsed.String()
-			if !IsTrusted(ip, trusted) {
-				break
-			}
+	hops := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	for _, hop := range slices.Backward(hops) {
+		claimed, err := netip.ParseAddr(strings.TrimSpace(hop))
+		if err != nil || !IsTrusted(ip, trusted) {
+			break
 		}
+		ip = claimed.String()
 	}
 	return ip
 }
 
-// ClientHost returns the effective Host header, honouring X-Forwarded-Host
-// only when RemoteAddr is a trusted proxy.
+// ClientHost is the name in the address bar.
 func ClientHost(r *http.Request, trusted []netip.Prefix) string {
-	host := r.Host
-	if !IsTrusted(StripPort(r.RemoteAddr), trusted) {
-		return host
+	named := r.Header.Get("X-Forwarded-Host")
+	named = strings.TrimSpace(named[strings.LastIndex(named, ",")+1:])
+	if IsTrusted(StripPort(r.RemoteAddr), trusted) && hostRe.MatchString(named) {
+		return named
 	}
-	if xfh := r.Header.Get("X-Forwarded-Host"); xfh != "" {
-		parts := strings.Split(xfh, ",")
-		last := strings.TrimSpace(parts[len(parts)-1])
-		if hostRe.MatchString(last) {
-			return last
-		}
-	}
-	return host
+	return r.Host
 }

@@ -1,0 +1,55 @@
+{
+"helper": {
+  "backup-create": "\u001f fake",
+  "backup-preview": {"id": "ID", "server": "vpnbox", "clients": 2, "files_changed": ["wireguard/wg0.conf"], "server_key_changed": false},
+  "backup-restore": {"ok": true, "pre_restore": "pre-restore-20261212-101600-0a1b2c3d", "clients": 2, "unit": "wg-quick@wg7", "peer_count": 1, "notes": ["one"]},
+  "backup-stage": {"id": "upload-20261212-101500-0a1b2c3d", "server": "vpnbox", "clients": 2},
+  "client-allowed": {"changed": true},
+  "client-key-prepare": {"addresses": ["10.8.0.2/24"], "server": {"endpoint": "vpn.example.net:51820", "public_key": "SERVER"}},
+  "client-settings": {"addresses": ["10.8.0.2/24"], "server": {"endpoint": "vpn.example.net:51820", "public_key": "SERVER"}},
+  "conf": "[Interface]\nPrivateKey = SECRET\nAddress = 10.8.0.2/24\nDNS = 10.8.0.1\n\n[Peer]\nPublicKey = SPUB\nEndpoint = vpn.example.net:51820\nAllowedIPs = 0.0.0.0/0, ::0/0\n",
+  "dns-bypass-status": {"dns_servers": ["10.8.0.1"], "clients": [
+    {"name": "phone", "dns": ["10.8.0.1"], "full_tunnel": true, "via_server": true}, {"name": "nas", "dns": ["9.9.9.9"], "full_tunnel": true, "via_server": false}]},
+  "dns-server-save": {"ok": true, "blocked": 237143, "list_errors": []},
+  "dns-server-status": {"installed": true, "configured": true, "running": true, "ready": true, "detail": "NOERROR", "vpn_ip": "10.77.0.1", "upstreams": ["9.9.9.9"], "blocking": true,
+    "nightly": true, "lists": ["https://example.org/l"], "allow": [], "presets": [{"id": "pro", "label": "Pro", "url": "https://example.org/l"}], "blocked_count": 237143,
+    "list_counts": {"https://example.org/l": 7}, "lists_updated": 1700000000, "stats": {"today": {"queries": 4310, "blocked": 820, "pct": 19.0}}},
+  "dns-status": {"dns1": "9.9.9.9", "dns2": "", "needs_update_count": 1, "split_clients": [{"name": "nas", "dns": []}], "clients": [
+    {"name": "phone", "dns": ["94.140.14.14"], "needs_update": true}, {"name": "laptop", "dns": ["9.9.9.9"], "needs_update": false}]},
+  "info": {"iface": "wg7", "vpn_subnet": "10.8.0.0/24", "split_allowed": "10.8.0.0/24", "split_endpoint": "192.0.2.10:51820", "split_keepalive": "25",
+    "full_endpoint": "vpn.example.net:51820", "full_allowed": "0.0.0.0/0, ::0/0"},
+  "links-status": {"nodes": [], "exits": {}, "fallback": [], "home": [], "dns": {}, "lans": [], "own": ["192.168.0.0/24"]},
+  "net-adopt-c2c": {"ok": true, "backup": "wg7.conf.bak"},
+  "net-apply": {"ok": true, "before": "lan=off c2c=off", "after": "applied", "clients_changed": ["nas"], "lan_access": true, "lan_subnet": "192.168.1.0/24",
+    "client_to_client": false, "c2c_source": "app", "split_clients": [{"name": "nas", "has_lan": true}]},
+  "net-status": {"lan_access": false, "lan_subnet": "192.168.1.0/24", "default_lan_subnet": "192.168.1.0/24", "client_to_client": false, "c2c_source": "off",
+    "lan_dev": "eth0", "lan_ip": "192.168.1.10", "wg_subnet": "10.8.0.0/24", "split_clients": [{"name": "nas", "has_lan": false, "allowed": "10.8.0.0/24"}]},
+  "server-dns-status": {"nameservers": ["1.1.1.1"], "via_local": false, "detail": "not this server's own DNS"},
+  "server-init": {"address": "10.9.0.1", "port": 51999, "behind_router": true, "firewall_opened": true},
+  "server-ready": {"configured": true},
+  "server-save": {"profiles_changed": ["phone"]},
+  "server-settings": {"configured": true, "settings": {"host": "vpn.example.net", "port": "51820"}, "interfaces": [], "published_port": "51999"},
+  "snapshot": {"interface": {"name": "wg7", "up": true}, "clients": [
+    {"name": "phone", "pubkey": "PUB1", "created": 1798300000, "ip": "10.8.0.2", "ip6": "fd00::2", "enabled": true},
+    {"name": "nas", "pubkey": "PUB2", "created": 1700000100, "ip": "10.8.0.3", "enabled": false}],
+    "peers": [{"pubkey": "PUB1", "endpoint": "203.0.113.5:51000", "handshake": 1798459140, "rx": 2048, "tx": 10}]},
+  "status": {"active": "active", "unit": "wg-quick@wg7", "interface": "up", "port": 51820, "configured_port": 51820, "peer_count": 1, "expected_peers": 1, "since": 1798400000}
+},
+"internet": {
+  "https://ghcr.io/token": {"token": "ghcr-pass"},
+  "https://ghcr.io/v2/mrzta/opsdesk/manifests/latest": {"manifests": [{"digest": "sha256:arm", "platform": {"architecture": "arm64"}}, {"digest": "sha256:amd", "platform": {"architecture": "amd64"}}]},
+  "https://ghcr.io/v2/mrzta/opsdesk/manifests/sha256:amd": {"config": {"digest": "sha256:cfg"}},
+  "https://ghcr.io/v2/mrzta/opsdesk/blobs/sha256:cfg": {"config": {"Labels": {"org.opencontainers.image.version": "90.0.0"}}},
+  "https://git.example/api/v1/repos/me/vpn/releases": [
+    {"tag_name": "desktop-v90.1.0", "assets": [{"name": "SHA256SUMS"}, {"name": "OpsDesk-90.1.0-x64.msi.sig"},
+      {"name": "OpsDesk-90.1.0-x64.msi", "browser_download_url": "https://x.example/d/OpsDesk-90.1.0-x64.msi"}]},
+    {"tag_name": "desktop-v91.0.0", "assets": [{"name": "OpsDesk-91.0.0-x64.msi"}]},
+    {"tag_name": "v90.0.0", "name": "Ninety", "body": "One<br>two\n\n\n\n```\nsum\n```\nend"},
+    {"tag_name": "v95.0.0", "prerelease": true, "created_at": "2026-12-01T00:00:00Z"}, {"tag_name": "v96.0.0", "draft": true}, {"tag_name": "v1.0.0"}],
+  "https://git.example/api/v1/repos/me/vpn/tags": [{"name": "v90.10.0", "commit": {"created": "2026-12-02T00:00:00Z"}}, {"name": "v90.0.0"}, {"name": "app-v99.0.0"}, {"name": "nightly"}],
+  "https://git.example/api/v1/repos/me/vpn/contents/CHANGELOG.md": {"content": "IyBOZXdzCiMjIFs5MC4xMC4wXSAtIG5vdwotIE5ldwoKIyMgOTAuMS4wCi0gT2xkCg=="},
+  "https://serverlist.piaservers.net/vpninfo/servers/v7": {"regions": [
+    {"id": "uk", "name": "UK London", "country": "GB", "servers": {"wg": [{"ip": "127.0.0.1", "cn": "london"}]}}, {"id": "old", "name": "Off", "offline": true}]},
+  "https://www.privateinternetaccess.com/api/client/v2/token": {"token": "pia-pass"}
+}
+}

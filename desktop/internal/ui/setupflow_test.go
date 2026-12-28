@@ -304,6 +304,27 @@ func TestSetupWindow(t *testing.T) {
 		t.Fatal("a used code is tried again")
 	}
 
+	// A first try that failed says what is true, names the port, and "Try again" does the whole thing.
+	for _, code := range []bool{true, false} {
+		m = setupModel{Kind: fromFile, Code: code, Route: homeSettings("0.0.0.0/0"), At: stepFile}
+		m.Route.Server.Endpoint = "192.0.2.1:51999"
+		m.Ended(vpnResult{err: errors.New("The server did not answer."), old: oldOff})
+		m.Service = &wire.Status{Phase: "idle"}
+		if v = m.View(); m.Page != pageFailed || v.Problem != "The server did not answer." || !strings.Contains(v.Text, "works as before") ||
+			!strings.Contains(v.Text, "UDP port 51999") || strings.Contains(v.Text, "keeps trying") || m.Press(btnMain) != actWork {
+			t.Fatalf("a first try that failed: %+v", v)
+		}
+	}
+	m = setupModel{Kind: newPC, Page: pageFailed, At: stepTested, Failed: oldNone, Route: homeSettings()}
+	if v = m.View(); !strings.Contains(v.Text, "works as before") || !strings.Contains(v.Text, "UDP port 51820") {
+		t.Fatalf("a code that did not work: %+v", v)
+	}
+	// Done, but nothing goes out yet: that is said.
+	m = setupModel{Kind: fromFile, Code: true, Account: true, Page: pageDone, Service: &wire.Status{Phase: "active", Want: true, Exit: "PIA", Protection: &wire.Protection{DNSHeld: true, DNS: true}}}
+	if v = m.View(); !strings.Contains(v.Problem, "connecting to PIA") || strings.Contains(v.Switches[0].Note, "no DNS server") {
+		t.Fatalf("done, while it waits: %+v", v)
+	}
+
 	// The code of a new server: two steps, then the account.
 	m = setupModel{Kind: fromFile, Code: true, Page: pageDone}
 	if v = m.View(); len(v.Steps) != 2 || v.Main != "Create your account" || m.Press(btnMain) != actClose {
@@ -316,12 +337,12 @@ func TestSetupWindow(t *testing.T) {
 		m.Press(btnMain) != actYes || m.Press(btnSecond) != actNo {
 		t.Fatalf("replace: %+v", v)
 	}
-	if v = (&setupModel{Kind: newPC}).View(); !strings.Contains(v.Text, "New server? Paste the link") {
+	if v = (&setupModel{Kind: newPC}).View(); !strings.Contains(v.Text, "New server? Paste the long link") {
 		t.Fatalf("the link of a new server is not explained: %s", v.Text)
 	}
-	// After the account was made with the link: one yes for the VPN, and "Not now" closes the window.
-	m = setupModel{Kind: fromFile, Code: true, Account: true, Back: true, Page: pageReady, Route: homeSettings()}
-	if v = m.View(); v.Main != "Turn it on" || v.Second != "Not now" || m.Press(btnSecond) != actClose {
+	// After the account was made with the link: one yes for the VPN, and "Later" closes the window.
+	m = setupModel{Kind: fromFile, Code: true, Account: true, Page: pageReady, Route: homeSettings()}
+	if v = m.View(); v.Main != "Turn it on" || v.Second != "Later" || m.Press(btnSecond) != actClose {
 		t.Fatalf("the VPN of a new server: %+v", v)
 	}
 	m.Page = pageDone

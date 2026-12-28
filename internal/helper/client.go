@@ -3,6 +3,7 @@
 package helper
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -14,28 +15,26 @@ import (
 )
 
 const (
-	DefaultSocket = "/run/opsdesk/helper.sock"
-	MaxRequest    = 96 * 1024 * 1024
-	MaxReply      = 256 * 1024 * 1024
+	MaxRequest = 96 * 1024 * 1024
+	MaxReply   = 256 * 1024 * 1024
+	patience   = 180 * time.Second // unless the caller says otherwise
 )
 
-// Client invokes commands on the privileged helper daemon.
-type Client interface {
+// Caller asks for something.
+type Caller interface {
 	Call(ctx context.Context, argv []string, stdin []byte) ([]byte, error)
+}
+
+// Client also reads the answer.
+type Client interface {
+	Caller
 	JSON(ctx context.Context, dst any, argv ...string) error
 }
 
-// HelperError matches opsdesk.errors.HelperError (truncated to last 500 chars when surfaced).
-type HelperError struct {
-	Message string
-}
+// HelperError is what the root helper refuses, in its own words.
+type HelperError struct{ Message string }
 
-func (e *HelperError) Error() string {
-	if len(e.Message) > 500 {
-		return e.Message[len(e.Message)-500:]
-	}
-	return e.Message
-}
+func (e *HelperError) Error() string { return e.Message[max(0, len(e.Message)-500):] }
 
 // Request and Reply are what goes over the socket.
 type Request struct {
@@ -49,73 +48,42 @@ type Reply struct {
 	Err  string `json:"err"`
 }
 
-// SocketClient talks to opsdesk-vpn-helper over a Unix domain socket.
-type SocketClient struct {
-	Path    string
-	Timeout time.Duration
-}
+// SocketClient talks to the root helper over its socket.
+type SocketClient struct{}
 
-// NewSocketClient returns a SocketClient with sensible defaults.
-func NewSocketClient(path string) *SocketClient {
-	if path == "" {
-		path = DefaultSocket
-	}
-	return &SocketClient{
-		Path:    path,
-		Timeout: 180 * time.Second,
-	}
-}
-
-// Call sends one framed request and reads one framed reply.
-func (c *SocketClient) Call(ctx context.Context, argv []string, stdin []byte) ([]byte, error) {
-	timeout := c.Timeout
-	if timeout <= 0 {
-		timeout = 180 * time.Second
-	}
-	dialer := net.Dialer{Timeout: timeout}
-	conn, err := dialer.DialContext(ctx, "unix", c.Path)
-	if err != nil {
-		return nil, &HelperError{Message: fmt.Sprintf("helper unavailable: %v", err)}
-	}
-	defer conn.Close()
-
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(deadline)
-	} else {
-		_ = conn.SetDeadline(time.Now().Add(timeout))
-	}
-
-	if err := SendFrame(conn, Request{argv, stdin}, MaxRequest); err != nil {
-		return nil, &HelperError{Message: fmt.Sprintf("helper unavailable: %v", err)}
-	}
-
+// Call sends one request and reads one reply.
+func (SocketClient) Call(ctx context.Context, argv []string, stdin []byte) ([]byte, error) {
 	var reply Reply
-	if err := RecvFrame(conn, &reply, MaxReply); err != nil {
+	if err := exchange(ctx, Request{argv, stdin}, &reply); err != nil {
 		return nil, &HelperError{Message: fmt.Sprintf("helper unavailable: %v", err)}
 	}
 	if reply.Code != 0 {
-		msg := reply.Err
-		if msg == "" {
-			msg = "helper failed"
-		}
-		return nil, &HelperError{Message: msg}
+		return nil, &HelperError{Message: cmp.Or(reply.Err, "helper failed")}
 	}
 	return reply.Out, nil
 }
 
-// JSON calls the helper and unmarshals the reply stdout into dst.
-func (c *SocketClient) JSON(ctx context.Context, dst any, argv ...string) error {
-	out, err := c.Call(ctx, argv, nil)
+func exchange(ctx context.Context, request Request, reply *Reply) error {
+	if _, limited := ctx.Deadline(); !limited {
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, patience)
+		defer stop()
+	}
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, "unix", "/run/opsdesk/helper.sock")
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(out, dst); err != nil {
-		return fmt.Errorf("invalid helper JSON: %w", err)
+	defer conn.Close()
+	deadline, _ := ctx.Deadline()
+	_ = conn.SetDeadline(deadline)
+	if err := SendFrame(conn, request, MaxRequest); err != nil {
+		return err
 	}
-	return nil
+	return RecvFrame(conn, reply, MaxReply)
 }
 
-// SendFrame writes a 4-byte big-endian length prefix followed by JSON.
+// SendFrame writes the length of the JSON in four bytes, and the JSON.
 func SendFrame(w io.Writer, v any, limit int) error {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -133,7 +101,7 @@ func SendFrame(w io.Writer, v any, limit int) error {
 	return err
 }
 
-// RecvFrame reads a 4-byte big-endian length prefix followed by a JSON object.
+// RecvFrame reads the same.
 func RecvFrame(r io.Reader, dst any, limit int) error {
 	var hdr [4]byte
 	if _, err := io.ReadFull(r, hdr[:]); err != nil {

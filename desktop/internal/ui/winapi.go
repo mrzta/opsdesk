@@ -34,10 +34,8 @@ var (
 	appendMenu        = user32.NewProc("AppendMenuW")
 	destroyMenu       = user32.NewProc("DestroyMenu")
 	messageBox        = user32.NewProc("MessageBoxW")
-	dialogBox         = user32.NewProc("DialogBoxIndirectParamW")
 	getDlgItemText    = user32.NewProc("GetDlgItemTextW")
 	setDlgItemText    = user32.NewProc("SetDlgItemTextW")
-	endDialog         = user32.NewProc("EndDialog")
 	getSystemMetrics  = user32.NewProc("GetSystemMetrics")
 	createIconRes     = user32.NewProc("CreateIconFromResourceEx")
 	registerWindowMsg = user32.NewProc("RegisterWindowMessageW")
@@ -46,22 +44,9 @@ var (
 
 	openProcess   = kernel32.NewProc("OpenProcess")
 	waitForObject = kernel32.NewProc("WaitForSingleObject")
-	moveFileEx    = kernel32.NewProc("MoveFileExW")
-
-	toolhelpSnapshot = kernel32.NewProc("CreateToolhelp32Snapshot")
-	process32First   = kernel32.NewProc("Process32FirstW")
-	process32Next    = kernel32.NewProc("Process32NextW")
-	queryImageName   = kernel32.NewProc("QueryFullProcessImageNameW")
-	enumWindows      = user32.NewProc("EnumWindows")
 
 	shellExecute = shell32.NewProc("ShellExecuteW")
 	shellNotify  = shell32.NewProc("Shell_NotifyIconW")
-
-	regOpen   = advapi32.NewProc("RegOpenKeyExW")
-	regClose  = advapi32.NewProc("RegCloseKey")
-	regQuery  = advapi32.NewProc("RegQueryValueExW")
-	regSet    = advapi32.NewProc("RegSetValueExW")
-	regDelete = advapi32.NewProc("RegDeleteValueW")
 )
 
 const (
@@ -74,7 +59,6 @@ const (
 	WM_CLOSE      = 0x0010
 	WM_ENDSESSION = 0x0016
 	WM_COMMAND    = 0x0111
-	WM_INITDIALOG = 0x0110
 	WM_USER       = 0x0400
 	WM_APP        = 0x8000
 	WM_APP_UPDATE = WM_APP + 1

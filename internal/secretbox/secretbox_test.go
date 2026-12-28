@@ -6,46 +6,37 @@ import (
 	"testing"
 )
 
-func TestSealUnsealRoundTripAndPurpose(t *testing.T) {
+func TestSealing(t *testing.T) {
 	dir := t.TempDir()
-	sealed, err := Seal("super-secret", "alerts.smtp.password", dir)
-	if err != nil {
-		t.Fatalf("Seal: %v", err)
+	if _, err := Unseal(Prefix+"AAAA", "p", dir); err == nil {
+		t.Error("read without a key")
 	}
-	if !IsSealed(sealed) {
-		t.Fatalf("expected sealed prefix, got %q", sealed)
+	sealed, err := Seal("secret", "p", dir)
+	if err != nil || !IsSealed(sealed) {
+		t.Fatal(sealed, err)
 	}
-	// Already sealed value comes back unchanged.
-	again, err := Seal(sealed, "alerts.smtp.password", dir)
-	if err != nil || again != sealed {
-		t.Fatalf("re-seal changed value: %q vs %q (err=%v)", again, sealed, err)
+	if again, err := Seal(sealed, "p", dir); err != nil || again != sealed {
+		t.Error("sealed twice", err)
 	}
-	plain, err := Unseal(sealed, "alerts.smtp.password", dir)
-	if err != nil || plain != "super-secret" {
-		t.Fatalf("Unseal = %q, err=%v", plain, err)
+	if plain, err := Unseal(sealed, "p", dir); err != nil || plain != "secret" {
+		t.Error(plain, err)
 	}
-	// Wrong purpose must fail.
-	if _, err := Unseal(sealed, "other.purpose", dir); err == nil {
-		t.Fatal("expected decryption failure for wrong purpose")
+	for _, bad := range []string{sealed + "AAAA", sealed[:len(sealed)-8], Prefix, Prefix + "AAAA", Prefix + "?"} {
+		if got, err := Unseal(bad, "p", dir); err == nil {
+			t.Errorf("%s reads as %q", bad, got)
+		}
 	}
-	if got := UnsealOrBlank(sealed, "other.purpose", dir); got != "" {
-		t.Fatalf("expected blank on wrong purpose, got %q", got)
+	if UnsealOrBlank(sealed, "other", dir) != "" || UnsealOrBlank("plain", "p", dir) != "plain" {
+		t.Error("used for something else, or changed although it is not sealed")
 	}
-	// Plain value passes through unchanged.
-	if got, err := Unseal("plain", "p", dir); err != nil || got != "plain" {
-		t.Fatalf("plain passthrough failed: %q %v", got, err)
+	key := filepath.Join(dir, "master.key")
+	if left, _ := filepath.Glob(filepath.Join(dir, ".*")); len(left) != 0 || createKey(key) != nil || UnsealOrBlank(sealed, "p", dir) != "secret" {
+		t.Error("another key replaced the first, or something is left:", left)
 	}
-}
-
-func TestKeyFileMissingAndDamaged(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := Unseal("enc:v1:AAAA", "p", dir); err == nil {
-		t.Fatal("expected error when key file is missing")
-	}
-	if err := os.WriteFile(filepath.Join(dir, "master.key"), []byte("short"), 0o600); err != nil {
+	if err := os.WriteFile(key, []byte("short"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Seal("x", "p", dir); err == nil {
-		t.Fatal("expected error for damaged key file")
+		t.Error("sealed with a damaged key")
 	}
 }

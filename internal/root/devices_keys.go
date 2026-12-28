@@ -81,7 +81,11 @@ func (c *Call) endNewKeys() error {
 	if err := c.saveNewKeys(valid); err != nil {
 		return err
 	}
-	return c.syncWireGuard()
+	err := c.syncWireGuard()
+	if st := c.loadNet(); len(st.Exits) > 0 { // their addresses are free again
+		err = cmp.Or(err, c.applyNetwork(st))
+	}
+	return err
 }
 
 // readable keeps the items that can be read, in their usual spelling. DNS may also hold a search domain.
@@ -187,7 +191,13 @@ func (c *Call) cmdKeyPrepare(args []string) error {
 		}
 		found["final"], found["addresses"], found["preshared_key"] = found["addresses"], []string{ip.String() + "/32"}, psk
 		keys[d.Name] = newKey{pub, psk, ip.String(), time.Now().Unix() + tryKeySecs, d.Pubkey}
-		return c.saveNewKeys(keys)
+		if err := c.saveNewKeys(keys); err != nil {
+			return err
+		}
+		if st := c.loadNet(); st.Exits[d.Name] != "" { // closed before the key is let in: this address goes out nowhere
+			return c.applyNetwork(st)
+		}
+		return nil
 	})
 	if err != nil {
 		return err

@@ -1,5 +1,33 @@
 # Changelog
 
+## 4.4.0 (2026-12-28)
+
+**Update the server first, then the apps.** People from outside looked for leaks and tried it as beginners; what they found is fixed.
+
+- **With a Private Internet Access exit node, nothing goes through your server any more, not even in the first seconds.** The apps wait with the
+  internet closed until the exit node is there, and say what they wait for. Your server locks such a device out as well, also when you choose the exit node
+  on the page, and also after a backup came back.
+- **On Windows the protection also holds while the PC shuts down and while the app updates itself.** The update to 4.4.0 is still done by the old version:
+  do not use the internet during that minute. Your server can't make less of your traffic use the VPN without asking you, and "Protected" is only said
+  when names are protected too.
+- **A first connection that fails no longer takes your internet away.** The VPN goes off again, and the app names the port to open.
+- **The apps say plainly who sees your traffic,** and Windows shows which address websites see.
+- **Setting up is written for people who only have a new server:** the README, the installer and the apps say what to do next. The installer shows a check code to
+  compare on your phone, and the Windows app asks about it when you type an address instead of pasting the link.
+- **"Your server" can be chosen in the Windows window again** while an exit node is in use.
+- **The icon next to the clock shows whether the VPN is on,** not whether the server answers.
+- **A WireGuard file that lists all traffic in many pieces counts as all traffic,** and on Windows a file without a DNS server no longer lets names out to your
+  router: add a DNS line.
+- **"Devices reach each other" and "Access to the server's network" are really off when they are off.** Before, an ordinary installation in Docker let both
+  through all the same. If your devices should reach each other, or the printer beside a server at home, switch it on.
+- **Strangers can't knock the server over any more** with big or many requests, wrong passwords sent all at once, or a log that never stops growing.
+- **A backup can't bring commands along that would run on your server,** and it can be restored in Settings, also on a rented server. Before a backup goes out or
+  comes in, OpsDesk asks again who you are.
+- **An update that does not start goes back to the version from before.**
+- **The apps no longer send their log to your server.** It stays on the device; on Android "Copy diagnostics" has it.
+- **Gone, because no page and no app could reach it:** internal names, own domains with their certificates, the collection of logs, and device limits. A trusted
+  certificate still works through your own reverse proxy.
+
 ## 4.3.0 (2026-12-28)
 
 - **The server is one Go program now.** It does the same with much less: the download is 42 MB instead of 73, it uses about 100 MB of memory, and a

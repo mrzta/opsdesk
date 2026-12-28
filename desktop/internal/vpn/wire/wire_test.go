@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"net"
+	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -95,7 +97,7 @@ func TestMessages(t *testing.T) {
 	}
 }
 
-// testdata/code.txt is also what tests/test_server_setup.py expects docker/first-device to make.
+// testdata/code.txt is also what the Android app takes the certificate from (AppTest.kt).
 func TestParseCode(t *testing.T) {
 	data, err := os.ReadFile("testdata/code.txt")
 	if err != nil {
@@ -137,9 +139,81 @@ func TestParseConf(t *testing.T) {
 	}
 }
 
+// quarters is all of the internet in four pieces, noHome all of it but the private addresses, as many files have it.
+var (
+	quarters = strings.Fields("0.0.0.0/2 64.0.0.0/2 128.0.0.0/2 192.0.0.0/2")
+	noHome   = strings.Fields("0.0.0.0/5 8.0.0.0/7 11.0.0.0/8 12.0.0.0/6 16.0.0.0/4 32.0.0.0/3 64.0.0.0/2 128.0.0.0/3 160.0.0.0/5 168.0.0.0/6 172.0.0.0/12 " +
+		"172.32.0.0/11 172.64.0.0/10 172.128.0.0/9 173.0.0.0/8 174.0.0.0/7 176.0.0.0/4 192.0.0.0/9 192.128.0.0/11 192.160.0.0/13 192.169.0.0/16 " +
+		"192.170.0.0/15 192.172.0.0/14 192.176.0.0/12 192.192.0.0/10 193.0.0.0/8 194.0.0.0/7 196.0.0.0/6 200.0.0.0/5 208.0.0.0/4")
+)
+
+func TestFullInPieces(t *testing.T) {
+	without := func(list []string, x string) []string {
+		return slices.DeleteFunc(slices.Clone(list), func(r string) bool { return r == x })
+	}
+	// All of it but the server's own address, 193.0.0.7.
+	noServer := without(noHome, "193.0.0.0/8")
+	for a, i := netip.MustParsePrefix("193.0.0.0/8"), 9; i <= 32; i++ {
+		b := a.Masked().Addr().As4()
+		if b[(i-1)/8] ^= 0x80 >> ((i - 1) % 8); netip.PrefixFrom(netip.AddrFrom4(b), i).Contains(netip.MustParseAddr("193.0.0.7")) {
+			a, b = netip.PrefixFrom(netip.AddrFrom4(b), i), a.Addr().As4()
+		} else {
+			a = netip.PrefixFrom(a.Addr(), i)
+		}
+		noServer = append(noServer, netip.PrefixFrom(netip.AddrFrom4(b), i).String())
+	}
+	for name, c := range map[string]struct {
+		allowed  []string
+		endpoint string
+		want     bool
+	}{
+		"one":                          {[]string{"0.0.0.0/0"}, "vpn.example.com:1", true},
+		"halves":                       {[]string{"128.0.0.0/1", "0.0.0.0/1"}, "vpn.example.com:1", true},
+		"quarters":                     {quarters, "vpn.example.com:1", true},
+		"without private addresses":    {noHome, "vpn.example.com:1", true},
+		"without the server's address": {noServer, "193.0.0.7:51820", true},
+		"without another address":      {noServer, "193.0.0.8:51820", false},
+		"three quarters":               {quarters[:3], "vpn.example.com:1", false},
+		"a hole":                       {without(noHome, "192.169.0.0/16"), "vpn.example.com:1", false},
+		"only IPv6":                    {[]string{"::/0"}, "vpn.example.com:1", false},
+		"own networks":                 {[]string{"10.8.0.0/24"}, "vpn.example.com:1", false},
+	} {
+		s := Settings{Allowed: c.allowed, Server: Place{Endpoint: c.endpoint}}
+		if s.Full() != c.want {
+			t.Errorf("%s: %v", name, s.Full())
+		}
+	}
+	// Private addresses that are left out are not in the tunnel, and more or less traffic is seen in any pieces.
+	home, all, most := Settings{Allowed: noHome}, Settings{Allowed: []string{"0.0.0.0/0"}}, Settings{Allowed: quarters[:3]}
+	if home.Inside("192.168.1.1") || !home.Inside("1.1.1.1") {
+		t.Error("what is in the tunnel")
+	}
+	pieces := Settings{Allowed: quarters}
+	if got := all.Wider(&pieces, &pieces); got != nil {
+		t.Errorf("the same traffic is asked about: %v", got)
+	}
+	if got := most.Wider(&all, &all); !slices.Equal(got, []string{Less + "0.0.0.0/0"}) {
+		t.Errorf("less traffic is not asked about: %v", got)
+	}
+}
+
+func TestExitTakesOnlyPrivateNetworks(t *testing.T) {
+	e := Exit{Name: "PIA", PublicKey: key, Endpoint: "203.0.113.9:1337", Address: "10.20.30.41", DNS: []string{"10.0.0.243"},
+		Networks: []string{"10.8.0.0/24", "192.168.6.0/23", "172.16.0.0/12"}}
+	if err := e.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, public := range []string{"8.0.0.0/8", "1.1.1.1/32", "0.0.0.0/0", "192.0.0.0/8", "172.0.0.0/8"} {
+		e.Networks = []string{"10.8.0.0/24", public}
+		if e.Validate() == nil {
+			t.Errorf("%s goes to the server beside an exit node", public)
+		}
+	}
+}
+
 func TestWiderNilAgreed(t *testing.T) {
 	s := good()
-	got := s.Wider(nil)
+	got := s.Wider(nil, nil)
 	if len(got) != 2 || got[0] != "10.8.0.0/24" || got[1] != "DNS 10.8.0.1" {
 		t.Fatalf("Wider(nil) = %v", got)
 	}

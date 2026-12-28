@@ -20,7 +20,6 @@ import (
 
 type dnsSettings struct {
 	dnsChoices
-	PausedUntil  int64          `json:"paused_until,omitzero"` // ad blocking is off for a while
 	BlockedCount int            `json:"blocked_count"`
 	ListCounts   map[string]int `json:"list_counts"`
 	ListsUpdated int64          `json:"lists_updated,omitzero"`
@@ -65,8 +64,6 @@ func (h *Helper) dnsSettings() *dnsSettings {
 func (h *Helper) saveDNSSettings(st *dnsSettings) error {
 	return writeJSON(h.dnsSettingsFile(), st, 0o644)
 }
-
-func (st *dnsSettings) paused() bool { return st.Blocking && st.PausedUntil > time.Now().Unix() }
 
 // check refuses what dnsmasq must not get, and brings the rest in one form.
 func (st *dnsChoices) check() (err error) {

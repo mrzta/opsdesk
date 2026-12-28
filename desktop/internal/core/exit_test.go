@@ -50,7 +50,7 @@ func TestDeviceClient(t *testing.T) {
 	devicePoll = 20 * time.Millisecond
 	status := http.StatusOK
 	srv, pin := startTLS(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-OpsDesk-Device") != "1" || r.Header.Get("Authorization") != "" {
+		if r.Header.Get("X-OpsDesk-Device") != "1" || r.Header.Get("X-OpsDesk-Straight") != "1" || r.Header.Get("Authorization") != "" {
 			t.Errorf("headers: %v", r.Header)
 		}
 		w.WriteHeader(status)

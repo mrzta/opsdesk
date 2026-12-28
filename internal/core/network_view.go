@@ -3,8 +3,6 @@ package core
 import (
 	"context"
 	"strings"
-
-	"github.com/mrzta/opsdesk/internal/formatting"
 )
 
 // The network record: the VPN server, DNS and LAN access, each with its one state. A part that cannot be read
@@ -59,13 +57,8 @@ func (o OpContext) vpnPart(ctx context.Context) map[string]any {
 	if _, told := st["unit"]; !told {
 		st["unit"] = "wg-quick@" + shown(info["iface"], "wg0")
 	}
-	if o.Status != nil {
-		o.Status.Remember(st)
-	}
-	var snap map[string]any
-	if o.Snapshot != nil {
-		snap, _ = o.Snapshot(ctx)
-	}
+	o.Status.remember(st)
+	snap, _ := o.Snapshot(ctx)
 	seen := map[string]int64{}
 	for _, p := range rows(snap["peers"]) {
 		seen[str(p["pubkey"])] = asInt64(p["handshake"])
@@ -121,40 +114,24 @@ func dnsState(srv map[string]any, needsUpdate int64) map[string]any {
 		return partState("stopped", "Stopped", "bad", 0, shown(srv["detail"], "The DNS service is not running."))
 	case !truthy(srv["ready"]):
 		return partState("not_answering", "Not answering", "bad", 0, str(srv["detail"]))
-	case asInt64(srv["paused_until"]) != 0:
-		return partState("paused", "Blocking paused", "warn", asInt64(srv["paused_until"]), "Ad blocking is paused and turns itself back on.")
 	case needsUpdate != 0:
 		verb := "use"
 		if needsUpdate == 1 {
 			verb = "uses"
 		}
-		return partState("stale", "Devices use other DNS", "warn", 0, formatting.Plural(int(needsUpdate), "device")+" still "+verb+" other DNS.")
+		return partState("stale", "Devices use other DNS", "warn", 0, plural(needsUpdate, "device")+" still "+verb+" other DNS.")
 	case truthy(srv["blocking"]):
 		return partState("answering", "Answering", "ok", 0, "Ad blocking is on.")
 	}
 	return partState("answering", "Answering", "ok", 0, "Ad blocking is off.")
 }
 
-func dict(v any) map[string]any {
-	m, _ := v.(map[string]any)
-	return m
-}
-
 func (o OpContext) dnsPart(ctx context.Context) map[string]any {
-	zs := o.ask(ctx, "zone-status")
-	srv, told := zs["server"].(map[string]any)
-	if truthy(zs["error"]) {
-		srv = map[string]any{"error": zs["error"]}
-	} else if !told {
-		srv = o.ask(ctx, "dns-server-status")
-	}
+	srv := o.ask(ctx, "dns-server-status")
 	cl, own := o.ask(ctx, "dns-status"), o.ask(ctx, "server-dns-status")
-	today, counts, drift := dict(dict(srv["stats"])["today"]), dict(srv["list_counts"]), dict(zs["drift"])
-	needsUpdate, vpnIP := asInt64(cl["needs_update_count"]), shown(srv["vpn_ip"], str(zs["vpn_ip"]))
-	records, presets, full, split := []any{}, []any{}, []any{}, []any{}
-	for _, r := range rows(zs["records"]) {
-		records = append(records, map[string]any{"domain": str(r["domain"]), "answer": str(r["answer"]), "kind": str(r["kind"]), "source": str(r["source"])})
-	}
+	today, counts := dict(dict(srv["stats"])["today"]), dict(srv["list_counts"])
+	needsUpdate, vpnIP := asInt64(cl["needs_update_count"]), str(srv["vpn_ip"])
+	presets, full, split := []any{}, []any{}, []any{}
 	for _, p := range rows(srv["presets"]) {
 		presets = append(presets, map[string]any{"id": str(p["id"]), "label": str(p["label"]), "url": str(p["url"]), "domains": asInt64(counts[str(p["url"])])})
 	}
@@ -172,16 +149,12 @@ func (o OpContext) dnsPart(ctx context.Context) map[string]any {
 			"vpn_ip": vpnIP, "detail": shown(srv["detail"], str(srv["error"])),
 		},
 		"blocking": map[string]any{
-			"enabled": truthy(srv["blocking"]), "nightly": truthy(srv["nightly"]), "paused_until": asInt64(srv["paused_until"]),
+			"enabled": truthy(srv["blocking"]), "nightly": truthy(srv["nightly"]),
 			"lists": texts(srv["lists"]), "presets": presets, "allow": texts(srv["allow"]),
 			"domains_blocked": asInt64(srv["blocked_count"]), "lists_updated": asInt64(srv["lists_updated"]), "lists_error": str(srv["lists_error"]),
-			"queries_today": asInt64(today["queries"]), "blocked_today": asInt64(today["blocked"]), "blocked_pct_today": pyFloat(percent),
+			"queries_today": asInt64(today["queries"]), "blocked_today": asInt64(today["blocked"]), "blocked_pct_today": percent,
 		},
 		"upstreams": texts(srv["upstreams"]),
-		"internal": map[string]any{
-			"enabled": truthy(zs["enabled"]), "ready": truthy(zs["ready"]), "zone": str(zs["zone"]), "zones": texts(zs["zones"]),
-			"records": records, "drift_add": count(drift["add"]), "drift_remove": count(drift["remove"]),
-		},
 		"clients": map[string]any{
 			"dns": bothDNS(cl), "uses_internal": vpnIP != "" && str(cl["dns1"]) == vpnIP, "needs_update": needsUpdate, "full": full, "split": split,
 		},
@@ -189,11 +162,6 @@ func (o OpContext) dnsPart(ctx context.Context) map[string]any {
 			"via_local": truthy(own["via_local"]), "nameservers": texts(own["nameservers"]), "detail": shown(own["detail"], str(own["error"])),
 		},
 	}
-}
-
-func count(v any) int {
-	list, _ := v.([]any)
-	return len(list)
 }
 
 func lanState(st map[string]any) map[string]any {
@@ -210,10 +178,7 @@ func lanState(st map[string]any) map[string]any {
 
 func (o OpContext) lanPart(ctx context.Context) map[string]any {
 	st := o.netStatus(ctx)
-	var snap map[string]any
-	if o.Snapshot != nil {
-		snap, _ = o.Snapshot(ctx)
-	}
+	snap, _ := o.Snapshot(ctx)
 	byKey, endpoints := map[string]string{}, map[string]string{}
 	for _, p := range rows(snap["peers"]) {
 		byKey[str(p["pubkey"])] = str(p["endpoint"])

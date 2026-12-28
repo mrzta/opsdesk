@@ -13,8 +13,6 @@ type pageData struct {
 	CSRF       string
 	Title      string
 	Message    string
-	Submit     string
-	Note       string
 	Home       bool
 	Error      string
 	Stale      bool
@@ -25,10 +23,8 @@ type pageData struct {
 	SetupReady bool
 	Passkeys   bool
 	PasskeysAt string
-	Next       string
 	Client     string
 	Granted    bool
-	static     string // the folder of the static files
 }
 
 //go:embed pages/*.html
@@ -43,7 +39,6 @@ var pageTemplates = func() map[string]*template.Template {
 }()
 
 func (s *Server) renderTemplate(w http.ResponseWriter, name string, status int, data pageData) {
-	data.static = s.staticDir()
 	if data.AppName == "" {
 		data.AppName = "OpsDesk VPN"
 	}

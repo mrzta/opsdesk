@@ -1,15 +1,22 @@
 package pia
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"fmt"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -66,4 +73,102 @@ func TestOnlyTheServersOwnNameCounts(t *testing.T) {
 	if !x509.NewCertPool().AppendCertsFromPEM(ca) {
 		t.Error("PIA's certificate is not readable")
 	}
+}
+
+type stand func(r *http.Request) (int, string)
+
+func (s stand) RoundTrip(r *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	code, text := s(r)
+	w.WriteHeader(code)
+	_, _ = w.WriteString(text)
+	return w.Result(), nil
+}
+
+// A device on the VPN can cause a connection ten times a minute. That must not be a sign-in each time.
+func TestOneSignInADay(t *testing.T) {
+	defer func(before http.RoundTripper) { http.DefaultTransport = before }(http.DefaultTransport)
+	defer func() { addKey = register }()
+	var asked, atOnce atomic.Int32
+	code, taken, wait := http.StatusOK, "pass 1", 50*time.Millisecond
+	http.DefaultTransport = stand(func(*http.Request) (int, string) {
+		if atOnce.Add(1) > 1 {
+			t.Error("two sign-ins at the same time")
+		}
+		defer atOnce.Add(-1)
+		time.Sleep(wait)
+		return code, fmt.Sprintf(`{"token":"pass %d"}`, asked.Add(1))
+	})
+	addKey = func(_ context.Context, _ Server, pass, _ string) (Link, error) {
+		if pass != taken {
+			return Link{}, notTaken
+		}
+		return Link{Pub: pass}, nil
+	}
+	connect := func(c *Client, password string) string {
+		c.places, c.at = []Place{{ID: "uk", Name: "UK", Servers: []Server{{IP: "192.0.2.1"}}}}, time.Now()
+		pass, err := c.Connect(t.Context(), "p1", password, "uk", "KEY")
+		if err != nil {
+			return err.Error()
+		}
+		return pass.Pub
+	}
+	is := func(n int32, what string) {
+		t.Helper()
+		if asked.Load() != n {
+			t.Errorf("%s: %d sign-ins instead of %d", what, asked.Load(), n)
+		}
+	}
+	var all sync.WaitGroup
+	crowd := &Client{}
+	for range 50 {
+		all.Go(func() {
+			if got, err := crowd.pass(t.Context(), "p1", "right", ""); got != "pass 1" || err != nil {
+				t.Error(got, err)
+			}
+		})
+	}
+	all.Wait()
+	is(1, "fifty at once")
+
+	asked.Store(0)
+	synctest.Test(t, func(t *testing.T) {
+		c := &Client{}
+		connect(c, "right")
+		time.Sleep(22 * time.Hour)
+		if got := connect(c, "right"); got != "pass 1" {
+			t.Error(got)
+		}
+		is(1, "later that day")
+		taken = "pass 2" // the first one is not good any more
+		if got := connect(c, "right"); got != "pass 2" {
+			t.Error(got)
+		}
+		is(2, "a pass that is not taken")
+		taken = "none"
+		for range 5 {
+			connect(c, "right")
+		}
+		is(2, "a new pass that is not taken either")
+
+		code = http.StatusUnauthorized
+		for range 5 {
+			if got := connect(c, "wrong"); !strings.Contains(got, "refused") {
+				t.Error(got)
+			}
+		}
+		is(3, "a refusal")
+		connect(c, "wrong too")
+		is(4, "another password")
+		time.Sleep(refusedFor)
+		connect(c, "wrong")
+		is(5, "five minutes later")
+		code = http.StatusBadGateway
+		connect(c, "other")
+		connect(c, "other")
+		is(6, "no answer")
+		time.Sleep(silentFor)
+		connect(c, "other")
+		is(7, "ten seconds later")
+	})
 }

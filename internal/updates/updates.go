@@ -1,9 +1,10 @@
 // Package updates finds newer releases of OpsDesk and of its Windows app. A newer image is only reported: it is
-// installed with `docker compose pull`. Versions come from the image's own label on GitHub or Docker Hub, or from
-// a Gitea or GitHub repository that the owner entered.
+// installed with `docker compose pull`. Versions come from the image's own label on GitHub, or from a Gitea or
+// GitHub repository that the owner entered.
 package updates
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -29,32 +30,29 @@ import (
 )
 
 const (
-	github  = "https://github.com"
-	command = "docker compose pull && docker compose up -d"
-	purpose = "updates.token"
-	daily   = 86400
-	noFeed  = "Your server could not read the newest version. Try again later."
+	github   = "https://github.com"
+	registry = "ghcr.io"
+	image    = "mrzta/opsdesk"
+	command  = "docker compose pull && docker compose up -d"
+	purpose  = "updates.token"
+	daily    = 86400
+	noFeed   = "Your server could not read the newest version. Try again later."
 )
 
 // Service holds the update source and the last answer, both in one file.
 type Service struct {
-	Config config.Config
-	Now    func() time.Time
-	Image  string // the image whose newest version counts
-	Feed   string // where the Windows app's releases are, https://server/owner/name
+	path, state string
+	Version     string // that runs now
+	feed        string // where the Windows app's releases are, https://server/owner/name
 
 	mu       sync.Mutex // of the file
 	asking   sync.Mutex // one question at a time
 	feedWait int64      // after a failure, no new question before this time
 }
 
-// New reads the two addresses that are set when the image is built.
+// New reads the address that is set when the image is built.
 func New(cfg config.Config) *Service {
-	image := os.Getenv("OPSDESK_VPN_IMAGE")
-	if image == "" {
-		image = "ghcr.io/mrzta/opsdesk"
-	}
-	return &Service{Config: cfg, Now: time.Now, Image: image, Feed: os.Getenv("OPSDESK_VPN_APP_FEED")}
+	return &Service{path: cfg.Path("updates.json"), state: cfg.State, Version: cfg.Version, feed: os.Getenv("OPSDESK_VPN_APP_FEED")}
 }
 
 // Settings is the saved file. Server and repository only count when the owner entered them.
@@ -77,7 +75,7 @@ func (s *Service) Load() Settings {
 
 func (s *Service) load() Settings {
 	var x Settings
-	if _, err := jsonstate.ReadJSON(s.Config.UpdateSettingsFile, &x); err != nil {
+	if _, err := jsonstate.ReadJSON(s.path, &x); err != nil {
 		log.Printf("update settings: %v", err)
 		x = Settings{}
 	}
@@ -85,7 +83,7 @@ func (s *Service) load() Settings {
 	if !x.Own {
 		x.Server, x.Repo = "", ""
 	}
-	x.Token = secretbox.UnsealOrBlank(x.Token, purpose, s.Config.State)
+	x.Token = secretbox.UnsealOrBlank(x.Token, purpose, s.state)
 	return x
 }
 
@@ -96,19 +94,19 @@ func (s *Service) Change(change func(x *Settings)) error {
 	x := s.load()
 	change(&x)
 	var err error
-	if x.Token, err = secretbox.Seal(x.Token, purpose, s.Config.State); err != nil {
+	if x.Token, err = secretbox.Seal(x.Token, purpose, s.state); err != nil {
 		return err
 	}
-	return jsonstate.WriteJSON(s.Config.UpdateSettingsFile, x)
+	return jsonstate.WriteJSON(s.path, x)
 }
 
-// Seal encrypts a token that is still in plain text (from before 3.1.63, or restored).
-func (s *Service) Seal() (bool, error) {
+// Seal encrypts a token that is still in plain text (from a restored backup).
+func (s *Service) Seal() error {
 	var x struct{ Token string }
-	if _, err := jsonstate.ReadJSON(s.Config.UpdateSettingsFile, &x); err != nil || x.Token == "" || secretbox.IsSealed(x.Token) {
-		return false, nil //nolint:nilerr // load reports a damaged file
+	if _, err := jsonstate.ReadJSON(s.path, &x); err != nil || x.Token == "" || secretbox.IsSealed(x.Token) {
+		return nil //nolint:nilerr // load reports a damaged file
 	}
-	return true, s.Change(func(*Settings) {})
+	return s.Change(func(*Settings) {})
 }
 
 // Versions.
@@ -116,7 +114,6 @@ func (s *Service) Seal() (bool, error) {
 var (
 	versionRe  = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$`)
 	feedRe     = regexp.MustCompile(`^(https://[A-Za-z0-9.:-]+)/([\w.-]+/[\w.-]+)$`)
-	imageRe    = regexp.MustCompile(`^[a-z0-9_-]{1,60}/[a-z0-9._-]{1,120}$`)
 	breakRe    = regexp.MustCompile(`(?i)<br\s*/?>`)
 	fenceRe    = regexp.MustCompile("(?s)```.*?```")
 	verifyRe   = regexp.MustCompile(`(?m)^Verify a package downloaded.*$`)
@@ -124,6 +121,8 @@ var (
 	headingRe  = regexp.MustCompile(`^#{1,3}\s`)
 	unknownKey = [3]int{-1, -1, -1}
 )
+
+var text, number, object, objects = jsonstate.Text, jsonstate.Int, jsonstate.Map, jsonstate.Maps
 
 func key(v string) [3]int {
 	m := versionRe.FindStringSubmatch(strings.TrimLeft(v, "v"))
@@ -142,49 +141,6 @@ func compare(a, b string) int {
 	return slices.Compare(x[:], y[:])
 }
 
-func text(v any) string {
-	s, _ := v.(string)
-	return s
-}
-
-func number(v any) int64 {
-	switch n := v.(type) {
-	case float64:
-		return int64(n)
-	case int64:
-		return n
-	}
-	return 0
-}
-
-func object(v any) map[string]any {
-	m, _ := v.(map[string]any)
-	return m
-}
-
-func objects(v any) []map[string]any {
-	if have, ok := v.([]map[string]any); ok {
-		return have
-	}
-	list, _ := v.([]any)
-	out := make([]map[string]any, 0, len(list))
-	for _, x := range list {
-		if m := object(x); m != nil {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
-func first(values ...any) string {
-	for _, v := range values {
-		if s := text(v); s != "" {
-			return s
-		}
-	}
-	return ""
-}
-
 // view is a release as the page shows it; its notes have real line breaks and no old checksum blocks.
 func view(rel map[string]any) map[string]any {
 	tag := text(rel["tag_name"])
@@ -194,9 +150,9 @@ func view(rel map[string]any) map[string]any {
 		assets = []any{}
 	}
 	return map[string]any{
-		"version": strings.TrimLeft(tag, "v"), "tag": tag, "name": first(rel["name"], tag),
+		"version": strings.TrimLeft(tag, "v"), "tag": tag, "name": cmp.Or(text(rel["name"]), tag),
 		"body":         strings.TrimSpace(blankRe.ReplaceAllString(body, "\n\n")),
-		"published_at": first(rel["published_at"], rel["created_at"]),
+		"published_at": cmp.Or(text(rel["published_at"]), text(rel["created_at"])),
 		"prerelease":   rel["prerelease"] == true, "draft": rel["draft"] == true, "assets": assets,
 	}
 }
@@ -255,18 +211,10 @@ func releasesURL(x Settings, limit int) string {
 	return fmt.Sprintf("%s/api/v1/repos/%s/releases?limit=%d", x.Server, x.Repo, limit)
 }
 
-// imageVersion is the version label of an image's `latest`: no account and no download.
-func imageVersion(ctx context.Context, image string) (string, error) {
-	door, base := "https://auth.docker.io/token?service=registry.docker.io&", "https://registry-1.docker.io"
-	if rest, ok := strings.CutPrefix(image, "ghcr.io/"); ok {
-		image, door, base = rest, "https://ghcr.io/token?", "https://ghcr.io"
-	}
-	image, _, _ = strings.Cut(image, ":")
-	if !imageRe.MatchString(image) {
-		return "", fmt.Errorf("not an image on GitHub or Docker Hub: %q", logs.Cut(image, 80))
-	}
+// imageVersion is the version label of the image's `latest`: no account and no download.
+func imageVersion(ctx context.Context) (string, error) {
 	var pass struct{ Token string }
-	if err := get(ctx, door+"scope=repository:"+image+":pull", http.Header{}, &pass); err != nil {
+	if err := get(ctx, "https://"+registry+"/token?scope=repository:"+image+":pull", http.Header{}, &pass); err != nil {
 		return "", err
 	}
 	header := func() http.Header {
@@ -274,7 +222,7 @@ func imageVersion(ctx context.Context, image string) (string, error) {
 			"application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, " +
 			"application/vnd.docker.distribution.manifest.v2+json"}}
 	}
-	base += "/v2/" + image + "/"
+	base := "https://" + registry + "/v2/" + image + "/"
 	type entry struct {
 		Digest   string
 		Platform struct{ Architecture string }
@@ -313,12 +261,9 @@ func imageVersion(ctx context.Context, image string) (string, error) {
 // Releases are all releases of the source, those of the Windows app too.
 func (s *Service) Releases(ctx context.Context, x Settings) ([]map[string]any, error) {
 	if x.Server == "" || x.Repo == "" {
-		newest := s.Config.Version // the demo asks nobody
-		if s.Config.Backend != "fake" {
-			var err error
-			if newest, err = imageVersion(ctx, s.Image); err != nil {
-				return nil, err
-			}
+		newest, err := imageVersion(ctx)
+		if err != nil {
+			return nil, err
 		}
 		return []map[string]any{view(map[string]any{"tag_name": "v" + newest})}, nil
 	}
@@ -387,16 +332,16 @@ func newestApp(x Settings, releases []map[string]any) any {
 func (s *Service) RefreshApp(ctx context.Context, age int64) (any, string) {
 	s.asking.Lock()
 	defer s.asking.Unlock()
-	x, now := s.Load(), s.Now().Unix()
+	x, now := s.Load(), time.Now().Unix()
 	tray := x.Last["tray"]
 	if x.Server == "" || x.Repo == "" {
-		m := feedRe.FindStringSubmatch(s.Feed)
+		m := feedRe.FindStringSubmatch(s.feed)
 		if m == nil {
 			return tray, "This OpsDesk does not know where the app's releases are."
 		}
 		x.Server, x.Repo, x.Token = m[1], m[2], ""
 	}
-	if s.Config.Backend == "fake" || now-number(x.Last["tray_ts"]) < age {
+	if now-number(x.Last["tray_ts"]) < age {
 		return tray, ""
 	}
 	if now < s.feedWait { // GitHub answers 60 questions an hour, for everything at this address
@@ -424,22 +369,13 @@ func (s *Service) RefreshApp(ctx context.Context, age int64) (any, string) {
 	return tray, ""
 }
 
-// Current is a saved check against the version that runs now: "update available" must not outlive the update.
-func (s *Service) Current(last map[string]any) map[string]any {
-	out := maps.Clone(last)
-	if out == nil {
-		out = map[string]any{}
-	}
-	here := s.Config.Version
-	newer := []map[string]any{}
-	for _, r := range objects(out["newer"]) {
-		if compare(text(r["version"]), here) > 0 {
-			newer = append(newer, r)
+func (s *Service) newer(releases []map[string]any) []map[string]any {
+	out := []map[string]any{}
+	for _, r := range releases {
+		if compare(text(r["version"]), s.Version) > 0 {
+			out = append(out, r)
 		}
 	}
-	latest := object(out["latest"])
-	out["installed_version"], out["newer"] = here, newer
-	out["update_available"] = latest != nil && compare(text(latest["version"]), here) > 0
 	return out
 }
 
@@ -447,7 +383,7 @@ func (s *Service) Current(last map[string]any) map[string]any {
 func (s *Service) Check(ctx context.Context) map[string]any {
 	s.asking.Lock()
 	defer s.asking.Unlock()
-	x, now, here := s.Load(), s.Now().Unix(), s.Config.Version
+	x, now, here := s.Load(), time.Now().Unix(), s.Version
 	result := maps.Clone(x.Last)
 	if result == nil {
 		result = map[string]any{}
@@ -456,7 +392,7 @@ func (s *Service) Check(ctx context.Context) map[string]any {
 	if err != nil {
 		source := x.Server
 		if source == "" {
-			source, _, _ = strings.Cut(s.Image, "/")
+			source = registry
 		}
 		log.Printf("update check against %s: %v", source, err)
 		result["ts"], result["checked_at"] = now, now
@@ -471,12 +407,7 @@ func (s *Service) Check(ctx context.Context) map[string]any {
 		if n := len(usable); n > 0 {
 			latest, newest = usable[n-1], text(usable[n-1]["version"])
 		}
-		newer := []map[string]any{}
-		for _, r := range usable {
-			if compare(text(r["version"]), here) > 0 {
-				newer = append(newer, r)
-			}
-		}
+		newer := s.newer(usable)
 		if len(newer) > 0 && newest != text(object(result["latest"])["version"]) {
 			logs.Notice("update found: OpsDesk VPN %s (running %s)", newest, here)
 		}
@@ -541,7 +472,7 @@ func section(changelog, version string) string {
 // Daily checks once a day, and again after an update or a failure.
 func (s *Service) Daily(ctx context.Context) {
 	last := s.Load().Last
-	if at := number(last["ts"]); at > 0 && s.Now().Unix()-at < daily && text(last["error"]) == "" && text(last["installed_version"]) == s.Config.Version {
+	if at := number(last["ts"]); at > 0 && time.Now().Unix()-at < daily && text(last["error"]) == "" && text(last["installed_version"]) == s.Version {
 		return
 	}
 	s.Check(ctx)

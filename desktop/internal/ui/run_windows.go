@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -19,11 +18,8 @@ import (
 	"wintray/internal/core"
 	"wintray/internal/desk/bridge"
 	"wintray/internal/logfile"
-	"wintray/internal/logship"
 	"wintray/internal/safe"
 	"wintray/internal/toast"
-	"wintray/internal/vpn/win"
-	"wintray/internal/vpn/wire"
 )
 
 var instanceName = `Local\` + brand.This.Tray + `SingleInstance`
@@ -57,6 +53,7 @@ type appState struct {
 	icons        map[string]uintptr
 	hwnd         uintptr
 	tray         notifyIcon
+	trayShows    TrayState
 	balloonPlace string // what a click on the last balloon opens
 	session      *session
 	gen          uintptr
@@ -67,9 +64,13 @@ type appState struct {
 	exitBusy bool
 	exitNext time.Time // not again before, for the exit node this PC connects to by itself
 	exitWait time.Duration
+	exitSaid string // why the exit node is not there yet
+	exitStop context.CancelFunc
+	exitThen func() // what the person chose meanwhile
 	doMu     sync.Mutex
 	do       []func() // run on the UI thread
 
+	later     string    // the code of a new server's link whose VPN is not turned on yet
 	setup     *setupRun // the open setup window
 	installed bool      // started from the installer's last page
 
@@ -84,15 +85,6 @@ type appState struct {
 
 	appLog     *logfile.Logger
 	earlyPlace string
-
-	logAuth atomic.Pointer[logAuth]
-	shipper *logship.Shipper
-}
-
-// logAuth is the latest server scope and device name, safe for the log sender's goroutine.
-type logAuth struct {
-	scope  string
-	device string
 }
 
 var (
@@ -136,6 +128,7 @@ func Run() {
 	var appLogger *logfile.Logger
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
 		dir := filepath.Join(local, brand.This.Folder)
+		_ = os.Remove(filepath.Join(dir, "logship.json")) // of versions before 4.4, which sent their log to the server
 		if l, logErr := logfile.Open(filepath.Join(dir, "app.log")); logErr == nil {
 			appLogger = l
 			defer appLogger.Close()
@@ -184,17 +177,6 @@ func Run() {
 	}
 	singleMutex = mutex
 	logf("[info] app: started version %s", core.Version)
-	preview := takeoverPreview(logf)
-	oldAddress := ""
-	if preview != nil {
-		oldAddress = preview.oldAddress
-	}
-	if settings.Address == "" && oldAddress != "" {
-		settings.Address = oldAddress
-		if err := core.SaveSettings(settings); err != nil {
-			logf("preview takeover: the address was not saved: %v", err)
-		}
-	}
 
 	state := &appState{
 		settings: settings,
@@ -204,13 +186,8 @@ func Run() {
 		exe:      exe,
 		appLog:   appLogger,
 	}
-	startLogShip(state)
-	defer func() {
-		if state.shipper != nil {
-			state.shipper.Close()
-		}
-	}()
 	syncDeskAddress(state, state.settings.Address)
+	state.later, _ = state.vault.Load(laterCode)
 	state.toastApp = notificationApp(exe)
 	if iconErr := toast.WriteIcon(state.toastApp.IconPath); iconErr != nil {
 		appLog("notifications: the icon could not be saved: %v", iconErr)
@@ -277,24 +254,17 @@ func Run() {
 	state.icons["critical"] = loadEmbeddedIcon("critical")
 	state.icons["unknown"] = loadEmbeddedIcon("not-connected")
 
-	ts := TrayStateFor(state.update, state.status)
 	state.tray = notifyIcon{
 		Size:            uint32(unsafe.Sizeof(notifyIcon{})),
 		Wnd:             hwnd,
 		ID:              NOTIFY_ICON_UID,
 		Flags:           NIF_MESSAGE | NIF_ICON | NIF_TIP,
 		CallbackMessage: WM_USER,
-		Icon:            state.icons[ts.Icon],
+		Icon:            state.icons["unknown"],
 	}
-	CopyUTF16(state.tray.Tip[:], ts.Tip)
+	CopyUTF16(state.tray.Tip[:], brand.This.Name+" VPN")
 	shellNotify.Call(NIM_ADD, uintptr(unsafe.Pointer(&state.tray)))
 
-	if preview != nil && preview.canClean {
-		go func() {
-			defer safe.Catch(logf, "preview takeover", nil)
-			preview.finish(logf)
-		}()
-	}
 	if token != "" {
 		startClient(state, token)
 	}
@@ -335,83 +305,10 @@ func confirmCert(address, sha string) bool {
 
 func stopClient(state *appState) {
 	state.gen++
-	state.logAuth.Store(nil)
 	if state.session != nil {
 		state.session.cancel()
 		state.session = nil
 	}
-}
-
-// startLogShip starts sending the app's own log files to its OpsDesk server with logs.send.
-// It waits quietly without a server, a token, or a token scope that may send.
-func startLogShip(state *appState) {
-	var sources []logship.FileSource
-	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		sources = append(sources, logship.FileSource{
-			Name: "app", Path: filepath.Join(local, brand.This.Folder, "app.log"), Prefix: "a", Part: "app",
-		})
-	}
-	if dir := dataDir(); dir != "" {
-		sources = append(sources,
-			logship.FileSource{Name: "update", Path: filepath.Join(dir, "update.log"), Prefix: "u", Part: "app"},
-		)
-	}
-	var svc *logship.ServiceSource
-	if win.Installed() {
-		svc = &logship.ServiceSource{
-			Name: "service", Part: "vpn",
-			Read: func(ctx context.Context, gen string, offset int64) ([]logship.RemoteLine, error) {
-				if !win.Installed() {
-					return nil, nil
-				}
-				type answer struct {
-					r   wire.Response
-					err error
-				}
-				ch := make(chan answer, 1)
-				go func() {
-					r, err := win.Ask(wire.Request{Op: wire.OpLog, LogGen: gen, LogOffset: offset})
-					ch <- answer{r, err}
-				}()
-				select {
-				case <-ctx.Done():
-					return nil, ctx.Err()
-				case a := <-ch:
-					if a.err != nil || a.r.Error != "" {
-						return nil, nil
-					}
-					out := make([]logship.RemoteLine, 0, len(a.r.Logs))
-					for _, l := range a.r.Logs {
-						out = append(out, logship.RemoteLine{Gen: l.Gen, Offset: l.Offset, At: l.At, Text: l.Text})
-					}
-					return out, nil
-				}
-			},
-		}
-	}
-	sh := logship.New(logship.Options{
-		Version:   core.Version,
-		Sources:   sources,
-		Service:   svc,
-		StatePath: logshipStatePath(),
-		Auth: func() logship.Auth {
-			settings, err := core.LoadSettings()
-			if err != nil || settings.Address == "" {
-				return logship.Auth{}
-			}
-			token, err := state.vault.Load(settings.Address)
-			if err != nil || token == "" {
-				return logship.Auth{}
-			}
-			a := logship.Auth{Settings: settings, Token: token}
-			if l := state.logAuth.Load(); l != nil {
-				a.Scope, a.Device = l.scope, l.device
-			}
-			return a
-		},
-	})
-	state.shipper = sh
-	sh.Start(context.Background())
 }
 
 func startClient(state *appState, token string) {
@@ -422,13 +319,13 @@ func startClient(state *appState, token string) {
 	state.session = sess
 	if state.hwnd != 0 {
 		state.update = core.Update{Link: core.Connecting, Status: state.status}
-		refreshTray(state)
+		pushWindow(state)
 	}
 	client, err := serverClient(state.settings, token)
 	if err != nil {
 		state.update = core.Update{Link: core.Offline, Status: state.status, Why: err.Error()}
 		if state.hwnd != 0 {
-			refreshTray(state)
+			pushWindow(state)
 		}
 		return
 	}
@@ -468,7 +365,6 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 	}
 	if taskbarCreatedMsg != 0 && msg == taskbarCreatedMsg {
 		shellNotify.Call(NIM_ADD, uintptr(unsafe.Pointer(&state.tray)))
-		refreshTray(state)
 		return 0
 	}
 	if openWndMsg != 0 && msg == openWndMsg {
@@ -556,23 +452,25 @@ func applyUpdate(state *appState, u core.Update) {
 	state.update = u
 	if u.Status != nil {
 		state.status = u.Status
-		state.logAuth.Store(&logAuth{scope: u.Status.Me.Scope, device: u.Status.Me.Device})
 	}
-	refreshTray(state)
+	pushWindow(state)
 	if u.Link == core.Live && state.upd.handled == "" {
 		checkUpdates(state, false)
 	}
 }
 
-func refreshTray(state *appState) {
-	ts := TrayStateFor(state.update, state.status)
+// showTray shows the VPN on the icon, once the service was looked at.
+func showTray(state *appState, ts TrayState) {
+	if state.hwnd == 0 || !state.vpn.seen || ts == state.trayShows {
+		return
+	}
+	state.trayShows = ts
 	state.tray.Flags = NIF_MESSAGE | NIF_ICON | NIF_TIP
 	if icon := state.icons[ts.Icon]; icon != 0 {
 		state.tray.Icon = icon
 	}
 	CopyUTF16(state.tray.Tip[:], ts.Tip)
 	shellNotify.Call(NIM_MODIFY, uintptr(unsafe.Pointer(&state.tray)))
-	pushWindow(state)
 }
 
 // showSimpleMenu is the tray menu while the window works.
@@ -787,7 +685,7 @@ func trustCertificate(state *appState, sha string) error {
 		return err
 	}
 	state.settings = settings
-	if !hasToken(state) && !hasVPN(state.vpn.status) {
+	if !hasToken(state) && !state.vpn.status.There() {
 		openSetup(state, newPC, false)
 		return nil
 	}
@@ -811,10 +709,7 @@ func disconnect(state *appState) {
 		}
 	}
 	stopClient(state)
-	if state.shipper != nil {
-		state.shipper.Forget()
-	}
-	_ = logship.RemoveState(logshipStatePath())
+	keepLater(state, "")
 	_ = os.Remove(filepath.Join(dataDir(), "alerts.json")) // a list that versions before 4.0 kept
 	state.settings = core.Settings{NoAutoUpdate: state.settings.NoAutoUpdate, FailedUpdate: state.settings.FailedUpdate, NoStartup: state.settings.NoStartup, NoVPNSetup: state.settings.NoVPNSetup}
 	if err := core.SaveSettings(state.settings); err != nil {
@@ -823,7 +718,7 @@ func disconnect(state *appState) {
 	state.status = nil
 	state.update = core.Update{Link: core.Connecting}
 	state.balloonPlace = ""
-	refreshTray(state)
+	pushWindow(state)
 	forgetFullApp(state)
 	if state.setup != nil {
 		state.setup.toStart(state)

@@ -40,7 +40,6 @@ var backupCommands = map[string]command{
 	"backup-stage":   {run: (*Call).cmdBackupStage, changes: true},
 	"backup-preview": {run: (*Call).cmdBackupPreview},
 	"backup-restore": {run: (*Call).cmdBackupRestore, changes: true},
-	"backup-discard": {run: (*Call).cmdBackupDiscard, changes: true},
 }
 
 const (
@@ -102,7 +101,8 @@ type archive struct {
 	files  map[string]savedFile
 	server map[string]string // its server.conf
 	raw    []byte
-	path   string // where it is stored, or ""
+	path   string   // where it is stored, or ""
+	left   []string // what harmless took out
 }
 
 func sum(data []byte) string { s := sha256.Sum256(data); return hex.EncodeToString(s[:]) }
@@ -243,7 +243,34 @@ func (a *archive) read() error {
 	if _, ok := a.files["wireguard/"+iface+".conf"]; !ok {
 		return die("no WireGuard config (%s.conf) in the backup", iface)
 	}
+	for _, arc := range names(a.files) {
+		if name, ok := strings.CutPrefix(arc, "wireguard/"); ok && !strings.Contains(name, "/") && strings.HasSuffix(name, ".conf") {
+			a.harmless(arc, strings.TrimSuffix(name, ".conf"))
+		}
+	}
 	return nil
+}
+
+// What wg-quick may read in the server's own file. Everything else in it can run a command, as root.
+var plainKeys = []string{"privatekey", "address", "listenport", "mtu", "publickey", "presharedkey", "allowedips", "endpoint", "persistentkeepalive"}
+
+// harmless takes out of a WireGuard file what is neither a plain setting nor a rule of our own.
+func (a *archive) harmless(arc, iface string) {
+	f, ours := a.files[arc], handmadeIn(iface)
+	var keep strings.Builder
+	for line := range strings.Lines(string(f.data)) {
+		text, _, _ := strings.Cut(line, "#") // as wg-quick reads it
+		key, _, set := strings.Cut(text, "=")
+		key = strings.ToLower(strings.TrimSpace(key))
+		section := strings.HasPrefix(key, "[")
+		if key != "" && !section && !(set && slices.Contains(plainKeys, key)) && !ours.MatchString(line) {
+			a.left = append(a.left, strings.TrimSpace(text))
+			continue
+		}
+		keep.WriteString(line)
+	}
+	f.data = []byte(keep.String())
+	a.files[arc] = f
 }
 
 // readManifest checks that the archive holds exactly the files it says, unchanged.
@@ -558,21 +585,6 @@ func (c *Call) cmdBackupPreview(args []string) error {
 	return c.preview(a, asked["id"])
 }
 
-func (c *Call) cmdBackupDiscard(args []string) error {
-	asked, err := backupArgs(args)
-	if err != nil {
-		return err
-	}
-	if !strings.HasPrefix(asked["id"], "upload-") {
-		return die("only uploaded backups can be discarded")
-	}
-	path, err := c.backupPath(asked["id"] + ".tar.gz")
-	if err == nil {
-		err = removeFile(path)
-	}
-	return c.ok(err)
-}
-
 // preview says what is in a backup, without its secrets.
 func (c *Call) preview(a *archive, id string) error {
 	devices := clientNames(a.files)
@@ -689,9 +701,15 @@ func (c *Call) restore(a *archive, home string) (notes []string, err error) {
 		if err := c.restartWireGuard(); err != nil {
 			return nil, err
 		}
-		err = c.applyNetwork(c.loadNet())
-		if r := refusal(""); errors.As(err, &r) {
-			return append(notes, "firewall chains not re-applied (see the VPN page)"), nil
+		st := c.loadNet()
+		err = c.applyNetwork(st)
+		if r := refusal(""); errors.As(err, &r) && st.LANAccess { // that network is not here
+			st.LANAccess = false
+			err = cmp.Or(c.saveNet(st), c.applyNetwork(st))
+			notes = append(notes, fmt.Sprintf("Devices could reach the network of the other server. Here that is off now: %s.", r))
+		}
+		if len(a.left) > 0 {
+			notes = append(notes, "Left out of the WireGuard file, because it would run as root here: "+strings.Join(a.left, "; ")+".")
 		}
 	}
 	if err != nil {

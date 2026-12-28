@@ -3,10 +3,8 @@ package updates
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mrzta/opsdesk/internal/config"
 )
@@ -31,7 +29,7 @@ func TestOwnSource(t *testing.T) {
 	}))
 	defer feed.Close()
 	dir := t.TempDir()
-	s := New(config.Config{State: dir, UpdateSettingsFile: filepath.Join(dir, "update-settings.json"), Version: "1.9.0"})
+	s := New(config.Config{State: dir, Version: "1.9.0"})
 	if err := s.Change(func(x *Settings) { x.Server, x.Repo, x.Own, x.Token = feed.URL, "o/r", true, "secret" }); err != nil {
 		t.Fatal(err)
 	}
@@ -46,13 +44,8 @@ func TestOwnSource(t *testing.T) {
 	if seen["/api/v1/repos/o/r/releases"] != "token secret" {
 		t.Error("the token was not sent:", seen)
 	}
-	s.Config.Version = "1.10.0"
-	if now := s.Current(s.Load().Last); now["update_available"] != false || len(objects(now["newer"])) != 0 {
-		t.Errorf("an update that was installed is still offered: %v", now)
-	}
 	feed.Close()
-	s.Now = func() time.Time { return time.Now().Add(time.Hour) }
-	if app, said := s.RefreshApp(t.Context(), 30); said != noFeed || object(app)["version"] != "2.0.0" {
+	if app, said := s.RefreshApp(t.Context(), 0); said != noFeed || object(app)["version"] != "2.0.0" {
 		t.Error(app, said)
 	}
 	if failed := s.Check(t.Context()); text(failed["error"]) == "" || object(failed["latest"])["version"] != "1.10.0" {

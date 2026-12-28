@@ -1,10 +1,10 @@
 // First-time setup of a new server: create the VPN, or restore one from a backup. Shown once, after
 // the admin account; the server refuses it when there is a VPN already.
 import { useEffect, useState } from "preact/hooks";
-import { call, IN_APP, read, uploadBackup } from "./api";
+import { call, IN_APP, read } from "./api";
 import { subnetsOverlap } from "./cidr";
 import { failText } from "./crash";
-import { APP_NAME } from "./brand";
+import { Moved, Restore } from "./restore";
 
 type Proposal = {
   configured: boolean;
@@ -24,9 +24,8 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
   const [err, setErr] = useState("");
   const [done, setDone] = useState<Done | null>(null);
   const [moved, setMoved] = useState<string[] | null>(null);
-  const [backup, setBackup] = useState<{ id: string; clients: number; server: string } | null>(null);
   useEffect(() => {
-    document.title = `Set up the VPN · ${APP_NAME}`;
+    document.title = `Set up the VPN · OpsDesk VPN`;
     read<Proposal>("server.settings").then(
       (r) => (r.configured ? location.reload() : (setP(r), setF(r.settings))),
       (e) => setErr(msg(e)),
@@ -44,16 +43,6 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
     }
   }
   const create = () => run("create", async () => setDone(await call<Done>("server.setup", f)));
-  async function chooseBackup(input: HTMLInputElement) {
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
-    await run("read", async () => {
-      const backup_id = await uploadBackup(file);
-      const r = await call<{ preview: { clients: number; server: string } }>("backups.preview", { backup_id });
-      setBackup({ id: backup_id, clients: r.preview.clients, server: r.preview.server });
-    });
-  }
   const text = (k: keyof typeof f, label: string, hint: string) => (
     <label class="field" for={`su-${k}`}>
       <span>{label}</span>
@@ -63,14 +52,11 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
   );
   return (
     <main class="main setup">
-      <p class="brand">{APP_NAME}</p>
+      <p class="brand">OpsDesk VPN</p>
       {moved ? (
         <section class="card pad flow" aria-live="polite">
           <h1>Your VPN has moved here</h1>
-          <p>Devices keep their profiles. If this server has another public address, point the old name at it, or change the address in Settings.</p>
-          <p>Forward the VPN's UDP port to this server on your router, if there is one.</p>
-          {moved.map((n) => <p class="muted">{n}</p>)}
-          <div class="btn-row"><a class="btn" href={IN_APP ? "/desktop/" : "/login"}>Sign in with the old server's account</a></div>
+          <Moved notes={moved} href={IN_APP ? "/desktop/" : "/login"} />
         </section>
       ) : done ? (
         <section class="card pad flow" aria-live="polite">
@@ -90,7 +76,7 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
           <p class="muted">This happens once. OpsDesk creates the keys and the private network, turns on DNS with ad blocking, and starts WireGuard.</p>
           {!p && !err && <span class="skeleton" role="status" aria-label="Loading" />}
           {err && <p class="error" role="alert">{err}</p>}
-          {p && !backup && (
+          {p && (
             <form class="card pad flow" onSubmit={(e) => (e.preventDefault(), void create())}>
               <div class="flow">
                 <h2>Networks this server is on</h2>
@@ -127,26 +113,7 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
           {p && (
             <section class="card pad flow">
               <h2>Moving from another server?</h2>
-              {backup ? (
-                <>
-                  <p>
-                    This backup{backup.server ? ` of ${backup.server}` : ""} has {backup.clients} device{backup.clients === 1 ? "" : "s"}. They keep their keys and addresses, and the admin account becomes the one in the backup.
-                  </p>
-                  <p class="muted">Turn the old server's VPN off first: two servers can't share one identity.</p>
-                  <div class="btn-row">
-                    <button type="button" class="btn" disabled={!!busy} onClick={() => void run("restore", async () => {
-                      const r = await call<{ notes: string[] }>("backups.restore", { backup_id: backup.id, ack: true });
-                      setMoved(r.notes);
-                    })}>{busy === "restore" ? "Restoring…" : "Restore it here"}</button>
-                    <button type="button" class="btn secondary" disabled={!!busy} onClick={() => setBackup(null)}>Cancel</button>
-                  </div>
-                </>
-              ) : (
-                <label class="btn secondary file-btn">
-                  {busy === "read" ? "Reading…" : "Restore from a backup…"}
-                  <input type="file" id="su-backup" accept=".gz,.tgz,application/gzip" disabled={!!busy} onChange={(e) => void chooseBackup(e.currentTarget)} />
-                </label>
-              )}
+              <Restore onMoved={setMoved} />
             </section>
           )}
         </>

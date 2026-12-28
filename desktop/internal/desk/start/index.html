@@ -9,24 +9,7 @@
 <body>
 <main>
   <h1>Connect this PC</h1>
-  <p class="lead">Your traffic goes to your own server, then out through the exit node you choose.</p>
-
-  <div class="route" id="route" aria-hidden="true">
-    <div class="stop">
-      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-      <span>This PC</span>
-    </div>
-    <svg class="wire" preserveAspectRatio="none" viewBox="0 0 100 2"><path d="M0 1h100"/></svg>
-    <div class="stop">
-      <svg viewBox="0 0 24 24"><path d="M12 3l8 3v5.5c0 4.7-3.3 8-8 9.5-4.7-1.5-8-4.8-8-9.5V6z"/><path d="M9 11.8l2.2 2.2L15.2 10"/></svg>
-      <span>Your server</span>
-    </div>
-    <svg class="wire" preserveAspectRatio="none" viewBox="0 0 100 2"><path d="M0 1h100"/></svg>
-    <div class="stop">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9s1.2-6.4 3.7-9z"/></svg>
-      <span>Exit node</span>
-    </div>
-  </div>
+  <p class="lead">Connect to your own server, and choose where your internet goes out.</p>
 
   <form id="connect-form" novalidate>
     <label for="address">Link or address of your server</label>
@@ -34,12 +17,12 @@
       <input id="address" name="address" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus placeholder="vpn.example.com" aria-describedby="hint">
       <button id="connect" type="submit" class="primary">Connect</button>
     </div>
-    <p id="hint" class="hint">New server? Paste the link its installer showed.</p>
+    <p id="hint" class="hint">Paste the long link from the black window of your server. It starts with https://.</p>
     <p id="reason" class="reason" role="alert" hidden></p>
     <p id="checking" class="hint" role="status" hidden>Checking the server...</p>
     <div class="actions">
       <button id="retry" type="button" class="primary" hidden>Try again</button>
-      <button id="trust" type="button" class="secondary" hidden>Trust the new certificate</button>
+      <button id="trust" type="button" class="primary" hidden>It is the same</button>
       <button id="change" type="button" class="secondary" hidden>Change address</button>
     </div>
   </form>

@@ -46,8 +46,30 @@ class AppTest {
         listOf("", "http://vpn.example.org", "a b", "ftp://x", "user@host", "host:99999").forEach {
             assertNull(it, Address.normalize(it))
         }
+        assertEquals(listOf("https://203.0.113.25:8090"), Address.candidates("203.0.113.25"))
+        assertEquals(listOf("https://203.0.113.25", "https://203.0.113.25:8090"), Address.candidates("https://203.0.113.25/"))
+        for (one in listOf("https://203.0.113.25:9000", "https://203.0.113.25:443", "203.0.113.25:443")) assertEquals(one, 1, Address.candidates(one).size)
+        assertEquals(emptyList<String>(), Address.candidates("a b"))
+        assertTrue("TCP port 8090" in Api.closed("https://203.0.113.25:8090") && "TCP port 443" in Api.closed("https://203.0.113.25"))
         assertNull(Address.movedTo("https://a:8090", "/app/"))
         assertEquals("https://b:8090", Address.movedTo("https://a:8090", "https://b:8090/login"))
+    }
+
+    @Test
+    fun `the installer's link brings the certificate`() {
+        val hex = "0123456789abcdef".repeat(4)
+        val shown = hex.uppercase().chunked(2).joinToString(":")
+        val link = "https://203.0.113.9:8090/setup?token=abcdefgh"
+        assertEquals("https://203.0.113.9:8090", Address.normalize("$link#cert=\n$hex"))
+        assertEquals(shown, Address.certificate("$link#cert=$hex"))
+        assertEquals(shown, Address.certificate(" $link#cert=${hex.take(20)}\n  ${hex.drop(20)} "))
+        for (bad in listOf(link, "$link#", "$link#cert=${hex.drop(1)}", "$link#OPSDESK1ABC", "203.0.113.9:8090", "https://203.0.113.9/#cert=$hex")) {
+            assertNull(bad, Address.certificate(bad))
+        }
+        // The same code that the Windows app and the installer are tested with.
+        val code = java.io.File("../../desktop/internal/vpn/wire/testdata/code.txt").readText().trim()
+        assertEquals("03:D6:6D:D0:88:35:C1:CA:3F:12:8C:CE:AC:D1:F3:1A:C9:41:63:09:6B:20:F4:45:AE:84:28:5B:C0:83:2D:72", Address.certificate("$link#$code"))
+        assertNull(Address.certificate("$link#${code.dropLast(3)}AAA"))
     }
 
     @Test
@@ -58,6 +80,24 @@ class AppTest {
         val other = assertThrows(UntrustedCertificate::class.java) { Api(base, "AA:BB", "secret").devices() }
         assertTrue(other.changed)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `an address without a port finds OpsDesk behind something else`() {
+        val router = MockWebServer()
+        router.useHttps(HandshakeCertificates.Builder().heldCertificate(held).build().sslSocketFactory(), false)
+        router.start(InetAddress.getByName("127.0.0.1"), 0)
+        try {
+            val other = "https://127.0.0.1:${router.port}"
+            repeat(2) { router.enqueue(MockResponse().setBody("<html>a router</html>")) }
+            repeat(2) { answer("""{"ok":true,"csrf":"c1"}""") }
+            assertEquals(base, Api.first(listOf(other, base)))
+            assertEquals(base, Api.first(listOf(base, other)))
+            // Nobody there: the one that is OpsDesk's own, for what is said then.
+            assertEquals("https://127.0.0.1:2", Api.first(listOf("https://127.0.0.1:1", "https://127.0.0.1:2")))
+        } finally {
+            router.shutdown()
+        }
     }
 
     @Test
@@ -119,6 +159,9 @@ class AppTest {
     fun `the devices of the server, by the name people see`() {
         val list = Parse.devices(JSONObject("""{"clients":[{"name":"b","display":"","ip":"10.8.0.3"},{"name":"k","display":"Ann","ip":"10.8.0.2"}]}"""))
         assertEquals(listOf(Device("Ann", "k", "10.8.0.2"), Device("b", "b", "10.8.0.3")), list)
+        // The PC of a new server's link is in use: it is not the first that a phone may take over.
+        val new = Parse.devices(JSONObject("""{"clients":[{"name":"first-device","display":"A PC","ip":"10.8.0.2"},{"name":"tablet","ip":"10.8.0.3"}]}"""))
+        assertEquals(listOf("tablet", "first-device"), new.map { it.client })
     }
 
     @Test
@@ -153,7 +196,7 @@ class AppTest {
 
     @Test
     fun `a new phone gets a name the server takes`() {
-        val rule = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,14}$") // NAME_RE in opsdesk/core/clients.py
+        val rule = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,14}$") // the server's rule, internal/core/clients.go
         mapOf("SM-S938B" to "sm-s938b", "Galaxy S25 Ultra 5G" to "galaxy-s25-ultr", "123" to "phone", "—" to "phone", "server" to "phone")
             .forEach { (model, name) ->
                 assertEquals(name, Vpn.clientName(model))

@@ -89,6 +89,26 @@ class PhoneRulesTest {
     }
 
     @Test
+    fun `all of the internet is known in any pieces`() {
+        // As the WireGuard app writes it for "exclude private IPs".
+        val noHome = ("0.0.0.0/5 8.0.0.0/7 11.0.0.0/8 12.0.0.0/6 16.0.0.0/4 32.0.0.0/3 64.0.0.0/2 128.0.0.0/3 160.0.0.0/5 168.0.0.0/6 172.0.0.0/12 " +
+            "172.32.0.0/11 172.64.0.0/10 172.128.0.0/9 173.0.0.0/8 174.0.0.0/7 176.0.0.0/4 192.0.0.0/9 192.128.0.0/11 192.160.0.0/13 192.169.0.0/16 " +
+            "192.170.0.0/15 192.172.0.0/14 192.176.0.0/12 192.192.0.0/10 193.0.0.0/8 194.0.0.0/7 196.0.0.0/6 200.0.0.0/5 208.0.0.0/4").split(' ')
+        assertTrue(PhoneLogic.everything(noHome + "::/0"))
+        assertTrue(PhoneLogic.everything(listOf("128.0.0.0/1", "0.0.0.0/1")))
+        for (hole in listOf("192.169.0.0/16", "8.0.0.0/7", "208.0.0.0/4")) assertFalse(hole, PhoneLogic.everything(noHome - hole))
+        for (not in listOf(emptyList(), listOf("::/0"), listOf("10.8.0.0/24"), listOf("0.0.0.0/33"), listOf("1.2.3/0"))) assertFalse(PhoneLogic.everything(not))
+        // The server's own address can be left out as well.
+        fun traffic(server: String) = PhoneLogic.parseConfigSummary(
+            "[Interface]\n[Peer]\nEndpoint = $server:51820\nAllowedIPs = ${(noHome - "8.0.0.0/7").joinToString()}, 9.0.0.0/8, 8.128.0.0/9, 8.64.0.0/10, " +
+                "8.32.0.0/11, 8.16.0.0/12, 8.8.0.0/13, 8.4.0.0/14, 8.2.0.0/15, 8.1.0.0/16, 8.0.128.0/17, 8.0.64.0/18, 8.0.32.0/19, 8.0.16.0/20, 8.0.8.0/21, " +
+                "8.0.4.0/22, 8.0.2.0/23, 8.0.1.0/24, 8.0.0.128/25, 8.0.0.64/26, 8.0.0.32/27, 8.0.0.16/28, 8.0.0.8/29, 8.0.0.4/30, 8.0.0.2/31, 8.0.0.1/32\n",
+        ).traffic
+        assertEquals(TrafficMode.FULL, traffic("8.0.0.0"))
+        assertEquals(TrafficMode.SPLIT, traffic("9.0.0.1"))
+    }
+
+    @Test
     fun `import name handles strange and overlong fallback values`() {
         assertEquals("phone", PhoneLogic.validateImportName("server.conf"))
         assertEquals("phone", PhoneLogic.validateImportName("12345.conf"))
@@ -134,7 +154,7 @@ class PhoneRulesTest {
 
     @Test
     fun saysOnTheFirstPageWhatIsTrue() {
-        val off = PhoneVpn(client = "pixel", traffic = TrafficMode.FULL)
+        val off = PhoneVpn(client = "pixel", traffic = TrafficMode.FULL, dnsServers = listOf("10.8.0.1"))
         val on = off.copy(on = true, answered = true, connectedSinceMs = 1_000L, lastHandshakeMs = 1_000L)
         val now = 1_000L + 134 * 60_000L
         assertEquals("Not connected", FirstLogic.words(off, now).title)
@@ -154,6 +174,21 @@ class PhoneRulesTest {
         assertEquals("9.9.9.9", FirstLogic.seen(on, "", emptyMap(), "9.9.9.9"))
         assertEquals("8.8.4.4", FirstLogic.seen(on, "office", mapOf("office" to "8.8.4.4"), "9.9.9.9"))
         assertEquals("The address of office", FirstLogic.seen(on, "office", emptyMap(), "9.9.9.9"))
+
+        // While nothing goes out it says what it waits for, never that it is connected, and after a while why.
+        val held = off.copy(on = true, exit = "", held = true, connectedSinceMs = 1_000L)
+        val soon = 3_000L
+        assertTrue("Contacting your server" in FirstLogic.words(held, soon).line)
+        assertTrue("Nothing goes out until then" in FirstLogic.words(held.copy(lastHandshakeMs = 1L), soon).line)
+        assertTrue("does not answer" in FirstLogic.words(held, now).line)
+        val chosen = held.copy(exit = "PIA-Belgium", trouble = "PIA is away.", lastHandshakeMs = 1L)
+        assertEquals(FirstWords("Connecting to PIA-Belgium…", "Nothing goes out until it is there.", "Tap to disconnect", Tone.WARN), FirstLogic.words(chosen, soon))
+        assertTrue(FirstLogic.words(chosen, now).line.startsWith("PIA is away. Nothing goes out"))
+        assertTrue("It does not answer" in FirstLogic.words(chosen.copy(held = false, trouble = ""), now).line)
+        assertEquals(listOf(false, true, false), listOf(ParityLogic.waitsLong(chosen, soon), ParityLogic.waitsLong(chosen, now), ParityLogic.waitsLong(on, now)))
+        assertEquals("On hold", ParityLogic.internet(chosen, "PIA-Belgium", true).value)
+        assertEquals("Not known yet", FirstLogic.seen(chosen, "PIA-Belgium", emptyMap(), "9.9.9.9"))
+        assertEquals(WidgetVpnStatus.CONNECTING, WidgetLogic.describe(chosen, "PIA-Belgium", false, now).status)
 
         assertEquals(500L, FirstLogic.speed(1_000L, 2_000L, 2_000L))
         assertNull(FirstLogic.speed(2_000L, 1_000L, 2_000L))

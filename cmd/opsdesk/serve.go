@@ -2,12 +2,9 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -22,25 +19,13 @@ import (
 )
 
 // serve is the web interface. Told to stop, it finishes the requests and the work of the minute first.
-func serve(cfg config.Config, level string) error {
+func serve(cfg config.Config) error {
 	if len(cfg.BindAddresses) == 0 {
 		return errors.New("OPSDESK_VPN_BIND is empty: set space-separated LAN/VPN addresses (0.0.0.0 is refused)")
 	}
-	srv := server.New(cfg, helper.NewSocketClient(cfg.HelperSocket))
-	keep := srv.Logs
-	if cfg.Backend == "fake" { // the demo keeps no lines of its own
-		keep = nil
-	}
-	defer logs.Start(keep, cfg.Version, level)()
-
-	var secure *tls.Config
-	if _, err := os.Stat(cfg.TLSCertFile()); err == nil {
-		if secure, err = server.NewSNITLSConfig(cfg.TLSCertFile(), cfg.TLSKeyFile(), cfg.TLSZonesDir()); err != nil {
-			return fmt.Errorf("failed to load TLS certificate: %w", err)
-		}
-	} else if cfg.Backend != "fake" {
-		return fmt.Errorf("TLS certificate missing: %s", cfg.TLSCertFile())
-	} else if err := validateFakeLoopbackBind(cfg.BindAddresses); err != nil {
+	srv := server.New(cfg, helper.SocketClient{})
+	secure, err := server.NewTLSConfig(cfg.TLSCertFile(), cfg.Path("tls/key.pem"))
+	if err != nil {
 		return err
 	}
 
@@ -58,22 +43,13 @@ func serve(cfg config.Config, level string) error {
 		if err != nil {
 			return err
 		}
-		go func() {
-			if secure != nil {
-				failed <- web.ServeTLS(l, "", "")
-			} else {
-				failed <- web.Serve(l)
-			}
-		}()
+		go func() { failed <- web.ServeTLS(l, "", "") }()
 	}
 	go func() {
 		defer close(worked)
-		if cfg.Backend != "fake" {
-			srv.RunJobs(ctx)
-		}
+		srv.RunJobs(ctx)
 	}()
 	logs.Notice("OpsDesk VPN %s started", cfg.Version)
-	var err error
 	select {
 	case <-ctx.Done():
 	case err = <-failed:
@@ -98,15 +74,4 @@ func listen(address string) (net.Listener, error) {
 			return l, err
 		}
 	}
-}
-
-// validateFakeLoopbackBind: the demo without a certificate is for this computer only.
-func validateFakeLoopbackBind(addrs []string) error {
-	for _, host := range addrs {
-		addr, err := netip.ParseAddr(host)
-		if err != nil || !addr.IsLoopback() {
-			return fmt.Errorf("the fake backend without TLS listens on loopback only (got %q)", host)
-		}
-	}
-	return nil
 }

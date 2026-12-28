@@ -3,12 +3,10 @@
 !.github/version
 !LICENSE
 !cmd
-!desktop/brand/brand.json
 !frontend
 !go.mod
 !go.sum
 !internal
-!packaging/fetch-lego.sh
 !static
 frontend/node_modules
 static/app

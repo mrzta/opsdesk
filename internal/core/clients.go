@@ -2,577 +2,254 @@ package core
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"math"
-	"path/filepath"
+	"net/netip"
 	"regexp"
-	"strconv"
-	"strings"
 	"time"
 
-	"github.com/mrzta/opsdesk/internal/clientmeta"
-	"github.com/mrzta/opsdesk/internal/connectfrom"
-	"github.com/mrzta/opsdesk/internal/dnsbypass"
-	"github.com/mrzta/opsdesk/internal/formatting"
 	"github.com/mrzta/opsdesk/internal/history"
 )
 
-const onlineSecs = 180
+const onlineSecs = 180 // after its last handshake
 
-var clientNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,14}$`)
+var (
+	clientNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,14}$`)
+	onlyDigits   = regexp.MustCompile(`^[0-9]+$`)
+)
 
-var validDeviceTypes = map[string]bool{
-	"phone": true, "tablet": true, "laptop": true, "desktop": true,
-	"server": true, "router": true, "tv": true, "other": true,
+func validName(name string) bool {
+	return name != "server" && clientNameRe.MatchString(name) && !onlyDigits.MatchString(name)
 }
 
-// ValidClientName matches opsdesk/core/clients.py:valid_name.
-func ValidClientName(name string) bool {
-	if name == "" || name == "server" || !clientNameRe.MatchString(name) {
-		return false
-	}
-	allDigits := true
-	for i := 0; i < len(name); i++ {
-		if name[i] < '0' || name[i] > '9' {
-			allDigits = false
-			break
-		}
-	}
-	return !allDigits
+type listClientsInput struct {
+	WithSpark bool     `json:"with_spark" def:"true"`
+	Now       *float64 `json:"now" def:"null" type:"float | None"`
 }
 
-// ListClientsInput matches opsdesk/core/clients.py:ListClientsInput.
-type ListClientsInput struct {
-	WithSpark *bool    `json:"with_spark"`
-	Now       *float64 `json:"now"`
-}
-
-// RegisterClients registers clients.list matching opsdesk/core/clients.py.
+// RegisterClients registers the list of the devices.
 func RegisterClients(r *Registry) {
-	r.Register(Spec{
-		ID:      "clients.list",
-		Area:    "clients",
-		Mode:    ModeRead,
-		Summary: "List all VPN clients with live status, metadata, traffic, and interface uptime.",
-		Inputs: []FieldDesc{
-			{Name: "with_spark", Type: "bool", Required: false, Default: true},
-			{Name: "now", Type: "float | None", Required: false, Default: nil},
-		},
-		Outputs: []OutputDesc{
-			{Name: "clients", Type: "list[dict[str, Any]]"},
-			{Name: "time", Type: "int"},
-			{Name: "interface_since", Type: "int"},
-			{Name: "interface_since_ago", Type: "str"},
-			{Name: "interface_since_abs", Type: "str"},
-		},
-		Errors: []string{"helper_failed"},
-		Handler: func(ctx context.Context, op OpContext, raw json.RawMessage) (any, error) {
-			var inp ListClientsInput
-			if len(raw) > 0 {
-				if err := json.Unmarshal(raw, &inp); err != nil {
-					return nil, &OpError{Code: "invalid_input", Message: err.Error(), Status: 400}
-				}
-			}
-			withSpark := true
-			if inp.WithSpark != nil {
-				withSpark = *inp.WithSpark
-			}
-			return ListClients(ctx, op, withSpark, inp.Now)
-		},
-	})
+	define(r, "clients.list", ModeRead, "List all VPN clients with live status, metadata, traffic, and interface uptime.", "helper_failed",
+		"clients:list[dict[str, Any]], time:int, interface_since:int, interface_since_ago:str, interface_since_abs:str", listClients)
 }
 
-func asInt64(v any) int64 {
-	switch n := v.(type) {
-	case int64:
-		return n
-	case int:
-		return int64(n)
-	case float64:
-		return int64(n)
-	case json.Number:
-		i, _ := n.Int64()
-		return i
-	default:
-		return 0
+func listClients(ctx context.Context, op OpContext, in listClientsInput) (any, error) {
+	at := op.nowSecs()
+	if in.Now != nil {
+		at = *in.Now
 	}
-}
-
-// pyFloat marshals whole numbers with a trailing ".0" (e.g. 0.0, 100.0, 24.0)
-// to match Python's json.dumps output for float fields.
-type pyFloat float64
-
-func (f pyFloat) MarshalJSON() ([]byte, error) {
-	v := float64(f)
-	if math.Trunc(v) == v && !math.IsInf(v, 0) && !math.IsNaN(v) {
-		return []byte(strconv.FormatFloat(v, 'f', 1, 64)), nil
-	}
-	return []byte(strconv.FormatFloat(v, 'g', -1, 64)), nil
-}
-
-func roundTo(v float64, places int) float64 {
-	pow := math.Pow(10, float64(places))
-	return math.Round(v*pow) / pow
-}
-
-func eventQuality(events []history.EventRow, online bool, nowF float64) (int, int64) {
-	reconnects := 0
-	var lastOff int64
-	hasOff := false
-	var longest int64
-	for _, e := range events {
-		if e.Type == "client_online" {
-			reconnects++
-			if hasOff {
-				if d := e.TS - lastOff; d > longest {
-					longest = d
-				}
-				hasOff = false
-			}
-		} else if e.Type == "client_offline" {
-			lastOff = e.TS
-			hasOff = true
-		}
-	}
-	if hasOff && !online {
-		if d := int64(nowF) - lastOff; d > longest {
-			longest = d
-		}
-	}
-	return reconnects, longest
-}
-
-// clientRows is every device with its live status, traffic and details.
-func clientRows(ctx context.Context, op OpContext, withSpark bool, nowF float64) ([]map[string]any, error) {
-	var snap map[string]any
-	if op.Snapshot != nil {
-		var err error
-		snap, err = op.Snapshot(ctx)
-		if err != nil {
-			return nil, &OpError{Code: "helper_failed", Message: err.Error(), Status: 502}
-		}
-	} else if op.Helper != nil {
-		if err := op.Helper.JSON(ctx, &snap, "snapshot"); err != nil {
-			return nil, &OpError{Code: "helper_failed", Message: err.Error(), Status: 502}
-		}
-	} else {
-		return nil, &OpError{Code: "helper_failed", Message: "helper not configured", Status: 502}
-	}
-
-	hist := op.History
-	if hist == nil && op.Config.HistoryDB != "" {
-		hist = history.New(op.Config.HistoryDB)
-	}
-
-	seen := map[string]int64{}
-	day := map[string]history.Traffic{}
-	month := map[string]history.Traffic{}
-	hourly := map[string]map[int64]int64{}
-	var hour0 int64
-	lastOff := map[string]int64{}
-	onlineStarts := map[string]int64{}
-	eventsByClient := map[string][]history.EventRow{}
-	fallbackRates := map[string]history.Rate{}
-
-	if hist != nil {
-		if s, err := hist.LastSeen(); err == nil {
-			seen = s
-		}
-		dayStart, dayEnd := history.DayBounds(int64(nowF))
-		monthStart, monthEnd := history.MonthBounds(int64(nowF))
-		if d, err := hist.TrafficBetween(dayStart, dayEnd); err == nil {
-			day = d
-		}
-		if m, err := hist.TrafficBetween(monthStart, monthEnd); err == nil {
-			month = m
-		}
-		hour0 = history.HourFloor(int64(nowF)) - 23*3600
-		if h, err := hist.HourlyByClient(hour0); err == nil {
-			hourly = h
-		}
-		if lo, err := hist.LastOffline(int64(nowF) - 7*86400); err == nil {
-			lastOff = lo
-		}
-		if osMap, err := hist.OnlineStarts(int64(nowF) - 7*86400); err == nil {
-			onlineStarts = osMap
-		}
-		if evs, err := hist.EventRows(dayStart); err == nil {
-			for _, ev := range evs {
-				eventsByClient[ev.Client] = append(eventsByClient[ev.Client], ev)
-			}
-		}
-		if fr, err := hist.RecentRates(int64(nowF) - 150); err == nil {
-			fallbackRates = fr
-		}
-	}
-
-	rawClients, _ := snap["clients"].([]any)
-
-	// Load & backfill clients.json via clientmeta.Store.TunnelsFor (matches Python).
-	places := map[string]string{}
-	entries := map[string]map[string]any{}
-	if op.Config.State != "" {
-		refs := make([]clientmeta.ClientRef, 0, len(rawClients))
-		for _, item := range rawClients {
-			if c, ok := item.(map[string]any); ok {
-				n, _ := c["name"].(string)
-				pk, _ := c["pubkey"].(string)
-				refs = append(refs, clientmeta.ClientRef{Name: n, PubKey: pk})
-			}
-		}
-		cmStore := op.Meta
-		if cmStore == nil {
-			cmStore = clientmeta.NewStore(filepath.Join(op.Config.State, "clients.json"), op.Helper)
-		}
-		entries, places = cmStore.TunnelsFor(ctx, refs, len(refs) <= 50)
-	}
-
-	dnsByName := dnsbypass.ByName(op.dnsBypass(ctx))
-
-	// Peers map keyed by pubkey.
-	rawPeers, _ := snap["peers"].([]any)
-	peersByKey := map[string]map[string]any{}
-	samples := make([]PeerSample, 0, len(rawPeers))
-	for _, item := range rawPeers {
-		if p, ok := item.(map[string]any); ok {
-			pk, _ := p["pubkey"].(string)
-			peersByKey[pk] = p
-			samples = append(samples, PeerSample{
-				PubKey: pk,
-				RX:     asInt64(p["rx"]),
-				TX:     asInt64(p["tx"]),
-			})
-		}
-	}
-
-	liveRates := map[string]PeerRate{}
-	if op.Rates != nil {
-		liveRates = op.Rates.Update(samples, float64(time.Now().UnixNano())/1e9)
-	}
-
-	hourLabels := make([]string, 24)
-	if hour0 != 0 {
-		for i := 0; i < 24; i++ {
-			hourLabels[i] = time.Unix(hour0+int64(i)*3600, 0).Local().Format("15:04")
-		}
-	}
-
-	out := make([]map[string]any, 0, len(rawClients))
-	for _, item := range rawClients {
-		c, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		name, _ := c["name"].(string)
-		ip, _ := c["ip"].(string)
-		ip6, _ := c["ip6"].(string)
-		enabled, _ := c["enabled"].(bool)
-		pubkey, _ := c["pubkey"].(string)
-		createdTS := asInt64(c["created"])
-
-		p := peersByKey[pubkey]
-		var hs int64
-		endpoint := ""
-		var rxBytes, txBytes int64
-		rxStr, txStr := "-", "-"
-		if p != nil {
-			hs = asInt64(p["handshake"])
-			if ep, _ := p["endpoint"].(string); ep != "" && ep != "(none)" {
-				endpoint = ep
-			}
-			rxBytes = asInt64(p["rx"])
-			txBytes = asInt64(p["tx"])
-			rxStr = formatting.HumanBytes(float64(rxBytes))
-			txStr = formatting.HumanBytes(float64(txBytes))
-		}
-		last := hs
-		if seen[name] > last {
-			last = seen[name]
-		}
-		online := p != nil && hs != 0 && nowF-float64(hs) < onlineSecs && enabled
-
-		hsAgo := "never"
-		if last != 0 {
-			hsAgo = formatting.Ago(last, int64(nowF))
-		}
-		hsAbs := formatting.AbsTime(last)
-		createdStr := time.Unix(createdTS, 0).Local().Format("2006-01-02 15:04 MST")
-
-		entry := entries[name]
-		displayName := name
-		if dn, ok := entry["display_name"].(string); ok && dn != "" {
-			displayName = dn
-		}
-		tunnel, _ := entry["tunnel"].(string)
-		kind, _ := entry["type"].(string)
-		if !validDeviceTypes[kind] {
-			kind = "other"
-		}
-		typeLabel := clientmeta.TypeLabels[kind]
-		if typeLabel == "" {
-			typeLabel = "Other"
-		}
-		typeSrc, _ := entry["type_source"].(string)
-		if typeSrc == "" {
-			typeSrc = "guessed"
-		}
-		note, _ := entry["note"].(string)
-		owner, _ := entry["owner"].(string)
-
-		exp := clientmeta.ExpiryStatus(asInt64(entry["expires_at"]), asInt64(entry["expired_at"]), int64(nowF))
-		dnsCls := dnsbypass.ClassifyDNS(dnsByName[name], entry)
-		fromHost := connectfrom.EndpointHost(endpoint)
-		fromPlace := ""
-		if fromHost != "" {
-			fromPlace = places[fromHost]
-		}
-		fromDisplay := fromPlace
-		if fromDisplay == "" {
-			fromDisplay = fromHost
-		}
-		lanOnly := tunnel == "split"
-		otherDNS := dnsCls.DNSState == "other"
-		isNew := createdTS != 0 && nowF-float64(createdTS) >= -300 && nowF-float64(createdTS) < 86400
-		keyAgeDays := int64(0)
-		keyAgeText := "key age unknown"
-		if createdTS != 0 {
-			if d := int64((nowF - float64(createdTS)) / 86400); d > 0 {
-				keyAgeDays = d
-			}
-			if keyAgeDays == 0 {
-				keyAgeText = "key new today"
-			} else if keyAgeDays == 1 {
-				keyAgeText = "key 1 day old"
-			} else {
-				keyAgeText = fmt.Sprintf("key %d days old", keyAgeDays)
-			}
-		}
-
-		row := map[string]any{
-			"name":          name,
-			"ip":            ip,
-			"ip6":           ip6,
-			"enabled":       enabled,
-			"online":        online,
-			"handshake":     hs,
-			"last_seen":     last,
-			"handshake_ago": hsAgo,
-			"handshake_abs": hsAbs,
-			"seen_ago":      hsAgo,
-			"seen_abs":      hsAbs,
-			"endpoint":      endpoint,
-			"rx":            rxStr,
-			"tx":            txStr,
-			"rx_bytes":      rxBytes,
-			"tx_bytes":      txBytes,
-			"created_ts":    createdTS,
-			"created":       createdStr,
-			"display":       displayName,
-			"tunnel":        tunnel,
-			"type":          kind,
-			"type_label":    typeLabel,
-			"type_guessed":  typeSrc != "set",
-			"note":          note,
-			"owner":         owner,
-			"expiry":        exp,
-			"dns_state":     dnsCls.DNSState,
-			"dns_label":     dnsCls.DNSLabel,
-			"dns_config":    dnsCls.DNSConfig,
-			"from_host":     fromHost,
-			"from_place":    fromPlace,
-			"from_display":  fromDisplay,
-			"lan_only":      lanOnly,
-			"other_dns":     otherDNS,
-			"is_new":        isNew,
-			"key_age_days":  keyAgeDays,
-			"key_age_text":  keyAgeText,
-		}
-
-		var state, stateText string
-		switch {
-		case !enabled:
-			state, stateText = "disabled", "Disabled"
-		case online:
-			state = "online"
-			since, ok := onlineStarts[name]
-			if !ok {
-				if lo := lastOff[name]; lo != 0 {
-					since = lo + 60
-				} else {
-					since = int64(nowF)
-				}
-			}
-			if since > int64(nowF) {
-				since = int64(nowF)
-			}
-			row["online_since"] = since
-			stateText = "Online · " + formatting.DurationWords(int64(nowF)-since)
-		case last != 0:
-			state, stateText = "offline", "Seen "+hsAgo
-		default:
-			state, stateText = "never", "Never connected"
-		}
-		row["state"] = state
-		row["state_text"] = stateText
-
-		badges := []map[string]string{}
-		expState, _ := exp["state"].(string)
-		if expState == "active" {
-			lbl, _ := exp["label"].(string)
-			badges = append(badges, map[string]string{"key": "expiry", "kind": "warning", "text": lbl})
-		} else if expState == "expired" {
-			badges = append(badges, map[string]string{"key": "expired", "kind": "warning", "text": "Expired"})
-		}
-		if lanOnly {
-			badges = append(badges, map[string]string{"key": "lan", "kind": "neutral", "text": "LAN only"})
-		}
-		if otherDNS {
-			badges = append(badges, map[string]string{"key": "other_dns", "kind": "warning", "text": "Other DNS"})
-		}
-		if isNew {
-			badges = append(badges, map[string]string{"key": "new", "kind": "success", "text": "New"})
-		}
-		row["badges"] = badges
-
-		trx, ttx := day[name].RX, day[name].TX
-		mrx, mtx := month[name].RX, month[name].TX
-		row["today_rx"] = trx
-		row["today_tx"] = ttx
-		row["month_rx"] = mrx
-		row["month_tx"] = mtx
-		row["today"] = trx + ttx
-		row["month"] = mrx + mtx
-		row["today_down_h"] = formatting.HumanBytes(float64(ttx))
-		row["today_up_h"] = formatting.HumanBytes(float64(trx))
-		row["month_down_h"] = formatting.HumanBytes(float64(mtx))
-		row["month_up_h"] = formatting.HumanBytes(float64(mrx))
-		row["today_h"] = formatting.HumanBytes(float64(trx + ttx))
-		row["month_h"] = formatting.HumanBytes(float64(mrx + mtx))
-
-		vals := make([]int64, 24)
-		var maxVal int64
-		if hour0 != 0 {
-			cmap := hourly[name]
-			for i := 0; i < 24; i++ {
-				v := cmap[hour0+int64(i)*3600]
-				vals[i] = v
-				if v > maxVal {
-					maxVal = v
-				}
-			}
-		}
-		peak := maxVal
-		if peak == 0 {
-			peak = 1
-		}
-		spark := make([]pyFloat, 24)
-		for i, v := range vals {
-			spark[i] = pyFloat(roundTo(100.0*float64(v)/float64(peak), 1))
-		}
-		row["spark"] = spark
-		row["spark_peak_h"] = formatting.HumanBytes(float64(maxVal))
-		sparkBars := []map[string]any{}
-		if withSpark {
-			for i, v := range vals {
-				h := roundTo(100.0*float64(v)/float64(peak)*0.24, 2)
-				var hJSON, yJSON any
-				if v != 0 && h < 1 {
-					// Match Python: max(1, round(...)) returns int 1, so 24 - 1 is int 23.
-					hJSON = int64(1)
-					yJSON = int64(23)
-				} else {
-					hJSON = pyFloat(h)
-					yJSON = pyFloat(roundTo(24-h, 2))
-				}
-				sparkBars = append(sparkBars, map[string]any{
-					"x":   i * 4,
-					"y":   yJSON,
-					"h":   hJSON,
-					"tip": hourLabels[i] + " · " + formatting.HumanBytes(float64(v)),
-				})
-			}
-		}
-		row["spark_bars"] = sparkBars
-
-		var up, down float64
-		if online {
-			if lr, ok := liveRates[pubkey]; ok {
-				up, down = lr.RXBps, lr.TXBps
-			} else if fr, ok := fallbackRates[name]; ok {
-				up, down = fr.RX, fr.TX
-			}
-		}
-		row["rate_up"] = pyFloat(up)
-		row["rate_down"] = pyFloat(down)
-		row["rate_bps"] = pyFloat(up + down)
-		row["rate_up_h"] = formatting.RateUnits(up)
-		row["rate_down_h"] = formatting.RateUnits(down)
-		row["rate_h"] = formatting.RateUnits(up + down)
-
-		reconnects, longestGap := eventQuality(eventsByClient[name], online, nowF)
-		row["reconnects_today"] = reconnects
-		row["longest_gap"] = longestGap
-		if longestGap != 0 {
-			row["longest_gap_h"] = formatting.DurationWords(longestGap)
-		} else {
-			row["longest_gap_h"] = "—"
-		}
-		row["last_handshake_ago"] = hsAgo
-		if last != 0 {
-			d := int64(nowF) - last
-			if d < 0 {
-				d = 0
-			}
-			row["handshake_secs"] = d
-		} else {
-			row["handshake_secs"] = ""
-		}
-		leftSecs := asInt64(exp["left_secs"])
-		row["expiring"] = expState == "active" && leftSecs <= 3*86400
-		row["never_stale"] = enabled && last == 0 && createdTS != 0 && nowF-float64(createdTS) > 7*86400
-		row["old_key"] = createdTS != 0 && nowF-float64(createdTS) > 180*86400 && enabled
-		row["reconnecting"] = enabled && reconnects >= 4
-		row["expired_disabled"] = !enabled && expState == "expired"
-
-		// 4.1.1 this_device: true when the caller IP matches this device's VPN IP.
-		caller := strings.TrimSpace(op.CallerIP)
-		row["this_device"] = caller != "" && (caller == ip || (ip6 != "" && caller == ip6))
-
-		out = append(out, row)
-	}
-
-	return out, nil
-}
-
-// ListClients is clients.list.
-func ListClients(ctx context.Context, op OpContext, withSpark bool, nowOverride *float64) (map[string]any, error) {
-	nowF := op.nowSecs()
-	if nowOverride != nil {
-		nowF = *nowOverride
-	}
-	out, err := clientRows(ctx, op, withSpark, nowF)
+	list, err := clientRows(ctx, op, in.WithSpark, at)
 	if err != nil {
 		return nil, err
 	}
-	var since int64
-	if op.InterfaceSince != nil {
-		since = op.InterfaceSince(ctx)
-	} else if op.Helper != nil {
-		var st map[string]any
-		if err := op.Helper.JSON(ctx, &st, "status"); err == nil {
-			since = asInt64(st["since"])
-		}
-	}
-	sinceAgo := ""
+	now, since, sinceAgo := int64(at), op.Status.since(ctx), ""
 	if since != 0 {
-		sinceAgo = formatting.Ago(since, int64(nowF))
+		sinceAgo = ago(since, now)
 	}
 	return map[string]any{
-		"clients":             out,
-		"time":                int64(nowF),
-		"interface_since":     since,
-		"interface_since_ago": sinceAgo,
-		"interface_since_abs": formatting.AbsTime(since),
+		"clients": list, "time": now, "interface_since": since, "interface_since_ago": sinceAgo, "interface_since_abs": absTime(since),
 	}, nil
+}
+
+func (o OpContext) dnsBypass(ctx context.Context) map[string]any {
+	return o.Cache.Get("dns-bypass", time.Minute, func() (map[string]any, error) { return o.helperJSON(ctx, "dns-bypass-status") })
+}
+
+// rates is how fast each device sends and receives now, by its key.
+func (o OpContext) rates(peers []map[string]any) map[string]PeerRate {
+	var samples []PeerSample
+	for _, p := range peers {
+		samples = append(samples, PeerSample{str(p["pubkey"]), asInt64(p["rx"]), asInt64(p["tx"])})
+	}
+	return o.Rates.Update(samples)
+}
+
+func byKey(list []map[string]any, key string) map[string]map[string]any {
+	out := map[string]map[string]any{}
+	for _, x := range list {
+		out[str(x[key])] = x
+	}
+	return out
+}
+
+// clientRows is every device with its live status, traffic and details.
+func clientRows(ctx context.Context, op OpContext, withSpark bool, at float64) ([]map[string]any, error) {
+	snap, err := op.Snapshot(ctx)
+	if err != nil {
+		return nil, fail("helper_failed", err.Error(), 502)
+	}
+	clients, now, hist := rows(snap["clients"]), int64(at), op.History
+	today, _ := history.DayBounds(now)
+	hour0 := history.HourFloor(now) - 23*3600
+	seen, day, month := hist.LastSeen(), hist.TrafficBetween(history.DayBounds(now)), hist.TrafficBetween(history.MonthBounds(now))
+	hourly, lastOff, onlineStarts := hist.Hourly(hour0), hist.LastOffline(now-7*86400), hist.OnlineStarts(now-7*86400)
+	connections, slowRates := hist.Connections(today), hist.RecentRates(now-150)
+	known, places := op.Meta.Devices(ctx, clients, len(clients) <= 50)
+	dns := byKey(rows(op.dnsBypass(ctx)["clients"]), "name")
+	peers := byKey(rows(snap["peers"]), "pubkey")
+	liveRates := op.rates(rows(snap["peers"]))
+
+	out := make([]map[string]any, 0, len(clients))
+	for _, c := range clients {
+		name, ip, ip6, enabled, created := str(c["name"]), str(c["ip"]), str(c["ip6"]), truthy(c["enabled"]), asInt64(c["created"])
+		p, e := peers[str(c["pubkey"])], known[name]
+		shake, rx, tx, endpoint := asInt64(p["handshake"]), asInt64(p["rx"]), asInt64(p["tx"]), str(p["endpoint"])
+		if endpoint == "(none)" {
+			endpoint = ""
+		}
+		fromHost := ""
+		if from, err := netip.ParseAddrPort(endpoint); err == nil {
+			fromHost = from.Addr().String()
+		}
+		last, age := max(shake, seen[name]), now-created
+		online := enabled && shake != 0 && now-shake < onlineSecs
+		lastAgo := ago(last, now)
+		kind := str(e["type"])
+		if typeLabels[kind] == "" {
+			kind = "other"
+		}
+		expiry := expiryOf(e, now)
+		dnsState, dnsLabel := dnsOf(dns[name], e)
+		row := map[string]any{
+			"name": name, "ip": ip, "ip6": ip6, "enabled": enabled, "online": online, "handshake": shake, "last_seen": last,
+			"handshake_ago": lastAgo, "seen_ago": lastAgo, "last_handshake_ago": lastAgo, "handshake_abs": absTime(last), "seen_abs": absTime(last),
+			"handshake_secs": "", "endpoint": endpoint, "from_host": fromHost, "from_place": places[fromHost],
+			"from_display": shown(places[fromHost], fromHost), "rx": "-", "tx": "-", "rx_bytes": rx, "tx_bytes": tx, "created_ts": created,
+			"created": time.Unix(created, 0).Format("2006-01-02 15:04 MST"), "display": shown(e["display_name"], name), "tunnel": str(e["tunnel"]),
+			"type": kind, "type_label": typeLabels[kind], "type_guessed": e["type_source"] != "set", "note": str(e["note"]), "owner": str(e["owner"]),
+			"expiry": expiry, "expiring": expiry["state"] == "active" && asInt64(expiry["left_secs"]) <= 3*86400,
+			"expired_disabled": !enabled && expiry["state"] == "expired", "dns_state": dnsState, "dns_label": dnsLabel, "dns_config": texts(dns[name]["dns"]),
+			"lan_only": e["tunnel"] == "split", "other_dns": dnsState == "other", "is_new": created != 0 && age >= -300 && age < 86400,
+			"key_age_days": int64(0), "key_age_text": "key age unknown", "never_stale": enabled && last == 0 && created != 0 && age > 7*86400,
+			"old_key": enabled && created != 0 && age > 180*86400, "this_device": asksFrom(op, c),
+		}
+		if p != nil {
+			row["rx"], row["tx"] = humanBytes(rx), humanBytes(tx)
+		}
+		if last != 0 {
+			row["handshake_secs"] = max(0, now-last)
+		}
+		if days := max(0, age/86400); created != 0 {
+			row["key_age_days"], row["key_age_text"] = days, "key "+plural(days, "day")+" old"
+			if days == 0 {
+				row["key_age_text"] = "key new today"
+			}
+		}
+		row["badges"] = badges(row)
+
+		switch {
+		case !enabled:
+			row["state"], row["state_text"] = "disabled", "Disabled"
+		case online:
+			since, sampled := onlineStarts[name]
+			if !sampled {
+				since = now
+				if off := lastOff[name]; off != 0 {
+					since = off + 60
+				}
+			}
+			since = min(since, now)
+			row["state"], row["state_text"], row["online_since"] = "online", "Online · "+durationWords(now-since), since
+		case last != 0:
+			row["state"], row["state_text"] = "offline", "Seen "+lastAgo
+		default:
+			row["state"], row["state_text"] = "never", "Never connected"
+		}
+
+		for span, used := range map[string]history.Traffic{"today": day[name], "month": month[name]} {
+			row[span+"_rx"], row[span+"_tx"], row[span] = used.RX, used.TX, used.RX+used.TX
+			row[span+"_down_h"], row[span+"_up_h"], row[span+"_h"] = humanBytes(used.TX), humanBytes(used.RX), humanBytes(used.RX+used.TX)
+		}
+		addSpark(row, hourly[name], hour0, withSpark)
+
+		var rate PeerRate // the names are the server's: what it receives, the device sends
+		if live, ok := liveRates[str(c["pubkey"])]; ok && online {
+			rate = live
+		} else if online {
+			rate = PeerRate{slowRates[name].RX, slowRates[name].TX}
+		}
+		row["rate_up"], row["rate_down"], row["rate_bps"] = rate.RXBps, rate.TXBps, rate.RXBps+rate.TXBps
+		row["rate_up_h"], row["rate_down_h"], row["rate_h"] = rateUnits(rate.RXBps), rateUnits(rate.TXBps), rateUnits(rate.RXBps+rate.TXBps)
+
+		reconnects, gap := gaps(connections[name], online, now)
+		row["reconnects_today"], row["longest_gap"], row["longest_gap_h"], row["reconnecting"] = reconnects, gap, "—", enabled && reconnects >= 4
+		if gap != 0 {
+			row["longest_gap_h"] = durationWords(gap)
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// dnsOf is whom a device asks for names, by its saved profile.
+func dnsOf(profile, known map[string]any) (state, label string) {
+	switch {
+	case known["tunnel"] == "split" || profile["full_tunnel"] == false:
+		return "own", "own DNS"
+	case truthy(profile["via_server"]):
+		return "via", "this server"
+	case truthy(profile["dns"]):
+		return "other", "other DNS"
+	}
+	return "unknown", "—"
+}
+
+func badges(row map[string]any) []map[string]string {
+	out := []map[string]string{}
+	add := func(when bool, key, kind, text string) {
+		if when {
+			out = append(out, map[string]string{"key": key, "kind": kind, "text": text})
+		}
+	}
+	expiry := dict(row["expiry"])
+	add(expiry["state"] == "active", "expiry", "warning", str(expiry["label"]))
+	add(expiry["state"] == "expired", "expired", "warning", "Expired")
+	add(truthy(row["lan_only"]), "lan", "neutral", "LAN only")
+	add(truthy(row["other_dns"]), "other_dns", "warning", "Other DNS")
+	add(truthy(row["is_new"]), "new", "success", "New")
+	return out
+}
+
+// addSpark is the small chart of the last 24 hours: in percent of the busiest one, and as bars 24 high.
+func addSpark(row map[string]any, hours map[int64]int64, hour0 int64, bars bool) {
+	most := int64(0)
+	for _, used := range hours {
+		most = max(most, used)
+	}
+	spark, drawn := make([]float64, 24), []map[string]any{}
+	for i := range spark {
+		hour := hour0 + int64(i)*3600
+		part, height := float64(hours[hour])/float64(max(1, most)), 0.0
+		spark[i] = round(100*part, 10)
+		if hours[hour] != 0 {
+			height = max(1, round(24*part, 100)) // to be seen at all
+		}
+		if bars {
+			drawn = append(drawn, map[string]any{
+				"x": i * 4, "y": round(24-height, 100), "h": height, "tip": time.Unix(hour, 0).Format("15:04") + " · " + humanBytes(hours[hour]),
+			})
+		}
+	}
+	row["spark"], row["spark_peak_h"], row["spark_bars"] = spark, humanBytes(most), drawn
+}
+
+func round(v, to float64) float64 { return math.Round(v*to) / to }
+
+// gaps is how often a device came back today, and the longest time it was away.
+func gaps(events []history.Event, online bool, now int64) (reconnects int, longest int64) {
+	away := int64(0) // since when
+	for _, e := range events {
+		if e.Type == "client_offline" {
+			away = e.TS
+			continue
+		}
+		reconnects++
+		if away != 0 {
+			longest = max(longest, e.TS-away)
+		}
+		away = 0
+	}
+	if away != 0 && !online {
+		longest = max(longest, now-away)
+	}
+	return reconnects, longest
 }

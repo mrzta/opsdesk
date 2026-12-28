@@ -13,7 +13,7 @@ import (
 
 const (
 	maxPasskeyName = 40
-	passkeyFailed  = "That passkey did not work. Try again or use your password."
+	PasskeyFailed  = "That passkey did not work. Try again or use your password."
 )
 
 // RegisterPasskeys registers adding, removing and using passkeys. The password always stays as a way in.
@@ -26,35 +26,33 @@ func RegisterPasskeys(r *Registry) {
 	define(r, "security.passkey_remove", ModeWrite, "Remove a passkey after checking the password, and sign out every other browser.",
 		"rate_limited invalid_password invalid_code not_found", "", passkeyRemove)
 	define(r, "security.confirm_begin", ModeWrite, "Start confirming it is you with a passkey; no options when there is none here.",
-		"unavailable", options, confirmBegin)
-	define(r, "security.confirm", ModeWrite, "Confirm it is you (passkey or password), for this browser and the next 10 minutes.",
-		"unavailable rate_limited invalid_password passkey_failed", "", confirm)
+		"unavailable", options+", needs_code:bool", confirmBegin)
+	define(r, "security.confirm", ModeWrite, "Confirm it is you (passkey, or password and 2FA code), for this browser and the next 10 minutes.",
+		"unavailable rate_limited busy invalid_password invalid_code passkey_failed", "", confirm)
 }
-
-func (o OpContext) passwordSignIn() bool { return o.Auth != nil && o.Auth.Enabled }
 
 // PasskeyParty is where passkeys work, or nil: that takes password sign-in and an https address with a name.
-func (o OpContext) PasskeyParty(ctx context.Context) *passkey.Party {
-	if !o.passwordSignIn() || o.Canonical == nil {
+func (o OpContext) PasskeyParty() *passkey.Party {
+	if !o.Auth.Enabled {
 		return nil
 	}
-	return passkey.PartyOf(o.Canonical(ctx))
+	return passkey.PartyOf(o.Config.CanonicalURL)
 }
 
-func (o OpContext) passkeysWhy(ctx context.Context) string {
+func (o OpContext) passkeysWhy() string {
 	switch {
-	case !o.passwordSignIn():
+	case !o.Auth.Enabled:
 		return "Passkeys need password sign-in, which is off on this server."
-	case o.PasskeyParty(ctx) == nil:
+	case o.PasskeyParty() == nil:
 		return "Passkeys need this server to have an https address with a name, not just an IP."
 	}
 	return ""
 }
 
-func (o OpContext) needParty(ctx context.Context) (*passkey.Party, error) {
-	party := o.PasskeyParty(ctx)
-	if admin, _ := o.Accounts.Load(false); party == nil || o.SessionID == "" || admin == nil {
-		why := o.passkeysWhy(ctx)
+func (o OpContext) needParty() (*passkey.Party, error) {
+	party := o.PasskeyParty()
+	if admin, _ := o.Accounts.Load(); party == nil || o.SessionID == "" || admin == nil {
+		why := o.passkeysWhy()
 		if why == "" {
 			why = "Sign in again first."
 		}
@@ -83,8 +81,8 @@ func requestOptions(challenge []byte, party string, allow []map[string]any) map[
 }
 
 // PasskeySignInAt is the address the sign-in page offers a passkey at; empty when there is none to use.
-func PasskeySignInAt(ctx context.Context, op OpContext) string {
-	if party := op.PasskeyParty(ctx); party != nil && len(op.Accounts.Passkeys(party.ID)) > 0 {
+func PasskeySignInAt(op OpContext) string {
+	if party := op.PasskeyParty(); party != nil && len(op.Accounts.Passkeys(party.ID)) > 0 {
 		return party.Origin
 	}
 	return ""
@@ -92,7 +90,7 @@ func PasskeySignInAt(ctx context.Context, op OpContext) string {
 
 // PasskeyLoginOptions is what a browser needs to sign in with a passkey, and the key of its challenge.
 func PasskeyLoginOptions(ctx context.Context, op OpContext) (key string, options map[string]any) {
-	party := op.PasskeyParty(ctx)
+	party := op.PasskeyParty()
 	if party == nil || len(op.Accounts.Passkeys(party.ID)) == 0 {
 		return "", nil
 	}
@@ -103,7 +101,7 @@ func PasskeyLoginOptions(ctx context.Context, op OpContext) (key string, options
 // UsePasskey accepts one signature for one challenge.
 func UsePasskey(ctx context.Context, op OpContext, purpose, key string, answer map[string]any) error {
 	challenge := op.Challenges.Take(purpose, key) // first, so that it is spent whatever is wrong with the answer
-	party := op.PasskeyParty(ctx)
+	party := op.PasskeyParty()
 	if challenge == nil || party == nil {
 		return passkey.ErrStale
 	}
@@ -111,7 +109,7 @@ func UsePasskey(ctx context.Context, op OpContext, purpose, key string, answer m
 	if err != nil {
 		return err
 	}
-	found, err := op.Accounts.UsePasskey(id, party.ID, op.now(), func(p map[string]any) (int64, error) {
+	found, err := op.Accounts.UsePasskey(id, party.ID, func(p map[string]any) (int64, error) {
 		return party.VerifyUse(answer, challenge.Value, p)
 	})
 	if err == nil && !found {
@@ -120,28 +118,17 @@ func UsePasskey(ctx context.Context, op OpContext, purpose, key string, answer m
 	return err
 }
 
-// needConfirmed asks again who is at this browser, once there is a passkey and ten minutes went by.
-func (o OpContext) needConfirmed(renew bool) error {
-	if !o.passwordSignIn() || o.Sessions == nil || len(o.Accounts.Passkeys("")) == 0 {
+// needConfirmed asks again who is at this browser, ten minutes after that was last shown: before a backup, which holds
+// every key and the account, goes out or comes in.
+func (o OpContext) needConfirmed() error {
+	if !o.Auth.Enabled || o.Sessions.Confirmed(o.SessionID) {
 		return nil
 	}
-	ok := o.Sessions.Confirmed(o.SessionID)
-	if renew {
-		ok = o.Sessions.RenewConfirmed(o.SessionID)
-	}
-	if !ok {
-		return fail("confirm_needed", "Confirm it is you first.", 403)
-	}
-	return nil
-}
-
-type passwordInput struct {
-	Password string `json:"password"`
-	Code     string `json:"code" def:""`
+	return fail("confirm_needed", "Confirm it is you first.", 403)
 }
 
 func passkeyBegin(ctx context.Context, op OpContext, in passwordInput) (any, error) {
-	party, err := op.needParty(ctx)
+	party, err := op.needParty()
 	if err != nil {
 		return nil, err
 	}
@@ -149,28 +136,22 @@ func passkeyBegin(ctx context.Context, op OpContext, in passwordInput) (any, err
 	if len(rows) >= auth.MaxPasskeys { // before the code: a recovery code works once
 		return nil, fail("limit_reached", fmt.Sprintf("At most %d passkeys. Remove one first.", auth.MaxPasskeys), 400)
 	}
-	if err := checkPassword(op, in.Password); err != nil {
-		return nil, err
-	}
-	if err := checkSecondFactorIfOn(op, in.Code); err != nil {
+	if err := op.checkBoth(in.Password, in.Code); err != nil {
 		return nil, err
 	}
 	id, err := op.Accounts.PasskeyUser()
 	if err != nil {
 		return nil, err
 	}
-	admin, _ := op.Accounts.Load(false)
-	user, server := str(admin["user"]), op.Config.ServerName
-	if server == "" {
-		server = "server"
-	}
+	admin, _ := op.Accounts.Load()
+	user := str(admin["user"])
 	_, challenge := op.Challenges.New("add", op.SessionID, party.ID)
 	kinds := []map[string]any{}
 	for _, a := range passkey.Algorithms {
 		kinds = append(kinds, map[string]any{"type": "public-key", "alg": a})
 	}
 	return map[string]any{"publicKey": map[string]any{
-		"rp":               map[string]any{"id": party.ID, "name": "OpsDesk VPN (" + server + ")"},
+		"rp":               map[string]any{"id": party.ID, "name": "OpsDesk VPN (" + op.Config.ServerName + ")"},
 		"user":             map[string]any{"id": passkey.Encode(id), "name": user, "displayName": user},
 		"challenge":        passkey.Encode(challenge),
 		"pubKeyCredParams": kinds,
@@ -189,7 +170,7 @@ type passkeyAddInput struct {
 }
 
 func passkeyAdd(ctx context.Context, op OpContext, in passkeyAddInput) (any, error) {
-	party, err := op.needParty(ctx)
+	party, err := op.needParty()
 	if err != nil {
 		return nil, err
 	}
@@ -220,70 +201,64 @@ type passkeyRemoveInput struct {
 }
 
 func passkeyRemove(_ context.Context, op OpContext, in passkeyRemoveInput) (any, error) {
-	if err := checkPassword(op, in.Password); err != nil {
+	if err := op.checkBoth(in.Password, in.Code); err != nil {
 		return nil, err
 	}
-	if err := checkSecondFactorIfOn(op, in.Code); err != nil {
-		return nil, err
+	var gone []map[string]any
+	var err error
+	if in.ID != "" { // that would be all of them
+		gone, err = op.Accounts.RemovePasskeys(in.ID)
 	}
-	gone, err := op.Accounts.RemovePasskey(in.ID)
 	if err != nil {
 		return nil, err
 	}
-	if gone == nil {
+	if len(gone) == 0 {
 		return nil, fail("not_found", "That passkey was not found.", 404)
 	}
-	if op.Sessions != nil {
-		if err := op.Sessions.EndOthers(op.SessionID); err != nil {
-			return nil, err
-		}
+	if err := op.Sessions.EndOthers(op.SessionID); err != nil {
+		return nil, err
 	}
-	op.logFor("passkey_remove", str(gone["name"]), "")
+	op.logFor("passkey_remove", str(gone[0]["name"]), "")
 	return map[string]any{}, nil
 }
 
-func confirmBegin(ctx context.Context, op OpContext, _ struct{}) (any, error) {
+func confirmBegin(ctx context.Context, op OpContext, _ none) (any, error) {
 	if op.SessionID == "" {
 		return nil, fail("unavailable", "Sign in again first.", 400)
 	}
-	party := op.PasskeyParty(ctx)
-	if party == nil {
-		return map[string]any{"publicKey": nil}, nil
+	out := map[string]any{"publicKey": nil, "needs_code": op.Accounts.TOTPEnabled()}
+	if PasskeySignInAt(op) == "" {
+		return out, nil
 	}
+	party := op.PasskeyParty()
 	rows := op.Accounts.Passkeys(party.ID)
-	if len(rows) == 0 {
-		return map[string]any{"publicKey": nil}, nil
-	}
 	_, challenge := op.Challenges.New("confirm", op.SessionID, party.ID)
-	return map[string]any{"publicKey": requestOptions(challenge, party.ID, descriptors(rows))}, nil
+	out["publicKey"] = requestOptions(challenge, party.ID, descriptors(rows))
+	return out, nil
 }
 
 type confirmInput struct {
 	Credential map[string]any `json:"credential" type:"dict[str, Any] | None" def:"null"`
 	Password   string         `json:"password" def:""`
+	Code       string         `json:"code" def:""`
 }
 
 func confirm(ctx context.Context, op OpContext, in confirmInput) (any, error) {
-	if op.Sessions == nil || op.SessionID == "" {
+	if op.SessionID == "" {
 		return nil, fail("unavailable", "Sign in again first.", 400)
 	}
 	if in.Credential == nil {
-		if err := checkPassword(op, in.Password); err != nil {
+		if err := op.checkBoth(in.Password, in.Code); err != nil {
 			return nil, err
 		}
 	} else {
-		ip := op.CallerIP
-		if ip == "" {
-			ip = "-"
-		}
-		key, limiter := "passkey:"+ip, op.Auth.Limiter
-		if wait := limiter.RetryAfter(key); wait > 0 {
-			return nil, fail("rate_limited", "Too many attempts. Try again in "+auth.WaitText(wait)+".", 429)
+		key, limiter := "passkey:"+op.CallerIP, op.Auth.Limiter
+		if wait, _ := limiter.Try(key); wait > 0 {
+			return nil, rateLimited(wait)
 		}
 		if err := UsePasskey(ctx, op, "confirm", op.SessionID, in.Credential); err != nil {
-			limiter.RecordFail(key)
 			op.logFor("passkey_confirm", "", "failed", field{Key: "why", Value: err.Error()})
-			return nil, fail("passkey_failed", passkeyFailed, 403)
+			return nil, fail("passkey_failed", PasskeyFailed, 403)
 		}
 		limiter.Reset(key)
 	}

@@ -1,7 +1,6 @@
 #!/bin/sh
 # Trivy gate for the release: refuse to publish an image with a fixable HIGH or CRITICAL vulnerability
-# (operating system packages, the program and its libraries, lego), or a Dockerfile
-# misconfiguration. Trivy runs as a container on the runner host's Docker, so nothing is installed.
+# (operating system packages, the program and its libraries), or a Dockerfile misconfiguration. Trivy runs as a container on the runner host's Docker, so nothing is installed.
 # Usage: packaging/trivy-scan.sh IMAGE   (exit 1 and a list of findings on failure)
 # Accepted risks go in .trivyignore with a reason; a CVE with no fix yet is not a reason to stop a release.
 set -eu
@@ -18,7 +17,7 @@ echo "== Trivy: vulnerabilities in $img (fixable HIGH and CRITICAL stop the rele
 # For the log: everything fixable, lower severities included (never fails).
 # shellcheck disable=SC2086
 trivy $SOCK "$TRIVY" image --scanners vuln --ignore-unfixed --severity LOW,MEDIUM --exit-code 0 "$img" || true
-# The gate (the bundled lego is the latest upstream release, so it is held to the same rule).
+# The gate.
 # shellcheck disable=SC2086
 trivy $SOCK "$TRIVY" image --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL \
   --ignorefile /dev/stdin --exit-code 1 "$img" < .trivyignore

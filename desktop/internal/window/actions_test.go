@@ -24,6 +24,7 @@ func TestEveryFixedActionParses(t *testing.T) {
 		"uninstall":          `{"action":"uninstall"}`,
 		"remove_wireguard":   `{"action":"remove_wireguard"}`,
 		"open_app":           `{"action":"open_app"}`,
+		"use_server":         `{"action":"use_server"}`,
 		"choose_exit":        `{"action":"choose_exit","exit":"uk"}`,
 		"set_dns":            `{"action":"set_dns","on":true}`,
 		"set_kill":           `{"action":"set_kill","on":false}`,

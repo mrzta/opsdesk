@@ -2,7 +2,6 @@ package root
 
 import (
 	"fmt"
-	"net/netip"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,7 +12,6 @@ import (
 
 const exitPort = 10530 // and the slot, on the VPN address
 
-func (h *Helper) zoneConf() string      { return filepath.Join(h.dnsDir(), "zone.conf") }
 func (h *Helper) blocklistConf() string { return filepath.Join(h.dnsDir(), "blocklist.conf") }
 func (h *Helper) queryLog() string      { return filepath.Join(h.dnsRun(), "queries.log") }
 
@@ -27,7 +25,7 @@ func (c *Call) renderDNS(st *dnsSettings, slot int) string {
 		port, cache, upstreams = exitPort+slot, 1000, exitUpstreams(st.Upstreams, (&link{Slot: slot}).card())
 	}
 	add("# Written by OpsDesk VPN (opsdesk-vpn-helper); changes here are overwritten.",
-		"# DNS for VPN clients: internal names and ad blocking. Edit them on the DNS page.",
+		"# DNS for VPN clients, with ad blocking.",
 		fmt.Sprintf("port=%d", port))
 	if slot == 0 {
 		add("listen-address=127.0.0.1")
@@ -37,9 +35,6 @@ func (c *Call) renderDNS(st *dnsSettings, slot int) string {
 	}
 	// bind-dynamic: each address when it appears, as WireGuard may come up later.
 	add("bind-dynamic", "no-resolv", "no-hosts", "no-poll", "domain-needed", "bogus-priv", "stop-dns-rebind", "rebind-localhost-ok")
-	for _, zone := range c.zones() {
-		add("rebind-domain-ok=/" + zone + "/")
-	}
 	// "Does not exist" for this name tells Firefox to use the system's DNS instead of its own over HTTPS, unless the
 	// person chose that.
 	add("local=/use-application-dns.net/",
@@ -54,7 +49,7 @@ func (c *Call) renderDNS(st *dnsSettings, slot int) string {
 	if len(upstreams) > 1 {
 		add("all-servers") // the first answer counts, so one slow or lossy server makes nobody wait
 	}
-	add("conf-file="+c.zoneConf(), "conf-file="+c.blocklistConf())
+	add("conf-file=" + c.blocklistConf())
 	return out.String()
 }
 
@@ -73,61 +68,19 @@ func exitUpstreams(upstreams []string, card string) []string {
 	return out
 }
 
-// renderZone is the internal names. In these domains a name that is not here does not exist: it is never asked elsewhere.
-func (c *Call) renderZone() string {
-	st, zones := c.loadZone(), c.zones()
-	names := strings.Join(zones, ", ")
-	if names == "" {
-		names = "no zone set"
-	}
-	out := []string{fmt.Sprintf("# Internal names (%s), from %s.", names, c.zoneFile())}
-	if !st.Enabled || c.zone == "" {
-		return out[0] + "\n# The internal DNS zone is off.\n"
-	}
-	for _, zone := range zones {
-		out = append(out, "local=/"+zone+"/")
-	}
-	var hosts, aliases []string
-	addresses := map[string][]string{}
-	for _, r := range st.Records {
-		name := dnsDomain(r.Domain)
-		if name == "" || zoneOf(name, zones) == "" {
-			continue
-		}
-		if r.Kind == "CNAME" {
-			if target := dnsDomain(r.Answer); target != "" {
-				aliases = append(aliases, "cname="+name+","+target)
-			}
-		} else if a, err := netip.ParseAddr(r.Answer); err == nil && a.Zone() == "" {
-			addresses[name] = append(addresses[name], a.String())
-		}
-	}
-	for name, list := range addresses {
-		slices.Sort(list)
-		hosts = append(hosts, "host-record="+name+","+strings.Join(slices.Compact(list), ","))
-	}
-	slices.Sort(hosts)
-	slices.Sort(aliases)
-	return strings.Join(slices.Concat(out, hosts, aliases), "\n") + "\n"
-}
-
 // renderBlocklist answers a blocked name and all below it here: 0.0.0.0 and :: for its addresses and "nothing" for the
 // rest, never "does not exist". Windows takes that from the VPN as "ask my other networks" and waits about 11 seconds
 // for their DNS servers, which a full tunnel blocks.
 func (c *Call) renderBlocklist(st *dnsSettings, names []string) string {
 	var out strings.Builder
-	out.WriteString("# Ad blocking, from the lists on the DNS page (updated daily).\n")
+	out.WriteString("# Ad blocking, from the lists in dns-settings.json (updated daily).\n")
 	if !st.Blocking {
 		out.WriteString("# Ad blocking is off.\n")
 		return out.String()
 	}
-	if st.paused() {
-		fmt.Fprintf(&out, "# Ad blocking is paused until %d.\n", st.PausedUntil)
-		return out.String()
-	}
 	allowed := func(d string) bool { return slices.Contains(st.Allow, d) }
-	for zones := c.zones(); len(names) > 0; names = names[1:] {
-		if d := names[0]; zoneOf(d, zones) == "" && itOrAbove(d, allowed) == "" {
+	for _, d := range names {
+		if itOrAbove(d, allowed) == "" {
 			out.WriteString("local=/" + d + "/\naddress=/" + d + "/#\n")
 		}
 	}

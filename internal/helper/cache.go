@@ -3,147 +3,95 @@ package helper
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
 
 const (
-	ReadTTL      = 20 * time.Second
-	ReadMaxStale = 300 * time.Second
+	freshFor = 20 * time.Second
+	goodFor  = 300 * time.Second // an answer that is a little old is given at once, and asked for again behind it
 )
 
-// SlowReads matches SLOW_READS in opsdesk/services/helper_client.py.
-var SlowReads = map[string]bool{
-	"zone-status":       true,
-	"server-dns-status": true,
-	"dns-status":        true,
-	"dns-server-status": true,
-	"dns-bypass-status": true,
-	"net-status":        true,
-	"cert-status":       true,
-}
+var slowReads = strings.Fields("server-dns-status dns-status dns-server-status dns-bypass-status net-status")
 
-type cacheEntry struct {
+type answer struct {
 	at   time.Time
 	data []byte
 }
 
-// CachedClient wraps a Client with stale-while-revalidate caching for SlowReads.
+// CachedClient remembers the answers that take long, until something changes.
 type CachedClient struct {
-	Inner    Client
-	TTL      time.Duration
-	MaxStale time.Duration
-	Now      func() time.Time
-
-	mu         sync.Mutex
-	reads      map[string]cacheEntry
-	refreshing map[string]bool
-	epoch      int
-	cmdEpoch   map[string]int
+	inner   Caller
+	mu      sync.Mutex
+	known   map[string]answer
+	asking  map[string]bool // again, behind an answer that was given
+	changes int
 }
 
-// NewCachedClient returns a CachedClient using the Python defaults.
-func NewCachedClient(inner Client) *CachedClient {
-	return &CachedClient{
-		Inner:      inner,
-		TTL:        ReadTTL,
-		MaxStale:   ReadMaxStale,
-		Now:        time.Now,
-		reads:      make(map[string]cacheEntry),
-		refreshing: make(map[string]bool),
-		cmdEpoch:   make(map[string]int),
-	}
+func NewCachedClient(inner Caller) *CachedClient {
+	return &CachedClient{inner: inner, known: map[string]answer{}, asking: map[string]bool{}}
 }
 
-func (c *CachedClient) now() time.Time {
-	if c.Now == nil {
-		return time.Now()
-	}
-	return c.Now()
-}
-
-// Invalidate drops cached reads (all when command is empty, otherwise one key).
+// Invalidate forgets the answer to one command, or all of them when that is empty.
 func (c *CachedClient) Invalidate(command string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if command == "" {
-		c.epoch++
-		clear(c.reads)
-		return
+	c.changes++
+	if delete(c.known, command); command == "" {
+		clear(c.known)
 	}
-	c.cmdEpoch[command]++
-	delete(c.reads, command)
 }
 
 func (c *CachedClient) Call(ctx context.Context, argv []string, stdin []byte) ([]byte, error) {
-	if len(argv) == 1 && len(stdin) == 0 && SlowReads[argv[0]] {
-		return c.slowRead(ctx, argv[0])
+	if len(argv) != 1 || !slices.Contains(slowReads, argv[0]) {
+		return c.inner.Call(ctx, argv, stdin)
 	}
-	return c.Inner.Call(ctx, argv, stdin)
+	command := argv[0]
+	c.mu.Lock()
+	hit, known := c.known[command]
+	age := time.Since(hit.at)
+	again := known && age >= freshFor && age < goodFor && !c.asking[command]
+	if again {
+		c.asking[command] = true
+	}
+	c.mu.Unlock()
+	if !known || age >= goodFor {
+		return c.read(ctx, command)
+	}
+	if again {
+		go func() {
+			ctx, stop := context.WithTimeout(context.Background(), 150*time.Second)
+			defer stop()
+			if _, err := c.read(ctx, command); err != nil {
+				c.Invalidate(command)
+			}
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			delete(c.asking, command)
+		}()
+	}
+	return hit.data, nil
+}
+
+func (c *CachedClient) read(ctx context.Context, command string) ([]byte, error) {
+	c.mu.Lock()
+	before := c.changes
+	c.mu.Unlock()
+	data, err := c.inner.Call(ctx, []string{command}, nil)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil && before == c.changes { // else it may be of before the change
+		c.known[command] = answer{time.Now(), data}
+	}
+	return data, err
 }
 
 func (c *CachedClient) JSON(ctx context.Context, dst any, argv ...string) error {
-	out, err := c.Call(ctx, argv, nil)
+	data, err := c.Call(ctx, argv, nil)
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(out, dst)
-}
-
-func (c *CachedClient) slowRead(ctx context.Context, cmd string) ([]byte, error) {
-	now := c.now()
-	c.mu.Lock()
-	hit, ok := c.reads[cmd]
-	if ok {
-		age := now.Sub(hit.at)
-		if age < c.MaxStale {
-			if age >= c.TTL && !c.refreshing[cmd] {
-				c.refreshing[cmd] = true
-				go c.refresh(cmd)
-			}
-			cp := make([]byte, len(hit.data))
-			copy(cp, hit.data)
-			c.mu.Unlock()
-			return cp, nil
-		}
-	}
-	c.mu.Unlock()
-	return c.read(ctx, cmd)
-}
-
-func (c *CachedClient) read(ctx context.Context, cmd string) ([]byte, error) {
-	c.mu.Lock()
-	epoch := c.epoch
-	cmdEp := c.cmdEpoch[cmd]
-	c.mu.Unlock()
-
-	out, err := c.Inner.Call(ctx, []string{cmd}, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	cp := make([]byte, len(out))
-	copy(cp, out)
-
-	c.mu.Lock()
-	if epoch == c.epoch && cmdEp == c.cmdEpoch[cmd] {
-		c.reads[cmd] = cacheEntry{at: c.now(), data: cp}
-	}
-	c.mu.Unlock()
-	return out, nil
-}
-
-func (c *CachedClient) refresh(cmd string) {
-	defer func() {
-		c.mu.Lock()
-		delete(c.refreshing, cmd)
-		c.mu.Unlock()
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
-	defer cancel()
-	if _, err := c.read(ctx, cmd); err != nil {
-		c.mu.Lock()
-		delete(c.reads, cmd)
-		c.mu.Unlock()
-	}
+	return json.Unmarshal(data, dst)
 }

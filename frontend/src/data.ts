@@ -28,7 +28,7 @@ export type Exit = { name: string; exit: boolean; lost: number; provider?: strin
 export type Links = {
   nodes: Exit[];
   exits: Record<string, string>;
-  dns: Record<string, { ok: boolean; text: string }>;
+  dns: Record<string, { ok: boolean; text: string; direct?: boolean }>;
   fallback: string[];
   home: string[];
   devices: { name: string; full: boolean }[];

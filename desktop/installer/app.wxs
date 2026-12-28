@@ -1,27 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Windows installer. brand/render.py fills the marks (two underscores each side) and build.sh gives the result to
-     WiX 7. README.md beside this file. -->
+<!-- The Windows installer, for WiX 7. build.sh gives it $(Version), $(Product) and $(Stage). README.md beside this file. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package ProductCode="{__PRODUCT__}" UpgradeCode="{__UPGRADE__}" Name="__FULL__" Version="__VERSION__"
-           Manufacturer="__PUBLISHER__" Language="1033" InstallerVersion="500" Compressed="yes" Scope="perMachine"
+  <Package ProductCode="{$(Product)}" UpgradeCode="{5E6B1C9A-7D34-4F0B-9C55-2B8E1A4D6F31}" Name="OpsDesk VPN" Version="$(Version)"
+           Manufacturer="OpsDesk" Language="1033" InstallerVersion="500" Compressed="yes" Scope="perMachine"
            UpgradeStrategy="none">
-    <SummaryInformation Description="__FULL__ __VERSION__" />
+    <SummaryInformation Description="OpsDesk VPN $(Version)" />
     <Media Id="1" Cabinet="app.cab" EmbedCab="yes" />
 
-    <Icon Id="app.ico" SourceFile="__ICON__" />
+    <Icon Id="app.ico" SourceFile="icons/app.ico" />
     <Property Id="ARPPRODUCTICON" Value="app.ico" />
     <!-- Files from before carry no version: they are replaced all the same. -->
     <Property Id="REINSTALLMODE" Value="amus" />
 
     <!-- An older version is removed inside the same transaction, so a failure brings it back.
          A newer one is never replaced. -->
-    <Upgrade Id="{__UPGRADE__}">
-      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Maximum="__VERSION__" IncludeMaximum="no"
+    <Upgrade Id="{5E6B1C9A-7D34-4F0B-9C55-2B8E1A4D6F31}">
+      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Maximum="$(Version)" IncludeMaximum="no"
                       MigrateFeatures="yes" Property="OLDFOUND" />
-      <UpgradeVersion Minimum="__VERSION__" IncludeMinimum="no" OnlyDetect="yes" Property="NEWERFOUND" />
+      <UpgradeVersion Minimum="$(Version)" IncludeMinimum="no" OnlyDetect="yes" Property="NEWERFOUND" />
     </Upgrade>
     <Launch Condition="Installed OR NOT NEWERFOUND"
-            Message="A newer version of __FULL__ is already installed. To go back to this one, remove the newer version first." />
+            Message="A newer version of OpsDesk VPN is already installed. To go back to this one, remove the newer version first." />
 
     <!-- The options. From the command line: STARTWITHWINDOWS=1 or 0, DESKTOPSHORTCUT=1 or 0, and
          INSTALLPARENT, a folder inside Program Files. What was chosen is kept for next time. -->
@@ -30,15 +29,15 @@
     <Property Id="INSTALLPARENT" Secure="yes" />
     <Property Id="OPTIONSSET" Secure="yes" />
     <Property Id="KEPTSTARTUP" Secure="yes">
-      <RegistrySearch Id="KeptStartup" Root="HKLM" Key="Software\__REGISTRY__" Name="StartWithWindows" Type="raw"
+      <RegistrySearch Id="KeptStartup" Root="HKLM" Key="Software\OpsDesk" Name="StartWithWindows" Type="raw"
                       Bitness="always32" />
     </Property>
     <Property Id="KEPTDESKTOP" Secure="yes">
-      <RegistrySearch Id="KeptDesktop" Root="HKLM" Key="Software\__REGISTRY__" Name="DesktopShortcut" Type="raw"
+      <RegistrySearch Id="KeptDesktop" Root="HKLM" Key="Software\OpsDesk" Name="DesktopShortcut" Type="raw"
                       Bitness="always32" />
     </Property>
     <Property Id="KEPTPARENT" Secure="yes">
-      <RegistrySearch Id="KeptParent" Root="HKLM" Key="Software\__REGISTRY__" Name="InstallParent" Type="raw"
+      <RegistrySearch Id="KeptParent" Root="HKLM" Key="Software\OpsDesk" Name="InstallParent" Type="raw"
                       Bitness="always32" />
     </Property>
     <Property Id="LAUNCHAPP" Value="1" />
@@ -47,62 +46,62 @@
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLPARENT" Name=".">
-        <Directory Id="INSTALLDIR" Name="__FOLDER__">
-          <Component Id="App" Guid="{__G_APP__}" Bitness="always64">
-            <File Id="AppExe" Name="__EXE__" Source="__STAGE__/__EXE__" KeyPath="yes" />
+        <Directory Id="INSTALLDIR" Name="OpsDesk VPN">
+          <Component Id="App" Guid="{C2CB70D5-0FA3-52C3-B5B5-45AEA8B18623}" Bitness="always64">
+            <File Id="AppExe" Name="OpsDeskTray.exe" Source="$(Stage)/OpsDeskTray.exe" KeyPath="yes" />
           </Component>
           <!-- The same registration as serviceConfig in internal/vpn/win/service_windows.go,
                which the configure step below sets once more with what this format lacks. -->
-          <Component Id="Service" Guid="{__G_SERVICE__}" Bitness="always64">
-            <File Id="ServiceExe" Name="__SERVICE_EXE__" Source="__STAGE__/__SERVICE_EXE__" KeyPath="yes" />
-            <ServiceInstall Id="ServiceInstall" Name="__SERVICE__" DisplayName="__FULL__"
+          <Component Id="Service" Guid="{CD89EA13-D1E9-5B7B-AAB3-18E752D70047}" Bitness="always64">
+            <File Id="ServiceExe" Name="OpsDeskVPN.exe" Source="$(Stage)/OpsDeskVPN.exe" KeyPath="yes" />
+            <ServiceInstall Id="ServiceInstall" Name="OpsDeskVPN" DisplayName="OpsDesk VPN"
                             Description="Keeps this PC's VPN connection. It uses WireGuard."
                             Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Vital="yes">
               <ServiceDependency Id="Nsi" />
               <ServiceDependency Id="TcpIp" />
             </ServiceInstall>
-            <ServiceControl Id="ServiceControl" Name="__SERVICE__" Start="install" Stop="both"
+            <ServiceControl Id="ServiceControl" Name="OpsDeskVPN" Start="install" Stop="both"
                             Remove="uninstall" Wait="yes" />
           </Component>
-          <Component Id="Driver" Guid="{__G_DRIVER__}" Bitness="always64">
-            <File Id="Driver" Name="wireguard.dll" Source="__STAGE__/wireguard.dll" KeyPath="yes" />
+          <Component Id="Driver" Guid="{0AEF1F98-E60D-5922-B09A-FE6433B1E428}" Bitness="always64">
+            <File Id="Driver" Name="wireguard.dll" Source="$(Stage)/wireguard.dll" KeyPath="yes" />
           </Component>
-          <Component Id="Licence" Guid="{__G_LICENCE__}" Bitness="always64">
-            <File Id="Licence" Name="LICENSE.txt" Source="__STAGE__/LICENSE.txt" KeyPath="yes" />
+          <Component Id="Licence" Guid="{5C6F5D37-3AE2-5C06-9C58-1C851271C658}" Bitness="always64">
+            <File Id="Licence" Name="LICENSE.txt" Source="../LICENSE" KeyPath="yes" />
           </Component>
-          <Component Id="DriverLicence" Guid="{__G_DRIVERLICENCE__}" Bitness="always64">
-            <File Id="DriverLicence" Name="driver-license.txt" Source="__STAGE__/driver-license.txt" KeyPath="yes" />
+          <Component Id="DriverLicence" Guid="{A046D211-5D34-5F5E-8C3C-6229106ADE5C}" Bitness="always64">
+            <File Id="DriverLicence" Name="driver-license.txt" Source="$(Stage)/driver-license.txt" KeyPath="yes" />
           </Component>
-          <Component Id="Startup" Guid="{__G_STARTUP__}" Bitness="always64" Condition='STARTWITHWINDOWS="1"'>
-            <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="__RUN__"
-                           Type="string" Value="&quot;[INSTALLDIR]__EXE__&quot; --startup" KeyPath="yes" />
+          <Component Id="Startup" Guid="{51036888-6910-55DD-AC30-D6BD9CB2CDBF}" Bitness="always64" Condition='STARTWITHWINDOWS="1"'>
+            <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="OpsDeskTray"
+                           Type="string" Value="&quot;[INSTALLDIR]OpsDeskTray.exe&quot; --startup" KeyPath="yes" />
           </Component>
           <!-- In the 32-bit view, where the searches above look. -->
-          <Component Id="Choices" Guid="{__G_CHOICES__}" Bitness="always32">
-            <RegistryValue Root="HKLM" Key="Software\__REGISTRY__" Name="StartWithWindows" Type="string"
+          <Component Id="Choices" Guid="{18976609-C00D-58C8-8133-B7DA58627651}" Bitness="always32">
+            <RegistryValue Root="HKLM" Key="Software\OpsDesk" Name="StartWithWindows" Type="string"
                            Value="x[STARTWITHWINDOWS]" KeyPath="yes" />
-            <RegistryValue Root="HKLM" Key="Software\__REGISTRY__" Name="DesktopShortcut" Type="string"
+            <RegistryValue Root="HKLM" Key="Software\OpsDesk" Name="DesktopShortcut" Type="string"
                            Value="x[DESKTOPSHORTCUT]" />
-            <RegistryValue Root="HKLM" Key="Software\__REGISTRY__" Name="InstallParent" Type="string"
+            <RegistryValue Root="HKLM" Key="Software\OpsDesk" Name="InstallParent" Type="string"
                            Value="[INSTALLPARENT]" />
           </Component>
         </Directory>
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
-      <Component Id="StartMenu" Guid="{__G_STARTMENU__}" Bitness="always64">
-        <Shortcut Id="StartMenu" Name="__FULL__" Target="[INSTALLDIR]__EXE__" WorkingDirectory="INSTALLDIR" />
-        <RegistryValue Root="HKLM" Key="Software\__REGISTRY__" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      <Component Id="StartMenu" Guid="{2E0B8CEF-932B-59F7-86F1-08A5BBDC56F6}" Bitness="always64">
+        <Shortcut Id="StartMenu" Name="OpsDesk VPN" Target="[INSTALLDIR]OpsDeskTray.exe" WorkingDirectory="INSTALLDIR" />
+        <RegistryValue Root="HKLM" Key="Software\OpsDesk" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>
     <StandardDirectory Id="DesktopFolder">
-      <Component Id="Desktop" Guid="{__G_DESKTOP__}" Bitness="always64" Condition='DESKTOPSHORTCUT="1"'>
-        <Shortcut Id="Desktop" Name="__FULL__" Target="[INSTALLDIR]__EXE__" WorkingDirectory="INSTALLDIR" />
-        <RegistryValue Root="HKLM" Key="Software\__REGISTRY__" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+      <Component Id="Desktop" Guid="{BA228332-CB14-57F0-9C9D-C7659FDA69F8}" Bitness="always64" Condition='DESKTOPSHORTCUT="1"'>
+        <Shortcut Id="Desktop" Name="OpsDesk VPN" Target="[INSTALLDIR]OpsDeskTray.exe" WorkingDirectory="INSTALLDIR" />
+        <RegistryValue Root="HKLM" Key="Software\OpsDesk" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>
 
-    <Feature Id="Main" Title="__FULL__" Level="1">
+    <Feature Id="Main" Title="OpsDesk VPN" Level="1">
       <ComponentRef Id="App" />
       <ComponentRef Id="Service" />
       <ComponentRef Id="Driver" />
@@ -174,8 +173,8 @@
       <ProgressText Action="StartServices" Message="Starting the VPN service" />
       <ProgressText Action="Rollback" Message="Putting everything back" />
       <Property Id="WixUIRMOption" Value="UseRM" />
-      <Binary Id="Banner" SourceFile="__STAGE__/banner.bmp" />
-      <Binary Id="Side" SourceFile="__STAGE__/side.bmp" />
+      <Binary Id="Banner" SourceFile="installer/banner.bmp" />
+      <Binary Id="Side" SourceFile="installer/side.bmp" />
 
       <Dialog Id="WelcomeDlg" Width="370" Height="270" Title="[ProductName] Setup">
         <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="Next">
@@ -204,7 +203,7 @@
         <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" Text="Banner" />
         <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\Bold}Licence" />
         <Control Id="Licence" Type="ScrollableText" X="20" Y="55" Width="330" Height="150" Sunken="yes">
-          <Text SourceFile="__STAGE__/License.rtf" />
+          <Text SourceFile="installer/License.rtf" />
         </Control>
         <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
       </Dialog>
@@ -213,8 +212,8 @@
         <Control Id="Startup" Type="CheckBox" X="20" Y="60" Width="330" Height="18" Property="STARTWITHWINDOWS" CheckBoxValue="1" Text="Start with Windows" />
         <Control Id="Desktop" Type="CheckBox" X="20" Y="82" Width="330" Height="18" Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="Put a shortcut on the desktop" />
         <Control Id="FolderLabel" Type="Text" X="20" Y="112" Width="330" Height="12" Text="Install in this folder:" />
-        <Control Id="Folder" Type="Text" X="20" Y="126" Width="260" Height="28" NoPrefix="yes" Text="[INSTALLPARENT]__FOLDER__" />
-        <Control Id="Note" Type="Text" X="20" Y="190" Width="330" Height="36" NoPrefix="yes" Text="Windows asks for permission once. If you use the VPN now, it pauses for a few seconds." />
+        <Control Id="Folder" Type="Text" X="20" Y="126" Width="260" Height="28" NoPrefix="yes" Text="[INSTALLPARENT]OpsDesk VPN" />
+        <Control Id="Note" Type="Text" X="20" Y="190" Width="330" Height="36" NoPrefix="yes" Text="Windows asks for permission once. If you use the VPN now, this PC uses the internet without it for some seconds." />
         <Control Id="Change" Type="PushButton" X="294" Y="126" Width="56" Height="17" Text="Change...">
           <Publish Property="PARENTBEFORE" Value="[INSTALLPARENT]" Order="1" />
           <Publish Event="SpawnDialog" Value="BrowseDlg" Order="2" />
@@ -307,7 +306,7 @@
         <Control Id="Side" Type="Bitmap" X="0" Y="0" Width="370" Height="234" Text="Side" />
         <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Title" Type="Text" X="140" Y="20" Width="215" Height="50" Transparent="yes" NoPrefix="yes" Text="{\Big}[ProductName] is ready" />
-        <Control Id="Text" Type="Text" X="140" Y="80" Width="215" Height="90" Transparent="yes" NoPrefix="yes" Text="You find it in the Start menu and next to the clock. Double-click the icon to open the window. New versions install by themselves." HideCondition='REMOVE="ALL"' />
+        <Control Id="Text" Type="Text" X="140" Y="80" Width="215" Height="90" Transparent="yes" NoPrefix="yes" Text="You find it in the Start menu and next to the clock, maybe behind the ^ arrow. Click the icon to open the window. New versions install by themselves." HideCondition='REMOVE="ALL"' />
         <Control Id="Open" Type="CheckBox" X="20" Y="243" Width="215" Height="17" Property="LAUNCHAPP" CheckBoxValue="1" Text="Open [ProductName]" HideCondition="Installed" />
       </Dialog>
 

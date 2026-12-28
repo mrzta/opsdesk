@@ -9,7 +9,6 @@
   const change = document.getElementById("change");
   const trust = document.getElementById("trust");
   const hint = document.getElementById("hint");
-  const route = document.getElementById("route");
   let busy = false;
 
   function post(action, extra) {
@@ -18,7 +17,6 @@
   }
 
   function showIdle() {
-    route.className = "route";
     hint.hidden = false;
     trust.hidden = true;
     reason.hidden = true;
@@ -32,7 +30,6 @@
   }
 
   function showBusy() {
-    route.className = "route busy";
     hint.hidden = true;
     busy = true;
     trust.hidden = true;
@@ -47,15 +44,15 @@
   }
 
   function showError(text, canTrust) {
-    route.className = "route failed";
     hint.hidden = true;
     trust.hidden = !canTrust;
-    reason.textContent = text;
+    reason.textContent = text.replace(/([0-9A-F]{2}:)(?=[0-9A-F]{2})/g, "$1\u200b"); // a check code only breaks between its pairs
     reason.hidden = false;
     checking.hidden = true;
     connect.hidden = true;
-    retry.hidden = false;
+    retry.hidden = canTrust;
     change.hidden = false;
+    change.textContent = canTrust ? "Cancel" : "Change address";
     input.disabled = false;
     retry.disabled = false;
     change.disabled = false;
@@ -105,7 +102,7 @@
         input.value = message.address;
       }
       if (typeof message.reason === "string" && message.reason !== "") {
-        showError(message.reason, message.trust === true);
+        showError(message.reason, message.trust === true); // a certificate to compare: yes or no, nothing else
       } else {
         showIdle();
       }

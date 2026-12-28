@@ -3,13 +3,19 @@ package container
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -29,7 +35,7 @@ import (
 
 // sandbox is a container in a folder. The owners are noted, because only root can change them.
 func sandbox(t *testing.T) (*container, map[string]string) {
-	c := &container{root.Sandbox(t.TempDir()), config.Config{Auth: "password", AppPort: 8090, BindAddresses: []string{"127.0.0.1"}}}
+	c := &container{Helper: root.Sandbox(t.TempDir()), cfg: config.Config{Auth: "password", AppPort: 8090, BindAddresses: []string{"127.0.0.1"}}}
 	owners := map[string]string{}
 	chown = func(path string, uid, gid int) error {
 		name, _ := filepath.Rel(filepath.Dir(c.State), path)
@@ -62,7 +68,7 @@ func TestPrepare(t *testing.T) {
 		t.Fatal(bind, err)
 	}
 	for path, want := range map[string]string{
-		"state": "0:10001", "log": "0:10001", "log/actions.log": "0:10001", "log/system.log": "0:10001",
+		"state": "0:10001", "log": "0:10001", "log/actions.log": "0:10001",
 		"state/tls/key.pem": "10001:10001", "state/tls/cert.pem": "10001:10001", "state/tls/zones/a.example.crt": "10001:10001",
 		"state/master.key": "10001:10001", "state/setup-token": "10001:10001", "state/clients.json": "10001:10001",
 		"state/network.json": "", "state/backups": "", "state/backups/one.tar.gz": "", "state/dns/zone.conf": "",
@@ -76,7 +82,7 @@ func TestPrepare(t *testing.T) {
 			c.State: os.ModeDir | os.ModeSticky | 0o770, c.Log: os.ModeDir | os.ModeSticky | 0o770, c.Etc: os.ModeDir | 0o700, c.WG: os.ModeDir | 0o700,
 			c.state("tls"): os.ModeDir | 0o700, c.state("tls/key.pem"): 0o600, c.state("tls/cert.pem"): 0o644,
 			c.state("master.key"): 0o600, c.state("setup-token"): 0o600,
-			filepath.Join(c.Log, "actions.log"): 0o660, filepath.Join(c.Log, "system.log"): 0o640,
+			filepath.Join(c.Log, "actions.log"): 0o660,
 		} {
 			if st, err := os.Stat(path); err != nil || st.Mode() != want {
 				t.Errorf("%s: %v, not %v (%v)", path, st.Mode(), want, err)
@@ -205,7 +211,7 @@ func TestHealth(t *testing.T) {
 		t.Error("an error passes")
 	}
 	answer = http.StatusOK
-	if err := errors.Join(os.Remove(c.state("tls/cert.pem")), c.certificate(nil)); err != nil {
+	if err := errors.Join(os.Remove(c.state("tls/cert.pem")), c.certificate()); err != nil {
 		t.Fatal(err)
 	}
 	if Health(c.Helper, port) == nil {
@@ -243,13 +249,45 @@ func TestJobs(t *testing.T) {
 	if line := report("test", nil, &failed); line != "job test works again after 200 failed runs in a row" || report("test", nil, &failed) != "" {
 		t.Error(line)
 	}
+}
 
+// A server that had internal names and a certificate of Let's Encrypt, from versions up to 4.3, starts as any other.
+func TestCertificateOfAnotherIssuer(t *testing.T) {
 	c, _ := sandbox(t)
-	write(t, filepath.Join(c.Etc, "cloudflare.token"), "x")
-	before := c.hasKey()
-	write(t, filepath.Join(c.Etc, "cert.conf"), "x")
-	if before || !c.hasKey() {
-		t.Error("a certificate is renewed when there is a key and an address for Let's Encrypt")
+	issue := func(until time.Time) string {
+		key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		issuer := &x509.Certificate{Subject: pkix.Name{CommonName: "Let's Encrypt"}}
+		made := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "*.lab.example"}, NotAfter: until}
+		der, err := x509.CreateCertificate(rand.Reader, made, issuer, key.Public(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
+	for name, text := range map[string]string{
+		"dns-zone.json":     `{"enabled":true,"zone":"lab.example","records":[{"domain":"nas.lab.example","answer":"10.8.0.3","kind":"A"}]}`,
+		"cert-renew.json":   `{"ok":true}`,
+		"acme/account.json": "{}",
+		"tls/cert.pem":      issue(time.Now().Add(time.Hour)),
+		"tls/key.pem":       "its key",
+	} {
+		write(t, c.state(name), text)
+	}
+	write(t, filepath.Join(c.Etc, "cloudflare.token"), "CLOUDFLARE_DNS_API_TOKEN=x")
+	if _, err := c.prepare(); err != nil || readText(c.state("tls/key.pem")) != "its key" {
+		t.Error("a certificate that is still good is replaced", err)
+	}
+	write(t, c.state("tls/cert.pem"), issue(time.Now().Add(-time.Hour)))
+	if err := c.certificate(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := tls.LoadX509KeyPair(c.state("tls/cert.pem"), c.state("tls/key.pem"))
+	mine := readText(c.state("tls/cert.pem"))
+	if cert, _ := certificate(c.Helper); err != nil || cert.Subject.CommonName != hostName() {
+		t.Error("no certificate of its own after the other one ran out", err)
+	}
+	if err := c.certificate(); err != nil || readText(c.state("tls/cert.pem")) != mine {
+		t.Error("its own certificate is not kept", err)
 	}
 }
 

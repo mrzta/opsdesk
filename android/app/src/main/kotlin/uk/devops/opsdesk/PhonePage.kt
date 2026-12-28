@@ -107,6 +107,7 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
     var showSignOut by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<PendingImport?>(null) }
+    var allowVpn by remember { mutableStateOf<Intent?>(null) } // Android's own question, once it was explained
     var pageMessage by remember { mutableStateOf<String?>(null) }
     var pageError by remember { mutableStateOf<String?>(null) }
     var accountUser by remember(host.server()?.address) { mutableStateOf<String?>(null) }
@@ -204,16 +205,8 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
         if (phone.on) {
             host.vpn.switch(false)
         } else {
-            val ask = VpnService.prepare(context)
-            if (ask == null) {
-                host.vpn.switch(true)
-            } else {
-                try {
-                    vpnPermission.launch(ask)
-                } catch (_: ActivityNotFoundException) {
-                    pageError = "This phone cannot ask to allow a VPN."
-                }
-            }
+            allowVpn = VpnService.prepare(context)
+            if (allowVpn == null) host.vpn.switch(true)
         }
     }
 
@@ -257,7 +250,8 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                 } else {
                     FirstTop { onSection("pc") }
                     phone.client.let { client ->
-                        val (exit, lost) = if (client == null) null to false else ParityLogic.exitNow(exitState, client)
+                        val (listed, lost) = if (client == null) null to false else ParityLogic.exitNow(exitState, client)
+                        val exit = phone.exit?.ifEmpty { null } ?: listed.takeIf { phone.exit == null }
                         FirstButton(FirstLogic.words(phone, nowMs, exitState.reloadingConfig), phone.on) {
                             if (client != null) connectOrDisconnect() else if (api != null) showSetup = true else signIn()
                         }
@@ -265,6 +259,11 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                             Press("Set up from your server", { if (api != null) showSetup = true else signIn() }, Modifier.fillMaxWidth(), PressKind.MAIN)
                             Press("Import a WireGuard file", pickFile, Modifier.fillMaxWidth())
                         } else {
+                            if (ParityLogic.waitsLong(phone, nowMs)) {
+                                Press("Go out through your server", {
+                                    if (exitApi != null) launchExitChange("") else context.app.scope.launch { host.vpn.goStraight(null) }
+                                }, Modifier.fillMaxWidth(), enabled = !exitState.changing)
+                            }
                             Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                                 FirstRow(
                                     if (phone.on) "Going out through" else "Will go out through",
@@ -283,7 +282,7 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
 
                 pageError?.let { Notice(Tone.BAD, "Not done", it) }
                 pageMessage?.let { Notice(Tone.OK, "Done", it) }
-                if (section != "pc" && phone.on && phone.lockdown == false && remember(phone.connectedSinceMs) { host.vpn.straight() } != null) {
+                if (section != "pc" && ParityLogic.mayPass(phone)) {
                     Notice(
                         Tone.WARN,
                         "One more step to let nothing out",
@@ -417,7 +416,7 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                     PhoneMoreCard(
                         onCopy = {
                             val clipboard = context.getSystemService(ClipboardManager::class.java)
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("OpsDesk VPN diagnostics", diagnostics))
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("OpsDesk VPN diagnostics", "$diagnostics\n\n${context.app.log.last()}"))
                             pageMessage = "Diagnostics copied."
                             pageError = null
                         },
@@ -425,7 +424,7 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                             try {
                                 context.startActivity(
                                     Intent.createChooser(
-                                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, diagnostics),
+                                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$diagnostics\n\n${context.app.log.last()}"),
                                         "Share OpsDesk diagnostics",
                                     ),
                                 )
@@ -478,6 +477,23 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                 Press("Try again", readExits, busy = exitState.loading, small = true)
             }
         }
+    }
+
+    allowVpn?.let { ask ->
+        Ask(
+            title = "Turn on the VPN?",
+            text = "Android then asks if this app may set up a VPN. Every VPN app gets that question. Choose OK.",
+            yes = "Continue",
+            onYes = {
+                allowVpn = null
+                try {
+                    vpnPermission.launch(ask)
+                } catch (_: ActivityNotFoundException) {
+                    pageError = "This phone cannot ask to allow a VPN."
+                }
+            },
+            onClose = { allowVpn = null },
+        )
     }
 
     // Before switching split -> all traffic, or picking an exit node that does not answer.
@@ -585,9 +601,10 @@ private fun ProtectionGroup(
     }
     SettingRow(
         "DNS through the VPN",
-        "While the VPN is on, this phone looks up names at this server.",
+        "While the VPN is on, this phone looks up names only there.",
         when {
             phone.client == null -> "Not set up"
+            phone.held -> "None until the exit node is there"
             phone.dnsServers.isNotEmpty() -> phone.dnsServers.joinToString(", ")
             else -> "None in the settings"
         },
@@ -647,7 +664,7 @@ private fun SetupGroup(
         "Traffic",
         when (phone.traffic) {
             TrafficMode.FULL -> "All traffic"
-            TrafficMode.SPLIT -> "Only the home network"
+            TrafficMode.SPLIT -> "Only my other devices"
             TrafficMode.UNKNOWN -> "Not known"
         },
     )

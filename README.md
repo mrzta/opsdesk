@@ -4,35 +4,83 @@
 button. With a Private Internet Access account your devices go straight to an exit node in another country, and your own
 server never carries that traffic.
 
-**You need:** a Linux server with an Intel or AMD processor (the smallest rented one will do) and about 15 minutes. OpsDesk is
-free: no account with us, no cloud, and nothing is sent to us.
+**You need:** a server you rent (a VPS, the smallest one will do) and about 20 minutes. You don't have to know anything about servers. OpsDesk is free: no account
+with us, no cloud, and we get no data.
 
 ## Set it up
 
-**1. On the server,** run this. It asks to install Docker when that is missing, and ends with **one link**.
+Have the e-mail from your hosting company ready. It has a **number** like `203.0.113.25`, the name `root` and a **password**. Can you still choose? Take
+Ubuntu 24.04, and a processor from Intel or AMD, not ARM. In the lines below, use your own number.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk/main/docker/install.sh | sudo sh
+**1. Sign in to your server.** On your PC press Start, type `Terminal` and press Enter. A black window opens. Type this and press Enter:
+
+```
+ssh root@203.0.113.25
 ```
 
-**2. On the website of your hosting company,** let **TCP port 8090** and **UDP port 51820** in, in the firewall.
-Is the server at home? Forward the UDP port in your router instead.
+- The first time it asks whether you want to continue. Type `yes` and press Enter.
+- Copy the password from the e-mail, right-click in the black window and press Enter. **You see nothing while you paste. That is normal.**
+- Some servers want a new password at once: paste the old one again, then type a new one twice.
 
-**3. On your Windows PC,** install [OpsDesk VPN for Windows](https://github.com/mrzta/opsdesk/releases/latest), open it, paste the
-link and create your account. Keep the link to yourself until then: whoever has it can create the account.
+*You see:* a line that ends in `#`. You are on your server now.
 
-> Windows does not know us yet and warns about an unknown publisher: press **More info**, then **Run anyway**. A PC with Smart App
-> Control on may refuse it completely.
+**2. Install OpsDesk.** Copy this line, right-click in the black window and press Enter:
 
-**4. On your Android phone,** download `OpsDesk-VPN-….apk` from the newest *OpsDesk VPN for Android* on the
-[releases page](https://github.com/mrzta/opsdesk/releases) and open it. Android asks whether your browser may install apps, and Play Protect
-may warn, because the app is not in the Play Store. On a Galaxy phone, turn Auto Blocker off meanwhile. Then enter your server's
-address and sign in.
+```sh
+curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk/main/docker/install.sh | sh
+```
 
-**iPhone, iPad, Mac, Linux:** open your server's page, press **+**, and scan the QR code with the free WireGuard app.
+It asks to install Docker, the program that OpsDesk runs in. Press Enter. A lot of text follows, also a warning from Docker. That is normal.
 
-No app at hand? The link opens in a browser too. It warns once about the certificate, because the server made it itself: press
-*Advanced*, then *Continue*.
+*You see:* **"The server is ready. This is your link:"** and a long link. Leave this window open.
+
+- **Never send this link to anyone, also not to yourself:** it holds the key of your PC, also later.
+- *"curl: command not found"?* Run `apt update && apt install -y curl`, then the line again.
+- *Is your name on the server not root?* End the line with `| sudo sh`.
+
+**3. Install the app on your PC.** Open the [newest Windows version](https://github.com/mrzta/opsdesk/releases/latest) and download the file that ends in
+**`-x64.msi`**. You do not need the others.
+
+- Your browser and Windows warn, because they do not know us yet. Go on only when the file is from this page: *Keep*, then **More info** and **Run anyway**.
+- Tick *I accept*, then Next, Install, Yes, Finish.
+- *Does Windows say that Smart App Control blocked it?* Leave that protection on, and see *Without our app* below.
+
+**4. Connect your PC.** In the black window, drag with the mouse over the whole link, from `https` to the last letter, and press Ctrl+C. Click in the box of the
+app, press Ctrl+V and then **Connect**. Paste the whole link, not only the number: that is how the app knows that it is really your server.
+
+- Create your account. Anyone on the internet can reach this page, so take a long password that you use nowhere else, and write it down.
+- "Turn on the VPN on this PC?" Press **Turn it on**.
+
+*You see:* **Protected**.
+
+**5. Only when the app says that the server does not answer:** on the website of your hosting company, look for *Firewall*, *Security group* or *Network*. Let two
+things in, from everywhere: **TCP 8090** and **UDP 51820**. Leave all other rules as they are, above all the one for port 22: that is your own way in. Then press
+**Try again**. *(Is the server at home? Forward the UDP port in your router instead.)*
+
+**6. Your Android phone.** On the phone, open the [Android versions](https://github.com/mrzta/opsdesk/releases?q=android). In the top one, download the file that ends
+in **`.apk`** and open it.
+
+- Android asks whether your browser may install apps, and warns, because the app is not in the Play Store. On a Galaxy phone, turn Auto Blocker off for this, **and
+  on again afterwards**.
+- Open the app, press **Set up from your server** and type only the number: `203.0.113.25`.
+- It shows a **check code**. The black window on your PC shows one too, at the end. Are they the same? Then go on. If not, press Cancel: someone may be in between.
+- Sign in with your name and password, leave **All traffic** on and press **Add this phone**.
+- Tap the round button. Android asks if the app may set up a VPN. Every VPN app gets this question. Choose OK.
+
+*You see:* **Connected**. Now let nothing slip past: open *Protection and settings*, *Open Android's VPN settings*, and turn on **Always-on VPN** and **Block
+connections without VPN**.
+
+**7. Hide it from your own server too, with Private Internet Access (if you want).** So far your server, and the company you rent it from, can see which sites you
+visit. With an account of [Private Internet Access](https://www.privateinternetaccess.com) your devices go straight there instead.
+
+- On the PC: **Manage the server**, then **Add** next to *Exit nodes*. Fill in the name (like `p1234567`), the password and a country.
+- Then choose it on each device: **Going out through**, and the name that starts with *PIA*.
+
+*You see:* "Going out through PIA-…". If it stops working you have no internet until it is back, or until you press Disconnect. **After Disconnect nothing is protected.**
+
+**Without our app** (iPhone, iPad, Mac, Linux, or a PC that refuses it): open the link from step 2 in a browser. It warns once, because your server made its own
+certificate: *Advanced*, then *Continue*. Create your account, press **Add**, and use the code or the file in the free WireGuard app. That app can't go straight to
+Private Internet Access, so your server then still sees where you go.
 
 ## Who sees your traffic
 
@@ -41,7 +89,7 @@ No app at hand? The link opens in a browser too. It warns once about the certifi
 | **Private Internet Access**, in the Windows or Android app | which exit you chose, nothing you do | where you go, from your home address |
 | Private Internet Access, with the plain WireGuard app | where you go | where you go, from your server's address |
 | Another provider's WireGuard file, or another server of yours | where you go | where you go, from your server's address |
-| **Your server** (no exit chosen) | where you go | |
+| **Your server** (no exit chosen) | where you go, and so can the company you rent it from | |
 
 Your internet provider only sees that you use a VPN. Your server keeps, for up to two years, when each device was online and how much it
 used, never which sites; names that it looks up for you are asked at Quad9 unless you choose another DNS server. What websites receive over HTTPS stays between you and them. While an exit does
@@ -50,39 +98,43 @@ not answer, its devices have no internet: nothing goes out another way, unless y
 ## What else it does
 
 - **Devices:** add one with a QR code, a file or a one-time link; see who is connected; switch one off, or let it end by itself.
-- **DNS:** ad blocking on every device, internal names, and lookups that leave through the same exit as the rest.
-- **Windows:** nothing gets past the VPN while it is on, and an optional kill switch for when it drops.
+- **DNS:** ad blocking on every device, and lookups that leave through the same exit as the rest.
+- **Windows:** nothing gets past the VPN while it is on, also when it drops; what it can not cover is in [desktop/README.md](desktop/README.md#protection).
 - **Android:** a widget, a Quick Settings tile, and Android Auto outside the VPN.
 - **Sign-in:** one admin account, with two-factor codes, passkeys and a list of signed-in browsers. The page can be turned off
   completely in Settings; the apps still work.
 
 ## Afterwards
 
-The apps update themselves. The rest is on the server:
+The apps update themselves. For the rest, sign in to your server as in step 1:
 
 | | |
 |---|---|
-| Update the server | run the command from step 1 again |
+| Update the server, about once a month | run the line from step 2 again. It also shows the check code again |
+| No internet, and the app waits for your server | restart the server on your hosting company's website. If you can't wait, press Disconnect, but then you are not protected |
+| Is it working? | the PC says **Protected**. Press **Protection**, then **Check for leaks** |
+| New phone | step 6, then remove the old one under **Manage the server** |
 | Forgot the password | `docker exec -it opsdesk opsdesk-vpn-passwd` |
 | Lost the two-factor codes, or a passkey | `docker exec opsdesk opsdesk-vpn-passwd --disable-2fa`, or `--remove-passkeys` |
 | Turned the page off | `docker exec opsdesk opsdesk-vpn-passwd --web-on` |
 | Lost a phone | remove it on the page, then *Sign out all* in Settings |
+| An update did something wrong | the installer goes back by itself when the new version does not start. By hand: put `OPSDESK_IMAGE=ghcr.io/mrzta/opsdesk:4.4.0`, or another version, into `/opt/opsdesk/.env`, then `cd /opt/opsdesk && docker compose up -d` |
 | See what goes on | `docker logs -f opsdesk` |
 | Change a setting | edit `/opt/opsdesk/.env`, then `cd /opt/opsdesk && docker compose up -d` |
-| Remove everything | `cd /opt/opsdesk && docker compose down -v`, then delete `/opt/opsdesk`, `/etc/opsdesk-vpn` and, if nothing else uses it, `/etc/wireguard` |
+| Stop with it | first press Disconnect and uninstall the app on **every** device, or they wait for a server that is gone. Then delete the server on your hosting company's website |
+| Remove it, but keep the server | `cd /opt/opsdesk && docker compose down -v`, then delete `/opt/opsdesk`, `/etc/opsdesk-vpn` and, if nothing else uses it, `/etc/wireguard` |
 
 **Back up** `/etc/wireguard`, `/etc/opsdesk-vpn`, `/opt/opsdesk` and the volume `opsdesk-state`: they hold every key, so keep the copy safe. To
-move to another server, put them there before the first start, or download a backup at `/api/v1/files/backup` while signed in and
-choose *Restore from a backup* on the new server's first page.
+move to another server, put them there before the first start, or press *Download* at the backup in Settings and choose *Restore a backup here* in the new server's Settings. The account of Private Internet Access is not in it: add it again, with the same place.
 
 ## Settings
 
 All of them, with what they mean, are in [`docker/env.example`](docker/env.example). The ones you may want:
 
-- **Close the page to the internet:** `WEB_IP=127.0.0.1`. It then opens through the VPN only. For a new server: `… | sudo OPSDESK_PRIVATE=1 sh`.
+- **Close the page to the internet:** `WEB_IP=127.0.0.1`. It then opens through the VPN only. For a new server: `… | OPSDESK_PRIVATE=1 sh`.
   Open is fine too, with a long password and two-factor sign-in.
-- **A trusted certificate:** in Settings, when your domain is on Cloudflare. Or put your own reverse proxy in front and set
-  `OPSDESK_TRUSTED_PROXY`; it must pass on `Host`, `X-Forwarded-For` and WebSocket upgrades, without buffering.
+- **A trusted certificate,** which passkeys need: put your own reverse proxy in front, and set `OPSDESK_TRUSTED_PROXY` to its address and
+  `OPSDESK_VPN_CANONICAL_URL` to the name in the browser. It must pass on `Host`, `X-Forwarded-For` and WebSocket upgrades, without buffering.
 - **The server itself on the VPN address,** for SSH for example: use [`compose.host.yaml`](compose.host.yaml) as `compose.yaml`. Devices then also stay
   connected during an update. Port 53 on the VPN address must be free.
 

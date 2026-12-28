@@ -6,15 +6,35 @@ import (
 	"wintray/brand"
 )
 
-var notAnswering = brand.This.Name + " is not answering. Is the VPN on? Trying again by itself."
+var notAnswering = brand.This.Name + " is not answering. Is the VPN on? If it is, restart the server on your hosting company's website. " +
+	"The app tries again by itself."
 
-var linkSilent = "The server did not answer at this address. If it is a rented server, let TCP port 8090 in, in the firewall on your " +
-	"provider's website, and try again. If you reach it at another address, type that one here."
+const (
+	linkSilent = "The server did not answer at this address. Let TCP port 8090 in, on your hosting company's website, under Firewall, " +
+		"and try again. If you reach the server at another address, type that one here."
+	vpnFirst = "The page of your server did not answer. The VPN may still work: answer the other window first."
+)
+
+// firstText asks about the certificate of a server whose address was typed: nothing else says who answers there. The installer
+// shows the same code.
+func firstText(pin string) string {
+	return "Your server's black window showed a check code. Is it exactly this one?\n\n" + checkCode(pin) +
+		"\n\nIf not, press Cancel: someone may be in between."
+}
 
 // changedText is for a server that shows another certificate than the one this PC remembers.
 func changedText(pin string) string {
-	return "This server's certificate is not the one from before. That is normal after a new install or a new certificate. " +
-		"If nobody did that, someone may be posing as your server. The new one starts with " + pin[:16] + "."
+	return "This is another certificate than before. Did you reinstall the server? If not, stop: someone may be posing as your server.\n\n" +
+		"If you did, its black window showed a new check code. Is it exactly this one?\n\n" + checkCode(pin)
+}
+
+// checkCode is a fingerprint as the installer and the phone show it: AB:CD:...
+func checkCode(pin string) string {
+	var pairs []string
+	for ; len(pin) > 1; pin = pin[2:] {
+		pairs = append(pairs, strings.ToUpper(pin[:2]))
+	}
+	return strings.Join(pairs, ":")
 }
 
 // Mode is how far the full app's server view is from being usable.

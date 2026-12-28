@@ -72,10 +72,20 @@ object ParityLogic {
         phone.busy -> if (phone.on && !applying) Tone.IDLE else Tone.WARN
         phone.error != null -> Tone.BAD
         !phone.on -> Tone.IDLE
+        namesOpen(phone) -> Tone.WARN
         phone.answered -> Tone.OK
+        phone.onHold -> Tone.WARN
         phone.lockdown == true -> Tone.BAD
         else -> Tone.WARN
     }
+
+    /** Settings without a DNS server: Android then asks the network it is on for every name, past the VPN. */
+    fun namesOpen(phone: PhoneVpn): Boolean = phone.answered && phone.traffic == TrafficMode.FULL && phone.dnsServers.none(DNS_SERVER::matches)
+
+    private val DNS_SERVER = Regex("""[\d.]+|.*:.*""") // a file can also name search domains there
+
+    /** The settings of Android itself let traffic past the VPN while it starts or switches. */
+    fun mayPass(phone: PhoneVpn): Boolean = phone.client != null && phone.lockdown == false
 
     /** The title and the line of the status card. [applying]: the settings for another exit node are put in place. */
     fun headline(phone: PhoneVpn, nowMs: Long, applying: Boolean = false): Fact {
@@ -86,12 +96,40 @@ object ParityLogic {
             phone.busy && phone.on -> Fact("Switching off…", "Disconnecting the VPN.")
             phone.busy -> Fact("Connecting…", "Contacting your server. This can take a few seconds.")
             !phone.on -> Fact("Not protected", "Your internet traffic goes directly, not through the VPN.")
+            namesOpen(phone) -> Fact(
+                "Connected, but names are not protected",
+                "Your VPN file names no DNS server, so the network you are on sees which sites you look up. Add a DNS line to the file.",
+            )
             phone.answered && (phone.connectedSinceMs <= 0L || seconds < 60L) -> Fact("Protected", "Connected just now")
             phone.answered -> Fact("Protected", "Connected for ${PhoneLogic.formatDuration(seconds)}")
+            phone.onHold -> hold(phone, nowMs)
             phone.lockdown == true -> Fact("Internet blocked until the VPN is back", "Your server does not answer, and Android blocks connections without VPN.")
             phone.lastHandshakeMs > 0L -> Fact("Reconnecting…", "The VPN connection dropped. Trying to bring it back.")
             else -> Fact("Connecting…", "Contacting your server. This can take a few seconds.")
         }
+    }
+
+    private const val CALM_MS = 10_000L // so long nothing is wrong yet
+
+    /** Whether the person waits for longer than usual, so that the ways out are shown. */
+    fun waitsLong(phone: PhoneVpn, nowMs: Long): Boolean = phone.onHold && nowMs - phone.connectedSinceMs > CALM_MS
+
+    /** While nothing goes out: what this phone waits for, and after a while why. */
+    private fun hold(phone: PhoneVpn, nowMs: Long): Fact {
+        val exit = phone.exit.orEmpty()
+        val calm = when {
+            exit.isNotEmpty() -> "Nothing goes out until it is there."
+            phone.lastHandshakeMs == 0L -> "Contacting your server. This can take a few seconds."
+            else -> "Asking your server where your internet goes out. Nothing goes out until then."
+        }
+        val late = when {
+            exit.isEmpty() && phone.lastHandshakeMs == 0L -> "Your server does not answer, so nothing goes out. Restart the server on your hosting " +
+                "company's website. Disconnect gives this phone its normal internet back, without the VPN."
+            phone.trouble.isNotEmpty() -> "${phone.trouble} Nothing goes out meanwhile. The app tries again by itself."
+            exit.isNotEmpty() && !phone.held -> "It does not answer, so nothing goes out. The app connects again by itself."
+            else -> calm
+        }
+        return Fact(if (exit.isEmpty()) "Connecting…" else "Connecting to $exit…", if (waitsLong(phone, nowMs)) late else calm)
     }
 
     /**
@@ -101,6 +139,7 @@ object ParityLogic {
     fun internet(phone: PhoneVpn, exit: String?, lost: Boolean): Fact = when {
         phone.client == null || !phone.on -> Fact("Not through the VPN", "Direct connection")
         phone.traffic == TrafficMode.SPLIT -> Fact("Not through the VPN", "Only your own networks use it")
+        phone.onHold -> Fact("On hold", "Nothing goes out until the exit node is there")
         !phone.answered -> Fact("Connecting", "Not protected yet")
         phone.traffic == TrafficMode.UNKNOWN -> Fact("Unknown", "")
         phone.dnsServers.isEmpty() -> Fact("Through the VPN", "Your server gives no DNS server")

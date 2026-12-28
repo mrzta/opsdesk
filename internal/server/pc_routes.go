@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 
@@ -19,19 +18,9 @@ func pcBody(r *http.Request) map[string]any {
 	return body
 }
 
-func refuse(w http.ResponseWriter, err error) {
-	var known *core.OpError
-	if errors.As(err, &known) {
-		writeV1Error(w, known.Status, known.Code, known.Message)
-		return
-	}
-	writeV1Error(w, http.StatusInternalServerError, "internal", err.Error())
-}
-
 // handlePCJoin is open to anyone with a one-time code, which clients.pc_code makes.
 func (s *Server) handlePCJoin(w http.ResponseWriter, r *http.Request) {
-	ip, _ := r.Context().Value(ctxClientIP).(string)
-	if !s.joins.Allow(ip) {
+	if !s.joins.Allow(clientIP(r)) {
 		w.Header().Set("Retry-After", "600")
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -46,7 +35,7 @@ func (s *Server) handlePCJoin(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
+	s.Fresh()
 	writeJSON(w, http.StatusOK, found)
 }
 
@@ -54,7 +43,7 @@ func (s *Server) handlePCJoin(w http.ResponseWriter, r *http.Request) {
 // The gate has checked by now that it is a live manage token from the PC's own address.
 func (s *Server) pcRoute(call func(r *http.Request, op core.OpContext, tok *apptokens.Token, key string) (map[string]any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		tok, _ := r.Context().Value(ctxAppToken).(*apptokens.Token)
+		tok := appToken(r)
 		if tok == nil || tok.Device == "" {
 			writeV1Error(w, http.StatusForbidden, "forbidden", "This token does not belong to a PC.")
 			return

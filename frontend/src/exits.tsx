@@ -21,14 +21,15 @@ export function Exits({ links, shown, reload }: { links: Links | null; shown: Re
         <h2 id="exits">Exit nodes</h2>
         <button type="button" class="btn" onClick={add}><Plus size={16} aria-hidden="true" />Add</button>
       </header>
-      {links && !nodes.length && <p class="muted pad">Devices go out to the internet through this server. Add Private Internet Access or another VPN, then choose it for a device.</p>}
+      {links && !nodes.length && <p class="muted pad">Your devices go out to the internet through this server, so it and the company you rent it from can see which sites you visit. Add Private Internet Access or another VPN to change that, then choose it on each device.</p>}
       <ul class="rows">
         {nodes.map((n) => (
           <li class="row" key={n.name}>
             <span class={`face ${n.lost ? "lost" : "online"}`}><Globe size={20} aria-hidden="true" /><i /></span>
             <div class="who">
               <strong class="name">{n.name}</strong>
-              <small><span>{kind(n)}</span><span>{n.lost ? "Not answering" : "Connected"}</span><span>{n.devices.length ? `Used by ${n.devices.join(", ")}` : "Not used yet"}</span></small>
+              <small><span>{kind(n)}</span><span>{n.lost ? "Not answering" : "Connected"}</span>{!!n.devices.length && <span>Used by {n.devices.join(", ")}</span>}</small>
+              {!n.devices.length && <small class="warn">Added, but no device uses it yet. Choose it on each device: in the app under <b>Going out through</b>, or in the list of devices.</small>}
               {n.problem && <small class="warn">{n.problem}</small>}
             </div>
             <div class="acts">
@@ -47,7 +48,7 @@ function Remove({ n, reload, close }: { n: Exit; reload: Reload; close: () => vo
   const act = useAct(reload);
   return (
     <div class="flow">
-      <p>{n.devices.length ? `${n.devices.join(", ")} will go out to the internet through this server instead, with this server's address.` : "No device uses it now."}</p>
+      <p>{n.devices.length ? `Used by ${n.devices.join(", ")}. A device with the OpsDesk app has no internet until you choose another way out on it. Any other device goes out through this server from now on, which can then see the sites it visits.` : "No device uses it now."}</p>
       <Said act={act} />
       <div class="btn-row">
         <button type="button" class="btn danger" disabled={act.busy} onClick={async () => (await act.run(() => call("links.provider_remove", { name: n.name }), () => "")) && close()}>{act.busy ? "Removing…" : "Remove"}</button>

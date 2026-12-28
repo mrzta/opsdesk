@@ -22,7 +22,7 @@ func RegisterLinks(r *Registry) {
 			"home:list[str], dns:dict[str, dict[str, Any]], devices:list[dict[str, Any]]",
 		func(ctx context.Context, op OpContext, _ struct{}) (any, error) { return linksList(ctx, op) })
 	define(r, "links.set_exit", ModeWrite, "Send one device's internet out through an exit node, or (no node) through this server again.",
-		"not_found is_server helper_failed", "device:str, node:str, new_config:bool",
+		"not_found is_server helper_failed", "device:str, node:str, new_config:bool, by_itself:bool",
 		func(ctx context.Context, op OpContext, in setExitInput) (any, error) { return setExit(ctx, op, in) })
 	define(r, "app.set_exit", ModeWrite, "Let an exit-scoped app token choose its own device's exit node.",
 		"forbidden not_found helper_failed", "exit:str, device:str, new_config:bool, address:str",
@@ -88,6 +88,8 @@ func dnsLines(st map[string]any) map[string]any {
 		switch x["state"] {
 		case "ok":
 			text = "DNS leaves through " + node + " too"
+		case "direct":
+			text = "It connects to " + node + " by itself. This server carries none of its internet and none of its DNS"
 		case "own":
 			text = "DNS does not only leave through " + node + ": " + own + " is your own DNS server, and it looks names up from where it is"
 		case "device":
@@ -102,9 +104,19 @@ func dnsLines(st map[string]any) map[string]any {
 		case "ipv6":
 			text = "No names: your DNS servers only have IPv6 addresses, which can't be asked through " + node
 		}
-		out[device] = map[string]any{"ok": x["state"] == "ok", "text": text}
+		out[device] = map[string]any{"ok": x["state"] == "ok" || x["state"] == "direct", "text": text}
+		if x["state"] == "direct" {
+			out[device].(map[string]any)["direct"] = true
+		}
 	}
 	return out
+}
+
+// goesDirect is whether links-status says that the device connects to its exit by itself.
+func goesDirect(st map[string]any, device string) bool {
+	dns, _ := st["dns"].(map[string]any)
+	x, _ := dns[device].(map[string]any)
+	return x["state"] == "direct" || truthy(x["direct"])
 }
 
 func orEmpty(v any) any {
@@ -124,6 +136,7 @@ func linksList(ctx context.Context, op OpContext) (map[string]any, error) {
 		return nil, helperFailed(err)
 	}
 	split, why := map[string]bool{}, op.Providers.notes()
+	user, password := op.Providers.account(op.Providers.load())
 	for _, x := range rows(op.netStatus(ctx)["split_clients"]) {
 		split[str(x["name"])] = true
 	}
@@ -132,23 +145,19 @@ func linksList(ctx context.Context, op OpContext) (map[string]any, error) {
 		name := str(n["name"])
 		servers[name] = true
 		n["problem"], n["address"] = why[name], op.exitAddress(ctx, name)
+		if n["provider"] == "pia" && (user == "" || password == "") {
+			n["problem"] = accountGone
+		}
 		nodes = append(nodes, n)
 	}
-	exits, known := map[string]any{}, map[string]bool{}
+	exits := map[string]any{}
 	if given, ok := st["exits"].(map[string]any); ok {
 		exits = given
 	}
 	devices := []map[string]any{}
 	for _, c := range rows(snap["clients"]) {
-		name := str(c["name"])
-		known[name] = true
-		if !servers[name] {
+		if name := str(c["name"]); !servers[name] {
 			devices = append(devices, map[string]any{"name": name, "full": !split[name]})
-		}
-	}
-	for device, node := range op.Providers.DirectExits() {
-		if known[device] {
-			exits[device] = node
 		}
 	}
 	return map[string]any{
@@ -200,16 +209,28 @@ func setExit(ctx context.Context, op OpContext, in setExitInput) (map[string]any
 	if client == nil {
 		return nil, fail("not_found", "Client not found.", 404)
 	}
+	straight := false
 	if in.Node != "" {
 		st, err := op.linksStatus(ctx)
 		if err != nil {
 			return nil, err
 		}
+		// Chosen on the page for a device with the app: this server closes first, and the app connects there by itself.
+		// Until it does the device has no internet, rather than going out through this server.
+		straight = op.AppToken == nil && (in.Fallback == nil || !*in.Fallback) && byItself(st, in.Node) && op.Meta.hasApp(in.Device, str(client["pubkey"]))
 		if slices.ContainsFunc(rows(st["nodes"]), func(n map[string]any) bool { return n["name"] == in.Device }) {
 			return nil, fail("is_server", in.Device+" is an exit node itself, so it can't go out through another one.", 400)
 		}
 	}
-	rewrite, err := op.changeExit(ctx, in, str(client["pubkey"]))
+	if err := op.Providers.LockDirect(ctx, op.Helper); err != nil { // first, or it would undo this choice later
+		return nil, fail("helper_failed", err.Error(), 502)
+	}
+	rewrite := false
+	if straight {
+		_, err = op.helperJSON(ctx, "exit-direct", in.Device, in.Node)
+	} else {
+		rewrite, err = op.changeExit(ctx, in, str(client["pubkey"]))
+	}
 	op.dropState("client:"+in.Device, "net")
 	if err != nil {
 		node := in.Node
@@ -219,11 +240,7 @@ func setExit(ctx context.Context, op OpContext, in setExitInput) (map[string]any
 		op.logFor("exit_node", in.Device, "error: "+err.Error(), field{Key: "node", Value: node})
 		return nil, fail("helper_failed", err.Error(), 400)
 	}
-	// Its app follows when the new node is one it can reach by itself.
-	if err := op.Providers.setDirect(in.Device, ""); err != nil {
-		return nil, err
-	}
-	node := in.Node
+	node := in.Node // its app follows when this is one it can reach by itself
 	if node == "" {
 		node = "this server"
 	}
@@ -235,8 +252,11 @@ func setExit(ctx context.Context, op OpContext, in setExitInput) (map[string]any
 		}
 		said = append(said, field{Key: "if_down", Value: down})
 	}
+	if straight {
+		said = append(said, field{Key: "how", Value: "direct"})
+	}
 	op.logFor("exit_node", in.Device, "", said...)
-	return map[string]any{"device": in.Device, "node": in.Node, "new_config": rewrite}, nil
+	return map[string]any{"device": in.Device, "node": in.Node, "new_config": rewrite, "by_itself": straight}, nil
 }
 
 // changeExit sets the exit. A device whose saved config only sends VPN traffic here is also made to send
@@ -329,9 +349,14 @@ func AppSetExit(ctx context.Context, op OpContext, node string) (map[string]any,
 }
 
 // DirectExit is what the device needs to connect to its exit node by itself, or nil when that node is only
-// reached through this server. From then on this server routes nothing of it but the networks behind the VPN.
+// reached through this server. From then on this server carries nothing of it but the networks behind the VPN: that
+// is so before the device gets the answer.
 func DirectExit(ctx context.Context, op OpContext, node, publicKey string) (map[string]any, error) {
-	if !op.Providers.load().direct(node) {
+	st, err := op.linksStatus(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !byItself(st, node) {
 		return nil, nil
 	}
 	device := op.AppToken.Device
@@ -346,15 +371,13 @@ func DirectExit(ctx context.Context, op OpContext, node, publicKey string) (map[
 	if err != nil {
 		return nil, err
 	}
-	if op.Providers.DirectExits()[device] != node { // else its connection is only made again
-		if _, err := setExit(ctx, op, setExitInput{Device: device}); err != nil {
-			return nil, err
-		}
-		if err := op.Providers.setDirect(device, node); err != nil {
-			return nil, err
-		}
-		op.logFor("exit_node", device, "", field{Key: "node", Value: node}, field{Key: "how", Value: "direct"})
+	how := []field{{Key: "node", Value: node}, {Key: "how", Value: "direct"}}
+	if _, err := op.helperJSON(ctx, "exit-direct", device, node); err != nil {
+		op.logFor("exit_node", device, "error: "+err.Error(), how...)
+		return nil, fail("helper_failed", err.Error(), 400)
 	}
+	op.dropState("client:"+device, "net")
+	op.logFor("exit_node", device, "", how...)
 	return map[string]any{
 		"name": node, "public_key": link.Pub, "endpoint": link.Endpoint, "address": link.Address,
 		"dns": []string{link.Ask}, "networks": networks,

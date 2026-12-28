@@ -2,12 +2,11 @@
 //
 // It reads one filtered status document over HTTPS with a read-only Bearer token and can
 // follow the server's status-only live stream. The only other things it can send are the exit
-// node choice (app.set_exit), its own log lines (logs.send) and the questions about this PC's VPN
+// node choice (app.set_exit) and the questions about this PC's VPN
 // settings under /api/agent/vpn/.
 package core
 
 import (
-	"strings"
 	"time"
 )
 
@@ -67,37 +66,4 @@ type Update struct {
 	At         time.Time
 	Why        string
 	CertSHA256 string // BadCert: the new leaf certificate fingerprint, when known
-}
-
-// Level is the traffic-light level shown to the user.
-type Level int
-
-const (
-	Unknown Level = iota
-	Healthy
-	Warning
-	Critical
-)
-
-// LevelOf turns an update into a level. Anything not Live is unknown, and Missing means
-// the server could not read that part, so it must never look healthy.
-func LevelOf(u Update) Level {
-	if u.Link != Live || u.Status == nil {
-		return Unknown
-	}
-	s := u.Status
-	if strings.EqualFold(s.Health.State, "down") {
-		return Critical
-	}
-	if len(s.Missing) > 0 {
-		return Warning
-	}
-	if strings.EqualFold(s.Health.State, "warn") {
-		return Warning
-	}
-	// An empty or "unknown" health state is not fine either.
-	if !strings.EqualFold(s.Health.State, "ok") {
-		return Warning
-	}
-	return Healthy
 }

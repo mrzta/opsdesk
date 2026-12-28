@@ -1,212 +1,102 @@
 # OpsDesk VPN for Windows
 
-The app for 64-bit Windows PCs, installed with `OpsDesk-VPN-<version>-x64.msi`. It is this PC's VPN, and it shows your
-server's page. The installer asks for administrator rights once; using the VPN afterwards needs none.
+The app for 64-bit Windows PCs: this PC's VPN, and a window on your server's page. It makes the connection itself, with WireGuard's own Windows
+library and signed driver; no cryptography is written here. "WireGuard" is a registered trademark of Jason A. Donenfeld; this app only uses it.
 
-## The window
+## Install
 
-One window with two WebView2 views:
+Run `OpsDesk-VPN-<version>-x64.msi`. Windows asks once for administrator rights, and warns about an unknown publisher, because the file has no
+code-signing certificate; `Get-FileHash` shows the SHA-256 to compare with `SHA256SUMS` beside it. It installs for everyone on the PC; the Windows
+user who ran it is the one who may use the VPN. Run it again to repair or remove. Removing asks whether the sign-in, settings and VPN profile go too.
 
-- **The server's page** (`frontend/desktop/`, built into `desktop/internal/desk/page/dist/`): devices, exit nodes and settings. It opens the
-  server's own address under `/desktop/` and signs in there. The Android app packs the same files, so `npm run build:desktop` in
-  `frontend/` comes before either build.
-- **This PC's VPN** (`desktop/internal/window/`): on and off, the exit node, protection, updates and settings, on a private local
-  origin with its own strict CSP. The page's button sends one fixed word to open it; no VPN data or command crosses that bridge.
+Without windows: `msiexec /i OpsDesk-VPN-<version>-x64.msi /qn`, with `STARTWITHWINDOWS=0`, `DESKTOPSHORTCUT=1` or
+`INSTALLPARENT="C:\Program Files\Tools\"` for the options; `msiexec /x … /qn` removes it and keeps the saved sign-in and profile.
 
-When OpsDesk is not set up or cannot be reached, the VPN view fills the window and keeps working. The VPN never depends on the
-server's page or the window.
-
-Closing the window only hides it; the tray icon keeps the VPN's menu. The app says so when the VPN stops working and when it is back.
-The window uses Microsoft Edge WebView2, which is part of Windows 11. Its private browser folder is `%LOCALAPPDATA%\OpsDesk\window`; the
-server page's is `%LOCALAPPDATA%\OpsDesk\browser`. If WebView2 is missing or too old, the full tray menu comes back with one line saying why.
-
-Code: tray and window in `desktop/internal/ui/`, the server page's bridge in `desktop/internal/desk/`, icons in `desktop/internal/ui/icons/`.
-
-## The VPN
-
-The app makes the VPN connection itself; the WireGuard app is not needed. It uses WireGuard through
-WireGuard's own Windows library and signed driver. How it works and who may do what: [VPN.md](VPN.md).
-
-- **New PC**: in OpsDesk press **Add a device** and choose the code for the Windows app. Type the address and the
-  one-time code (15 minutes, one use) into the app. This only works where the PC can open that address. If it
-  cannot, choose **Import a file** and pick the WireGuard `.conf` you were given. That is enough: the VPN is on, and
-  signing in to a server can come later.
-- **New server**: paste the code its installer showed (`OPSDESK1...`) as the one-time code and leave the address empty. It holds the
-  VPN's settings, the server's address and its certificate (`docker/first-device` makes it, `internal/vpn/wire/code.go` reads it).
-- **PC that uses the WireGuard app**: with a token that may manage this PC, the setup window opens by itself after
-  installing. **Not now** is remembered; **Use this app for the VPN...** in the menu
-  opens it at any time. While the PC is offline the window waits and goes on by itself. The old tunnel is stopped, the new one tested for 30 seconds, and only then made final. If
-  anything fails the old one comes back. WireGuard is not uninstalled; other tunnels are not touched.
-- **One window** does all of this: it lists the steps with their state, says what goes through the VPN before you
-  start, and asks again only when the server wants more than that. Cancel or closing it keeps the old connection.
-- **Menu**: Connect and Disconnect (remembered over a restart), last contact and data used.
-- **Protection** in the menu, and in the setup window when it is done. A tick means that it is in place now:
-  - **DNS leak protection** (on at first): this PC looks up names only at your server, and does not use IPv6 around the VPN. While
-    the VPN is down no name can be looked up; Disconnect gives the normal DNS back.
-  - **Kill switch** (off at first): blocks the internet when the VPN drops. Printers and other devices at home may then be out of reach.
-  - **Check for leaks** tries it out and shows one line. Disconnect, stopping the service and uninstalling lift everything.
-- The server cannot send more traffic through the VPN than you agreed to without the app asking you first.
-- Uninstalling removes the service, its network adapter, key and rules. Windows' shared WireGuard driver
-  stays, because the WireGuard app may use it too.
-
-## Download and verify
-
-1. Download the `.msi` and `SHA256SUMS` from the matching `desktop-v*` release.
-2. On the PC, open PowerShell and run:
-
-   ```powershell
-   Get-FileHash .\OpsDesk-VPN-1.3.0-x64.msi -Algorithm SHA256
-   ```
-
-3. Compare the result with the line in `SHA256SUMS`. Do not run the file if the values differ.
-
-Windows may warn that the publisher is unknown because the file has no code-signing certificate. The
-warning does not need a security setting to be changed.
-
-## Install, repair and remove
-
-Run the `.msi`: welcome, licence, options (**Start with Windows** on, desktop shortcut off, the folder
-inside Program Files), then **Install**, with one question from Windows. The last page offers to open the
-app. It installs for everyone on the PC, with one Start menu shortcut and one entry in Installed apps.
-The Windows user who ran it is the one who may use the VPN.
-
-**Coming from 1.2.x** (the app that installed itself): run the `.msi` once by hand; the old app cannot
-fetch it. At its first start the new app removes the old copy, its shortcut and entries, and keeps the
-token, settings and VPN profile.
-
-**Coming from OpsDesk Preview** (the earlier full app): its settings (the server address and window place)
-are taken over from `%LOCALAPPDATA%\OpsDesk Preview` before the window starts, a running old copy is closed,
-its browser sign-in is moved beside the new window data before the first page starts (only when no new one
-exists), and the old per-user app is removed quietly in the background with its own uninstaller, without an
-administrator question. Its data folder goes only after the settings were saved in this or an earlier start. A
-failure is written to the log and tried again at the next start; nothing is shown twice.
-
-Run the `.msi` again, or choose **Modify** in Installed apps, to **Repair** or **Remove**. A newer version
-installed over this one keeps everything; an older one is refused.
-
-Removing takes away the program, the service, its rules and the shortcuts, and switches the VPN off
-first. It asks whether to remove the saved sign-in, settings and VPN profile too; they stay unless you
-say yes. After removing for good, revoke the connected app in OpsDesk under **Settings, Security**.
-
-Without windows: `msiexec /i OpsDesk-VPN-1.3.0-x64.msi /qn` (options: [installer/README.md](installer/README.md)).
+**Updates** come by themselves unless switched off: the app looks every hour, at your server and else at GitHub. It only takes a newer `.msi` whose
+signature matches the key built into the app (`internal/update/pubkey.txt`); the service checks a copy of its own once more and installs that. The VPN is
+away for some seconds, and nothing goes past it: the program that runs the installer holds the same rules until the new service has its own, or gives up
+after about six minutes. If it fails, Windows keeps the old version and the app says why.
 
 ## Connect
 
-Without a token the app opens the same window. Enter the OpsDesk HTTPS address, for example `https://10.8.0.1:8090`, and a
-one-time code or a connected app token from **Settings, Security**. For a
-self-signed certificate, compare the SHA-256 shown in the window with the certificate details shown by
-the browser before choosing **Yes, use it** to pin it.
+- **A new server**: open the link its installer showed, or paste it into the app. For a typed address the app shows a check code: compare it with the one
+  the installer showed.
+- **A PC for a server that runs**: **Add a device** on the page gives an address and a one-time code (15 minutes, one use). If the PC cannot open that
+  address, import the WireGuard `.conf` instead.
+- **A PC with the WireGuard app**: this app offers to take over the tunnel to the same server. Other tunnels are not touched, WireGuard stays installed.
 
-The tray shows the VPN, the server and the exit node. **About** shows the app and server versions.
+## Parts, and who may do what
 
-## Exit node
+| Part | Runs as | May | May not |
+|---|---|---|---|
+| App (`internal/ui`, `internal/window`, `internal/desk`) | the signed-in user | show the window, talk to the server, ask the service | touch the driver, read the private key |
+| Service (`cmd/service`, `internal/vpn`) | Windows | tunnel, settings, keys, firewall, install a signed newer version | run anything it is told, talk to the server beyond "are you there" |
+| Server | its owner's | hold the public key, offer settings as fields | see the private key, send commands |
 
-**Exit node** in the menu lists **None** and each exit node that is up, with a tick on the current one. It
-needs a token that may choose the exit node, made for this PC and used from its VPN address. The tick moves
-only when the server confirms the change, and a notification says where your internet leaves now; a failed change is
-reported with its reason and never retried. The line **Internet: through ...** always shows the current way, and says when that exit does not answer. If this PC so far
-sent only VPN traffic, the app says that its VPN config must be loaded again.
+- **Between app and service** is a pipe on this PC, for the user who installed it and administrators: one request each, at most 64 KiB, a fixed list
+  of operations, unknown fields refused, none for an address, script or command. The key is in `Program Files\OpsDesk VPN\data`, for Windows and administrators only.
+- **More traffic through the VPN** than was agreed to, less than now, or other DNS servers need a yes first.
+- **The window** has two WebView2 views: the server's page (the files of `frontend/desktop/`, also in the Android app) and this PC's VPN, on a private
+  origin of its own. One fixed word opens the other view; no VPN data or command crosses. Without WebView2 the tray menu does it all.
 
-## Updates
+**A new key without losing the connection**: the server first takes the new key beside the old one, on a spare address; only a request from that address
+makes it the device's key. Each step is written to disk before it is done:
 
-There is one update path: the VPN app's. The old full app (OpsDesk Preview) updater and installer are gone.
-The app asks OpsDesk what the newest release is at start and once a day. **Check for updates** on Settings
-looks right away (the server otherwise looks every hour at the feed its
-image was built with: `APP_FEED`), and install through the same path.
-**Install updates by itself** is on by default. A release is installed only if the `.msi`'s `.sig` matches
-the public key built into the app (`internal/update/pubkey.txt`), its SHA-256 matches and its version is
-newer. The download goes over https without the OpsDesk token (system certificates, not the pin). The app
-hands the file to the VPN service, which checks it again on its own copy and installs it without a
-question. The VPN and its protection rules pause for a few seconds while the service is replaced. If the
-installation fails, Windows Installer keeps the old version and the app says why. With an empty `pubkey.txt` updates are off and the menu says so. The screens are
-built into the program; updating them without pausing the VPN is planned.
+| State | What happens | If it fails, or the PC restarts here |
+|---|---|---|
+| prepared | new key stored, old tunnel still running | forgotten; the server drops the key in 10 minutes |
+| testing | old stopped, new started, 30 seconds for an answer through it | old one started again |
+| confirming | the server is asked to confirm | the answer may be lost: undecided |
+| undecided | new key and old tunnel in turn, until one answers | goes on after every restart |
+| active | the old tunnel no longer starts with Windows | settings that do not work are taken back |
 
-Every push to `main` publishes the app with the number OpsDesk itself has at that commit.
-The release workflow signs when the secret `DESKTOP_SIGN_KEY` is set (without it the app does not update itself); `pubkey.txt` explains
-how to make the pair.
+**Everyday**: it starts with Windows, before sign-in; Disconnect is remembered. After 3 minutes without an answer it looks the server's name up again, and
+tries the address the server announced for a move. Windows restarts the service after a crash.
 
-## Remove
+## Protection
 
-Use **Disconnect...** under Settings, This app. It deletes the token from Windows Credential Manager and the local
-settings. Also revoke the connected app under **Settings, Security**. To remove the app itself, use
-Windows Settings, Apps (see "Install, repair and remove" above).
+One set of Windows firewall rules (`internal/vpn/machine/rules.go` decides, `internal/vpn/firewall` holds a shortened copy of WireGuard's own). They
+hold while you want to be connected, so also when the VPN dropped. New rules are there before old ones go and before a running tunnel stops.
 
-## Building
+| Rule | When | What |
+|---|---|---|
+| Nothing past the VPN | all traffic goes through it | also while it is down; devices at home stay in reach |
+| DNS | unless switched off | ports 53 and 853 only to the VPN's DNS servers, through the VPN; Windows' own DNS over HTTPS too. With all traffic also when the VPN has none |
+| IPv6 | with DNS, when all traffic goes through | refused everywhere, or only through the VPN when the server gives an address |
+| The VPN's networks | only some networks go through it | never over another connection |
+| The switch | off unless switched on | the devices at home are closed too; with only some networks: everything while it is down |
+| Straight to an exit node | from the choice on, also while it does not answer | the server's tunnel carries the VPN's own networks only: no internet, no DNS |
 
-On a Windows PC with Git: `powershell -File windows-build.ps1 desktop-vX.Y.Z C:\some\tools\folder`. It puts Go, Python and
-WiX 7 and the .NET it runs on (fixed versions, checked) in that folder, installs nothing, and runs `build.sh` in Git's shell. That builds
-the service and the app, fetches WireGuard's driver library from download.wireguard.com, stops unless its
-SHA-256 is the one in `build.sh`, and packs them into the `.msi` ([installer/README.md](installer/README.md)).
-The page (`frontend/desktop/`) must be in `desktop/internal/desk/page/dist` before the Go build: run `npm run build:desktop` in `frontend/`.
-That version and hash are the ones the official `golang.zx2c4.com/wireguard/windows` module (v1.1.1,
-`build.bat`) pins for itself; the module is checked by `go.sum`. Every Monday `.github/workflows/wireguard.yml` looks for
-a newer WireGuard, builds and tests the app with it, and opens a pull request; merging it publishes nothing by itself. With `SIGN_CMD` set, that program signs the
-service, the app and the `.msi`.
+- **Where the internet goes** is asked at the server before anything goes out (`internal/vpn/machine/exit.go`): on a first connection, with another
+  server, and when the settings start to carry all traffic, in one piece or many. Only "Your server", or an exit that only the server reaches, lets it out
+  there; a server that does not know the question does not.
+- **A file that never worked** is taken back after 30 seconds, so that a closed port does not take the internet away.
+- **Everything ends** with Disconnect, stopping the service and uninstalling. The rules belong to the service's process: nothing stays after a crash. At a
+  shutdown they hold until Windows ends that process.
+- **Windows refuses the rules**: nothing is shown as on, the menu says so, and it is tried again every second.
+- **Check for leaks** tries addresses that belong to nobody (192.0.2.53, 2001:db8::53), as an ordinary program. It asks no outside service.
 
-**Another brand**: change `brand/brand.json` (every name, `id` and `upgrade_code` must differ, so that two
-brands can live on one PC) and add `brand/icon.ico` before building. Names are fixed in the build; nothing on
-the PC or the server can change them. `accent` colours the installer's pictures.
+Not covered:
 
-**Pictures of the setup window**: `OpsDeskTray.exe --show-setup STATE` draws it with made-up data, touches nothing and
-connects to nothing. STATE is `ready`, `offline`, `working`, `wider`, `failed`, `done` or `connect` (a new PC).
+- A browser with DNS over HTTPS of its own goes around the DNS rule, but inside the VPN. The server answers "does not exist" for
+  `use-application-dns.net`, so Firefox uses the system's DNS unless told otherwise.
+- Virtual machines, WSL and Hyper-V have their own way to the network, which these rules do not see.
+- While the service does not run there are no rules: the first seconds of a PC start, the moment after a crash, an installer you run yourself.
+- A strange Wi-Fi can offer a proxy at a private address, and a program may use it while the devices at home are in reach. Switch on "Close the home
+  network too" when you are not at home.
+- Names asked on the local network itself (mDNS, LLMNR) are not DNS. A Wi-Fi with a sign-in page needs Disconnect first.
+- Whoever can change files as the user who installs can swap the downloaded `.msi` before the question. Only a code-signing certificate closes this.
 
-## Licences of what is shipped
+## Build
 
-About shows all texts. They are in `internal/payload/licenses`; the driver's comes from its own zip.
+GitHub builds it (`.github/workflows/release.yml`). On a Windows PC with Git: `npm run build:desktop` in `frontend/`, then
+`powershell -File windows-build.ps1 desktop-vX.Y.Z C:\some\tools\folder`. That puts fixed, checked versions of Go, WiX 7 and .NET into the folder,
+installs nothing, and runs `build.sh`. The driver is the one that WireGuard's own Windows module pins; GitHub looks for a newer module every Monday.
 
-| Part | Licence |
-|---|---|
-| `wireguard.dll` 1.1 (WireGuardNT, unchanged, signed by WireGuard LLC) | WireGuard's licence for prebuilt binaries, in the zip |
-| `golang.zx2c4.com/wireguard/windows`, `golang.zx2c4.com/wireguard`, and the shortened copy in `internal/vpn/firewall` | MIT |
-| Go, `golang.org/x/sys`, `golang.org/x/crypto`, `golang.org/x/text` | BSD 3-Clause |
-| `github.com/wailsapp/go-webview2` 1.0.23 (the window's link to WebView2) | MIT |
+- `installer/app.wxs` is the source of the `.msi`. Never change its `UpgradeCode`: Windows knows the product by it. There is no `MajorUpgrade`: its own
+  `Upgrade` table and `RemoveExistingProducts` after `InstallInitialize` keep a failed update from losing the old version.
+- `installer/test.sh <file.msi> [published.msi]` tries it in Wine: install over the published version, start, the driver's signature, remove. Every version must pass.
+- `OpsDeskTray.exe --show-setup STATE` draws the setup window with made-up data: `ready`, `offline`, `working`, `wider`, `failed`, `done` or `connect`.
+- With `SIGN_CMD` set, `build.sh` has that program sign the service, the app and the `.msi`.
 
-"WireGuard" is a registered trademark of Jason A. Donenfeld. This app uses WireGuard; it is not made or
-approved by the WireGuard project.
-
-## Real-PC checks
-
-The VPN part first; do these with another way to reach the PC and the server:
-
-- The window: this PC's VPN stays usable while OpsDesk is not set up, unreachable or signed out; turning it on and off, choosing the exit
-  and the kill switch work; closing hides; left click and tray **Open OpsDesk**; a notification opens its place.
-- From OpsDesk Preview: settings and sign-in come over, the old per-user app leaves without an administrator
-  question, its data folder goes only after the takeover; a failure is logged and tried next start.
-- The setup window: each `--show-setup` state at 100% and 200% scaling, dark (also with Windows set to light) and high contrast; Tab, Enter and Esc;
-  moved to a screen with another scaling.
-- Install over an older version with the WireGuard tunnel stopped: the window opens, says that the PC is offline, and goes on
-  when the tunnel is switched on. After the administrator question it is in front, or its taskbar button flashes.
-- Cancel and the X during the test: the old connection is back and the app says so.
-- The installer: every page, Change folder (also one outside Program Files), Cancel, Repair, Remove, `/qn`
-  install and removal, and a downgrade.
-- From a 1.2.x copy: the old folder, shortcut, entries and service are gone; token, settings and VPN profile stay.
-- A self-update with the VPN on: no question, the new version comes back, the VPN reconnects.
-- Take over a running WireGuard tunnel: one administrator question, connection back within a minute, the old
-  tunnel stopped and no longer starting with Windows, other tunnels untouched.
-- The same with the server's web page stopped during the test, and with the PC switched off during the test:
-  the old tunnel comes back by itself.
-- Restart: connected before sign-in. Disconnect, restart: stays disconnected.
-- Sleep and wake; Wi-Fi to cable to phone hotspot; a changed address behind the server's name.
-- Kill switch on, then the server stopped: no internet. Switch it off, Disconnect, uninstall: internet back each time. The same
-  with only some networks through the VPN (after 3 minutes).
-- DNS leak protection: `nslookup example.com 192.168.1.1` (your router) fails at once, normal names resolve without a delay, also with the server stopped and started
-  again. **Check for leaks** says the same. An IPv6 network: `curl -6` fails at once, web pages do not wait.
-- End the service in Task Manager: it is back within seconds and so are the rules. `netsh wfp show filters` lists none after Disconnect.
-- Restart with both on: nothing gets out before the VPN is up, DHCP works, and the VPN finds the server by name.
-- Another VPN product, a company's name rules, a Wi-Fi with a sign-in page, WSL and Docker Desktop beside it.
-- One-time code on a new PC, at home and from outside; a wrong and a used code; a `.conf` import.
-- Exit node change from OpsDesk: a question appears when more traffic would go through the VPN.
-- A second Windows user cannot use the VPN menu; Windows 10 and 11; antivirus and SmartScreen reactions.
-- Uninstall keeping and removing the saved data: service, adapter and `Program Files` folder gone.
-- Windows Start menu launch and tray icon visibility on light and dark taskbars.
-- Healthy, warning, critical and offline icons at 16, 20, 24, 32 and 48 pixels.
-- First connection, self-signed certificate comparison and pinning.
-- Trusted certificate connection and a certificate changed or refused token.
-- Menu status and exit-node lines; the notice when the VPN stops working and when it is back.
-- Open OpsDesk in its own window with the server's web interface switched off: sign in, sign out, change an exit node.
-- Start with Windows, off by default, with the real registry state.
-- Disconnect, credential deletion and server-token revocation instructions.
-- Quit, and running only one tray copy at a time.
-- Exit node: tick, notification with the exit's name, pages that reconnect at once, greyed reason, failure message, the new-config question.
-- Update: a signed release installs and restarts; a broken one rolls back;
-  Start with Windows still works; SmartScreen or antivirus does not block the new file.
+The licences of all parts are in `internal/payload/licenses` and under About.

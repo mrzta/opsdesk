@@ -261,8 +261,8 @@ func TestStatus(t *testing.T) {
 		st["since"] != 1797241263.0 || st["expected_peers"] != 2.0 || st["unit"] != "wg-quick@wg0" {
 		t.Error(st, why)
 	}
-	if _, why := ask(t, c, "restart"); why != "restart failed: wg-quick is not installed" {
-		t.Error(why)
+	if err := c.restartWireGuard(); err == nil || err.Error() != "restart failed: wg-quick is not installed" {
+		t.Error(err)
 	}
 	if why := c.missing(nil); why != "the wg0 interface did not come back" {
 		t.Error(why)

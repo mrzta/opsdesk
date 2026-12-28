@@ -13,38 +13,6 @@ import (
 	"wintray/brand"
 )
 
-func TestLevelOf(t *testing.T) {
-	ok := Status{Health: Health{State: "ok"}}
-	cases := []struct {
-		name string
-		u    Update
-		want Level
-	}{
-		{"connecting is unknown", Update{Link: Connecting, Status: &ok}, Unknown},
-		{"offline is unknown", Update{Link: Offline, Status: &ok}, Unknown},
-		{"refused is unknown", Update{Link: Refused, Status: &ok}, Unknown},
-		{"live nil status is unknown", Update{Link: Live}, Unknown},
-		{"healthy needs only ok and nothing open", Update{Link: Live, Status: &ok}, Healthy},
-		{"health down is critical", Update{Link: Live, Status: &Status{Health: Health{State: "down"}}}, Critical},
-		{
-			"health down wins over missing",
-			Update{Link: Live, Status: &Status{Health: Health{State: "down"}, Missing: []string{"alerts"}}},
-			Critical,
-		},
-		{"health warn is warning", Update{Link: Live, Status: &Status{Health: Health{State: "warn"}}}, Warning},
-		{"anything missing is warning", Update{Link: Live, Status: &Status{Health: Health{State: "ok"}, Missing: []string{"exits"}}}, Warning},
-		{"unknown health is never healthy", Update{Link: Live, Status: &Status{Health: Health{State: "unknown"}}}, Warning},
-		{"empty health state is never healthy", Update{Link: Live, Status: &Status{}}, Warning},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := LevelOf(tc.u); got != tc.want {
-				t.Fatalf("LevelOf = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestBackoffWait(t *testing.T) {
 	oldMin, oldMax := minBackoff, maxBackoff
 	defer func() { minBackoff, maxBackoff = oldMin, oldMax }()

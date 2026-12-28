@@ -1,96 +1,74 @@
-// Package jsonstate provides atomic JSON state file reads and writes,
-// preserving damaged files alongside the original (matching opsdesk/jsonstate.py).
+// Package jsonstate reads and writes the small JSON files in the state folder. They are always whole, and only the
+// web interface's user can read them.
 package jsonstate
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
-// ReadJSON reads JSON from path into dst. If the file does not exist, dst is left
-// unchanged and (false, nil) is returned. If the file is corrupt JSON, a copy is
-// saved beside it as <path>.damaged-<hash> (mode 0600) so it is never lost.
+// ReadJSON fills dst, and is whether the file is there. A damaged one is kept beside it, because the next change
+// writes the file again.
 func ReadJSON(path string, dst any) (exists bool, err error) {
 	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
 		return false, err
 	}
 	if err := json.Unmarshal(data, dst); err != nil {
-		copyPath := keepDamaged(path, data, err)
-		return true, fmt.Errorf("damaged JSON in %s (backup: %s): %w", path, copyPath, err)
+		kept := fmt.Sprintf("%s.damaged-%.6x", path, sha256.Sum256(data))
+		log.Printf("state file %s is damaged (%v); a copy is kept as %s", path, err, kept)
+		return true, errors.Join(fmt.Errorf("%s is damaged: %w", path, err), os.WriteFile(kept, data, 0o600))
 	}
 	return true, nil
 }
 
-// WriteJSON atomically writes v as JSON to path (mode 0600) using a temp file
-// in the same directory, fsync, and rename.
+// WriteJSON replaces the file in one step.
 func WriteJSON(path string, v any) error {
-	dir := filepath.Dir(path)
-	if dir == "" {
-		dir = "."
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
-
-	tmp, err := os.CreateTemp(dir, ".opsdesk-*.tmp")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".opsdesk-*.tmp") // readable by its owner only
 	if err != nil {
 		return err
 	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
+	defer os.Remove(tmp.Name()) // nothing is there any more when all went well
+	_, err = tmp.Write(append(data, '\n'))
+	if err := errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
 		return err
 	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
+	return os.Rename(tmp.Name(), path)
 }
 
-func keepDamaged(path string, data []byte, cause error) string {
-	sum := sha256.Sum256(data)
-	digest := hex.EncodeToString(sum[:])[:12]
-	copyPath := fmt.Sprintf("%s.damaged-%s", path, digest)
-	if _, err := os.Stat(copyPath); errors.Is(err, os.ErrNotExist) {
-		if err := os.WriteFile(copyPath, data, 0o600); err != nil {
-			log.Printf("could not keep a copy of damaged %s: %v", path, err)
-			return ""
-		}
+// SharedLock lets one at a time change a file: of this program, and of the command line beside it.
+type SharedLock struct {
+	Path string
+	mu   sync.Mutex
+}
+
+// With runs fn alone.
+func (l *SharedLock) With(fn func() error) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f, err := os.OpenFile(l.Path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
 	}
-	log.Printf("state file %s is damaged (%v); kept a copy as %s", path, cause, copyPath)
-	return copyPath
+	defer f.Close()
+	if err := flock(f); err != nil {
+		return err
+	}
+	return fn()
 }

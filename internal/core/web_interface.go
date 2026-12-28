@@ -2,111 +2,53 @@ package core
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"os"
 
 	"github.com/mrzta/opsdesk/internal/config"
 )
 
-const WebInterfaceTurnOnCommand = "docker exec opsdesk opsdesk-vpn-passwd --web-on"
+// WebOnCommand switches the pages on again when nobody can get at them any more.
+const WebOnCommand = "docker exec opsdesk opsdesk-vpn-passwd --web-on"
 
-// TurnOnWebInterface removes the web-interface-off marker file, returning true if it existed.
-func TurnOnWebInterface(cfg config.Config) bool {
-	if cfg.State == "" {
-		return false
-	}
-	err := os.Remove(cfg.WebInterfaceOffFile())
-	return err == nil || (!errors.Is(err, os.ErrNotExist) && false)
-}
+// TurnOnWebInterface is false when it was on already.
+func TurnOnWebInterface(cfg config.Config) bool { return os.Remove(cfg.WebInterfaceOffFile()) == nil }
 
-// RegisterWebInterface registers web_interface.get and web_interface.set.
+// RegisterWebInterface registers switching the pages off, for who only uses the apps.
 func RegisterWebInterface(r *Registry) {
-	r.Register(Spec{
-		ID:      "web_interface.get",
-		Area:    "web_interface",
-		Mode:    ModeRead,
-		Summary: "Whether the web interface is on, what switching it off asks for, and how to get it back.",
-		Inputs:  []FieldDesc{},
-		Outputs: []OutputDesc{{Name: "part", Type: "dict[str, Any]"}},
-		Errors:  []string{},
-		Handler: handleWebInterfaceGet,
-	})
-	r.Register(Spec{
-		ID:      "web_interface.set",
-		Area:    "web_interface",
-		Mode:    ModeWrite,
-		Summary: "Switch the web interface on, or off after checking the password (and 2FA code).",
-		Inputs: []FieldDesc{
-			{Name: "on", Type: "bool", Required: true},
-			{Name: "password", Type: "str", Required: false, Default: "", Secret: true},
-			{Name: "code", Type: "str", Required: false, Default: "", Secret: true},
-		},
-		Outputs: []OutputDesc{{Name: "on", Type: "bool"}},
-		Errors:  []string{"invalid_input", "rate_limited", "invalid_password", "invalid_code"},
-		Handler: handleWebInterfaceSet,
-	})
+	define(r, "web_interface.get", ModeRead, "Whether the web interface is on, what switching it off asks for, and how to get it back.", "",
+		"part:dict[str, Any]", func(_ context.Context, op OpContext, _ none) (any, error) {
+			return map[string]any{"part": map[string]any{
+				"on": op.Config.WebInterfaceOn(), "password_sign_in": op.Auth.Enabled, "needs_code": op.Accounts.TOTPEnabled(), "command": WebOnCommand,
+			}}, nil
+		})
+	define(r, "web_interface.set", ModeWrite, "Switch the web interface on, or off after checking the password (and 2FA code).",
+		"invalid_input rate_limited invalid_password invalid_code", "on:bool", webInterfaceSet)
 }
 
-func handleWebInterfaceGet(_ context.Context, op OpContext, raw json.RawMessage) (any, error) {
-	if _, err := parseEmptyInput(raw); err != nil {
-		return nil, err
-	}
-	needsCode := false
-	if op.Accounts != nil {
-		needsCode = op.Accounts.TOTPEnabled()
-	}
-	return map[string]any{
-		"part": map[string]any{
-			"on":               op.Config.WebInterfaceOn(),
-			"password_sign_in": op.Auth == nil || op.Auth.Enabled,
-			"needs_code":       needsCode,
-			"command":          WebInterfaceTurnOnCommand,
-		},
-	}, nil
+type webInterfaceInput struct {
+	On       bool   `json:"on"`
+	Password string `json:"password" def:"" secret:"1"`
+	Code     string `json:"code" def:"" secret:"1"`
 }
 
-func handleWebInterfaceSet(_ context.Context, op OpContext, raw json.RawMessage) (any, error) {
-	var inp struct {
-		On       *bool  `json:"on"`
-		Password string `json:"password"`
-		Code     string `json:"code"`
-	}
-	if err := decodeStrictObject(raw, map[string]string{
-		"on":       "bool",
-		"password": "str",
-		"code":     "str",
-	}, &inp); err != nil {
-		return nil, err
-	}
-	if inp.On == nil {
-		return nil, &OpError{Code: "invalid_input", Message: "missing input: on", Status: 400}
-	}
-	if *inp.On {
+func webInterfaceSet(_ context.Context, op OpContext, in webInterfaceInput) (any, error) {
+	if in.On {
 		if TurnOnWebInterface(op.Config) {
-			op.logAction("web_interface_on", "")
+			op.Log("web_interface_on", "")
 		}
 		return map[string]any{"on": true}, nil
 	}
-	if op.Auth != nil && !op.Auth.Enabled {
-		return nil, &OpError{
-			Code:    "invalid_input",
-			Message: "Password sign-in is off on this server, so the web interface stays on.",
-			Status:  400,
-		}
+	if !op.Auth.Enabled {
+		return nil, inputError("Password sign-in is off on this server, so the web interface stays on.")
 	}
-	if err := checkPassword(op, inp.Password); err != nil {
-		return nil, err
-	}
-	if err := checkSecondFactorIfOn(op, inp.Code); err != nil {
+	if err := op.checkBoth(in.Password, in.Code); err != nil {
 		return nil, err
 	}
 	if op.Config.WebInterfaceOn() {
-		f, err := os.OpenFile(op.Config.WebInterfaceOffFile(), os.O_WRONLY|os.O_CREATE, 0o600)
-		if err == nil {
-			_ = f.Close()
+		if err := os.WriteFile(op.Config.WebInterfaceOffFile(), nil, 0o600); err != nil {
+			return nil, err
 		}
-		op.logAction("web_interface_off", "")
+		op.Log("web_interface_off", "")
 	}
 	return map[string]any{"on": false}, nil
 }

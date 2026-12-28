@@ -18,8 +18,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
-
-	"wintray/brand"
 )
 
 const (
@@ -36,7 +34,7 @@ var (
 
 // ErrRefused means the server answered 401: the token is unknown, revoked or expired.
 // There is no point trying again with the same token.
-var ErrRefused = errors.New("The server no longer accepts this app token: it was revoked or has expired, or it may manage this PC and two-factor sign-in was turned off. Create a new connected app token in " + brand.This.Name + " under Settings, Security.")
+var ErrRefused = errors.New("The server no longer accepts this app: its sign-in was ended or ran out, or two-factor sign-in was turned off. On the server's page press the name of this PC and then \"Connect with the Windows app\", and type the one-time code here.")
 
 // CertError means the server's certificate was not trusted. SHA256 is the leaf
 // certificate's fingerprint ("AA:BB:..") so a person can compare it before pinning.
@@ -140,8 +138,18 @@ func NewDevice(s Settings, inVPN func() string) (*Client, error) {
 	return c, nil
 }
 
-// sign says who is asking: the token, or this PC itself.
+// At makes every connection go to this host and port, whatever the saved address says. The certificate is still checked
+// for the saved address.
+func (c *Client) At(place string) {
+	tr := c.http.Transport.(*http.Transport)
+	dial := tr.DialContext
+	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) { return dial(ctx, network, place) }
+}
+
+// sign says who is asking: the token, or this PC itself. The server also has to know that this app goes to an exit node by
+// itself: when one is chosen there, it carries nothing more of this PC and leaves the rest to the app.
 func (c *Client) sign(req *http.Request) {
+	req.Header.Set("X-OpsDesk-Straight", "1")
 	if c.device {
 		req.Header.Set("X-OpsDesk-Device", "1")
 		return
@@ -153,7 +161,7 @@ func (c *Client) sign(req *http.Request) {
 // normally or against the exact pinned leaf certificate.
 func New(s Settings, token string) (*Client, error) {
 	if token == "" {
-		return nil, errors.New("No app token was given. Create one in " + brand.This.Name + " under Settings, Security.")
+		return nil, errors.New("Type the one-time code of this PC.")
 	}
 	if strings.ContainsAny(token, "\r\n\t ") {
 		return nil, errors.New("The app token has an invalid character.")
@@ -473,7 +481,7 @@ func backoffWait(failures int) time.Duration {
 }
 
 var (
-	errOldServer     = errors.New("Your server is too old to let this app choose the exit node. Update " + brand.This.Name + " on the server.")
+	errOldServer     = errors.New("Your server is too old for this app, or something else answers at its address. Update the server, or go out through your server.")
 	errNotThisDevice = errors.New("Your server does not know this PC by its VPN address.")
 	devicePoll       = 10 * time.Second
 )

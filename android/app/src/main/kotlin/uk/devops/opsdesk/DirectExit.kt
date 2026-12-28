@@ -9,6 +9,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONException
@@ -17,17 +18,31 @@ import org.json.JSONObject
 /**
  * An exit node this phone connects to by itself: the internet goes straight there, and the server never carries it.
  * Android gives an app one tunnel, so it has two ends: the exit node for everything, and the server for itself alone.
+ *
+ * Without a key there is no connection to it yet: it was just chosen, or without a name it is not even known where the
+ * internet goes. Until then everything goes to an end that nobody has, and only the server itself is reached.
  */
-data class DirectExit(val name: String, val publicKey: String, val endpoint: String, val address: String, val dns: List<String>) {
+data class DirectExit(
+    val name: String,
+    val publicKey: String = "",
+    val endpoint: String = "",
+    val address: String = "",
+    val dns: List<String> = emptyList(),
+) {
+    val held: Boolean get() = publicKey.isEmpty()
+
     fun json(): String = JSONObject().put("name", name).put("public_key", publicKey).put("endpoint", endpoint)
         .put("address", address).put("dns", JSONArray(dns)).toString()
 
     /** The [settings] of the server with this exit node in front. Android sends from the first address by itself. */
     fun into(settings: String): String {
+        // The internet of this phone does not go through the VPN, so there is nothing to ask.
+        if (name.isEmpty() && PhoneLogic.parseConfigSummary(settings).traffic != TrafficMode.FULL) return settings
         val own = mutableListOf<String>()
         val peer = mutableListOf<String>()
         var section = ""
         var mine = ""
+        var any = "" // a file from elsewhere can have only an IPv6 address
         for (raw in settings.lineSequence()) {
             val line = raw.substringBefore('#').trim()
             if (line.startsWith("[")) {
@@ -37,17 +52,22 @@ data class DirectExit(val name: String, val publicKey: String, val endpoint: Str
             val key = line.substringBefore('=').trim().lowercase()
             when {
                 line.isEmpty() -> Unit
-                section == "[interface]" && key == "address" -> mine = mine.ifEmpty { ipv4(line.substringAfter('=')) }
+                section == "[interface]" && key == "address" -> {
+                    mine = mine.ifEmpty { ipv4(line.substringAfter('=')) }
+                    any = any.ifEmpty { line.substringAfter('=').trim() }
+                }
                 section == "[interface]" && key != "dns" -> own += line
                 section == "[peer]" && key != "allowedips" -> peer += line
             }
         }
         val server = serverOf(mine)
+        val all = "AllowedIPs = 0.0.0.0/0, ::/0" // IPv6 goes in as well and ends there: it must not go around the VPN
+        val end = if (held) listOf("PublicKey = $NOBODY", all) else listOf("PublicKey = $publicKey", "Endpoint = $endpoint", all, "PersistentKeepalive = 25")
+        val addresses = listOf(address, mine).filter { it.isNotEmpty() }.joinToString(", ") { "$it/32" }.ifEmpty { any }
         return (
-            listOf("[Interface]") + own +
-                "Address = $address/32${if (mine.isEmpty()) "" else ", $mine/32"}" + "DNS = ${dns.joinToString(", ")}" +
-                // IPv6 goes in as well and ends there: it must not go around the VPN.
-                listOf("[Peer]", "PublicKey = $publicKey", "Endpoint = $endpoint", "AllowedIPs = 0.0.0.0/0, ::/0", "PersistentKeepalive = 25") +
+            listOf("[Interface]") + own + "Address = $addresses" +
+                "DNS = ${if (held) NOWHERE else dns.joinToString(", ")}" +
+                "[Peer]" + end +
                 if (server.isEmpty()) emptyList() else listOf("[Peer]") + peer + "AllowedIPs = $server/32"
             ).joinToString("\n")
     }
@@ -55,6 +75,10 @@ data class DirectExit(val name: String, val publicKey: String, val endpoint: Str
     companion object {
         private val IPV4 = Regex("""(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}""")
         private val KEY = Regex("[A-Za-z0-9+/]{43}=")
+
+        /** "OpsDesk VPN: nobody has this key", and an address that belongs to nobody: without an answer Android asks no other DNS server. */
+        const val NOBODY = "T3BzRGVzayBWUE46IG5vYm9keSBoYXMgdGhpcyBrZXk="
+        const val NOWHERE = "192.0.2.53"
 
         /** Null when anything in it is not what it has to be: all of it goes into the settings of WireGuard. */
         fun parse(o: JSONObject?): DirectExit? {
@@ -68,11 +92,20 @@ data class DirectExit(val name: String, val publicKey: String, val endpoint: Str
             return exit.takeIf { good }
         }
 
-        fun parse(saved: String?): DirectExit? = try {
-            saved?.let { parse(JSONObject(it)) }
-        } catch (_: JSONException) {
-            null
+        /** What this phone noted; null: out through the server. What can't be read is asked again, never taken for that. */
+        fun saved(text: String?): DirectExit? = text?.let {
+            try {
+                val o = JSONObject(it)
+                parse(o) ?: DirectExit(if (o.optString("public_key").isEmpty()) o.optString("name") else "")
+            } catch (_: JSONException) {
+                DirectExit("")
+            }
         }
+
+        /** The UDP port of the server in WireGuard settings. */
+        fun port(settings: String): String = settings.lineSequence().map { it.substringBefore('#') }
+            .firstOrNull { it.substringBefore('=').trim().equals("Endpoint", ignoreCase = true) }
+            ?.substringAfterLast(':')?.trim().orEmpty().ifEmpty { "51820" }
 
         private fun ipv4(list: String): String =
             list.split(',').map { it.trim().substringBefore('/') }.firstOrNull(IPV4::matches).orEmpty()
@@ -96,16 +129,48 @@ data class DirectExit(val name: String, val publicKey: String, val endpoint: Str
     }
 }
 
+private const val FIRST_TEND_MS = 15_000L
+private const val TEND_MS = 60_000L
+private const val SOON_MS = 2_000L
+private const val TRIAL_MS = 30_000L
+
+/**
+ * Looks after a VPN that is on, until it is cancelled. The server is asked every time, so at least once a minute: an exit
+ * node that was chosen on its page counts for this phone at once, and being asked is also what makes the server answer.
+ * While someone waits it is more often at first, and then less and less, for the battery.
+ */
+internal suspend fun tend(
+    waited: () -> Long,
+    soon: () -> Boolean,
+    look: () -> Unit,
+    ask: () -> Unit,
+    late: () -> Unit,
+    pause: suspend (Long) -> Unit = { delay(it) },
+) {
+    var first = true
+    while (true) {
+        val since = waited()
+        pause(if (soon()) (since / 10).coerceIn(SOON_MS, TEND_MS) else if (first) FIRST_TEND_MS else TEND_MS)
+        look()
+        ask()
+        if (since > TRIAL_MS) late()
+        first = false
+    }
+}
+
 /** What [DeviceApi] needs of [Vpn]. */
 interface ExitLink : ExitVpn {
-    /** The exit node this phone connects to by itself, or null. */
+    /** The exit node this phone connects to by itself, or null: out through the server. */
     fun straight(): DirectExit?
 
-    /** It has not answered for a while: the server has to make this phone known there again. */
+    /** It was just chosen or has not answered for a while: the server has to make this phone known there. */
     fun straightLost(): Boolean
 
     /** Uses this one from now on; null: out through the server. Null when it worked, otherwise why not. */
     suspend fun goStraight(exit: DirectExit?): String?
+
+    /** Why it is not there yet, for the first page. */
+    fun trouble(why: String)
 }
 
 /**
@@ -116,25 +181,58 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
     Api("https://$server", null) {
     private var port = 0
     private var certificate = ""
-    @Volatile private var reachable = emptyList<String>() // the exit nodes this phone can go to by itself
 
     override fun settings(client: String): String = link.savedSettings() ?: throw ApiError("The VPN is not set up on this phone.")
 
     override fun read(op: String): JSONObject {
         if (op != "links.list") throw ApiError("This phone can only choose its own exit node.")
+        return try {
+            list()
+        } catch (e: ApiError) {
+            if (link.straight()?.held == true) link.trouble(e.message.orEmpty())
+            throw e
+        }
+    }
+
+    /** It is not known yet where the internet goes, so nothing goes out. */
+    private fun unknown() = link.straight()?.name == ""
+
+    private fun go(exit: DirectExit?) {
+        runBlocking { link.goStraight(exit) }?.let { throw ApiError(it, "exit") }
+    }
+
+    /**
+     * From the choice on nothing goes through the server. An exit node that works stays until the next one is there,
+     * and one that is only connected again keeps its key: it may answer before the server does.
+     */
+    private fun hold(node: String) {
+        val now = link.straight()
+        if (now == null || now.name != node && link.straightLost() || now.name.isEmpty()) go(DirectExit(node))
+    }
+
+    private fun list(): JSONObject {
         val me = ask("GET", "/api/v1/device", null).optJSONObject("me") ?: throw ApiError(UNREACHABLE)
         val direct = strings(me, "direct")
         reachable = direct
         val given = me.optString("exit")
-        // One the server still carries although this phone can go there itself, or one that stopped answering.
-        val make = given.takeIf { it in direct } ?: link.straight()?.name?.takeIf { link.straightLost() }
+        val before = me.optString("direct_exit") // for this one the server carries nothing of this phone any more
+        if (unknown()) {
+            if (!me.optBoolean("can_set_exit")) throw ApiError("Your server could not say where the internet of this phone goes out.")
+            if (before.isEmpty() && given !in direct) go(null) // chosen, or only the server reaches that exit node
+        }
+        // One the server still carries although this phone can go there itself, one it no longer carries although this
+        // phone does not know that, or one that was just chosen or stopped answering.
+        val known = link.straight()?.name.orEmpty()
+        val make = given.takeIf { it in direct } ?: before.takeIf { it.isNotEmpty() && known.isEmpty() }
+            ?: known.takeIf { it.isNotEmpty() && link.straightLost() }
         val now = System.nanoTime() / 1_000_000
-        if (make != null && (lastTry == 0L || now - lastTry > AGAIN_MS)) {
+        if (make != null && (lastTry == 0L || now - lastTry > if (link.straight()?.held != false) HELD_AGAIN_MS else AGAIN_MS)) {
             lastTry = now
             try {
+                hold(make)
                 straight(make)
-            } catch (_: ApiError) {
-                // The list below shows that it does not answer; it is tried again later.
+            } catch (e: ApiError) {
+                link.trouble(e.message.orEmpty()) // the list below shows that it does not answer; it is tried again later
             }
         }
         val mine = link.straight()
@@ -145,19 +243,27 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
         }
         val client = link.phone.value.client.orEmpty()
         val full = mine != null || link.phone.value.traffic != TrafficMode.SPLIT
-        return JSONObject().put("nodes", JSONArray(nodes)).put("exits", JSONObject().put(client, mine?.name ?: given))
+        return JSONObject().put("nodes", JSONArray(nodes)).put("exits", JSONObject().put(client, mine?.name.orEmpty().ifEmpty { given }))
             .put("devices", JSONArray(listOf(JSONObject().put("name", client).put("full", full))))
     }
 
     override fun change(op: String, input: JSONObject): JSONObject {
         if (op != "links.set_exit") throw ApiError("This phone can only choose its own exit node.")
         val node = input.optString("node")
-        if (!straight(node)) {
+        if (node in reachable) hold(node)
+        val direct = try {
+            straight(node)
+        } catch (e: ApiError) {
+            link.trouble(e.message.orEmpty())
+            if (node.isNotEmpty() || !unknown()) throw e
+            false // the person chose it, also when no OpsDesk answers there
+        }
+        if (!direct) {
             // Never through the server without being told: it was chosen as one that does not see the traffic.
-            if (node in reachable || node == link.straight()?.name) {
-                throw ApiError("The server can't connect this phone straight to $node now. Nothing was changed on this phone.", "exit")
+            if (node in reachable || node.isNotEmpty() && node == link.straight()?.name) {
+                throw ApiError("The server can't connect this phone straight to $node now.", "exit")
             }
-            if (link.straight() != null) runBlocking { link.goStraight(null) }?.let { throw ApiError(it, "exit") }
+            if (link.straight() != null) go(null)
         }
         return JSONObject().put("device", input.optString("device")).put("node", node).put("new_config", false)
     }
@@ -168,7 +274,7 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
         if (node.isNotEmpty()) body.put("public_key", publicKey(settings("")))
         val answer = ask("POST", "/api/v1/device/exit", body.toString()).optJSONObject("direct") ?: return false
         val exit = DirectExit.parse(answer)?.takeIf { it.name == node } ?: throw ApiError("The server's answer about $node can't be used.", "exit")
-        runBlocking { link.goStraight(exit) }?.let { throw ApiError(it, "exit") }
+        go(exit)
         return true
     }
 
@@ -217,7 +323,9 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
                 s.startHandshake()
                 val sent = body?.toByteArray() ?: ByteArray(0)
                 val type = if (body == null) "" else "Content-Type: application/json\r\nContent-Length: ${sent.size}\r\n"
-                val head = "$method $path HTTP/1.0\r\nHost: $server:$port\r\nX-OpsDesk-Device: 1\r\nAccept: application/json\r\n${type}Connection: close\r\n\r\n"
+                // Straight: this app goes to an exit node by itself, so the server need not carry anything of this phone for one.
+                val head = "$method $path HTTP/1.0\r\nHost: $server:$port\r\nX-OpsDesk-Device: 1\r\nX-OpsDesk-Straight: 1\r\n" +
+                    "Accept: application/json\r\n${type}Connection: close\r\n\r\n"
                 s.outputStream.write(head.toByteArray() + sent)
                 s.outputStream.flush()
                 answer(s.inputStream)
@@ -237,7 +345,12 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
         val error = page.optJSONObject("error")
         throw when {
             status == 403 -> ApiError("The server does not know this phone as one of its devices.", "forbidden")
-            error == null || status == 401 -> ApiError("The server has to be updated before this phone can choose its exit node.", "old_server")
+            status == 401 || status == 404 && (method == "GET" || error == null) ->
+                ApiError(
+                    "Your server is too old for this app, or something else answers at its address. Update the server, or go out through your server.",
+                    "old_server",
+                )
+            error == null -> ApiError(UNREACHABLE)
             else -> ApiError(error.optString("message").ifEmpty { "The server refused that exit node." }, error.optString("code").ifEmpty { "exit" })
         }
     }
@@ -272,12 +385,16 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
 
     companion object {
         private const val AGAIN_MS = 60_000L
+        private const val HELD_AGAIN_MS = 10_000L // while nothing goes out someone is waiting
         private const val ANSWER_MS = 45_000 // the server asks the provider meanwhile
         private const val MAX_LINE = 8 * 1024
         private const val MAX_BODY = 1024 * 1024
         private const val PORT = 8090
 
-        @Volatile private var lastTry = 0L
+        @Volatile internal var lastTry = 0L
+
+        /** The exit nodes this phone can go to by itself, as the server said last. */
+        @Volatile private var reachable = emptyList<String>()
 
         /** Null while the VPN is off or not set up: the server is asked through it only. */
         fun of(vpn: ExitLink, address: String?): DeviceApi? {

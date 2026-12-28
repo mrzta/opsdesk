@@ -157,10 +157,6 @@ func (handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status cha
 	var one sync.Mutex // one install at a time
 	handle := func(r wire.Request) wire.Response {
 		var out wire.Response
-		if r.Op == wire.OpLog {
-			out.Logs = readServiceLog(f, r.LogGen, r.LogOffset)
-			return out
-		}
 		if r.Op == wire.OpInstall {
 			one.Lock()
 			defer one.Unlock()
@@ -254,27 +250,33 @@ func (handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status cha
 			}
 		})
 	}()
-	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	f.log("started")
+	untilStopped(requests, status)
+	close(stop)
+	mu.Lock()
+	if pipe != nil {
+		pipe.Close()
+	}
+	mu.Unlock()
+	<-stopped
+	m.Stop()
+	f.log("stopped")
+	return false, 0
+}
+
+// untilStopped returns when the service has to stop. At a shutdown it does not: other programs run and the network is
+// there for some seconds more, so tunnel and rules stay until Windows ends the process. The next start is that of a crash.
+func untilStopped(requests <-chan svc.ChangeRequest, status chan<- svc.Status) {
+	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop}
 	for r := range requests {
 		switch r.Cmd {
 		case svc.Interrogate:
 			status <- r.CurrentStatus
-		case svc.Stop, svc.Shutdown:
+		case svc.Stop:
 			status <- svc.Status{State: svc.StopPending, WaitHint: 20000}
-			close(stop)
-			mu.Lock()
-			if pipe != nil {
-				pipe.Close()
-			}
-			mu.Unlock()
-			<-stopped
-			m.Stop()
-			f.log("stopped")
-			return false, 0
+			return
 		}
 	}
-	return false, 0
 }
 
 // Ask sends one request to the service. The pipe must belong to Windows, so another program

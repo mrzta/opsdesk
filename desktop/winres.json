@@ -1,0 +1,11 @@
+{
+  "RT_GROUP_ICON": { "#1": { "0409": "icons/app.ico" } },
+  "RT_MANIFEST": { "#1": { "0409": "OpsDeskTray.manifest" } },
+  "RT_VERSION": { "#1": { "0409": { "info": { "0409": {
+    "CompanyName": "OpsDesk",
+    "FileDescription": "OpsDesk VPN tray",
+    "InternalName": "OpsDeskTray",
+    "OriginalFilename": "OpsDeskTray.exe",
+    "ProductName": "OpsDeskTray"
+  } } } } }
+}

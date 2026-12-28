@@ -6,7 +6,6 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import java.net.Inet4Address
 import java.net.Inet6Address
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -52,7 +51,7 @@ object PhoneLeaks {
             val addr = it.address
             addr is Inet6Address && !addr.isLinkLocalAddress
         } ?: false
-        val vpnHasDefaultV4 = vpnProps?.routes?.any { it.isDefaultRoute && it.destination.address is Inet4Address } ?: false
+        val vpnHasDefaultV4 = PhoneLogic.everything(vpnProps?.routes.orEmpty().map { it.destination.toString() })
         val vpnHasDefaultV6 = vpnProps?.routes?.any { it.isDefaultRoute && it.destination.address is Inet6Address } ?: false
 
         val otherHasV6Addr = otherProps?.linkAddresses?.any {

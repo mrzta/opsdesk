@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -30,6 +31,9 @@ const (
 	placesURL  = "https://serverlist.piaservers.net/vpninfo/servers/v7"
 	addKeyPort = "1337"
 	keepPlaces = time.Hour
+	keepPass   = 23 * time.Hour  // it is good for a day
+	refusedFor = 5 * time.Minute // the same account is not tried again
+	silentFor  = 10 * time.Second
 )
 
 //go:embed ca.crt
@@ -44,6 +48,8 @@ type Error struct {
 func (e *Error) Error() string { return e.Text }
 
 func problem(text string) *Error { return &Error{Text: text} }
+
+var notTaken = problem("Private Internet Access did not accept the connection.")
 
 // Server is one WireGuard server.
 type Server struct {
@@ -62,11 +68,23 @@ type Link struct {
 	Pub, Endpoint, Address, Ask, Place string
 }
 
-// Client remembers the places for an hour.
+// Client remembers the places for an hour, and an account's pass for a day.
 type Client struct {
-	mu     sync.Mutex
-	places []Place
-	at     time.Time
+	mu         sync.Mutex
+	places     []Place
+	at, silent time.Time // when they came; when they did not
+
+	signing sync.Mutex // one sign-in at a time, whoever asks
+	passes  map[account]pass
+}
+
+type account struct{ user, password string }
+
+// pass is what a sign-in gave: also when that was a refusal.
+type pass struct {
+	text      string
+	err       error
+	at, until time.Time
 }
 
 func ask(ctx context.Context, address string, form url.Values) ([]byte, int, error) {
@@ -125,20 +143,54 @@ func (c *Client) Places(ctx context.Context) ([]Place, error) {
 	if len(c.places) > 0 && time.Since(c.at) < keepPlaces {
 		return c.places, nil
 	}
-	data, status, err := ask(ctx, placesURL, nil)
-	var found []Place
-	if err == nil && status == http.StatusOK {
-		found, err = readPlaces(data)
-	}
-	if err != nil || status != http.StatusOK {
-		if len(c.places) > 0 {
-			return c.places, nil
+	if time.Since(c.silent) >= silentFor {
+		data, status, err := ask(ctx, placesURL, nil)
+		var found []Place
+		if err == nil && status == http.StatusOK {
+			found, err = readPlaces(data)
 		}
-		return nil, problem("Private Internet Access did not answer. Try again in a minute.")
+		if err == nil && status == http.StatusOK {
+			c.places, c.at = found, time.Now()
+			return found, nil
+		}
+		c.silent = time.Now()
 	}
-	c.places, c.at = found, time.Now()
-	return found, nil
+	if len(c.places) > 0 {
+		return c.places, nil
+	}
+	return nil, problem("Private Internet Access did not answer. Try again in a minute.")
 }
+
+// pass is the pass of an account. A device that has no more than the VPN can cause a sign-in, so there is one at most
+// at a time and one a day, and what went wrong is not tried again at once. old is a pass that is no longer taken.
+func (c *Client) pass(ctx context.Context, user, password, old string) (string, error) {
+	c.signing.Lock()
+	defer c.signing.Unlock()
+	who, now := account{user, password}, time.Now()
+	known := c.passes[who]
+	if now.Before(known.until) && (old == "" || known.text != old || now.Sub(known.at) < refusedFor) {
+		return known.text, known.err
+	}
+	text, err := signIn(context.WithoutCancel(ctx), user, password) // it is not only for who asked first
+	made := pass{text: text, err: err, at: time.Now()}
+	var why *Error
+	switch {
+	case err == nil:
+		made.until = made.at.Add(keepPass)
+	case errors.As(err, &why) && why.Refused, errors.Is(err, tooMany):
+		made.until = made.at.Add(refusedFor)
+	default:
+		made.until = made.at.Add(silentFor)
+	}
+	if c.passes == nil {
+		c.passes = map[account]pass{}
+	}
+	maps.DeleteFunc(c.passes, func(_ account, p pass) bool { return !now.Before(p.until) })
+	c.passes[who] = made
+	return text, err
+}
+
+var tooMany = problem("Private Internet Access says: too many tries. Wait a few minutes.")
 
 // signIn is a pass for a day. The password goes to PIA only, in the body of the request.
 func signIn(ctx context.Context, user, password string) (string, error) {
@@ -149,7 +201,7 @@ func signIn(ctx context.Context, user, password string) (string, error) {
 	case status == 401 || status == 403:
 		return "", &Error{"Private Internet Access refused this username or password.", true}
 	case status == 429:
-		return "", problem("Private Internet Access says: too many tries. Wait a few minutes.")
+		return "", tooMany
 	case status >= 400:
 		return "", problem(fmt.Sprintf("Private Internet Access answered with an error (%d).", status))
 	}
@@ -218,7 +270,7 @@ func readLink(answer io.Reader, ip string) (Link, error) {
 		return Link{}, problem("That Private Internet Access server did not answer.")
 	}
 	if got.Status != "OK" {
-		return Link{}, problem("Private Internet Access did not accept the connection.")
+		return Link{}, notTaken
 	}
 	if got.ServerKey == "" || got.ServerPort == 0 || got.PeerIP == "" {
 		return Link{}, problem("That Private Internet Access server did not answer.")
@@ -240,18 +292,29 @@ func (c *Client) Connect(ctx context.Context, user, password, place, publicKey s
 	if i < 0 {
 		return Link{}, problem("That place is not available now. Choose another one.")
 	}
-	pass, err := signIn(ctx, user, password)
+	pass, err := c.pass(ctx, user, password, "")
 	if err != nil {
 		return Link{}, err
 	}
+	link, err := connect(ctx, all[i], pass, publicKey)
+	if errors.Is(err, notTaken) { // a pass can end before its day
+		if newer, failed := c.pass(ctx, user, password, pass); failed == nil && newer != pass {
+			return connect(ctx, all[i], newer, publicKey)
+		}
+	}
+	return link, err
+}
+
+var addKey = register // a test stands in for it
+
+func connect(ctx context.Context, place Place, pass, publicKey string) (link Link, err error) {
 	err = problem("No server there answered. Choose another place.")
-	for n, k := range rand.Perm(len(all[i].Servers)) {
+	for n, k := range rand.Perm(len(place.Servers)) {
 		if n == 3 {
 			break
 		}
-		var link Link
-		if link, err = register(ctx, all[i].Servers[k], pass, publicKey); err == nil {
-			link.Place = all[i].Name
+		if link, err = addKey(ctx, place.Servers[k], pass, publicKey); err == nil {
+			link.Place = place.Name
 			return link, nil
 		}
 	}

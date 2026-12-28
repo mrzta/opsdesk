@@ -122,10 +122,6 @@ func TestCheckPinRight(t *testing.T) {
 	if gotMethod.Load() != http.MethodGet {
 		t.Fatalf("method = %v", gotMethod.Load())
 	}
-	if LevelOf(Update{Link: Live, Status: got}) != Warning {
-		// sample has a warning alert
-		t.Fatal("expected warning level for the sample")
-	}
 }
 
 func TestCheckCertificateChecks(t *testing.T) {
@@ -398,9 +394,6 @@ func TestRunLiveAndCancels(t *testing.T) {
 	}
 	if live.At.IsZero() {
 		t.Fatal("live update has no time")
-	}
-	if LevelOf(live) != Warning {
-		t.Fatalf("LevelOf live = %v, want Warning", LevelOf(live))
 	}
 	// Pings must not cause extra state updates.
 	select {

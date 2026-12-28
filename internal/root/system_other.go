@@ -19,8 +19,6 @@ func openPlain(path string) (*os.File, error) { return os.Open(path) }
 
 func ownedByUs(fs.FileInfo) bool { return true }
 
-func rootOnly(fs.FileInfo) bool { return true }
-
 func stop(int) {}
 
 func collect(string) {}

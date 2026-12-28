@@ -35,10 +35,10 @@ func (h *linkHelper) JSON(_ context.Context, dst any, _ ...string) error {
 
 func TestALostProviderIsConnectedAgain(t *testing.T) {
 	dir, h, now := t.TempDir(), &linkHelper{lost: 119}, time.Unix(1_800_000_000, 0)
-	p := NewProviders(filepath.Join(dir, "vpn-providers.json"), dir, false)
+	p := NewProviders(filepath.Join(dir, "vpn-providers.json"), dir)
 	var answer error
 	asked := 0
-	p.connect = func(_ context.Context, user, password, place, _ string) (pia.Link, error) {
+	p.Connect = func(_ context.Context, user, password, place, _ string) (pia.Link, error) {
 		asked++
 		if user != "p1" || password != "word" || place != "uk" {
 			t.Errorf("asked with %q %q", user, place)
@@ -79,26 +79,15 @@ func TestALostProviderIsConnectedAgain(t *testing.T) {
 
 func TestADirectConnectionNeedsAnAccountAndARealKey(t *testing.T) {
 	dir := t.TempDir()
-	p := NewProviders(filepath.Join(dir, "vpn-providers.json"), dir, false)
+	p := NewProviders(filepath.Join(dir, "vpn-providers.json"), dir)
 	d := providerData{Links: map[string]*savedLink{"PIA": {Kind: "pia", Place: "uk"}, "office": {Kind: "file"}}}
 	if err := p.save(d); err != nil {
 		t.Fatal(err)
-	}
-	if !d.direct("PIA") || d.direct("office") || d.direct("nowhere") {
-		t.Error("only an account's exit can be reached without this server")
 	}
 	good := "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 	for _, key := range []string{"", "bad", good + "\n", good} { // the last one: no account saved
 		if _, err := p.connectDirectly(context.Background(), "PIA", key); err == nil {
 			t.Errorf("%q was accepted", key)
 		}
-	}
-	for _, step := range []struct{ device, node string }{{"phone", "PIA"}, {"nas", "office"}, {"phone", ""}} {
-		if err := p.setDirect(step.device, step.node); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := p.DirectExits(); len(got) != 1 || got["nas"] != "office" {
-		t.Errorf("%v", got)
 	}
 }

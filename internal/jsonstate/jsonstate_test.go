@@ -3,58 +3,28 @@ package jsonstate
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
-func TestWriteAndReadJSON(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "state.json")
-	in := map[string]any{"name": "opsdesk", "count": float64(3)}
-	if err := WriteJSON(p, in); err != nil {
-		t.Fatalf("WriteJSON: %v", err)
+func TestFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	var got map[string]int
+	if there, err := ReadJSON(path, &got); there || err != nil {
+		t.Error("a file that is not there:", there, err)
 	}
-	var out map[string]any
-	exists, err := ReadJSON(p, &out)
-	if err != nil || !exists {
-		t.Fatalf("ReadJSON: exists=%v err=%v", exists, err)
-	}
-	if out["name"] != "opsdesk" || out["count"] != float64(3) {
-		t.Fatalf("unexpected data: %v", out)
-	}
-}
-
-func TestReadJSONMissing(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "missing.json")
-	var out map[string]any
-	exists, err := ReadJSON(p, &out)
-	if err != nil || exists {
-		t.Fatalf("expected missing file (false, nil), got (%v, %v)", exists, err)
-	}
-}
-
-func TestReadJSONDamagedKeepsBackup(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "broken.json")
-	if err := os.WriteFile(p, []byte("{not-json"), 0o600); err != nil {
+	if err := WriteJSON(path, map[string]int{"a": 3}); err != nil {
 		t.Fatal(err)
 	}
-	var out map[string]any
-	exists, err := ReadJSON(p, &out)
-	if !exists || err == nil {
-		t.Fatalf("expected damaged error, got exists=%v err=%v", exists, err)
+	if there, err := ReadJSON(path, &got); !there || err != nil || got["a"] != 3 {
+		t.Error(there, err, got)
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if err := os.WriteFile(path, []byte("{not"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	found := false
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "broken.json.damaged-") {
-			found = true
-			break
-		}
+	if there, err := ReadJSON(path, &got); !there || err == nil {
+		t.Error("a damaged file:", there, err)
 	}
-	if !found {
-		t.Fatal("expected damaged backup copy beside broken.json")
+	if found, _ := filepath.Glob(path + "*"); len(found) != 2 {
+		t.Errorf("a damaged file is not kept, or something else is left: %v", found)
 	}
 }

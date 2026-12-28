@@ -5,7 +5,6 @@ import { Fingerprint, KeyRound, ShieldCheck, UserPlus } from "lucide-preact";
 import { getPasskey, noPasskeys, passkeyError } from "./passkey";
 import { ask, OldServer, Stale, passkeyOptions, passkeySignIn, said, setupToken, type Answer } from "./signin-data";
 import { failText } from "./crash";
-import { APP_NAME } from "./brand";
 
 type Step = "loading" | "password" | "code" | "setup";
 
@@ -113,7 +112,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
       setError(said(a) || "That passkey did not work.");
     });
 
-  const title = step === "code" ? "Two-factor code" : APP_NAME;
+  const title = step === "code" ? "Two-factor code" : "OpsDesk VPN";
   const Icon = step === "setup" ? UserPlus : step === "code" ? ShieldCheck : KeyRound;
   return (
     <main class="si-screen">
@@ -147,6 +146,10 @@ export function SignIn({ onDone }: { onDone: () => void }) {
               <label>Password<input name="password" type="password" autoComplete="current-password" autocapitalize="off" autoCorrect="off" spellcheck={false} enterKeyHint="go" required /></label>
               <button class="btn" disabled={busy}>Sign in</button>
             </form>
+            <details class="si-note">
+              <summary>Forgot the password?</summary>
+              Sign in to your server, as when you installed it, and run <code>docker exec -it opsdesk opsdesk-vpn-passwd</code>
+            </details>
             {page.passkeys_at && (
               <p class="si-note">Passkeys do not work at this address, only at {page.passkeys_at}. To use one, change the server address in the app to that.</p>
             )}
@@ -173,14 +176,14 @@ export function SignIn({ onDone }: { onDone: () => void }) {
         {step === "setup" && (
           <>
             <p class="si-note">
-              {page.setup_ready ? "You are connected. Create your account to finish." : <>Create the admin account. Paste the setup link from the server's log; <code>docker compose logs opsdesk</code> prints it again.</>}
+              {page.setup_ready ? "You are connected. Create your account to finish." : "This server is new. Paste the whole long link that its black window showed. The number alone is not enough. Is that window gone? Run the line that installed it again, and it shows the link once more."}
             </p>
             <form key="setup" onSubmit={submit("/setup")}>
               {!page.setup_ready && <label>Setup link<input name="token" autoComplete="off" autocapitalize="off" autoCorrect="off" spellcheck={false} inputMode="url" enterKeyHint="next" required autoFocus /></label>}
               <label>User name<input name="username" defaultValue="admin" autoComplete="username" autocapitalize="off" autoCorrect="off" spellcheck={false} inputMode="text" enterKeyHint="next" required pattern="[A-Za-z0-9_.\-]{1,32}" maxLength={32} /></label>
               <label>Password<input name="password" type="password" autoComplete="new-password" autocapitalize="off" autoCorrect="off" spellcheck={false} enterKeyHint="next" required minLength={10} /></label>
               <label>Password again<input name="confirm" type="password" autoComplete="new-password" autocapitalize="off" autoCorrect="off" spellcheck={false} enterKeyHint="done" required minLength={10} /></label>
-              <p class="si-note">At least 10 characters.</p>
+              <p class="si-note">Anyone on the internet can reach this page. Take a long password that you use nowhere else, at least 10 characters, and write it down.</p>
               <button class="btn" disabled={busy}>Create account</button>
             </form>
           </>

@@ -1,5 +1,3 @@
-// Package logs is the central log: what this server, its pages and the apps have to say, in one SQLite file.
-// Every line has its secrets masked before it is kept.
 package logs
 
 import (
@@ -34,7 +32,6 @@ func notAfter(more string) func(rune) bool {
 var (
 	controls = regexp.MustCompile(`[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x{9f}\x{2028}\x{2029}]`)
 	breaks   = regexp.MustCompile(`[\x00-\x1f\x7f-\x{9f}\x{2028}\x{2029}]+`)
-	codes    = regexp.MustCompile(`(/(?:act|enrol|join|i)/|[?&](?:token|code)=)[^/?&\s"]+`)
 
 	query = `\?[^\s"'<>)\]]*`
 	rules = []rule{
@@ -88,24 +85,23 @@ func Cut(text string, most int) string {
 	return text
 }
 
-// Clean removes control characters but keeps line breaks.
-func Clean(text string) string {
+// clean removes control characters but keeps line breaks.
+func clean(text string) string {
 	return controls.ReplaceAllString(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "")
 }
 
-// Mask hides every secret in text and cuts it to one entry's length.
-func Mask(text string) string {
-	text = Cut(Clean(text), maxText*4)
+// hide takes every secret out of a text.
+func hide(text string) string {
 	for _, r := range rules {
 		text = r.apply(text)
 	}
-	return Cut(text, maxText)
+	return text
 }
+
+// Mask is a text from outside without its secrets and control characters, and not too long.
+func Mask(text string) string { return Cut(hide(Cut(clean(text), maxText*4)), maxText) }
 
 // OneLine is Mask without line breaks, at most `most` characters.
 func OneLine(text string, most int) string {
-	return Cut(strings.TrimSpace(MaskCodes(breaks.ReplaceAllString(Mask(Cut(text, most*2)), " "))), most)
+	return Cut(strings.TrimSpace(breaks.ReplaceAllString(Mask(Cut(text, most*2)), " ")), most)
 }
-
-// MaskCodes hides the one-time code in a link.
-func MaskCodes(text string) string { return codes.ReplaceAllString(text, "${1}"+masked) }

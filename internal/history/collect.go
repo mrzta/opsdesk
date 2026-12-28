@@ -4,10 +4,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
-	"strings"
-
-	"github.com/mrzta/opsdesk/internal/db"
 )
 
 // Every minute one sample of each device is kept, and added to its hour and its day. WireGuard's counters start at
@@ -20,7 +19,8 @@ const (
 	eventBatch  = 2000 // of old events per run
 )
 
-var steps = []string{`
+// Versions up to 4.2 wrote steps 2 and 3, so the next one has to be the fourth.
+const schema = `
 CREATE TABLE IF NOT EXISTS samples (
   ts INTEGER NOT NULL, client TEXT NOT NULL, rx INTEGER NOT NULL, tx INTEGER NOT NULL,
   handshake INTEGER NOT NULL, online INTEGER NOT NULL, PRIMARY KEY (ts, client));
@@ -37,21 +37,8 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 CREATE INDEX IF NOT EXISTS idx_samples_client_ts ON samples (client, ts);
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts);
-DROP TABLE IF EXISTS flow_minute;
-DROP TABLE IF EXISTS flow_hourly;
-DROP TABLE IF EXISTS flow_daily;
-DROP TABLE IF EXISTS flow_batches;
-DROP TABLE IF EXISTS dns_answers;
-DROP TABLE IF EXISTS flow_names;
-DROP TABLE IF EXISTS lan_seen;
-DROP TABLE IF EXISTS lan_ptr;
-`, `
-CREATE TABLE IF NOT EXISTS client_addresses (
-  client TEXT NOT NULL, host TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (client, host));
-`, `
 CREATE INDEX IF NOT EXISTS idx_hourly_hour ON hourly (hour);
-CREATE INDEX IF NOT EXISTS idx_daily_day ON daily (day);
-`}
+CREATE INDEX IF NOT EXISTS idx_daily_day ON daily (day);`
 
 // Event is something that happened to a device or to the VPN.
 type Event struct {
@@ -64,12 +51,12 @@ type Event struct {
 func (s *Store) change(do func(tx *sql.Tx) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	d, err := db.Open(s.Path, "history", steps...)
+	d, err := open(s.path)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
-	return db.Tx(d, do)
+	return inTx(d, do)
 }
 
 // Add writes one event about a device.
@@ -87,45 +74,46 @@ type seen struct {
 	Enabled bool `json:"enabled"`
 }
 
-func whole(v any) int64 {
-	switch n := v.(type) {
-	case float64:
-		return int64(n)
-	case string:
-		i, _ := strconv.ParseInt(n, 10, 64)
-		return i
-	}
-	return 0
+type peer struct {
+	PubKey            string
+	Handshake, RX, TX int64
 }
 
-func list(v any) []map[string]any {
-	rows, _ := v.([]any)
-	out := make([]map[string]any, 0, len(rows))
-	for _, r := range rows {
-		if m, ok := r.(map[string]any); ok {
-			out = append(out, m)
-		}
+// snapshot is what the root helper says of the VPN now, as far as it is kept.
+type snapshot struct {
+	Interface struct{ Up bool }
+	Clients   []struct {
+		Name, PubKey string
+		Enabled      bool
 	}
-	return out
+	Peers []peer
 }
 
 // Collect keeps one snapshot of the root helper and returns what changed since the last. since is when the
 // interface came up, 0 when unknown; a device is online for onlineSecs after its last handshake.
 func (s *Store) Collect(snap map[string]any, since, now, onlineSecs int64) ([]Event, error) {
-	events := []Event{}
-	err := s.change(func(tx *sql.Tx) error {
-		c := collector{tx: tx, now: now, events: &events}
-		c.run(snap, since, onlineSecs)
+	var is snapshot
+	text, err := json.Marshal(snap)
+	if err == nil {
+		err = json.Unmarshal(text, &is)
+	}
+	if err != nil {
+		return nil, err
+	}
+	c := collector{now: now, events: []Event{}}
+	err = s.change(func(tx *sql.Tx) error {
+		c.tx = tx
+		c.run(is, since, onlineSecs)
 		return c.err
 	})
-	return events, err
+	return c.events, err
 }
 
 // collector stops at the first error, so that its steps read without a check after each.
 type collector struct {
 	tx     *sql.Tx
 	now    int64
-	events *[]Event
+	events []Event
 	err    error
 }
 
@@ -149,7 +137,7 @@ func (c *collector) set(key, value string) {
 
 func (c *collector) emit(kind string, client any, detail string) {
 	e := Event{c.now, kind, client, detail}
-	*c.events = append(*c.events, e)
+	c.events = append(c.events, e)
 	if c.err == nil {
 		c.err = add(c.tx, e)
 	}
@@ -169,20 +157,14 @@ func (c *collector) grown(key string, now int64) int64 {
 	return now
 }
 
-func (c *collector) run(snap map[string]any, since, onlineSecs int64) {
-	iface, _ := snap["interface"].(map[string]any)
-	up := iface["up"] == true
-	peers := map[any]map[string]any{}
-	for _, p := range list(snap["peers"]) {
-		peers[p["pubkey"]] = p
+func (c *collector) run(snap snapshot, since, onlineSecs int64) {
+	up, peers := snap.Interface.Up, map[string]peer{}
+	for _, p := range snap.Peers {
+		peers[p.PubKey] = p
 	}
 	var before map[string]seen // nil on the first run: nothing changed yet
-	var order []string
-	if text, ok := c.get("clients"); ok {
-		if json.Unmarshal([]byte(text), &before) == nil {
-			order = keys(text)
-		}
-	}
+	text, _ := c.get("clients")
+	_ = json.Unmarshal([]byte(text), &before)
 	if was, ok := c.get("iface_up"); ok && was == "1" && !up {
 		c.emit("tunnel_down", nil, "WireGuard interface went down")
 	} else if ok && was == "0" && up {
@@ -192,18 +174,13 @@ func (c *collector) run(snap map[string]any, since, onlineSecs int64) {
 		c.emit("server_restarted", nil, fmt.Sprintf("WireGuard restarted (up since %d)", since))
 	}
 
-	current, saved := map[string]seen{}, []string{}
-	for _, d := range list(snap["clients"]) {
-		name, _ := d["name"].(string)
-		p := peers[d["pubkey"]]
-		shake, rx, tx := whole(p["handshake"]), whole(p["rx"]), whole(p["tx"])
-		on := d["enabled"] == true
-		is := seen{Enabled: on, Online: on && shake != 0 && c.now-shake < onlineSecs}
+	current := map[string]seen{}
+	for _, d := range snap.Clients {
+		name, p := d.Name, peers[d.PubKey]
+		is := seen{Enabled: d.Enabled, Online: d.Enabled && p.Handshake != 0 && c.now-p.Handshake < onlineSecs}
 		current[name] = is
-		quoted, _ := json.Marshal(name)
-		saved = append(saved, fmt.Sprintf(`%s: {"online": %t, "enabled": %t}`, quoted, is.Online, is.Enabled))
-		moreRX, moreTX := c.grown("rx:"+name, rx), c.grown("tx:"+name, tx)
-		c.exec("INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?)", c.now, name, rx, tx, shake, is.Online)
+		moreRX, moreTX := c.grown("rx:"+name, p.RX), c.grown("tx:"+name, p.TX)
+		c.exec("INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?)", c.now, name, p.RX, p.TX, p.Handshake, is.Online)
 		if moreRX != 0 || moreTX != 0 {
 			for _, t := range []struct {
 				table, column string
@@ -217,7 +194,7 @@ func (c *collector) run(snap map[string]any, since, onlineSecs int64) {
 			c.compare(name, before, is, onlineSecs)
 		}
 	}
-	for _, name := range order {
+	for _, name := range slices.Sorted(maps.Keys(before)) {
 		if _, still := current[name]; !still {
 			c.emit("client_removed", name, "Client removed")
 		}
@@ -227,12 +204,13 @@ func (c *collector) run(snap map[string]any, since, onlineSecs int64) {
 	if since != 0 {
 		c.set("iface_since", strconv.FormatInt(since, 10))
 	}
-	c.set("clients", "{"+strings.Join(saved, ", ")+"}")
+	saved, _ := json.Marshal(current)
+	c.set("clients", string(saved))
 
 	c.exec("DELETE FROM samples WHERE ts < ?", c.now-keepSamples)
 	c.exec("DELETE FROM iface_samples WHERE ts < ?", c.now-keepSamples)
 	c.exec("DELETE FROM hourly WHERE hour < ?", HourFloor(c.now-keepHours))
-	c.exec("DELETE FROM daily WHERE day < ?", c.now-keepDays-(c.now-keepDays)%86400)
+	c.exec("DELETE FROM daily WHERE day < ?", c.now-keepDays-c.now%86400)
 	c.exec("DELETE FROM events WHERE id IN (SELECT id FROM events WHERE ts < ? ORDER BY ts, id LIMIT ?)", c.now-keepDays, eventBatch)
 }
 
@@ -251,21 +229,4 @@ func (c *collector) compare(name string, before map[string]seen, is seen, online
 	} else if !was.Online && is.Online {
 		c.emit("client_online", name, "Client came online")
 	}
-}
-
-// keys are the names in a JSON object, in the order they were written.
-func keys(text string) []string {
-	var out []string
-	d := json.NewDecoder(strings.NewReader(text))
-	_, _ = d.Token()
-	for d.More() {
-		k, err := d.Token()
-		var skip json.RawMessage
-		if err != nil || d.Decode(&skip) != nil {
-			break
-		}
-		name, _ := k.(string)
-		out = append(out, name)
-	}
-	return out
 }

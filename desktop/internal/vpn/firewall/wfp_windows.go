@@ -32,7 +32,6 @@ const (
 	typeUint16             = 2
 	typeUint32             = 3
 	typeUint64             = 4
-	typeByteArray16        = 11
 	typeByteBlob           = 12
 	typeSecurityDescriptor = 14
 	typeV4AddrMask         = 256

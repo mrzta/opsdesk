@@ -4,270 +4,134 @@ package history
 
 import (
 	"database/sql"
-	"os"
+	"log"
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite" // Pure-Go SQLite driver (no CGO).
+	_ "modernc.org/sqlite" // the driver
 )
 
-// Traffic holds rx/tx byte totals for a client.
-type Traffic struct {
-	RX int64
-	TX int64
-}
+// Traffic is in bytes, seen from the server: RX is what the device sent.
+type Traffic struct{ RX, TX int64 }
 
-// Rate holds rx/tx bytes per second for a client.
-type Rate struct {
-	RX float64
-	TX float64
-}
+// Rate is in bytes a second.
+type Rate struct{ RX, TX float64 }
 
-// EventRow matches opsdesk/history.py:event_rows.
-type EventRow struct {
-	TS     int64
-	Type   string
-	Client string
-}
-
-// Store reads activity history from a SQLite history.db file.
+// Store is the file.
 type Store struct {
-	Path string
+	path string
 	mu   sync.Mutex // of writers
 }
 
-// New returns a Store pointing at path.
-func New(path string) *Store {
-	return &Store{Path: path}
+func New(path string) *Store { return &Store{path: path} }
+
+// HourFloor is the start of the hour.
+func HourFloor(ts int64) int64 { return ts - ts%3600 }
+
+// DayBounds is when the day of now begins and ends, here.
+func DayBounds(now int64) (start, end int64) {
+	y, m, d := time.Unix(now, 0).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.Local).Unix(), time.Date(y, m, d+1, 0, 0, 0, 0, time.Local).Unix()
 }
 
-// HourFloor rounds ts down to the UTC hour start.
-func HourFloor(ts int64) int64 {
-	return ts - (ts % 3600)
+// MonthBounds is the same for its month.
+func MonthBounds(now int64) (start, end int64) {
+	y, m, _ := time.Unix(now, 0).Date()
+	return time.Date(y, m, 1, 0, 0, 0, 0, time.Local).Unix(), time.Date(y, m+1, 1, 0, 0, 0, 0, time.Local).Unix()
 }
 
-// DayBounds returns local [start, end) Unix epochs for the calendar day of now.
-func DayBounds(now int64) (int64, int64) {
-	t := time.Unix(now, 0).Local()
-	start := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
-	return start.Unix(), start.AddDate(0, 0, 1).Unix()
-}
-
-// MonthBounds returns local [start, end) Unix epochs for the calendar month of now.
-func MonthBounds(now int64) (int64, int64) {
-	t := time.Unix(now, 0).Local()
-	start := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
-	return start.Unix(), start.AddDate(0, 1, 0).Unix()
-}
-
-func (s *Store) open() (*sql.DB, error) {
-	if s == nil || s.Path == "" {
-		return nil, os.ErrNotExist
-	}
-	if _, err := os.Stat(s.Path); err != nil {
-		return nil, err
-	}
-	return sql.Open("sqlite", "file:"+s.Path+"?mode=ro&_busy_timeout=2000")
-}
-
-// LastSeen returns {client: max(handshake)} from samples.
-func (s *Store) LastSeen() (map[string]int64, error) {
-	out := map[string]int64{}
-	db, err := s.open()
+// each hands over the rows of a query one by one: a device and what is asked about it.
+func (s *Store) each(row func(client string), columns []any, query string, args ...any) {
+	d, err := sql.Open("sqlite", "file:"+s.path+"?mode=ro&_pragma=busy_timeout(2000)")
 	if err != nil {
-		return out, err
+		return
 	}
-	defer db.Close()
-	rows, err := db.Query("SELECT client, MAX(handshake) AS hs FROM samples GROUP BY client")
+	defer d.Close()
+	found, err := d.Query(query, args...)
 	if err != nil {
-		return out, err
+		return
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var c string
-		var hs sql.NullInt64
-		if err := rows.Scan(&c, &hs); err != nil {
-			return out, err
+	defer found.Close()
+	var client string
+	for found.Next() {
+		if err := found.Scan(append([]any{&client}, columns...)...); err != nil {
+			log.Printf("history: %v", err)
+			return
 		}
-		out[c] = hs.Int64
+		row(client)
 	}
-	return out, rows.Err()
 }
 
-// TrafficBetween returns {client: (rx, tx)} from hourly in [since, until).
-func (s *Store) TrafficBetween(since, until int64) (map[string]Traffic, error) {
+func (s *Store) times(query string, args ...any) map[string]int64 {
+	out := map[string]int64{}
+	var ts int64
+	s.each(func(client string) { out[client] = ts }, []any{&ts}, query, args...)
+	return out
+}
+
+// LastSeen is the last handshake of each device.
+func (s *Store) LastSeen() map[string]int64 {
+	return s.times("SELECT client, MAX(handshake) FROM samples GROUP BY client")
+}
+
+// LastOffline is when each device was last seen offline.
+func (s *Store) LastOffline(since int64) map[string]int64 {
+	return s.times("SELECT client, MAX(ts) FROM samples WHERE ts>=? AND online=0 GROUP BY client", since)
+}
+
+// OnlineStarts is since when each device is online.
+func (s *Store) OnlineStarts(since int64) map[string]int64 {
+	return s.times("SELECT s.client, MIN(s.ts) FROM samples s "+
+		"LEFT JOIN (SELECT client, MAX(ts) AS off_ts FROM samples WHERE ts>=? AND online=0 GROUP BY client) o ON o.client=s.client "+
+		"WHERE s.ts>=? AND s.online=1 AND (o.off_ts IS NULL OR s.ts > o.off_ts) GROUP BY s.client", since, since)
+}
+
+// TrafficBetween is what each device used from since until before until.
+func (s *Store) TrafficBetween(since, until int64) map[string]Traffic {
 	out := map[string]Traffic{}
-	db, err := s.open()
-	if err != nil {
-		return out, err
-	}
-	defer db.Close()
-	rows, err := db.Query(
-		"SELECT client, SUM(rx) AS rx, SUM(tx) AS tx FROM hourly WHERE hour>=? AND hour<? GROUP BY client",
-		since, until,
-	)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var c string
-		var rx, tx sql.NullInt64
-		if err := rows.Scan(&c, &rx, &tx); err != nil {
-			return out, err
-		}
-		out[c] = Traffic{RX: rx.Int64, TX: tx.Int64}
-	}
-	return out, rows.Err()
+	var t Traffic
+	s.each(func(client string) { out[client] = t }, []any{&t.RX, &t.TX},
+		"SELECT client, SUM(rx), SUM(tx) FROM hourly WHERE hour>=? AND hour<? GROUP BY client", since, until)
+	return out
 }
 
-// HourlyByClient returns {client: {hour: rx+tx}} from hourly since `since`.
-func (s *Store) HourlyByClient(since int64) (map[string]map[int64]int64, error) {
+// Hourly is what each device used in each hour, both ways together.
+func (s *Store) Hourly(since int64) map[string]map[int64]int64 {
 	out := map[string]map[int64]int64{}
-	db, err := s.open()
-	if err != nil {
-		return out, err
-	}
-	defer db.Close()
-	rows, err := db.Query("SELECT client, hour, rx+tx AS b FROM hourly WHERE hour>=?", since)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var c string
-		var h, b int64
-		if err := rows.Scan(&c, &h, &b); err != nil {
-			return out, err
+	var hour, bytes int64
+	s.each(func(client string) {
+		if out[client] == nil {
+			out[client] = map[int64]int64{}
 		}
-		m := out[c]
-		if m == nil {
-			m = map[int64]int64{}
-			out[c] = m
-		}
-		m[h] = b
-	}
-	return out, rows.Err()
+		out[client][hour] = bytes
+	}, []any{&hour, &bytes}, "SELECT client, hour, rx+tx FROM hourly WHERE hour>=?", since)
+	return out
 }
 
-// LastOffline returns {client: max(ts)} where online=0 since `since`.
-func (s *Store) LastOffline(since int64) (map[string]int64, error) {
-	out := map[string]int64{}
-	db, err := s.open()
-	if err != nil {
-		return out, err
-	}
-	defer db.Close()
-	rows, err := db.Query("SELECT client, MAX(ts) AS ts FROM samples WHERE ts>=? AND online=0 GROUP BY client", since)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var c string
-		var ts sql.NullInt64
-		if err := rows.Scan(&c, &ts); err != nil {
-			return out, err
-		}
-		out[c] = ts.Int64
-	}
-	return out, rows.Err()
+// Connections are when each device came online or went offline, the oldest first.
+func (s *Store) Connections(since int64) map[string][]Event {
+	out := map[string][]Event{}
+	var e Event
+	s.each(func(client string) { out[client] = append(out[client], e) }, []any{&e.TS, &e.Type},
+		"SELECT client, ts, type FROM events WHERE ts>=? AND client IS NOT NULL AND type IN ('client_online','client_offline') ORDER BY ts, id", since)
+	return out
 }
 
-// OnlineStarts returns {client: start ts of current online run}.
-func (s *Store) OnlineStarts(since int64) (map[string]int64, error) {
-	out := map[string]int64{}
-	db, err := s.open()
-	if err != nil {
-		return out, err
-	}
-	defer db.Close()
-	rows, err := db.Query(
-		"SELECT s.client AS client, MIN(s.ts) AS start FROM samples s "+
-			"LEFT JOIN (SELECT client, MAX(ts) AS off_ts FROM samples "+
-			"           WHERE ts>=? AND online=0 GROUP BY client) o ON o.client=s.client "+
-			"WHERE s.ts>=? AND s.online=1 AND (o.off_ts IS NULL OR s.ts > o.off_ts) "+
-			"GROUP BY s.client",
-		since, since,
-	)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var c string
-		var st int64
-		if err := rows.Scan(&c, &st); err != nil {
-			return out, err
+// RecentRates are from the first to the last sample of each device.
+func (s *Store) RecentRates(since int64) map[string]Rate {
+	type sample struct{ ts, rx, tx int64 }
+	first, out := map[string]sample{}, map[string]Rate{}
+	var now sample
+	s.each(func(client string) {
+		from, known := first[client]
+		if !known {
+			first[client] = now
+			return
 		}
-		out[c] = st
-	}
-	return out, rows.Err()
-}
-
-// EventRows returns client_online / client_offline events since `since`, oldest first.
-func (s *Store) EventRows(since int64) ([]EventRow, error) {
-	var out []EventRow
-	db, err := s.open()
-	if err != nil {
-		return out, err
-	}
-	defer db.Close()
-	rows, err := db.Query(
-		"SELECT ts, type, client FROM events WHERE ts>=? AND client IS NOT NULL "+
-			"AND type IN ('client_online','client_offline') ORDER BY ts, id",
-		since,
-	)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var r EventRow
-		if err := rows.Scan(&r.TS, &r.Type, &r.Client); err != nil {
-			return out, err
+		delete(out, client)
+		if secs := float64(now.ts - from.ts); secs > 0 && now.rx >= from.rx && now.tx >= from.tx {
+			out[client] = Rate{float64(now.rx-from.rx) / secs, float64(now.tx-from.tx) / secs}
 		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-// RecentRates computes (rx_per_s, tx_per_s) from oldest and newest raw samples since `since`.
-func (s *Store) RecentRates(since int64) (map[string]Rate, error) {
-	out := map[string]Rate{}
-	db, err := s.open()
-	if err != nil {
-		return out, err
-	}
-	defer db.Close()
-	rows, err := db.Query("SELECT client, ts, rx, tx FROM samples WHERE ts>=? ORDER BY ts", since)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	type rec struct{ ts, rx, tx int64 }
-	first := map[string]rec{}
-	last := map[string]rec{}
-	for rows.Next() {
-		var c string
-		var r rec
-		if err := rows.Scan(&c, &r.ts, &r.rx, &r.tx); err != nil {
-			return out, err
-		}
-		if _, ok := first[c]; !ok {
-			first[c] = r
-		}
-		last[c] = r
-	}
-	if err := rows.Err(); err != nil {
-		return out, err
-	}
-	for c, a := range first {
-		b := last[c]
-		dt := b.ts - a.ts
-		if dt > 0 && b.rx >= a.rx && b.tx >= a.tx {
-			out[c] = Rate{RX: float64(b.rx-a.rx) / float64(dt), TX: float64(b.tx-a.tx) / float64(dt)}
-		}
-	}
-	return out, nil
+	}, []any{&now.ts, &now.rx, &now.tx}, "SELECT client, ts, rx, tx FROM samples WHERE ts>=? ORDER BY ts", since)
+	return out
 }

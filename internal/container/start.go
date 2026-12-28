@@ -37,14 +37,15 @@ const (
 
 type container struct {
 	*root.Helper
-	cfg config.Config
+	cfg       config.Config
+	addresses []string // of this server, for its certificate
 }
 
 // Start runs the container until it is told to stop or the web interface ends, and returns the exit code.
 func Start(cfg config.Config) int {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
-	c := &container{root.New(), cfg}
+	c := &container{Helper: root.New(), cfg: cfg}
 	bind, err := c.prepare()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -165,7 +166,8 @@ func (c *container) prepare() (bind []string, err error) {
 	if webIP != "" {
 		at = []string{webIP}
 	}
-	return bind, errors.Join(c.certificate(append([]string{hostIP, webIP}, bind...)), c.setupLink(at), c.owners())
+	c.addresses = append([]string{hostIP, webIP}, bind...)
+	return bind, errors.Join(c.certificate(), c.setupLink(at), c.owners())
 }
 
 // checkRights says plainly what this container was not given, before a command fails for it.
@@ -226,7 +228,7 @@ func (c *container) startVPN(iface string, ownNetwork bool) {
 		warn("DNS for VPN clients is not running: %v\n"+
 			"  Port 53 on the VPN address must be free (stop AdGuard Home, Pi-hole or similar on the host).", err)
 	} else {
-		fmt.Println("DNS for VPN clients: answering (ad blocking and internal names).")
+		fmt.Println("DNS for VPN clients: answering (with ad blocking).")
 	}
 }
 
@@ -241,8 +243,8 @@ func (c *container) do(in io.Reader, argv ...string) (out []byte, err error) {
 	return c.Do(argv, in)
 }
 
-// owners gives the web interface its files. Those of the root helper (network rules, DNS, certificates' account,
-// backups) stay root's, and the folders are sticky: the web interface can add files, not replace root's.
+// owners gives the web interface its files. Those of the root helper (network rules, DNS, backups, and what versions up
+// to 4.3 kept of internal names and certificates) stay root's, and the folders are sticky: the web interface can add files, not replace root's.
 func (c *container) owners() error {
 	rootsOwn := []string{"network.json", "dns-zone.json", "dns", "dns-settings.json", "acme", "cert-renew.json", "backups", ".moving"}
 	found, err := os.ReadDir(c.State)
@@ -256,15 +258,12 @@ func (c *container) owners() error {
 	for _, dir := range []string{c.State, c.Log} {
 		err = errors.Join(err, folder(dir, os.ModeSticky|0o770), chown(dir, 0, webID))
 	}
-	for name, mode := range map[string]fs.FileMode{"actions.log": 0o660, "system.log": 0o640} {
-		path := filepath.Join(c.Log, name)
-		f, e := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, mode)
-		if e == nil {
-			e = f.Close()
-		}
-		err = errors.Join(err, e, chown(path, 0, webID), os.Chmod(path, mode))
+	path := filepath.Join(c.Log, "actions.log")
+	f, e := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o660)
+	if e == nil {
+		e = f.Close()
 	}
-	return err
+	return errors.Join(err, e, chown(path, 0, webID), os.Chmod(path, 0o660))
 }
 
 var chown = os.Lchown // never through a link; a test notes the owners instead

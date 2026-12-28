@@ -2,12 +2,13 @@
 import type { VNode } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Said, Switch, useAct, type Act } from "./act";
-import { call, fetchRaw, read, currentSession } from "./api";
+import { call, fetchRaw, IN_APP, read, currentSession } from "./api";
 import { openHostSettings, useHost } from "./bridge";
 import { confirmed } from "./confirm-you";
 import { day } from "./data";
 import { failText } from "./crash";
 import { ask } from "./modal";
+import { Moved, Restore } from "./restore";
 import { AddPasskeyWindow, ChangePasswordForm, Disable2faWindow, NewRecoveryCodesWindow, RemovePasskeyWindow, Setup2faWindow, SignOutWindow, WebOffWindow } from "./signin-windows";
 
 /** Read once, and again after a change. */
@@ -240,7 +241,7 @@ function About() {
   const act = useAct();
   const check = () => act.run(() => call<Check>("updates.check"), ({ check: c }) => {
     if (c.error) throw new Error(c.error);
-    return c.newer ? `Version ${c.latest?.version} is out. On the server, run: docker compose pull && docker compose up -d` : "This is the newest version.";
+    return c.newer ? `Version ${c.latest?.version} is out. Sign in to your server and run the same line again that installed it. It is on github.com/mrzta/opsdesk.` : "This is the newest version.";
   });
   const backup = () => act.run(
     () => confirmed(() => fetchRaw("/api/v1/files/backup", {}, async (r) => ({ blob: await r.blob(), name: /filename="?([^";]+)/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "opsdesk-backup.tar.gz" }))),
@@ -264,6 +265,16 @@ function About() {
         <span><strong>Backup of the VPN</strong><small>To move to another server with every device</small></span>
         <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void backup()}>Download</button>
       </div>
+      <div class="line">
+        <span><strong>Restore a backup here</strong><small>This server takes the place of the one in the backup</small></span>
+        <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void ask<void>("Restore a backup here", () => <RestoreHere />)}>Restore…</button>
+      </div>
     </section>
   );
+}
+
+function RestoreHere() {
+  const [moved, setMoved] = useState<string[] | null>(null);
+  if (moved) return <Moved notes={moved} href={IN_APP ? "/desktop/" : "/login"} />;
+  return <Restore onMoved={setMoved} warn="The devices, the keys and the account that are on this server now are replaced. Devices that are connected to it stop working, this one too when it uses this VPN." />;
 }

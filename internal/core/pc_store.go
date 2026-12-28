@@ -3,8 +3,6 @@ package core
 import (
 	"cmp"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"maps"
 	"math/big"
 	"slices"
@@ -12,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mrzta/opsdesk/internal/invites"
+	"github.com/mrzta/opsdesk/internal/auth"
 	"github.com/mrzta/opsdesk/internal/jsonstate"
 )
 
@@ -42,12 +40,12 @@ type pcFile struct {
 type PCStore struct {
 	path  string
 	mu    sync.Mutex
-	limit *invites.RequestLimiter
+	limit *auth.RequestLimiter
 }
 
 // NewPCStore keeps its codes in path.
 func NewPCStore(path string) *PCStore {
-	return &PCStore{path: path, limit: invites.NewRequestLimiter(10, 600)}
+	return &PCStore{path: path, limit: auth.NewRequestLimiter(10, 10*time.Minute)}
 }
 
 func (s *PCStore) read() pcFile {
@@ -62,11 +60,6 @@ func (s *PCStore) read() pcFile {
 		f.Next = nil
 	}
 	return f
-}
-
-func codeHash(code string) string {
-	sum := sha256.Sum256([]byte(code))
-	return hex.EncodeToString(sum[:])
 }
 
 // NewCode makes a code for this device; an earlier one for it stops working.
@@ -90,14 +83,14 @@ func (s *PCStore) NewCode(device string) (string, int64, error) {
 	for _, hash := range oldest[:max(0, len(oldest)-(maxPCCodes-1))] {
 		delete(f.Codes, hash)
 	}
-	f.Codes[codeHash(code)] = pcCodeRow{device, until}
+	f.Codes[auth.Hash(code)] = pcCodeRow{device, until}
 	shown := strings.Join([]string{code[:4], code[4:8], code[8:12], code[12:]}, "-")
 	return shown, until, jsonstate.WriteJSON(s.path, f)
 }
 
 // UseCode is the device a code was made for, once; empty when it is wrong, used or too old.
 func (s *PCStore) UseCode(code string) (string, error) {
-	hash := codeHash(strings.NewReplacer("-", "", " ", "").Replace(strings.ToUpper(code)))
+	hash := auth.Hash(strings.NewReplacer("-", "", " ", "").Replace(strings.ToUpper(code)))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := s.read()
@@ -114,13 +107,4 @@ func (s *PCStore) Next() *Place {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.read().Next
-}
-
-// SetNext announces a move, or takes it back with nil.
-func (s *PCStore) SetNext(place *Place) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f := s.read()
-	f.Next = place
-	return jsonstate.WriteJSON(s.path, f)
 }

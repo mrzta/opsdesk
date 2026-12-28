@@ -4,10 +4,8 @@ package root
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"maps"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -20,13 +18,12 @@ import (
 var networkCommands = map[string]command{
 	"net-status":      {run: (*Call).cmdNetStatus},
 	"net-apply":       {run: (*Call).cmdNetApply, changes: true},
-	"net-test-host":   {run: (*Call).cmdNetTestHost},
-	"net-adopt-c2c":   {run: (*Call).cmdNetAdoptC2C, changes: true},
 	"client-allowed":  {run: (*Call).cmdClientAllowed, changes: true},
 	"links-status":    {run: (*Call).cmdLinksStatus},
 	"links-check":     {run: (*Call).cmdLinksCheck, changes: true},
 	"link-set":        {run: (*Call).cmdLinkSet, changes: true},
 	"exit-set":        {run: (*Call).cmdExitSet, changes: true},
+	"exit-direct":     {run: (*Call).cmdExitDirect, changes: true},
 	"provider-set":    {run: (*Call).cmdProviderSet, changes: true},
 	"provider-remove": {run: (*Call).cmdProviderRemove, changes: true},
 }
@@ -110,9 +107,26 @@ func (p *netPlan) forget(source string, more ...string) {
 
 func (c *Call) eachOther() string { return "-i " + c.iface + " -o " + c.iface + " -j ACCEPT" }
 
+// noNames are the addresses whose names are not looked up here: devices that ask at their own exit, and new keys that are
+// tried for a device with an exit.
+func (p *netPlan) noNames() []string {
+	out := slices.Clone(p.spare)
+	for _, device := range slices.Sorted(maps.Keys(p.ways)) {
+		if slices.Contains(p.st.Direct, device) {
+			out = append(out, p.devices[device].IP)
+		}
+	}
+	return out
+}
+
 // rules are what our chains hold.
 func (p *netPlan) rules() (fwd, nat, dns []string) {
 	vpn, card, ways := p.vpn(), p.lanCard(), slices.Sorted(maps.Keys(p.ways))
+	for _, ip := range p.noNames() {
+		for _, proto := range []string{"udp", "tcp"} {
+			fwd = append(fwd, fmt.Sprintf("-s %s -i %s -p %s --dport 53 -j DROP", ip, p.iface, proto))
+		}
+	}
 	for _, l := range p.links {
 		to, from := "-i "+p.iface+" -o "+l.card(), "-i "+l.card()
 		for _, lan := range l.LANs {
@@ -131,15 +145,26 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 	}
 	if card != "" && vpn.IsValid() {
 		out, back := fmt.Sprintf("-s %s -i %s -o %s", vpn, p.iface, card), fmt.Sprintf("-i %s -o %s -d %s", card, p.iface, vpn)
+		// The network of this server itself, and what a hosting company answers at 169.254.169.254, only when that is on.
+		does := map[bool]string{true: " -j ACCEPT", false: " -j DROP"}[p.st.LANAccess]
+		if host := hostAddress(); host.IsValid() { // the page, at the address that people know
+			port := os.Getenv("OPSDESK_VPN_PORT")
+			if !validPort(port) {
+				port = "8090"
+			}
+			fwd = append(fwd, fmt.Sprintf("%s -d %s/32 -p tcp --dport %s -j ACCEPT", out, host.Addr(), port))
+		}
+		for _, n := range notInternet {
+			fwd = append(fwd, out+" -d "+n+does)
+		}
 		// Whatever the routes say, a device with an exit has no internet from here. After a start its routes are not there
 		// yet, and they do not come at all when a link can't be made.
-		if len(ways) > 0 {
-			for _, n := range notInternet {
-				fwd = append(fwd, out+" -d "+n+" -j ACCEPT")
-			}
-		}
+		closed := slices.Clone(p.spare)
 		for _, device := range ways {
-			fwd = append(fwd, fmt.Sprintf("-s %s -i %s -o %s -j DROP", p.devices[device].IP, p.iface, card))
+			closed = append(closed, p.devices[device].IP)
+		}
+		for _, ip := range closed {
+			fwd = append(fwd, fmt.Sprintf("-s %s -i %s -o %s -j DROP", ip, p.iface, card))
 		}
 		fwd = append(fwd, out+" -j ACCEPT", back+answersOnly)
 		nat = append(nat, fmt.Sprintf("-s %s -o %s -j MASQUERADE", vpn, card))
@@ -148,8 +173,10 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 			nat = append(nat, fmt.Sprintf("-s %s -o %s -d %s -j MASQUERADE", vpn, card, p.st.LANSubnet))
 		}
 	}
-	if p.st.ClientToClient {
+	if p.st.ClientToClient || p.handmade().MatchString(readText(p.wgConf())) {
 		fwd = append(fwd, p.eachOther())
+	} else { // in a network of its own nothing else says no
+		fwd = append(fwd, strings.Replace(p.eachOther(), "ACCEPT", "DROP", 1))
 	}
 	if !vpn.IsValid() || !p.dnsOn() {
 		return fwd, nat, nil
@@ -206,6 +233,9 @@ func (c *Call) applyNetwork(st *netState) error {
 	p.setChain("filter", fwdChain, fwd)
 	p.setChain("nat", natChain, nat)
 	p.atTop("", first, "-j "+fwdChain)
+	if len(p.noNames()) > 0 {
+		p.atTop("", "INPUT", "-i "+p.iface+" -j "+fwdChain)
+	}
 	p.atTop("nat", "POSTROUTING", "-j "+natChain)
 	if p.err != nil {
 		return p.err
@@ -225,8 +255,15 @@ func (c *Call) applyNetwork(st *netState) error {
 	return cmp.Or(broken, moved, p.err)
 }
 
-// held is the rule that StartWireGuard puts in until this is through.
+// held is the rule that lets nothing from the VPN pass before all of this is there.
 func (c *Call) held() string { return "-i " + c.iface + " -j DROP" }
+
+// hold puts it in, when WireGuard starts: a device with an exit must never go out here instead.
+func (c *Call) hold() {
+	if c.run(iptables("", "-C FORWARD "+c.held())...).code != 0 {
+		c.run(iptables("", "-I FORWARD "+c.held())...)
+	}
+}
 
 func (p *netPlan) moveDNS(rules []string) {
 	shown := func() string { return p.try(iptables("nat", "-S "+dnsChain)...).out }
@@ -471,82 +508,11 @@ func (c *Call) cmdNetApply(args []string) error {
 	return c.answer(out)
 }
 
-// cmdNetTestHost says whether a machine in the LAN answers: HOST PORT
-func (c *Call) cmdNetTestHost(args []string) error {
-	if len(args) != 2 {
-		return die("usage: net-test-host HOST PORT")
-	}
-	if !validPort(args[1]) {
-		return die("bad port %s (want 1-65535)", quoted(args[1]))
-	}
-	host, err := netip.ParseAddr(args[0])
-	if err != nil || !host.Is4() {
-		return die("bad host %s (want an IPv4 address)", quoted(args[0]))
-	}
-	lan, err := netip.ParsePrefix(c.loadNet().LANSubnet)
-	if err != nil {
-		lan = c.cardAddress(c.lanCard()).Masked()
-	}
-	if lan.IsValid() && !lan.Contains(host) {
-		return die("%s is outside the LAN subnet %s", host, lan)
-	}
-	began := time.Now()
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host.String(), args[1]), 3*time.Second)
-	detail := fmt.Sprintf("connected in %d ms", time.Since(began).Milliseconds())
-	if err == nil {
-		_ = conn.Close()
-	} else {
-		why := err
-		for errors.Unwrap(why) != nil {
-			why = errors.Unwrap(why)
-		}
-		detail = "unreachable: " + why.Error()
-	}
-	return c.answer(map[string]any{"host": host, "port": atoi(args[1]), "reachable": err == nil, "detail": detail})
-}
-
 // handmade finds the lines in <iface>.conf with which somebody let devices reach each other.
-func (c *Call) handmade() *regexp.Regexp {
+func (c *Call) handmade() *regexp.Regexp { return handmadeIn(c.iface) }
+
+func handmadeIn(iface string) *regexp.Regexp {
 	return regexp.MustCompile(strings.ReplaceAll(fmt.Sprintf(
 		`(?m)^ *(PostUp *= *iptables +-I|PostDown *= *iptables +-D) +DOCKER-USER +-i +%s +-o +%[1]s +-j +ACCEPT *(\n|\z)`,
-		regexp.QuoteMeta(c.iface)), " ", `[ \t]`))
-}
-
-// cmdNetAdoptC2C makes that rule one of ours.
-func (c *Call) cmdNetAdoptC2C([]string) error {
-	path, handmade := c.wgConf(), c.handmade()
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	text := readText(path)
-	lines := len(handmade.FindAllString(text, -1))
-	if lines == 0 {
-		return die("no hand-made DOCKER-USER client-to-client lines in %s", path)
-	}
-	backup := path + time.Now().Format(".bak-20060102-150405")
-	if err := writeNew(backup, text, info.Mode()); err != nil {
-		return err
-	}
-	saved, before, st := filepath.Base(backup), c.loadNet(), c.loadNet()
-	st.ClientToClient = true
-	err = c.changeNet(st, func(apply func() error) error {
-		if err := apply(); err != nil {
-			return err
-		}
-		if err := writeOver(path, handmade.ReplaceAllString(text, "")); err != nil {
-			return err
-		}
-		if r := c.run("wg-quick", "strip", c.iface); r.code != 0 {
-			return die("wg-quick strip failed: %s", r.why())
-		}
-		return nil
-	})
-	if err != nil {
-		_ = writeOver(path, text)
-		return die("adopt failed (%v); wg0.conf restored from %s", err, saved)
-	}
-	c.run(iptables("", "-D DOCKER-USER "+c.eachOther())...) // what PostUp made is in the kernel still; ours does the same now
-	c.actionLog(before.String(), st.String(), "adopt backup="+saved)
-	return c.answer(map[string]any{"ok": true, "backup": saved, "removed_lines": lines, "client_to_client": true, "c2c_source": "app"})
+		regexp.QuoteMeta(iface)), " ", `[ \t]`))
 }

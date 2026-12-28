@@ -5,54 +5,58 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
-func TestStateAndCreateLookup(t *testing.T) {
-	now := time.Unix(1_700_000_000, 0)
-	path := filepath.Join(t.TempDir(), "invites.json")
-	store := &Store{Path: path, Now: func() time.Time { return now }}
-
-	rec, tok, err := store.Create("laptop", "24h", "admin")
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if !TokenRe.MatchString(tok) {
-		t.Fatalf("token %q failed TokenRe", tok)
-	}
-	if State(rec, now.Unix()) != "active" {
-		t.Fatalf("expected active, got %s", State(rec, now.Unix()))
-	}
-	// Raw token must never be written to disk.
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), tok) {
-		t.Fatal("raw invite token must not be stored on disk")
-	}
-	found := store.Lookup(tok)
-	if found == nil || found.Client != "laptop" {
-		t.Fatalf("Lookup failed: %+v", found)
-	}
-	if State(found, now.Unix()+86401) != "expired" {
-		t.Fatal("expected expired after 24h")
-	}
-}
-
-func TestRequestLimiter(t *testing.T) {
-	now := time.Unix(1_000_000, 0)
-	rl := NewRequestLimiter(2, 60)
-	rl.Now = func() time.Time { return now }
-
-	if !rl.Allow("1.2.3.4") || !rl.Allow("1.2.3.4") {
-		t.Fatal("first two requests should be allowed")
-	}
-	if rl.Allow("1.2.3.4") {
-		t.Fatal("third request within window must be blocked")
-	}
-	now = now.Add(61 * time.Second)
-	if !rl.Allow("1.2.3.4") {
-		t.Fatal("request after window should be allowed")
-	}
+func TestLinks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewStore(filepath.Join(t.TempDir(), "invites.json"))
+		create := func(client, ttl string) string {
+			t.Helper()
+			_, token, err := s.Create(client, ttl, "admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return token
+		}
+		state := func(token, want string) {
+			t.Helper()
+			if r := s.Lookup(token); r == nil || r.State() != want {
+				t.Errorf("%+v is not %s", r, want)
+			}
+		}
+		first := create("laptop", "1h")
+		if text, _ := os.ReadFile(s.path); strings.Contains(string(text), first) || s.Lookup("x") != nil || s.Lookup("") != nil {
+			t.Error("the token itself is saved, or a wrong one found")
+		}
+		state(first, "active")
+		second := create("laptop", "1h")
+		state(first, "revoked")
+		if ok, err := s.Open(second, "192.0.2.1", "a\nb"); !ok || err != nil {
+			t.Error(ok, err)
+		}
+		state(second, "used")
+		if ok, _ := s.Open(second, "", ""); ok {
+			t.Error("a link works twice")
+		}
+		third := create("phone", "24h")
+		time.Sleep(24 * time.Hour)
+		state(third, "expired")
+		if ok, _ := s.Open(third, "", ""); ok {
+			t.Error("a link works too late")
+		}
+		if r, err := s.RevokeClient("nobody"); r != nil || err != nil {
+			t.Error(r, err)
+		}
+		if r, err := s.RevokeClient("phone"); r == nil || err != nil {
+			t.Error(r, err)
+		}
+		time.Sleep(forgetSecs * time.Second)
+		state(third, "revoked")
+		time.Sleep(time.Second)
+		if s.Lookup(third) != nil {
+			t.Error("a link is kept for ever")
+		}
+	})
 }

@@ -1,10 +1,8 @@
-// Package secretbox implements encryption at rest for saved credentials,
-// byte-for-byte compatible with opsdesk/secretbox.py:
+// Package secretbox encrypts the saved credentials with master.key, which is in no backup:
 //
-//	enc:v1:<base64(12-byte nonce || AES-256-GCM ciphertext+tag)>
+//	enc:v1:<base64(12-byte nonce || AES-256-GCM ciphertext and tag)>
 //
-// The purpose string is authenticated as AAD so a sealed value copied to a
-// different field will fail to decrypt.
+// Each is sealed for one purpose, so that it cannot be used in place of another.
 package secretbox
 
 import (
@@ -12,7 +10,6 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -22,131 +19,60 @@ import (
 )
 
 const (
-	Prefix   = "enc:v1:"
-	KeyLen   = 32
-	nonceLen = 12
+	Prefix = "enc:v1:"
+	KeyLen = 32
 
 	// LentKey is a copy of the Docker secret, which "opsdesk start" makes when that is the key.
 	LentKey = "/run/opsdesk-master.key"
 )
 
-// ErrSecret indicates a missing/invalid master key or failed decryption.
-type ErrSecret struct {
-	Message string
-}
+var mu sync.Mutex // so that a new key is made once
 
-func (e *ErrSecret) Error() string { return e.Message }
+// IsSealed is whether a saved value is encrypted already.
+func IsSealed(value string) bool { return strings.HasPrefix(value, Prefix) }
 
-var mu sync.Mutex
-
-// KeyPath is the file with the master key: the Docker secret's, or else the one in the state folder.
-func KeyPath(stateDir string) string {
-	if _, err := os.Stat(LentKey); err == nil {
-		return LentKey
-	}
-	return filepath.Join(stateDir, "master.key")
-}
-
-// IsSealed reports whether value already carries the enc:v1: prefix.
-func IsSealed(value string) bool {
-	return strings.HasPrefix(value, Prefix)
-}
-
-func readKey(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, &ErrSecret{Message: fmt.Sprintf("cannot read the key file %s: %v", path, err)}
-	}
-	if len(data) != KeyLen {
-		return nil, &ErrSecret{Message: fmt.Sprintf("the key file %s is damaged", path)}
-	}
-	return data, nil
-}
-
+// createKey never replaces a key, and nobody ever sees half of one.
 func createKey(path string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // the key itself is private
 		return err
 	}
-	suffix := make([]byte, 6)
-	if _, err := rand.Read(suffix); err != nil {
-		return err
-	}
-	tmp := filepath.Join(dir, ".master.key-"+hex.EncodeToString(suffix))
-	key := make([]byte, KeyLen)
-	if _, err := rand.Read(key); err != nil {
-		return err
-	}
-
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".master.key-*")
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(tmp) }()
-	if _, err := f.Write(key); err != nil {
-		_ = f.Close()
+	defer os.Remove(tmp.Name())
+	key := make([]byte, KeyLen)
+	_, _ = rand.Read(key)
+	_, err = tmp.Write(key)
+	if err := errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
 		return err
 	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
+	if err := os.Link(tmp.Name(), path); !errors.Is(err, os.ErrExist) {
 		return err
 	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Link(tmp, path); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return nil
-		}
-		// Some filesystems / Windows sandboxes deny hardlinks; fall back to O_EXCL create
-		// so an existing key is never overwritten.
-		dest, exclErr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if exclErr != nil {
-			if errors.Is(exclErr, os.ErrExist) {
-				return nil
-			}
-			return err
-		}
-		_, wErr := dest.Write(key)
-		sErr := dest.Sync()
-		cErr := dest.Close()
-		if wErr != nil {
-			return wErr
-		}
-		if sErr != nil {
-			return sErr
-		}
-		return cErr
-	}
-	return nil
+	return nil // somebody else was first
 }
 
-func loadKey(path string, create bool) ([]byte, error) {
+// box opens the master key: the Docker secret's, or else the one in the state folder.
+func box(stateDir string, create bool) (cipher.AEAD, error) {
 	mu.Lock()
 	defer mu.Unlock()
-	key, err := readKey(path)
+	path := LentKey
+	if _, err := os.Stat(path); err != nil {
+		path = filepath.Join(stateDir, "master.key")
+	}
+	key, err := os.ReadFile(path)
+	if create && errors.Is(err, os.ErrNotExist) {
+		if err = createKey(path); err == nil {
+			key, err = os.ReadFile(path)
+		}
+	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("cannot read the key file %s: %w", path, err)
 	}
-	if key == nil && create {
-		if err := createKey(path); err != nil {
-			return nil, &ErrSecret{Message: fmt.Sprintf("cannot create key file %s: %v", path, err)}
-		}
-		key, err = readKey(path)
-		if err != nil {
-			return nil, err
-		}
+	if len(key) != KeyLen {
+		return nil, fmt.Errorf("the key file %s is damaged", path)
 	}
-	if key == nil {
-		return nil, &ErrSecret{Message: fmt.Sprintf("the key file %s is missing", path)}
-	}
-	return key, nil
-}
-
-func newGCM(key []byte) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -154,57 +80,41 @@ func newGCM(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-// Seal encrypts value with AES-256-GCM authenticated by purpose.
-// Empty and already sealed values are returned unchanged.
+// Seal encrypts a value. An empty or sealed one stays as it is.
 func Seal(value, purpose, stateDir string) (string, error) {
 	if value == "" || IsSealed(value) {
 		return value, nil
 	}
-	key, err := loadKey(KeyPath(stateDir), true)
+	gcm, err := box(stateDir, true)
 	if err != nil {
 		return "", err
 	}
-	gcm, err := newGCM(key)
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, nonceLen)
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	ct := gcm.Seal(nonce, nonce, []byte(value), []byte(purpose))
-	return Prefix + base64.StdEncoding.EncodeToString(ct), nil
+	nonce := make([]byte, gcm.NonceSize())
+	_, _ = rand.Read(nonce)
+	return Prefix + base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(value), []byte(purpose))), nil
 }
 
-// Unseal decrypts a sealed value. Unsealed values are returned unchanged.
+// Unseal decrypts a value. One that is not sealed stays as it is.
 func Unseal(value, purpose, stateDir string) (string, error) {
 	if !IsSealed(value) {
 		return value, nil
 	}
-	key, err := loadKey(KeyPath(stateDir), false)
+	gcm, err := box(stateDir, false)
 	if err != nil {
 		return "", err
 	}
 	raw, err := base64.StdEncoding.DecodeString(value[len(Prefix):])
-	if err != nil || len(raw) < nonceLen+16 {
-		return "", &ErrSecret{Message: fmt.Sprintf("a saved credential (%s) cannot be decrypted; enter it again", purpose)}
+	if err == nil && len(raw) > gcm.NonceSize() {
+		var plain []byte
+		if plain, err = gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], []byte(purpose)); err == nil {
+			return string(plain), nil
+		}
 	}
-	gcm, err := newGCM(key)
-	if err != nil {
-		return "", err
-	}
-	plain, err := gcm.Open(nil, raw[:nonceLen], raw[nonceLen:], []byte(purpose))
-	if err != nil {
-		return "", &ErrSecret{Message: fmt.Sprintf("a saved credential (%s) cannot be decrypted; enter it again", purpose)}
-	}
-	return string(plain), nil
+	return "", fmt.Errorf("a saved credential (%s) cannot be decrypted; enter it again", purpose)
 }
 
-// UnsealOrBlank returns "" if decryption fails.
+// UnsealOrBlank is Unseal, with "" for a value that cannot be read.
 func UnsealOrBlank(value, purpose, stateDir string) string {
-	plain, err := Unseal(value, purpose, stateDir)
-	if err != nil {
-		return ""
-	}
+	plain, _ := Unseal(value, purpose, stateDir)
 	return plain
 }

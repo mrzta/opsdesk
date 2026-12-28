@@ -1,6 +1,7 @@
 package history
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -35,14 +36,34 @@ func TestCollect(t *testing.T) {
 		[]any{peer("a", 200, 999), peer("b", 1, 1)})
 	step("tunnel_down client_disabled client_removed", 0, false, []any{device("a", false)}, nil)
 	step("tunnel_up", 6, true, []any{device("a", false)}, nil)
-	sums, err := s.TrafficBetween(0, now)
-	if err != nil || sums["a"].RX != 700 { // 500, then 200 after the counters began again
-		t.Error(sums, err)
-	}
 	if err := s.Add(now, "client_expired", "a", "x"); err != nil {
 		t.Error(err)
 	}
-	if rows, err := s.EventRows(0); err != nil || len(rows) == 0 {
-		t.Error(rows, err)
+	// 500, then 200 after the counters began again
+	hour := HourFloor(now - 300)
+	if sums, hours := s.TrafficBetween(0, now), s.Hourly(0); sums["a"].RX != 700 || hours["a"][hour]+hours["a"][hour+3600] < 700 {
+		t.Error(sums, hours)
+	}
+	if events := s.Connections(0); len(events) != 2 || events["a"][0].Type != "client_offline" || events["b"][0].Type != "client_online" {
+		t.Error(events)
+	}
+	if off, on, shake := s.LastOffline(0), s.OnlineStarts(0), s.LastSeen(); off["a"] != now || on["b"] != now-120 || on["a"] != 0 || shake["b"] != now-121 {
+		t.Error(now, off, on, shake)
+	}
+	if rates := s.RecentRates(now - 241); rates["a"].RX != 0 {
+		t.Error("a rate over counters that began again:", rates)
+	}
+}
+
+func TestMissingAndDamaged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.db")
+	if got := New(path).LastSeen(); len(got) != 0 {
+		t.Error(got)
+	}
+	if err := os.WriteFile(path, []byte("not a database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := New(path).LastSeen(); len(got) != 0 {
+		t.Error(got)
 	}
 }

@@ -1,25 +1,24 @@
 package brand
 
 import (
-	"bytes"
-	"encoding/base64"
-	"reflect"
+	"os"
+	"strings"
 	"testing"
 )
 
-// A build with another brand shares no name with this one, so both can live on one PC.
-func TestSecondBrand(t *testing.T) {
-	defer func() { built = "" }()
-	other := bytes.ReplaceAll(file, []byte(This.Name), []byte("Acme"))
-	other = bytes.ReplaceAll(other, []byte(This.ID), []byte("acme"))
-	other = bytes.ReplaceAll(other, []byte(This.Env), []byte("ACME"))
-	other = bytes.ReplaceAll(other, []byte(This.UpgradeCode), []byte("00000000-0000-4000-8000-000000000001"))
-	built = base64.StdEncoding.EncodeToString(other)
-	a, b := reflect.ValueOf(This), reflect.ValueOf(load())
-	for i := range a.NumField() {
-		name := a.Type().Field(i).Name
-		if name != "Support" && name != "Accent" && a.Field(i).String() == b.Field(i).String() {
-			t.Errorf("both brands use %s %q", name, a.Field(i))
+// The installer has the same names, or the app would not find what it installed.
+func TestTheInstallerHasTheSameNames(t *testing.T) {
+	data, err := os.ReadFile("../installer/app.wxs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<Directory Id="INSTALLDIR" Name="` + This.ServiceFolder + `">`, `<File Id="AppExe" Name="` + This.Exe + `"`,
+		`<File Id="ServiceExe" Name="` + This.ServiceExe + `"`, `<ServiceInstall Id="ServiceInstall" Name="` + This.Service + `" DisplayName="` + This.Full + `"`,
+		`Key="Software\` + This.Registry + `"`, `CurrentVersion\Run" Name="` + This.RunValue + `"`,
+	} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("not in app.wxs: %s", want)
 		}
 	}
 }

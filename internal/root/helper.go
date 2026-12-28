@@ -1,5 +1,5 @@
-// Package root is the part of OpsDesk that runs as root. It alone changes WireGuard, the firewall, DNS, the
-// certificates and the server's own settings. The web interface has no rights and asks it over a socket: each
+// Package root is the part of OpsDesk that runs as root. It alone changes WireGuard, the firewall, DNS and the
+// server's own settings. The web interface has no rights and asks it over a socket: each
 // request is one of the fixed commands below, whose arguments are checked here again. Programs are run with a list
 // of arguments, never through a shell, and a change that fails is taken back.
 package root
@@ -24,21 +24,21 @@ import (
 
 // Helper is where everything is. The sandbox and the tests put it elsewhere.
 type Helper struct {
-	Etc        string   // server.conf, links/, dnsmasq.conf, cert.conf, Cloudflare's keys
-	WG         string   // WireGuard's own files
-	State      string   // what the web interface and this package keep
-	Run        string   // gone after a restart
-	Log        string   // actions.log, system.log
-	Proc       string   // the kernel's /proc
-	Sys        string   // its switches, /proc/sys
-	Resolv     string   // which DNS this server asks itself
-	Tools      []string // the folders programs are taken from
-	Cloudflare string   // its API
-	CheckIP    string   // answers with the address it is asked from
-	DNSPort    int
-	Verify     time.Duration // how long a restarted WireGuard gets to be back
+	Etc     string   // server.conf, links/, dnsmasq.conf
+	WG      string   // WireGuard's own files
+	State   string   // what the web interface and this package keep
+	Run     string   // gone after a restart
+	Log     string   // actions.log
+	Proc    string   // the kernel's /proc
+	Sys     string   // its switches, /proc/sys
+	Resolv  string   // which DNS this server asks itself
+	Tools   []string // the folders programs are taken from
+	CheckIP string   // answers with the address it is asked from
+	DNSPort int
+	Verify  time.Duration // how long a restarted WireGuard gets to be back
 
-	Web   http.RoundTripper // the way to the blocklists
+	Web   http.RoundTripper                        // the way to the blocklists
+	Stand func(stdin string, argv []string) result // in for every program, in a test
 	later sync.WaitGroup
 }
 
@@ -47,8 +47,8 @@ func New() *Helper {
 	return &Helper{
 		Etc: "/etc/opsdesk-vpn", WG: "/etc/wireguard", State: "/var/lib/opsdesk-vpn", Run: "/run",
 		Log: "/var/log/opsdesk-vpn", Proc: "/proc", Sys: "/proc/sys", Resolv: "/etc/resolv.conf",
-		Tools:      []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/lib/opsdesk-vpn/bin"},
-		Cloudflare: "https://api.cloudflare.com/client/v4", CheckIP: "https://checkip.amazonaws.com",
+		Tools:   []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"},
+		CheckIP: "https://checkip.amazonaws.com",
 		Web:     &http.Transport{DisableKeepAlives: true}, // without a proxy, whatever the environment says
 		DNSPort: 53, Verify: 10 * time.Second,
 	}
@@ -61,7 +61,6 @@ type Call struct {
 	out    bytes.Buffer
 	server map[string]string // server.conf
 	iface  string
-	zone   string // the main internal domain, or ""
 }
 
 type command struct {
@@ -73,7 +72,7 @@ type command struct {
 var commands = func() map[string]command {
 	all := map[string]command{"list": {run: (*Call).cmdList}, "snapshot": {run: (*Call).cmdSnapshot}}
 	for _, part := range []map[string]command{
-		deviceCommands, backupCommands, serverCommands, networkCommands, dnsCommands, dnsServerCommands, certCommands,
+		deviceCommands, backupCommands, serverCommands, networkCommands, dnsCommands, dnsServerCommands,
 	} {
 		maps.Copy(all, part)
 	}
@@ -96,11 +95,6 @@ func (h *Helper) Do(argv []string, in io.Reader) ([]byte, error) {
 	if err := c.load(); err != nil {
 		return nil, err
 	}
-	if cmd.changes {
-		if err := c.persistZone(); err != nil {
-			return nil, err
-		}
-	}
 	if err := cmd.run(c, argv[1:]); err != nil {
 		return nil, err
 	}
@@ -109,7 +103,7 @@ func (h *Helper) Do(argv []string, in io.Reader) ([]byte, error) {
 
 func (h *Helper) lockFile() string { return filepath.Join(h.Run, "opsdesk-vpn-helper.lock") }
 
-// load reads the settings and the zone. A command that changes server.conf calls it again.
+// load reads the settings. A command that changes server.conf calls it again.
 func (c *Call) load() error {
 	c.server = readKV(c.serverConf())
 	if c.iface = c.server["INTERFACE"]; c.iface == "" {
@@ -118,7 +112,6 @@ func (c *Call) load() error {
 	if !ifaceRe.MatchString(c.iface) {
 		return die("bad INTERFACE in %s", c.serverConf())
 	}
-	c.refreshZone()
 	return nil
 }
 
@@ -175,6 +168,9 @@ func (h *Helper) runFor(most time.Duration, stdin string, argv ...string) result
 	env := []string{"PATH=" + strings.Join(h.Tools, ":"), "LANG=C.UTF-8", "TERM=dumb"}
 	for strings.Contains(argv[0], "=") {
 		env, argv = append(env, argv[0]), argv[1:]
+	}
+	if h.Stand != nil {
+		return h.Stand(stdin, argv)
 	}
 	path := h.tool(argv[0])
 	if path == "" {

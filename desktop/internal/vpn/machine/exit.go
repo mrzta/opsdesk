@@ -9,10 +9,69 @@ import (
 	"wintray/internal/vpn/wire"
 )
 
-// ExitProfile is this PC's own connection to an exit node, with its key.
+// ExitProfile is this PC's own connection to an exit node, with its key. Without a key that connection is still to be
+// made, and without a name it is not even known yet where the internet goes. Until it is there nothing goes out:
+// the server is never used instead.
 type ExitProfile struct {
 	Private string    `json:"private"`
 	Exit    wire.Exit `json:"exit"`
+}
+
+// knows is whether this is the server that this PC is connected to already, or a place that server moves to.
+func (m *Machine) knows(p wire.Place) bool {
+	return m.s.Current != nil && slices.ContainsFunc(m.places(), func(x wire.Place) bool { return x.PublicKey == p.PublicKey })
+}
+
+// exitOf is where the internet goes with these settings; nil: out through the server. A server that is new here has
+// not said so yet. Settings for some networks only do not carry the internet.
+func (m *Machine) exitOf(s wire.Settings) *ExitProfile {
+	e := m.s.Exit
+	if !m.knows(s.Server) {
+		e = &ExitProfile{}
+	}
+	if e != nil && e.Exit.Name == "" && !s.Full() {
+		return nil
+	}
+	return e
+}
+
+// settings are those of the tunnel that was started last.
+func (m *Machine) settings() wire.Settings {
+	if m.target != nil {
+		return *m.target
+	}
+	return m.s.Current.Settings
+}
+
+// goes is where the internet goes now, as exitOf.
+func (m *Machine) goes() *ExitProfile {
+	if m.s.Current == nil {
+		return nil
+	}
+	return m.exitOf(m.settings())
+}
+
+// own are the networks that the tunnel to the server carries beside an exit node: those the server named with it, and
+// before that only the VPN itself. Never an address of the internet, whoever named it.
+func (e *ExitProfile) own(s wire.Settings) []string {
+	out := slices.Clone(e.Exit.Networks)
+	if !s.Full() {
+		out = slices.Clone(s.Allowed)
+	}
+	for _, a := range s.Addresses {
+		if p, err := netip.ParsePrefix(a); err == nil && s.Full() && len(e.Exit.Networks) == 0 {
+			out = append(out, netip.PrefixFrom(p.Addr(), min(p.Bits(), p.Addr().BitLen()-8)).Masked().String())
+		}
+	}
+	n := wire.Settings{Allowed: out}
+	if at, err := netip.ParseAddrPort(s.Check); err == nil && !n.Inside(at.Addr().String()) {
+		out = append(out, netip.PrefixFrom(at.Addr(), at.Addr().BitLen()).String())
+	}
+	if out = slices.DeleteFunc(out, func(r string) bool { return !wire.Private(r) }); len(out) == 0 { // a tunnel has to carry something
+		p, _ := netip.ParsePrefix(s.Addresses[0])
+		out = []string{netip.PrefixFrom(p.Addr(), p.Addr().BitLen()).String()}
+	}
+	return out
 }
 
 // Profile is the exit as a tunnel.
@@ -34,22 +93,15 @@ const (
 	exitMTU   = 1280             // the server's tunnel runs inside the exit's
 )
 
-const exitSilent = "The exit node does not answer, so the internet is on hold. The app connects again by itself. Disconnect gives this PC its normal internet back."
+// ExitSilent is said while an exit node does not answer.
+const ExitSilent = "The exit node does not answer, so the internet is on hold. The app connects again by itself. Disconnect gives this PC its normal internet " +
+	"back, without the VPN."
 
-// beside leaves the server only its own networks while the internet goes straight to an exit node.
+// beside leaves the server only its own networks, unless the internet goes out there.
 func (m *Machine) beside(p Profile) Profile {
-	if m.s.Exit == nil {
-		return p
+	if e := m.exitOf(p.Settings); e != nil {
+		p.Settings.Allowed, p.Settings.DNS, p.Settings.MTU, p.Settings.Check = e.own(p.Settings), nil, exitMTU, ""
 	}
-	s := p.Settings
-	if s.Full() {
-		s.Allowed = slices.Clone(m.s.Exit.Exit.Networks)
-		if at, err := netip.ParseAddrPort(s.Check); err == nil && !s.Inside(at.Addr().String()) {
-			s.Allowed = append(s.Allowed, netip.PrefixFrom(at.Addr(), at.Addr().BitLen()).String())
-		}
-	}
-	s.DNS, s.MTU = nil, exitMTU
-	p.Settings = s
 	return p
 }
 
@@ -64,15 +116,15 @@ func (m *Machine) exitAnswers() bool {
 // tendExit starts, watches and stops the tunnel to the exit node. While that is wanted and does not answer,
 // nothing goes out: not past it and not through the server.
 func (m *Machine) tendExit() {
-	now := m.Now()
-	if m.s.Exit == nil || !m.s.Want || m.s.Current == nil {
+	now, e := m.Now(), m.goes()
+	if e == nil || e.Private == "" || !m.s.Want {
 		if m.exit.on {
 			m.exit.on = false
 			m.Engine.ExitDown()
 			m.protect(true)
 		}
 		m.exit.lost = false
-		if m.message == exitSilent {
+		if m.message == ExitSilent {
 			m.message = ""
 		}
 		return
@@ -83,7 +135,7 @@ func (m *Machine) tendExit() {
 		}
 		m.protect(false)
 		m.exit.since = now
-		if err := m.Engine.ExitUp(*m.s.Exit); err != nil {
+		if err := m.Engine.ExitUp(*e); err != nil {
 			m.exit.next = now.Add(5 * time.Second)
 			m.Log("the connection to the exit node did not start: %v", err)
 			return
@@ -94,7 +146,7 @@ func (m *Machine) tendExit() {
 	}
 	if m.exitAnswers() {
 		m.exit.lost = false
-		if m.message == exitSilent {
+		if m.message == ExitSilent {
 			m.message = ""
 		}
 		return
@@ -107,7 +159,7 @@ func (m *Machine) tendExit() {
 			return
 		}
 		if !m.exit.lost {
-			m.say(exitSilent)
+			m.say(ExitSilent)
 		}
 		m.exit.lost, m.exit.next = true, now.Add(exitRest)
 	}
@@ -116,15 +168,29 @@ func (m *Machine) tendExit() {
 	m.protect(true)
 }
 
-// setExit saves the exit node and uses it at once. nil: out through the server.
+// setExit saves the exit node and uses it at once. nil: out through the server. One with only a name was just chosen:
+// until its connection is made nothing goes out, except over the exit node that works now.
 func (m *Machine) setExit(e *wire.Exit) error {
 	next, before := m.s, m.s.Exit
-	if e == nil {
+	switch {
+	case e == nil:
 		if before == nil {
 			return nil
 		}
 		next.Exit = nil
-	} else {
+	case e.PublicKey == "":
+		if e.Name == "" || len(e.Name) > 100 {
+			return errors.New("the exit node's name is not valid")
+		}
+		if before != nil && (before.Exit.Name == e.Name || m.exitAnswers()) {
+			return nil
+		}
+		next.Exit = &ExitProfile{Exit: wire.Exit{Name: e.Name}}
+		if before != nil {
+			next.Exit.Exit.Networks = before.Exit.Networks
+		}
+		e = &next.Exit.Exit
+	default:
 		if err := e.Validate(); err != nil {
 			return err
 		}
@@ -152,10 +218,11 @@ func (m *Machine) setExit(e *wire.Exit) error {
 	return nil
 }
 
-// exitRules hold while the internet goes straight to an exit node, whatever the two switches say: a program that
-// picks another network card, a route from somebody else's network and IPv6 all stay in. Only the devices at
-// home are reached outside, and not even those with the kill switch.
-func (m *Machine) exitRules() Rules {
-	e := m.s.Exit.Exit
-	return Rules{Exit: true, Ranges: e.Networks[:1], DNS: slices.Clone(e.DNS), NoIPv6: true, Only: true, Home: !m.s.Block}
+// exitRules hold while the internet goes straight to an exit node or waits for one, whatever the two switches say: a
+// program that picks another network card, a route from somebody else's network and IPv6 all stay in, and the tunnel
+// to the server takes nothing but its own networks. Only the devices at home are reached outside, and not even
+// those with the kill switch.
+func (m *Machine) exitRules(e *ExitProfile, s wire.Settings) Rules {
+	own := e.own(s)
+	return Rules{Exit: true, Own: own, Ranges: own[:min(1, len(own))], DNS: slices.Clone(e.Exit.DNS), NoIPv6: true, Only: true, Home: !m.s.Block}
 }

@@ -21,6 +21,9 @@ object Parse {
             val c = list.getJSONObject(i)
             val name = c.getString("name")
             Device(c.optString("display").ifEmpty { name }, name, c.optString("ip"))
-        }.sortedBy { it.name.lowercase() }
+        }.sortedWith(compareBy<Device>({ it.client == FIRST_DEVICE }, { it.name.lowercase() })) // that one is in use: never the first to take over
     }
+
+    /** The PC that a new server's link was made for (internal/container/first_device.go). */
+    private const val FIRST_DEVICE = "first-device"
 }

@@ -18,17 +18,15 @@ import (
 	"time"
 )
 
-// The DNS server for the devices: dnsmasq, with the internal names and ad blocking. All it reads is written here from
-// what is saved. It cannot choose whom to ask by who asks, so each exit in use has one more: the same names and
+// The DNS server for the devices: dnsmasq, with ad blocking. All it reads is written here from
+// what is saved. It cannot choose whom to ask by who asks, so each exit in use has one more: the same
 // blocklist, on a port of its own, and each question to a public DNS server bound to the exit's link. A link that is
 // down means no answer, never one from here.
 
 var dnsServerCommands = map[string]command{
 	"dns-server-status": {run: (*Call).cmdDNSServerStatus},
 	"dns-server-save":   {(*Call).cmdDNSServerSave, true},
-	"dns-pause":         {(*Call).cmdDNSPause, true},
 	"dns-lists-update":  {(*Call).cmdDNSListsUpdate, true},
-	"dns-lookup":        {run: (*Call).cmdDNSLookup},
 	"dns-stats-collect": {run: (*Call).cmdDNSStatsCollect},
 	"dns-client-stats":  {run: (*Call).cmdDNSClientStats},
 	"dns-setup":         {(*Call).cmdDNSSetup, true},
@@ -112,7 +110,6 @@ func (c *Call) applyDNS(restart bool) (dnsApplied, error) {
 	res := dnsApplied{OK: true, Blocked: strings.Count(blocklist, "\nlocal=/")}
 	files := map[string]string{
 		c.dnsConf():       c.renderDNS(st, 0),
-		c.zoneConf():      c.renderZone(),
 		c.blocklistConf(): blocklist,
 	}
 	maps.DeleteFunc(files, func(path, text string) bool { return readText(path) == text })
@@ -183,7 +180,7 @@ func (c *Call) followDNS(first bool) {
 
 // ---- the exits
 
-// exitsOf is the exit that each device goes out through, for those whose exit is there.
+// exitsOf is the exit that each device goes out through here, for those whose exit is there.
 func (c *Call) exitsOf(st *netState) (map[string]*link, error) {
 	links, err := c.activeLinks(st)
 	if err != nil {
@@ -193,7 +190,7 @@ func (c *Call) exitsOf(st *netState) (map[string]*link, error) {
 	out := map[string]*link{}
 	for name, exit := range chosen {
 		for _, l := range links {
-			if l.Exit && l.Name == exit {
+			if l.Exit && l.Name == exit && !slices.Contains(st.Direct, name) {
 				out[name] = l
 			}
 		}
@@ -230,8 +227,7 @@ func (c *Call) applyExitDNS(st *netState) error {
 			number = found.Index
 		}
 		conf, _ := c.dnsFiles(slot)
-		text := c.renderDNS(settings, slot) + fmt.Sprintf("# link %d, names and blocklist %d %d\n",
-			number, changedAt(c.zoneConf()), changedAt(c.blocklistConf()))
+		text := c.renderDNS(settings, slot) + fmt.Sprintf("# link %d, blocklist %d\n", number, changedAt(c.blocklistConf()))
 		if readText(conf) == text {
 			if c.dnsPID(slot) > 0 {
 				continue
@@ -257,7 +253,7 @@ func changedAt(path string) int64 {
 }
 
 type exitDNS struct {
-	State   string   `json:"state"` // ok, or why its questions do not leave through the exit
+	State   string   `json:"state"` // ok, direct (it asks there by itself), or why its questions do not leave through the exit
 	Servers []string `json:"servers"`
 }
 
@@ -269,6 +265,9 @@ func (c *Call) exitDNSState(st *netState, home []string) (map[string]exitDNS, er
 	}
 	out, upstreams := map[string]exitDNS{}, c.dnsSettings().Upstreams
 	own := slices.DeleteFunc(slices.Clone(upstreams), func(u string) bool { return !ownServer(u) })
+	for _, name := range st.Direct {
+		out[name] = exitDNS{"direct", []string{}}
+	}
 	for name, exit := range exits {
 		if slices.Contains(home, name) {
 			continue
@@ -312,9 +311,6 @@ func (c *Call) dnsServer() map[string]any {
 	if running {
 		answer = c.dnsAnswers(cmp.Or(ip, "127.0.0.1"))
 	}
-	if !st.paused() {
-		st.PausedUntil = 0
-	}
 	today, percent := c.loadCounts().Days[time.Now().Format(time.DateOnly)], 0.0
 	if today[0] > 0 {
 		percent, _ = strconv.ParseFloat(fmt.Sprintf("%.1f", 100*float64(today[1])/float64(today[0])), 64)
@@ -324,7 +320,7 @@ func (c *Call) dnsServer() map[string]any {
 	return map[string]any{
 		"installed": c.tool("dnsmasq") != "", "configured": c.dnsOn(), "running": running, "ready": answer.Reachable,
 		"detail": answer.Detail, "vpn_ip": ip,
-		"upstreams": st.Upstreams, "blocking": st.Blocking, "paused_until": st.PausedUntil, "nightly": st.Nightly,
+		"upstreams": st.Upstreams, "blocking": st.Blocking, "nightly": st.Nightly,
 		"lists": st.Lists, "allow": st.Allow, "presets": listPresets, "blocked_count": st.BlockedCount,
 		"list_counts": st.ListCounts, "lists_updated": st.ListsUpdated, "lists_error": st.ListsError,
 		"port53": map[string]any{
@@ -371,9 +367,6 @@ func (c *Call) cmdDNSServerSave([]string) error {
 	if err := st.check(); err != nil {
 		return err
 	}
-	if !st.Blocking || !old.Blocking {
-		st.PausedUntil = 0
-	}
 	res, err := c.changeDNS(old, st, c.listsMissing(st))
 	if err != nil {
 		return err
@@ -381,10 +374,10 @@ func (c *Call) cmdDNSServerSave([]string) error {
 	return c.answer(res)
 }
 
-// cmdDNSListsUpdate fetches the lists again: from the page, or every night ("scheduled") when that is on.
-func (c *Call) cmdDNSListsUpdate(args []string) error {
+// cmdDNSListsUpdate fetches the lists again, every night when that is on.
+func (c *Call) cmdDNSListsUpdate([]string) error {
 	st := c.dnsSettings()
-	if !c.dnsOn() || !st.Blocking || !st.Nightly && len(args) > 0 && args[0] == "scheduled" {
+	if !c.dnsOn() || !st.Blocking || !st.Nightly {
 		return c.answer(map[string]bool{"ok": true, "skipped": true})
 	}
 	res, err := c.changeDNS(st, st, true)
@@ -392,79 +385,6 @@ func (c *Call) cmdDNSListsUpdate(args []string) error {
 		return err
 	}
 	return c.answer(res)
-}
-
-const longestPause = 24 * 60
-
-// cmdDNSPause turns ad blocking off for some minutes; 0 turns it on again.
-func (c *Call) cmdDNSPause(args []string) error {
-	if len(args) != 1 || !digitsRe.MatchString(args[0]) {
-		return die("usage: dns-pause MINUTES")
-	}
-	minutes, st := atoi(args[0]), c.dnsSettings()
-	if minutes > longestPause {
-		return die("a pause is at most %d minutes", longestPause)
-	}
-	if !st.Blocking {
-		return die("ad blocking is off")
-	}
-	st.PausedUntil = 0
-	if minutes > 0 {
-		st.PausedUntil = time.Now().Unix() + int64(minutes)*60
-	}
-	res, err := c.changeDNS(c.dnsSettings(), st, false)
-	if err != nil {
-		return err
-	}
-	return c.answer(struct {
-		dnsApplied
-		PausedUntil int64 `json:"paused_until"`
-	}{res.dnsApplied, st.PausedUntil})
-}
-
-// endPause brings ad blocking back once its pause is over.
-func (c *Call) endPause() error {
-	if st := c.dnsSettings(); st.PausedUntil == 0 || st.paused() || !c.dnsOn() {
-		return nil
-	}
-	unlock, err := lock(c.lockFile(), false)
-	if unlock == nil { // another change is running: the next minute tries again
-		return err
-	}
-	defer unlock()
-	st := c.dnsSettings()
-	st.PausedUntil = 0
-	_, err = c.changeDNS(c.dnsSettings(), st, false)
-	return err
-}
-
-// cmdDNSLookup says of a name whether it is blocked, by which lists, or an internal one, and what this DNS answers.
-func (c *Call) cmdDNSLookup(args []string) error {
-	if len(args) != 1 {
-		return die("usage: dns-lookup NAME")
-	}
-	name := dnsDomain(args[0])
-	if name == "" {
-		return die("bad name %s", quoted(args[0]))
-	}
-	st, by, matched := c.dnsSettings(), []string{}, ""
-	allowed := itOrAbove(name, func(d string) bool { return slices.Contains(st.Allow, d) })
-	if st.Blocking && !st.paused() && allowed == "" {
-		for _, address := range st.Lists {
-			list := "\n" + readText(c.listFile(address))
-			if d := itOrAbove(name, func(d string) bool { return strings.Contains(list, "\n"+d+"\n") }); d != "" {
-				by, matched = append(by, address), cmp.Or(matched, d)
-			}
-		}
-	}
-	var answer any = struct{}{}
-	if c.dnsPID(0) > 0 {
-		answer = c.askDNS(cmp.Or(c.vpnIP(), "127.0.0.1"), name, "A", 3*time.Second)
-	}
-	return c.answer(map[string]any{
-		"name": name, "internal": zoneOf(name, c.zones()) != "", "blocked": len(by) > 0, "blocked_by": by,
-		"matched": matched, "allowed_by": allowed, "answer": answer,
-	})
 }
 
 // cmdDNSSetup runs when the container starts. The first time it fetches the lists, and new devices get this DNS.
@@ -488,7 +408,7 @@ func (c *Call) cmdDNSSetup([]string) error {
 		}
 	}
 	if ip := c.vpnIP(); first && ip != "" && c.server["DNS1"] != ip { // once: a later choice stays
-		if _, err := c.saveClientDNS(ip, "", "example.com", true); err != nil {
+		if _, err := c.saveServer(map[string]string{"DNS1": ip, "DNS2": ""}); err != nil {
 			return err
 		}
 	}

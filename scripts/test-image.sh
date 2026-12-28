@@ -84,6 +84,15 @@ ip address add 10.77.0.1/24 dev exit
 ip link set exit up
 inside opsdesk helper add phone full >/dev/null || fail "add"
 device phone
+pc=$(sed -n 's/^Address *= *\([0-9.]*\).*/\1/p' $keys/first-device.txt)
+other() { ip netns exec phone ping -q -c 2 -W 2 "$pc" >/dev/null; }
+! other || fail "devices reach each other although that is off"
+inside opsdesk helper net-apply c2c=on >/dev/null
+other || fail "devices do not reach each other although that is on"
+inside opsdesk helper net-apply c2c=off >/dev/null
+! other || fail "devices still reach each other after it was switched off"
+home=$(ip -4 -o addr show docker0 | sed -n 's/.* inet \([0-9.]*\).*/\1/p') # an address of this machine that is not on the internet
+! ip netns exec phone ping -q -c 2 -W 2 "$home" >/dev/null || fail "a device reaches the server's own networks although that is off"
 reached() { ip netns exec phone ping -q -c 3 -W 3 $internet >/dev/null; }
 through() { wg show exit transfer | cut -f2; }
 reached || fail "a device without an exit reaches the internet"
@@ -92,6 +101,15 @@ echo "{\"key\":\"$key\",\"pub\":\"$(wg pubkey < $keys/exit.key)\",\"endpoint\":\
   docker exec -i opsdesk opsdesk helper provider-set away >/dev/null || fail "provider-set"
 inside opsdesk helper exit-set phone away >/dev/null || fail "exit-set"
 reached && [ "$(through)" -gt 300 ] || fail "the device does not go out through its exit"
+asks() { ip netns exec phone dig +time=2 +tries=1 "@$1" opsdesk-dns-check >/dev/null; }
+asks "$server" || fail "DNS for a device with an exit"
+inside opsdesk helper exit-direct phone away >/dev/null || fail "exit-direct"
+was=$(through)
+! reached && [ "$(through)" -lt $((was + 300)) ] || fail "LEAK: a device with its own link to an exit goes out here"
+if asks "$server" || asks 9.9.9.9; then fail "LEAK: names of a device with its own link to an exit are asked here"; fi
+page ip netns exec phone || fail "the page for a device with its own link to an exit"
+inside opsdesk helper exit-set phone away >/dev/null || fail "exit-set after exit-direct"
+reached || fail "the lock stays after another choice"
 ip link delete exit
 ! reached || fail "LEAK: the exit is gone and the device goes out through this server"
 docker restart opsdesk >/dev/null

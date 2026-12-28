@@ -18,7 +18,7 @@ func Sandbox(dir string) *Helper {
 	h.Sys, h.Verify, h.Web = filepath.Join(dir, "sys"), time.Second, testWeb(os.Getenv("SANDBOX_HTTP"))
 	// Where a test answers instead of the internet and of dnsmasq.
 	if url := os.Getenv("SANDBOX_HTTP"); url != "" {
-		h.Cloudflare, h.CheckIP = url+"/cloudflare", url+"/ip"
+		h.CheckIP = url + "/ip"
 	}
 	if port, err := strconv.Atoi(os.Getenv("SANDBOX_DNS_PORT")); err == nil {
 		h.DNSPort = port

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -100,26 +99,5 @@ func TestProposals(t *testing.T) {
 	}
 	if got := pickSubnet([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}); got != "" {
 		t.Error(got)
-	}
-}
-
-func TestSecretsSeal(t *testing.T) {
-	c := testCall(t)
-	path := filepath.Join(c.Etc, "cloudflare.token")
-	if err := writeNew(path, "# note\nCLOUDFLARE_DNS_API_TOKEN='cf-plain-0123456789'\n", 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if err := c.cmdSecretsSeal(nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := c.out.String(); got != `{"sealed":["cloudflare.token"]}`+"\n"+`{"sealed":[]}`+"\n" {
-		t.Error(got)
-	}
-	text := readText(path)
-	sealed := readKV(path)["CLOUDFLARE_DNS_API_TOKEN"]
-	if plain, err := c.unseal(sealed, "cloudflare.token"); err != nil || plain != "cf-plain-0123456789" || !strings.HasPrefix(text, "# note\n") || strings.Contains(text, plain) {
-		t.Error(plain, err, text)
 	}
 }

@@ -9,9 +9,9 @@ let confirmation: Promise<void> | null = null;
 async function ensureConfirmed(): Promise<void> {
   if (confirmation) return confirmation;
   confirmation = (async () => {
-    const began = await call<{ publicKey: Record<string, unknown> | null }>("security.confirm_begin", {});
+    const began = await call<{ publicKey: Record<string, unknown> | null; needs_code: boolean }>("security.confirm_begin", {});
     const accepted = await ask<boolean>("Confirm it is you", (close, setLocked) => {
-      return <ConfirmYouWindow first={began.publicKey} close={close} setLocked={setLocked} />;
+      return <ConfirmYouWindow first={began.publicKey} needsCode={began.needs_code} close={close} setLocked={setLocked} />;
     });
     if (!accepted) throw { status: 403, error: { code: "confirm_cancelled", message: "Confirmation cancelled." } };
   })();
@@ -24,15 +24,18 @@ async function ensureConfirmed(): Promise<void> {
 
 function ConfirmYouWindow({
   first,
+  needsCode,
   close,
   setLocked,
 }: {
   first: Record<string, unknown> | null;
+  needsCode: boolean;
   close: (ok: boolean) => void;
   setLocked: (on: boolean) => void;
 }) {
   const [publicKey, setPublicKey] = useState(first);
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -61,7 +64,7 @@ function ConfirmYouWindow({
     setLocked(true);
     setError("");
     try {
-      await call("security.confirm", { password });
+      await call("security.confirm", { password, code });
       close(true);
     } catch (e) {
       setError(e instanceof ApiFailure ? e.message : "Could not confirm it is you.");
@@ -90,8 +93,14 @@ function ConfirmYouWindow({
           onInput={(e) => setPassword(e.currentTarget.value)}
         />
       </label>
+      {needsCode && (
+        <label class="field">
+          <span>Two-factor code</span>
+          <input autoComplete="one-time-code" value={code} onInput={(e) => setCode(e.currentTarget.value)} />
+        </label>
+      )}
       <div class="btn-row">
-        <button type="submit" class="btn secondary" disabled={busy || !password}>
+        <button type="submit" class="btn secondary" disabled={busy || !password || (needsCode && !code)}>
           Confirm
         </button>
       </div>

@@ -27,7 +27,6 @@ func TestNoDeadDNSMasqStays(t *testing.T) {
 	defer syscall.Syscall(syscall.SYS_PRCTL, subreaper, 0, 0) //nolint:errcheck // it worked before
 	c := dnsCall(t)
 	c.Proc, c.Tools = "/proc", []string{filepath.Dir(path)}
-	put(t, c.zoneConf(), "")
 	put(t, c.blocklistConf(), "")
 	for _, slot := range []int{0, 1} {
 		conf, _ := c.dnsFiles(slot)

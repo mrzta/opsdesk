@@ -1,6 +1,7 @@
 package container
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -47,10 +48,12 @@ func random(n int) []byte {
 	return b
 }
 
-// certificate makes the one for HTTPS, signed by itself, for this server's name and addresses.
-func (c *container) certificate(addresses []string) error {
+// certificate makes the one for HTTPS, signed by itself, for this server's name and addresses. The apps know that one,
+// so it stays. One of Let's Encrypt, which versions up to 4.3 could get, stays until it runs out.
+func (c *container) certificate() error {
 	path := c.state("tls/cert.pem")
-	if exists(path) {
+	old, err := certificate(c.Helper)
+	if exists(path) && (err != nil || bytes.Equal(old.RawIssuer, old.RawSubject) || time.Now().Before(old.NotAfter)) {
 		return nil
 	}
 	name, now := hostName(), time.Now()
@@ -59,7 +62,7 @@ func (c *container) certificate(addresses []string) error {
 		NotBefore: now, NotAfter: now.AddDate(0, 0, 7300),
 		BasicConstraintsValid: true, IsCA: true, // so that a browser can be told to trust it
 	}
-	for _, a := range addresses {
+	for _, a := range c.addresses {
 		if ip := net.ParseIP(a); ip != nil {
 			made.IPAddresses = append(made.IPAddresses, ip)
 		}
@@ -77,7 +80,9 @@ func (c *container) certificate(addresses []string) error {
 		return err
 	}
 	write := func(path, kind string, der []byte, mode fs.FileMode) error {
-		return os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}), mode)
+		tmp := path + ".new"
+		_ = os.Remove(tmp) // never through a link: the folder is the web interface's
+		return errors.Join(os.WriteFile(tmp, pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}), mode), chown(tmp, webID, webID), os.Rename(tmp, path))
 	}
 	return errors.Join(write(c.state("tls/key.pem"), "PRIVATE KEY", private, 0o600), write(path, "CERTIFICATE", cert, 0o644))
 }

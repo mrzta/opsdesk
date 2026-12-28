@@ -159,7 +159,7 @@ private fun Stop(why: String, modifier: Modifier, retry: (() -> Unit)?, model: M
 private fun ServerForm(ui: Ui, model: MainViewModel) = Form("Your OpsDesk server", ui) {
     var address by rememberSaveable(ui.address) { mutableStateOf(ui.address) }
     BackHandler(enabled = ui.server != null) { model.backToServer() }
-    Text("The address of your server, with its port.", style = Words.text)
+    Text("Type only the number of your server, like 203.0.113.25.", style = Words.text)
     Field(
         "Address",
         address,
@@ -188,20 +188,17 @@ private fun TrustForm(ui: Ui, model: MainViewModel) {
             Notice(
                 Tone.BAD,
                 "Certificate changed",
-                "${ui.address} shows another certificate than the one you accepted. That is normal after it was " +
-                    "renewed or the server was set up again. If neither happened, someone may be in between: do not continue.",
-            )
-        } else {
-            Text(
-                "Android can't check who ${ui.address} is. That is normal for a new OpsDesk server, which makes its own certificate.",
-                style = Words.text,
+                "${ui.address} shows another certificate than before. Did you reinstall the server? If not, stop: someone may be in between.",
             )
         }
-        Text("Compare this SHA-256 fingerprint with the one your browser shows for the server's certificate:", style = Words.text)
+        Text(
+            "Your server's black window showed a check code. Is it exactly this one? If not, press Cancel: someone may be in between.",
+            style = Words.text,
+        )
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
             Box(Modifier.padding(12.dp)) { Fingerprint(ui.certificate?.sha256.orEmpty(), Words.text) }
         }
-        Go("It matches, continue", ui, true, model::trust)
+        Go("It is the same", ui, true, model::trust)
         Press("Cancel", model::otherServer, Modifier.fillMaxWidth(), enabled = !ui.busy)
         PhoneRow(model)
     }

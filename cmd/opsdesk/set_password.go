@@ -2,161 +2,115 @@ package main
 
 import (
 	"bufio"
+	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"strings"
 
-	"github.com/mrzta/opsdesk/internal/actionlog"
 	"github.com/mrzta/opsdesk/internal/apptokens"
-	"github.com/mrzta/opsdesk/internal/auth"
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/core"
+	"github.com/mrzta/opsdesk/internal/helper"
+	"github.com/mrzta/opsdesk/internal/jsonstate"
 )
 
-// showTyping turns the terminal's echo on or off; without a terminal it does nothing.
-func showTyping(on bool) {
-	mode := "-echo"
-	if on {
-		mode = "echo"
+// setPassword is the way back in from the server itself: a new password, or one of three switches.
+func setPassword(cfg config.Config, args []string, in io.Reader, out io.Writer) error {
+	op := core.NewOpContext(cfg, helper.SocketClient{})
+	op.CallerUser, op.CallerIP = "root", "-"
+	const done = "ok (command line)"
+	admin, err := op.Accounts.Load()
+	if err != nil {
+		return err
 	}
-	cmd := exec.Command("stty", mode) //nolint:gosec // one of two words
-	cmd.Stdin = os.Stdin
-	_ = cmd.Run()
-}
-
-func runSetPassword(cfg config.Config, args []string, in io.Reader, out, errOut io.Writer) int {
-	hasFlag := func(flag string) bool {
-		for _, a := range args {
-			if a == flag {
-				return true
+	switched := false
+	for _, a := range args {
+		switch {
+		case a == "--web-on":
+			if core.TurnOnWebInterface(cfg) {
+				op.Log("web_interface_on", done)
+				fmt.Fprintln(out, "Web interface turned on.")
+			} else {
+				fmt.Fprintln(out, "The web interface was already on.")
 			}
-		}
-		return false
-	}
-	actLog := &actionlog.Logger{Path: cfg.ActionLog}
-	accounts := auth.NewAccountStore(cfg.AdminFile())
-	sessions := auth.NewSessionStore(cfg.SessionsFile)
-	tokens := apptokens.NewStore(cfg.AppTokensFile())
-
-	if hasFlag("--web-on") {
-		if core.TurnOnWebInterface(cfg) {
-			if cfg.ActionLog != "" {
-				actLog.Record("web_interface_on", "root", "-", "", "ok (command line)")
+			return nil
+		case !strings.HasPrefix(a, "-"):
+			continue
+		case admin == nil:
+			return errors.New("there is no admin account yet")
+		case a == "--disable-2fa":
+			had, err := op.Accounts.DisableTOTP()
+			if err != nil {
+				return err
 			}
-			fmt.Fprintln(out, "Web interface turned on.")
-		} else {
-			fmt.Fprintln(out, "The web interface was already on.")
-		}
-		return 0
-	}
-
-	disable2FA := hasFlag("--disable-2fa")
-	removePasskeys := hasFlag("--remove-passkeys")
-	if disable2FA || removePasskeys {
-		admin, _ := accounts.Load(false)
-		if admin == nil {
-			fmt.Fprintln(errOut, "there is no admin account yet")
-			return 1
-		}
-		if disable2FA {
-			had, _ := accounts.DisableTOTP()
-			if cfg.ActionLog != "" {
-				actLog.Record("2fa_disable", "root", "-", "", "ok (command line)")
-			}
+			op.Log("2fa_disable", done)
 			if had {
 				fmt.Fprintln(out, "Two-factor sign-in turned off.")
 			} else {
 				fmt.Fprintln(out, "Two-factor sign-in was not on.")
 			}
-		}
-		if removePasskeys {
-			n, _ := accounts.RemoveAllPasskeys()
-			if cfg.ActionLog != "" {
-				actLog.Record("passkey_remove", "root", "-", "", "ok (command line)",
-					actionlog.Field{Key: "count", Value: fmt.Sprintf("%d", n)})
+		case a == "--remove-passkeys":
+			gone, err := op.Accounts.RemovePasskeys("")
+			if err != nil {
+				return err
 			}
-			suffix := "s"
-			if n == 1 {
-				suffix = ""
-			}
-			fmt.Fprintf(out, "Removed %d passkey%s.\n", n, suffix)
+			op.Log("passkey_remove", done, core.Field{Key: "count", Value: len(gone)})
+			fmt.Fprintf(out, "Removed %d passkeys.\n", len(gone))
+		default:
+			return errors.New("unknown option. Use --disable-2fa, --remove-passkeys, --web-on or a username")
 		}
-		_, _ = sessions.EndAll()
+		switched = true
+	}
+	if switched {
+		if _, err := op.Sessions.EndAll(); err != nil {
+			return err
+		}
 		fmt.Fprintln(out, "All signed-in browsers were signed out.")
-		return 0
+		return nil
 	}
 
-	for _, a := range args {
-		if strings.HasPrefix(a, "-") {
-			fmt.Fprintln(errOut, "unknown option. Use --disable-2fa, --remove-passkeys, --web-on or a username")
-			return 1
-		}
+	before := jsonstate.Text(admin["user"])
+	user := cmp.Or(strings.Join(args, " "), before, "admin")
+	if before != "" && user != before {
+		fmt.Fprintf(out, "This renames '%s' to '%s' and removes its two-factor sign-in and passkeys.\n", before, user)
 	}
-
-	admin, _ := accounts.Load(false)
-	user := "admin"
-	if admin != nil {
-		if u, ok := admin["user"].(string); ok && u != "" {
-			user = u
-		}
-	}
-	if len(args) > 0 {
-		user = args[0]
-	}
-	if admin != nil {
-		oldUser, _ := admin["user"].(string)
-		hasTOTP := false
-		if t, ok := admin["totp"].(map[string]any); ok && len(t) > 0 {
-			hasTOTP = true
-		}
-		hasPK := false
-		if pk, ok := admin["passkeys"].([]any); ok && len(pk) > 0 {
-			hasPK = true
-		}
-		if user != oldUser && (hasTOTP || hasPK) {
-			fmt.Fprintf(out, "This renames '%s' to '%s' and removes its two-factor sign-in and passkeys.\n", oldUser, user)
-		}
-	}
-
-	reader := bufio.NewReader(in)
-	secret := func(prompt string) string {
-		fmt.Fprint(out, prompt)
-		showTyping(false)
-		defer showTyping(true)
-		line, _ := reader.ReadString('\n')
-		fmt.Fprintln(out)
+	lines := bufio.NewReader(in)
+	ask := func(question string) string {
+		fmt.Fprint(out, question)
+		line, _ := lines.ReadString('\n')
 		return strings.TrimRight(line, "\r\n")
 	}
-	pw := secret("New password for " + user + ": ")
-	if pw == "" {
-		fmt.Fprintln(errOut, "nothing was typed; it needs a terminal: docker exec -it opsdesk opsdesk-vpn-passwd")
-		return 1
+	secret := func(question string) string {
+		terminal("-echo")
+		defer terminal("echo")
+		defer fmt.Fprintln(out)
+		return ask(question)
 	}
-	confirm := secret("Repeat: ")
-	if confirm != pw {
-		fmt.Fprintln(errOut, "passwords do not match")
-		return 1
+	password := secret("New password for " + user + ": ")
+	if password == "" {
+		return errors.New("nothing was typed; it needs a terminal: docker exec -it opsdesk opsdesk-vpn-passwd")
 	}
-	if err := accounts.SetPassword(user, pw); err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
+	if secret("Repeat: ") != password {
+		return errors.New("passwords do not match")
+	}
+	if err := op.Accounts.SetPassword(user, password); err != nil {
+		return err
 	}
 	fmt.Fprintf(out, "Password set for '%s'. Existing sessions are now invalid.\n", user)
-
-	if len(tokens.List()) > 0 {
-		fmt.Fprint(out, "Revoke all connected apps too? [Y/n]: ")
-		ans, _ := reader.ReadString('\n')
-		ans = strings.ToLower(strings.TrimSpace(ans))
-		if ans != "n" && ans != "no" {
-			n := tokens.RevokeAll()
-			suffix := "s"
-			if n == 1 {
-				suffix = ""
-			}
-			fmt.Fprintf(out, "Revoked %d connected app%s.\n", n, suffix)
-		}
+	if len(op.AppTokens.List()) == 0 || strings.HasPrefix(strings.ToLower(strings.TrimSpace(ask("Revoke all connected apps too? [Y/n]: "))), "n") {
+		return nil
 	}
-	return 0
+	gone, err := op.AppTokens.Revoke(func(apptokens.Token) bool { return true })
+	fmt.Fprintf(out, "Revoked %d connected apps.\n", len(gone))
+	return err
+}
+
+// terminal shows what is typed, or not; without a terminal it does nothing.
+func terminal(echo string) {
+	cmd := exec.Command("stty", echo) //nolint:gosec // one of two words
+	cmd.Stdin = os.Stdin
+	_ = cmd.Run()
 }

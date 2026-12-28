@@ -3,6 +3,8 @@ package core
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/mrzta/opsdesk/internal/jsonstate"
 )
 
 func TestPCCodes(t *testing.T) {
@@ -16,7 +18,9 @@ func TestPCCodes(t *testing.T) {
 	if d, _ := s.UseCode(first); d != "" {
 		t.Error("an earlier code for the same device still works")
 	}
-	if err := s.SetNext(&Place{Endpoint: "a:1"}); err != nil {
+	saved := s.read()
+	saved.Next = &Place{Endpoint: "a:1"} // as versions up to 4.3 announced it
+	if err := jsonstate.WriteJSON(path, saved); err != nil {
 		t.Fatal(err)
 	}
 	again := NewPCStore(path) // after a restart

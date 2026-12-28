@@ -27,7 +27,6 @@ var deviceCommands = map[string]command{
 	"client-key-confirm": {(*Call).cmdKeyConfirm, true},
 	"info":               {run: (*Call).cmdInfo},
 	"status":             {run: (*Call).cmdStatus},
-	"restart":            {(*Call).cmdRestart, true},
 }
 
 var (
@@ -337,7 +336,9 @@ func (c *Call) cmdRemove(args []string) error {
 	if node || out {
 		delete(st.Links, d.Name)
 		delete(st.Exits, d.Name)
-		st.ExitHome = slices.DeleteFunc(st.ExitHome, func(name string) bool { return name == d.Name })
+		for _, list := range []*[]string{&st.ExitHome, &st.Direct} {
+			*list = slices.DeleteFunc(*list, func(name string) bool { return name == d.Name })
+		}
 		if err = c.saveNet(st); err == nil {
 			err = c.applyNetwork(st)
 		}
@@ -432,6 +433,7 @@ func (c *Call) missing(keys []string) string {
 // restartWireGuard restarts the interface and waits until its port and every device are back.
 func (c *Call) restartWireGuard() error {
 	keys := c.enabledKeys()
+	c.hold() // until applyNetwork is through
 	err := c.stopWireGuard()
 	if err == nil {
 		err = c.startWireGuard()
@@ -448,13 +450,4 @@ func (c *Call) restartWireGuard() error {
 		return die("restart finished but WireGuard is not verified: %s", lacks)
 	}
 	return nil
-}
-
-func (c *Call) cmdRestart([]string) error {
-	if err := c.restartWireGuard(); err != nil {
-		return err
-	}
-	st := c.health()
-	st["ok"], st["verified"] = true, true
-	return c.answer(st)
 }

@@ -46,21 +46,23 @@ func run(args []string) (code int, err error) {
 	if len(args) == 0 {
 		return 2, errors.New(usage)
 	}
-	level := os.Getenv("OPSDESK_VPN_LOG_LEVEL")
+	name := "opsdesk"
+	if args[0] == "helper" || args[0] == "start" {
+		name = "opsdesk.helper"
+	}
+	logs.Start(name, os.Getenv("OPSDESK_VPN_LOG_LEVEL"))
 	if args[0] == "helper" {
-		logs.StartHelper(config.DefaultSystemLog, level)
 		return root.New().Main(args[1:], os.Stdin, os.Stdout, os.Stderr), nil
 	}
-	cfg, err := config.FromEnv(buildVersion, os.LookupEnv)
+	cfg, err := config.FromEnv(buildVersion, os.Getenv)
 	if err != nil {
 		return 2, fmt.Errorf("config error: %w", err)
 	}
 	switch {
 	case args[0] == "start":
-		logs.StartHelper(config.DefaultSystemLog, level)
 		return container.Start(cfg), nil
 	case args[0] == "serve":
-		return 0, serve(cfg, level)
+		return 0, serve(cfg)
 	case args[0] == "health":
 		return 0, container.Health(root.New(), cfg.AppPort)
 	case args[0] == "first-device" && len(args) == 3 && args[1] == "make":
@@ -80,10 +82,9 @@ func run(args []string) (code int, err error) {
 		}
 		return 0, err
 	case args[0] == "set-password":
-		return runSetPassword(cfg, args[1:], os.Stdin, os.Stdout, os.Stderr), nil
+		return 0, setPassword(cfg, args[1:], os.Stdin, os.Stdout)
 	case args[0] == "collect-history":
-		defer logs.Start(nil, cfg.Version, level)()
-		found := server.New(cfg, helper.NewSocketClient(cfg.HelperSocket)).Collect(context.Background())
+		found := server.New(cfg, helper.SocketClient{}).Collect(context.Background())
 		return 0, json.NewEncoder(os.Stdout).Encode(found)
 	case args[0] == "version":
 		fmt.Println(cfg.Version)

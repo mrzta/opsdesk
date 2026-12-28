@@ -97,13 +97,10 @@ func New(parent uintptr, opts Options) (*Desk, error) {
 
 func (d *Desk) controllerOptions() ControllerOptions {
 	return ControllerOptions{
-		Logf:      d.logf,
-		OnReady:   d.onReady,
-		OnConnect: d.onConnect,
-		OnCancel: func() { // "Change": stop trying the old address
-			d.probeGen.Add(1)
-			d.offer = offer{}
-		},
+		Logf:           d.logf,
+		OnReady:        d.onReady,
+		OnConnect:      d.onConnect,
+		OnCancel:       d.onCancel,
 		OnTrust:        d.onTrust,
 		OnOther:        d.opts.OnOther,
 		OnAway:         d.onPageAway,
@@ -310,6 +307,14 @@ func (d *Desk) onConnect(raw string) {
 	})
 }
 
+// onCancel is "Change address", or the no to a certificate: a link without a fingerprint is of no more use then.
+func (d *Desk) onCancel() {
+	d.probeGen.Add(1)
+	if d.offer != (offer{}) {
+		d.offer, d.link = offer{}, link.Link{}
+	}
+}
+
 // onTrust is the person's yes to the certificate the start page showed.
 func (d *Desk) onTrust() {
 	o := d.offer
@@ -318,7 +323,7 @@ func (d *Desk) onTrust() {
 		d.showStart(d.settings.Address, "")
 		return
 	}
-	d.useServer(o.origin, o.pin)
+	d.checked(o, nil, "")
 }
 
 // Connect does what the start page does with a pasted link or a typed address.
@@ -374,14 +379,12 @@ func (d *Desk) checked(t offer, failure *probe.Failure, own string) {
 		d.useServer(t.origin, t.pin)
 		return
 	}
-	if own != "" && t.pin == "" { // the first time: a new server makes its own certificate, and this is it from now on
-		d.logf("[info] certificate of %s remembered: %s", t.origin, own)
-		d.checked(offer{t.origin, own}, nil, "")
-		return
-	}
 	d.logf("[warn] server not usable: %s (%s)", failure.Reason, failure.Detail)
 	silent := failure.Kind == probe.NoAnswer || failure.Kind == probe.NameNotFound
 	switch {
+	case own != "" && t.pin == "": // the first time: a new server makes its own certificate, and only the person can say that it is this one
+		d.offer = offer{t.origin, own}
+		d.showStartWith(t.origin, firstText(own), true)
 	case own != "":
 		d.link = link.Link{} // another certificate than the link's: it must not get the link's token
 		d.offer = offer{t.origin, own}
@@ -389,10 +392,12 @@ func (d *Desk) checked(t offer, failure *probe.Failure, own string) {
 	case silent && d.link.Code != "" && d.opts.OnCode != nil: // its page is closed or blocked, but the VPN may work
 		code := d.link.Code
 		d.link.Code = ""
-		d.showStart(t.origin, linkSilent)
+		d.showStart(t.origin, vpnFirst)
 		d.opts.OnCode(code, "")
-	case silent && d.link.Token != "":
+	case failure.Kind == probe.NoAnswer && (d.link.Token != "" || d.settings.Address == ""): // the first time a closed port is the usual reason
 		d.showStart(t.origin, linkSilent)
+	case silent && d.settings.Address == "":
+		d.showStart(t.origin, failure.Reason)
 	default:
 		d.serverAway(t.origin, failure.Reason, silent)
 	}
@@ -640,7 +645,7 @@ func (d *Desk) SetAddress(raw string) {
 }
 
 // Find opens the server at the other end of the VPN when no address is saved yet, so nobody has to type one. The
-// VPN's own keys prove who answers there, so its certificate is remembered like that of a typed address.
+// VPN's own keys prove who answers there, so its certificate is remembered without a question.
 func (d *Desk) Find(host string) {
 	if host == "" || d.settings.Address != "" || d.link != (link.Link{}) || d.ctrl == nil || time.Now().Before(d.findAt) {
 		return

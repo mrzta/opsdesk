@@ -10,7 +10,7 @@ Windows app, Android app, browser ──HTTPS──▶ opsdesk serve     the pag
                                                   ▼
                                              opsdesk start      root, process 1: the root helper and the timed jobs
                                                   │
-                             wg, ip, iptables, dnsmasq, lego; /etc/wireguard, /etc/opsdesk-vpn
+                             wg, ip, iptables, dnsmasq; /etc/wireguard, /etc/opsdesk-vpn
 ```
 
 | Folder | What |
@@ -41,8 +41,16 @@ These rules are the point of the product. Every change to routes, firewall or DN
 - **Straight from the device:** with a Private Internet Access exit the apps make their own key, the server makes it known there with the account
   (which never leaves the server), and the traffic never touches the server. Who controls the server could still hand out another endpoint: it is
   trusted for the set-up, not for the traffic. A provider's WireGuard file holds one key for one connection, so those exits go through the server.
+  Two locks hold that. The apps let nothing go through the server until it is known where the internet goes (a first connection, another server) and
+  from the moment such an exit is chosen; only "Your server", or an exit that only the server reaches, opens it. And before a device gets its link the
+  server closes: `exit-direct` in the root helper (`exit_direct` in `network.json`) leaves it no internet, no DNS and no exit here, also after a start
+  and when the exit is taken away, until another exit is chosen for it.
 - **On Windows** the service closes everything but the VPN and the home network while it is on, also for connections that were open before and for
-  programs that pick another network card. DNS goes to the VPN only.
+  programs that pick another network card. DNS goes to the VPN only (`desktop/README.md`). An update of the app and a shutdown leave no gap.
+- **On Android** there is one tunnel, so until the exit is there everything goes to a WireGuard peer that nobody has, DNS too
+  (`DirectExit.kt`). While the tunnel starts or switches Android itself can let traffic past it for a moment: only its own "Block connections
+  without VPN" closes that, and the app says so.
+- **A first connection that never answers** is switched off again after 30 seconds: a closed port must not take the internet away.
 - **Android Auto** is the one app outside the VPN, because the car cannot be reached through it; there is a switch for it.
 
 ## Links to exit nodes
@@ -57,7 +65,8 @@ A provider that forgot the key gets a new one by itself.
 - A PC makes its own key. The new one first works beside the old on a spare address, and only a request from that address makes it the device's
   key; then the server has no private key for that PC any more. A new PC starts with a code: hashed here, 15 minutes, one use.
 - One admin account (Argon2id), optional two-factor codes and passkeys; five wrong passwords lock an address out, each time for longer. A new
-  password signs everybody out. With a passkey on the account, a download of a backup asks for it again.
+  password signs everybody out. A backup asks again for the password and code, or a passkey, when that is more than ten minutes
+  ago: before it is downloaded, and before one replaces what is here.
 - App tokens may look, choose this device's exit, or manage this PC; nothing else. A device on the VPN may choose its own exit without any
   sign-in: WireGuard ties its address to its key.
 - Saved passwords are sealed with `master.key` (AES-256-GCM), which is in no backup of OpsDesk's own.
@@ -70,17 +79,17 @@ A provider that forgot the key gets a new one by itself.
 | Path | What |
 |---|---|
 | `/etc/wireguard` | `wg0.conf` with one marked block for each device, `configs/`, `keys/` |
-| `/etc/opsdesk-vpn` | `server.conf`, `links/` (keys of the exits), `dnsmasq.conf`, Cloudflare's keys |
+| `/etc/opsdesk-vpn` | `server.conf`, `links/` (keys of the exits), `dnsmasq.conf` |
 | `/var/lib/opsdesk-vpn` (volume `opsdesk-state`) | below; the web interface's files are its own, the root helper's are root's |
 | `admin.json`, `sessions.json`, `app-tokens.json`, `invites.json` | sign-in; of tokens, sessions and links only the hash |
 | `clients.json` | what is known of each device: kind, tunnel, notes, when it ends |
 | `network.json` | LAN access, exits and who uses which. A damaged one is refused, not read as "no exits" |
-| `vpn-providers.json` | the provider account (sealed) and which device goes straight |
-| `dns-settings.json`, `dns-zone.json`, `dns/` | DNS, internal names, blocklists |
-| `history.db`, `logs.db` | traffic and connections for each device (minutes 7 days, hours 90 days, days 2 years); the log, 30 days |
-| `tls/`, `acme/` | certificates |
+| `vpn-providers.json` | the provider account (sealed) |
+| `dns-settings.json`, `dns/` | DNS, blocklists |
+| `history.db` | traffic and connections for each device (minutes 7 days, hours 90 days, days 2 years) |
+| `tls/` | the server's own certificate, which the apps know |
 | `backups/` | uploads for an hour, and the last five made before a change |
-| `/var/log/opsdesk-vpn` (volume `opsdesk-logs`) | `actions.log`: what an admin did; `system.log`: the root helper |
+| `/var/log/opsdesk-vpn` (volume `opsdesk-logs`) | `actions.log`: what an admin did, sign-ins and exits. The rest is in `docker logs` |
 
 A backup holds the VPN with **all its private keys**, the settings and the admin account. Restoring checks every name, size and checksum first, makes
 a backup of what is there, and puts that back when anything fails.

@@ -11,6 +11,8 @@ import (
 
 	"wintray/brand"
 	"wintray/internal/core"
+	"wintray/internal/vpn/wire"
+	"wintray/internal/window"
 )
 
 func TestMenuTextCleaning(t *testing.T) {
@@ -113,24 +115,23 @@ func TestPlacesAndForgetting(t *testing.T) {
 }
 
 func TestTrayStateFor(t *testing.T) {
-	ok := &core.Status{ServerName: "srv\t1", Health: core.Health{State: "ok", Label: "All good"}}
-	cases := []struct {
-		u    core.Update
+	name := brand.This.Name + " VPN: "
+	guarded := &wire.Protection{DNS: true, DNSHeld: true, Servers: []string{"10.8.0.1"}}
+	for tip, c := range map[string]struct {
+		vpn  *wire.Status
 		icon string
-		tip  string
 	}{
-		{core.Update{Link: core.Live, Status: ok}, "healthy", brand.This.Name + " - srv1: All good"},
-		{core.Update{Link: core.Live, Status: &core.Status{ServerName: "s", Health: core.Health{State: "warn"}}}, "warning", brand.This.Name + " - s: Status unknown"},
-		{core.Update{Link: core.Live, Status: &core.Status{Health: core.Health{State: "down"}}}, "critical", brand.This.Name + " - unknown: Status unknown"},
-		{core.Update{Link: core.Offline}, "unknown", brand.This.Name + ": Offline"},
-		{core.Update{Link: core.Refused}, "unknown", brand.This.Name + ": Token refused"},
-		{core.Update{Link: core.BadCert}, "unknown", brand.This.Name + ": Certificate not trusted"},
-		{core.Update{Link: core.Connecting}, "unknown", brand.This.Name + ": Connecting"},
-	}
-	for _, tc := range cases {
-		got := TrayStateFor(tc.u, nil)
-		if got.Icon != tc.icon || got.Tip != tc.tip {
-			t.Fatalf("TrayStateFor(%+v) = %+v, want %s %q", tc.u, got, tc.icon, tc.tip)
+		"VPN off: websites see your home address":       {&wire.Status{Phase: "active", Protection: guarded}, "unknown"},
+		name + "Not set up":                             {nil, "unknown"},
+		name + "Protected":                              {&wire.Status{Phase: "active", Want: true, Connected: true, Protection: guarded}, "healthy"},
+		name + "Connected, but names are not protected": {&wire.Status{Phase: "active", Want: true, Connected: true, Protection: &wire.Protection{}}, "warning"},
+		name + "Connecting to PIA...":                   {&wire.Status{Phase: "active", Want: true, Exit: "PIA", Protection: guarded}, "warning"},
+		name + "Windows refused the rules":              {&wire.Status{Phase: "active", Want: true, Protection: &wire.Protection{Problem: "x"}}, "critical"},
+	} {
+		// The server is in reach and well all the time: that says nothing about the VPN.
+		in := window.Input{VPN: c.vpn, Update: core.Update{Link: core.Live}, Status: &core.Status{Health: core.Health{State: "ok"}}}
+		if got := TrayStateFor(window.BuildView(in).VPN); got.Icon != c.icon || got.Tip != tip {
+			t.Errorf("%+v, want %s %q", got, c.icon, tip)
 		}
 	}
 }
@@ -140,7 +141,7 @@ func TestMenuLabelsAndPrompt(t *testing.T) {
 		t.Fatalf("startup labels: %q / %q", StartupLabel(true), StartupLabel(false))
 	}
 	prompt := CertPrompt("https://srv\x00.example", "AA:BB")
-	if !strings.Contains(prompt, "AA:BB") || !strings.Contains(prompt, "browser") || !strings.Contains(prompt, "Only say yes") {
+	if !strings.Contains(prompt, "AA:BB") || !strings.Contains(prompt, "Did you reinstall the server? If not, stop") || strings.ContainsRune(prompt, 0) {
 		t.Fatalf("cert prompt = %q", prompt)
 	}
 	st := &core.Status{ServerName: "srv", Health: core.Health{Label: "OK"}}

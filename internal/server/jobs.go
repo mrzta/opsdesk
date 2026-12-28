@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"runtime/debug"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mrzta/opsdesk/internal/core"
+	"github.com/mrzta/opsdesk/internal/jsonstate"
 )
 
 const (
@@ -24,12 +26,14 @@ const (
 func (s *Server) Collect(ctx context.Context) map[string]any {
 	ctx, stop := context.WithTimeout(ctx, runMost)
 	defer stop()
-	return core.Collect(ctx, s.opCtx(nil))
+	return core.Collect(ctx, s.OpContext)
 }
 
 // RunJobs does the work of every minute until ctx ends, and finishes that of the last one.
 func (s *Server) RunJobs(ctx context.Context) {
-	_ = os.RemoveAll(s.Config.Path("spool")) // where the Python server kept uploads
+	for _, old := range []string{"spool", "logs.db", "logs.db-wal", "logs.db-shm"} { // of versions up to 4.3
+		_ = os.RemoveAll(s.Config.Path(old))
+	}
 	next := time.NewTimer(firstRun)
 	defer next.Stop()
 	for {
@@ -58,16 +62,20 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
-	name, _ := made["filename"].(string)
 	data, _ := made["data"].([]byte)
 	w.Header().Set("Content-Type", "application/gzip")
-	w.Header().Set("Content-Disposition", attachment(name))
+	w.Header().Set("Content-Disposition", attachment(jsonstate.Text(made["filename"])))
 	_, _ = w.Write(data)
 }
 
 func (s *Server) handleBackupUpload(w http.ResponseWriter, r *http.Request) {
 	var big *http.MaxBytesError
-	file, head, err := r.FormFile("archive")
+	var file multipart.File
+	var head *multipart.FileHeader
+	err := r.ParseMultipartForm(backupBodyLimit) // in memory: the container's /tmp is small
+	if err == nil {
+		file, head, err = r.FormFile("archive")
+	}
 	if r.ContentLength > backupBodyLimit || errors.As(err, &big) || err != nil && strings.Contains(err.Error(), "too large") {
 		writeV1Error(w, http.StatusRequestEntityTooLarge, "too_large", "That is larger than 32 MiB.")
 		return
@@ -87,5 +95,5 @@ func (s *Server) handleBackupUpload(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": map[string]any{"backup_id": found["backup_id"]}})
+	writeResult(w, map[string]any{"backup_id": found["backup_id"]})
 }

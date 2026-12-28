@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install OpsDesk VPN in Docker, or update it. Run as root on the server:
-#   curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk/main/docker/install.sh | sudo sh
+#   curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk/main/docker/install.sh | sh
 # A WireGuard server from an earlier host install of OpsDesk moves into the container, once:
 # same keys, devices, addresses and port, and connected devices stay connected. Nothing is
 # deleted; the old host service is only turned off, and turned on again if the container does
@@ -14,24 +14,32 @@ IMAGE=${OPSDESK_IMAGE:-ghcr.io/mrzta/opsdesk:latest}
 OLD_STATE=/var/lib/opsdesk-vpn
 UNITS="opsdesk-vpn.service opsdesk-vpn-dns.service opsdesk-vpn-firewall.service opsdesk-vpn-history.timer
   opsdesk-vpn-patch.timer opsdesk-vpn-cert-renew.timer opsdesk-vpn-dns-lists.timer"
-die() { echo "$*" >&2; exit 1; }
+die() { printf '\n%s\n' "$*" >&2; exit 1; }
+again="Run the same line again; nothing is lost."
+get() { { curl -fsSL "$RAW/$1" -o "$2.new" && mv "$2.new" "$2"; } || die "The download failed. $again"; }
 is_public() { # an address on the internet, not one of a home, office or provider network
   case "$1" in
     "" | 10.* | 127.* | 169.254.* | 192.168.* | 172.1[6-9].* | 172.2?.* | 172.3[01].* | 100.6[4-9].* | 100.[7-9]?.* | 100.1[01]?.* | 100.12[0-7].*) return 1 ;;
   esac
 }
-[ "$(id -u)" -eq 0 ] || die "run as root: ... | sudo sh"
-case $(uname -m) in x86_64 | amd64) ;; *) die "OpsDesk needs a server with an Intel or AMD processor; this one is $(uname -m)." ;; esac
+[ "$(id -u)" -eq 0 ] || die "You are signed in as $(id -un), not as root. Run the same line again, but with  | sudo sh  at the end."
+case $(uname -m) in x86_64 | amd64) ;; *) die "OpsDesk needs a server with an Intel or AMD processor (x86), and this one is $(uname -m). Order another one, not ARM." ;; esac
 command -v curl >/dev/null || die "curl is missing: apt install curl"
 if ! docker compose version >/dev/null 2>&1; then
-  get="curl -fsSL https://get.docker.com | sudo sh"
   answer=n
   if (: < /dev/tty) 2>/dev/null; then
-    printf 'Docker is missing. Install it now, with the installer from Docker itself (get.docker.com)? [Y/n] ' > /dev/tty
+    printf 'OpsDesk runs in Docker, which is not on this server yet. Install it now, with the installer from Docker itself (get.docker.com)?\nPress Enter for yes, or type n: ' > /dev/tty
     read -r answer < /dev/tty || answer=n
   fi
-  case $answer in "" | [Yy]*) curl -fsSL https://get.docker.com | sh ;; esac
-  docker compose version >/dev/null 2>&1 || die "Docker is missing. Install it with:  $get  and then run this command again."
+  case $answer in "" | [Yy]*)
+    echo "Docker now prints a lot of text, also a warning. That is normal."
+    curl -fsSL https://get.docker.com | sh || true
+    docker compose version >/dev/null 2>&1 || die "Docker could not be installed. Wait 5 minutes and run the same line again. Still not? Reinstall the server with Ubuntu 24.04 on your hosting company's website, and start again."
+    ;;
+  esac
+  docker compose version >/dev/null 2>&1 || die "Docker is missing. Install it with
+  curl -fsSL https://get.docker.com | sh
+and then run the same line again."
 fi
 
 mkdir -p "$DIR"
@@ -42,15 +50,13 @@ if [ -f compose.yaml ]; then
 elif ls /etc/wireguard/*.conf >/dev/null 2>&1; then
   file=compose.host.yaml
 fi
-curl -fsSL "$RAW/$file" -o compose.yaml.new
-mv compose.yaml.new compose.yaml
+get "$file" compose.yaml
 if [ ! -f .env ]; then
-  curl -fsSL "$RAW/docker/env.example" -o .env.new
+  curl -fsSL "$RAW/docker/env.example" -o .env.new || die "The download failed. $again"
   # The key for saved credentials as a Docker secret, outside the data volume and its copies. Only for a
   # new install: an existing one already has its key in the volume, and credentials sealed with it.
   if [ ! -d "$OLD_STATE" ] && ! ls /etc/wireguard/*.conf >/dev/null 2>&1; then
-    curl -fsSL "$RAW/compose.secrets.yaml" -o compose.secrets.yaml.new
-    mv compose.secrets.yaml.new compose.secrets.yaml
+    get compose.secrets.yaml compose.secrets.yaml
     # A key that is already there is from an install that was cut off: keep it.
     [ -s master.key ] || (umask 077; head -c 32 /dev/urandom > master.key.new && mv master.key.new master.key)
     echo "COMPOSE_FILE=compose.yaml:compose.secrets.yaml" >> .env.new
@@ -74,7 +80,8 @@ if [ -n "${OPSDESK_VPN_RESTORE_URL:-}" ]; then
 fi
 if [ "$file" = compose.yaml ] && ! grep -q '^HOST_IP=.' .env; then
   ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)
-  [ -n "$ip" ] || die "This server's address was not found. Put HOST_IP=<address> in $DIR/.env and run this again."
+  [ -n "$ip" ] || die "This server's address was not found. Run this with the number of your server, and then the same line again:
+  echo HOST_IP=203.0.113.25 >> $DIR/.env"
   # As a prefix length, so that LAN access knows how big the network is.
   len=$(ip -4 -o addr show 2>/dev/null | awk -v ip="$ip" '{for (i=1; i<=NF; i++) if ($i=="inet") { split($(i+1), a, "/"); if (a[1]==ip) { print a[2]; exit } }}')
   echo "HOST_IP=$ip" >> .env
@@ -92,15 +99,26 @@ if [ "$file" = compose.yaml ] && [ -z "${OPSDESK_PRIVATE:-}" ] && grep -q '^WEB_
     echo "The page now opens on this server's own address, so you can create your account."
   fi
 fi
-docker image inspect "$IMAGE" >/dev/null 2>&1 && [ -n "${OPSDESK_IMAGE:-}" ] || docker compose pull -q
+if [ -z "${OPSDESK_IMAGE:-}" ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  echo "Downloading OpsDesk. This can take a few minutes ..."
+  docker compose --progress quiet pull || die "The download failed. $again"
+fi
 
 first="" moving=""
+before=$(docker inspect -f '{{.Image}}' opsdesk 2>/dev/null) || before="" # the version that runs now
 go_back() { # why
+  if [ -z "$first" ] && [ -n "$before" ] && [ "$before" != "$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null)" ]; then
+    OPSDESK_IMAGE=$before docker compose --progress quiet up -d >/dev/null 2>&1 || true
+    wait_healthy
+    [ "$state" != healthy ] || die "$1
+The version from before runs again. Nothing was lost."
+  fi
   [ -z "$first" ] || docker compose --progress quiet down >/dev/null 2>&1 || true # so that the next run moves the data again
-  [ -n "$moving" ] || die "$1."
+  [ -n "$moving" ] || die "$1"
   # shellcheck disable=SC2086  # a list
   systemctl enable --now $UNITS >/dev/null 2>&1 || true
-  die "$1, so the installed package is running again. Nothing was lost."
+  die "$1
+The installed package is running again. Nothing was lost."
 }
 
 if [ -z "$(docker ps -aq -f name='^opsdesk$')" ]; then
@@ -134,11 +152,9 @@ if [ -z "$(docker ps -aq -f name='^opsdesk$')" ]; then
       cp -a /old/. $new/
       [ ! -f /etc/opsdesk-vpn/master.key ] || cp -p /etc/opsdesk-vpn/master.key $new/master.key
       rm -f $new/dns/adguard-stopped
-    fi' || go_back "The data could not be moved into the container"
+    fi' || go_back "The data could not be moved into the container."
 fi
 
-echo "Starting ..."
-docker compose --progress quiet up -d || go_back "The container did not start. Is a port taken? Then choose another in $DIR/.env (OPSDESK_VPN_PORT for the page, VPN_PORT for the VPN) and run this again"
 wait_healthy() {
   for _ in $(seq 60); do
     status=$(docker inspect -f '{{.State.Status}}' opsdesk 2>/dev/null || true)
@@ -148,10 +164,14 @@ wait_healthy() {
     sleep 2
   done
 }
+echo "Starting ..."
+docker compose --progress quiet up -d || go_back "OpsDesk did not start (see above). Does it say that a port is in use? Then another program on this server has it. Take another one for the page or for the VPN, with one of these lines, and then run the same line again:
+  echo OPSDESK_VPN_PORT=8091 >> $DIR/.env
+  echo VPN_PORT=51821 >> $DIR/.env"
 wait_healthy
 if [ "$state" != healthy ]; then
   docker compose logs --tail 30 opsdesk >&2
-  go_back "The container did not start (see above)"
+  go_back "OpsDesk did not start (see above). Run the same line again. Still not? Report it at https://github.com/mrzta/opsdesk/issues, without the link if you see one."
 fi
 docker exec opsdesk rm -f /var/lib/opsdesk-vpn/.moving
 [ "$restore_env" = 0 ] || sed -i '/^OPSDESK_VPN_RESTORE_URL=/d' .env
@@ -161,6 +181,9 @@ if [ -f /etc/opsdesk-vpn/server.conf ]; then
 fi
 # A new server with a public address gets its VPN and its first device here, so one link is all that is left.
 code="" link="" cert=""
+fingerprint() { # of the certificate that the page has now
+  cert=$(docker exec opsdesk cat /var/lib/opsdesk-vpn/tls/cert.pem | sed -n '/BEGIN CERT/,/END CERT/p;/END CERT/q' | grep -v -e '-----' | base64 -d | sha256sum | cut -c1-64) || cert=""
+}
 port=$(sed -n 's/^OPSDESK_VPN_PORT=//p' .env | tr -d '"' | tail -n1)
 port=${port:-8090}
 host=$(sed -n 's/^HOST_IP=//p' .env | tail -n1)
@@ -174,50 +197,57 @@ if ! docker exec opsdesk test -f $STATE/admin.json; then
       docker exec opsdesk opsdesk first-device make "$host" || true
       docker restart opsdesk >/dev/null # with the new network, and a certificate for its addresses
       wait_healthy
-      [ "$state" = healthy ] || { docker compose logs --tail 30 opsdesk >&2; go_back "The container did not restart cleanly"; }
+      [ "$state" = healthy ] || { docker compose logs --tail 30 opsdesk >&2; go_back "OpsDesk did not start again. Run the same line again."; }
     fi
     ! docker exec opsdesk test -f $STATE/first-device || code=$(docker exec opsdesk opsdesk first-device code) || code=""
   fi
   token=$(docker exec opsdesk cat $STATE/setup-token 2>/dev/null) || token=""
-  cert=$(docker exec opsdesk cat $STATE/tls/cert.pem | sed -n '/BEGIN CERT/,/END CERT/p;/END CERT/q' | grep -v -e '-----' | base64 -d | sha256sum | cut -c1-64) || cert=""
+  fingerprint
   # What comes after # stays out of every request: the app reads the certificate's fingerprint, or the VPN's code, from it.
   [ -z "$token" ] || link="https://$web:$port/setup?token=$token#${code:-cert=$cert}"
 fi
 udp=$(sed -n 's/^VPN_PORT=//p' .env | tail -n1 | grep . || echo 51820)
+fingerprint
+firewall="on your hosting company's website, under Firewall: let TCP port $port and UDP port $udp in from everywhere. Leave the other rules as they are."
 if [ -z "$link" ]; then
+  echo
   echo "OpsDesk is running: https://$web:$port/"
 elif [ "$web" = 127.0.0.1 ] && [ -n "$code" ]; then # the page is closed to the internet: the VPN is the way in
   echo
   echo "The server is ready. Its page only opens through the VPN, because WEB_IP is 127.0.0.1 in $DIR/.env."
-  echo "Let UDP port $udp in at your provider. Then paste this whole code in the OpsDesk VPN app on your Windows PC"
-  echo "(https://github.com/mrzta/opsdesk/releases/latest):"
+  echo "Let UDP port $udp in on your hosting company's website, under Firewall. Then paste this whole code in the OpsDesk"
+  echo "VPN app on your Windows PC (https://github.com/mrzta/opsdesk/releases/latest):"
   echo
   echo "$code"
   echo
-  echo "Keep the code to yourself: whoever has it can create your account."
+  echo "Never send this code to anyone, also not to yourself: it holds the key of your PC."
 elif [ "$web" = 127.0.0.1 ]; then
   echo "OpsDesk is running, but its page only opens on this server, because WEB_IP is 127.0.0.1 in $DIR/.env."
-  echo "Remove that line and run this command again to get a link for your computer."
+  echo "Remove that line and run the same line again to get a link for your computer."
 else
   echo
   echo "The server is ready. This is your link:"
   echo
   echo "$link"
   echo
-  echo "On a Windows PC: install OpsDesk VPN (https://github.com/mrzta/opsdesk/releases/latest), open it and paste the whole link."
-  echo "Without the app: open the link in a browser. It warns once, because the server made its own certificate."
-  echo "Then create your account. Until you do, keep the link to yourself: whoever has it can create it."
+  echo "1. To copy it, drag over all of it with the mouse, from https to the last letter, and press Ctrl+C."
+  echo "2. On your Windows PC, install OpsDesk VPN (https://github.com/mrzta/opsdesk/releases/latest), open it, and paste the link."
+  echo "   Without the app: open the link in a browser. It warns once, because the server made its own certificate."
+  echo "Never send this link to anyone, also not to yourself: it holds the key of your PC."
   echo
   if is_public "$web"; then
-    echo "Does it not open? Let TCP port $port and UDP port $udp in, in the firewall on your provider's website."
+    echo "Does the app say that the server does not answer? Then open its door $firewall"
   elif outside=$(curl -4 -fsS -m 5 https://checkip.amazonaws.com 2>/dev/null) && is_public "$outside"; then
     # Amazon, Google, Oracle and Azure give a server a private address and pass its public one on.
-    echo "Is this a rented server? Then use this link instead, and let TCP port $port and UDP port $udp in, in the"
-    echo "firewall on your provider's website:"
+    echo "Is this a rented server? Then use this link instead:"
     echo
     echo "https://$outside:$port/setup?token=$token#${code:-cert=$cert}"
+    echo
+    echo "Does it not answer? Then open its door $firewall"
   fi
   echo
 fi
 [ -z "$moving" ] || echo "The old package is off but still installed, in case you want to go back."
-echo "Settings: $DIR/.env. To update, run this command again."
+[ -z "$cert" ] || { echo "Check code of this server, for your phone:"; echo "$cert" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//'; }
+echo
+echo "To update OpsDesk later, run the same line again. Settings: $DIR/.env"

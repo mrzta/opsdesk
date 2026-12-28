@@ -1,23 +1,15 @@
 package auth
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
+	"slices"
 	"strings"
-	"sync"
-
-	"golang.org/x/crypto/argon2"
+	"sync/atomic"
+	"time"
 
 	"github.com/mrzta/opsdesk/internal/jsonstate"
 	"github.com/mrzta/opsdesk/internal/secretbox"
@@ -26,739 +18,409 @@ import (
 const (
 	MinPassword     = 10
 	MaxPasskeys     = 10
-	ConfirmSecs     = 600
 	RecoveryCount   = 8
-	PendingTOTPTTL  = 900
-	recoveryAlpha   = "abcdefghjkmnpqrstuvwxyz23456789"
-	argon2Time      = uint32(3)
-	argon2MemoryKiB = uint32(65536)
-	argon2Threads   = uint8(4)
-	argon2KeyLen    = uint32(32)
-	argon2SaltLen   = 16
+	setupFor        = 900 // seconds to finish setting up two-factor sign-in
+	recoveryLetters = "abcdefghjkmnpqrstuvwxyz23456789"
 	totpPurpose     = "admin.totp"
 )
 
-var (
-	UsernameRe      = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,32}$`)
-	totpSixDigitsRe = regexp.MustCompile(`^[0-9]{6}$`)
-	stripWSOrDashRe = regexp.MustCompile(`[\s-]+`)
-)
+var usernameRe = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,32}$`)
 
-// PasswordHasher abstracts password hashing and verification (Argon2id in prod).
-type PasswordHasher interface {
-	Hash(password string) (string, error)
-	Verify(encoded, password string) bool
-}
-
-// Argon2Hasher uses argon2-cffi default parameters (Argon2id, v=19, m=65536, t=3, p=4, hashLen=32, saltLen=16).
-type Argon2Hasher struct {
-	Time    uint32
-	Memory  uint32
-	Threads uint8
-	KeyLen  uint32
-	SaltLen int
-}
-
-// DefaultArgon2Hasher returns a hasher matching argon2.PasswordHasher() defaults.
-func DefaultArgon2Hasher() Argon2Hasher {
-	return Argon2Hasher{
-		Time:    argon2Time,
-		Memory:  argon2MemoryKiB,
-		Threads: argon2Threads,
-		KeyLen:  argon2KeyLen,
-		SaltLen: argon2SaltLen,
-	}
-}
-
-func (h Argon2Hasher) Hash(password string) (string, error) {
-	t := h.Time
-	if t == 0 {
-		t = argon2Time
-	}
-	m := h.Memory
-	if m == 0 {
-		m = argon2MemoryKiB
-	}
-	p := h.Threads
-	if p == 0 {
-		p = argon2Threads
-	}
-	k := h.KeyLen
-	if k == 0 {
-		k = argon2KeyLen
-	}
-	sl := h.SaltLen
-	if sl <= 0 {
-		sl = argon2SaltLen
-	}
-	salt := make([]byte, sl)
-	if _, err := rand.Read(salt); err != nil {
-		return "", err
-	}
-	sum := argon2.IDKey([]byte(password), salt, t, m, p, k)
-	enc := base64.RawStdEncoding
-	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
-		argon2.Version, m, t, p, enc.EncodeToString(salt), enc.EncodeToString(sum)), nil
-}
-
-func (h Argon2Hasher) Verify(encoded, password string) bool {
-	return VerifyArgon2id(encoded, password)
-}
-
-// VerifyArgon2id verifies a PHC-formatted $argon2id$ hash in constant time.
-func VerifyArgon2id(encoded, password string) bool {
-	parts := strings.Split(encoded, "$")
-	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" {
-		return false
-	}
-	if !strings.HasPrefix(parts[2], "v=") {
-		return false
-	}
-	ver, err := strconv.Atoi(strings.TrimPrefix(parts[2], "v="))
-	if err != nil || ver != argon2.Version {
-		return false
-	}
-	var m, t uint32
-	var p uint8
-	for _, kv := range strings.Split(parts[3], ",") {
-		pair := strings.SplitN(kv, "=", 2)
-		if len(pair) != 2 {
-			return false
-		}
-		switch pair[0] {
-		case "m":
-			v, err := strconv.ParseUint(pair[1], 10, 32)
-			if err != nil {
-				return false
-			}
-			m = uint32(v)
-		case "t":
-			v, err := strconv.ParseUint(pair[1], 10, 32)
-			if err != nil {
-				return false
-			}
-			t = uint32(v)
-		case "p":
-			v, err := strconv.ParseUint(pair[1], 10, 8)
-			if err != nil {
-				return false
-			}
-			p = uint8(v)
-		default:
-			return false
-		}
-	}
-	if m == 0 || t == 0 || p == 0 {
-		return false
-	}
-	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
-	if err != nil || len(salt) == 0 {
-		return false
-	}
-	want, err := base64.RawStdEncoding.DecodeString(parts[5])
-	if err != nil || len(want) == 0 {
-		return false
-	}
-	got := argon2.IDKey([]byte(password), salt, t, m, p, uint32(len(want)))
-	return subtle.ConstantTimeCompare(got, want) == 1
-}
-
-// TOTPUri returns the otpauth:// provisioning URI matching opsdesk/services/auth.py:totp_uri.
-func TOTPUri(secret, account, issuer string) string {
-	return fmt.Sprintf("otpauth://totp/%s:%s?secret=%s&issuer=%s&algorithm=SHA1&digits=6&period=%d",
-		url.PathEscape(issuer),
-		url.PathEscape(account),
-		secret,
-		url.PathEscape(issuer),
-		TOTPStep,
-	)
-}
-
-// NewRecoveryCodes generates RecoveryCount one-time recovery codes (xxxx-xxxx-xxxx-xxxx).
-func NewRecoveryCodes() ([]string, error) {
-	codes := make([]string, RecoveryCount)
-	buf := make([]byte, 16)
-	for i := 0; i < RecoveryCount; i++ {
-		raw := make([]byte, 16)
-		for j := 0; j < 16; j++ {
-			if _, err := rand.Read(buf[j : j+1]); err != nil {
-				return nil, err
-			}
-			raw[j] = recoveryAlpha[int(buf[j])%len(recoveryAlpha)]
-		}
-		codes[i] = fmt.Sprintf("%s-%s-%s-%s", raw[0:4], raw[4:8], raw[8:12], raw[12:16])
-	}
-	return codes, nil
-}
-
-// RecoveryHash returns SHA-256 hex digest of the normalised recovery code.
-func RecoveryHash(code string) string {
-	norm := strings.ToLower(stripWSOrDashRe.ReplaceAllString(code, ""))
-	sum := sha256.Sum256([]byte(norm))
-	return hex.EncodeToString(sum[:])
-}
-
-// LooksLikeTOTP matches opsdesk/services/auth.py:looks_like_totp.
-func LooksLikeTOTP(code string) bool {
-	return totpSixDigitsRe.MatchString(stripWSOrDashRe.ReplaceAllString(code, ""))
-}
-
-// AccountStore manages the single admin account in admin.json, preserving
-// unknown keys (including passkeys and passkey_user).
+// AccountStore keeps the one admin account in admin.json. What it does not know in there stays as it is.
 type AccountStore struct {
-	Path   string
-	Hasher PasswordHasher
-	lock   *jsonstate.SharedLock
+	path string
+	lock jsonstate.SharedLock
 }
 
-// NewAccountStore creates an AccountStore at path using DefaultArgon2Hasher.
 func NewAccountStore(path string) *AccountStore {
-	return &AccountStore{
-		Path:   path,
-		Hasher: DefaultArgon2Hasher(),
-		lock:   &jsonstate.SharedLock{Path: path + ".lock"},
-	}
+	return &AccountStore{path: path, lock: jsonstate.SharedLock{Path: path + ".lock"}}
 }
 
-func (s *AccountStore) hasher() PasswordHasher {
-	if s.Hasher != nil {
-		return s.Hasher
-	}
-	return DefaultArgon2Hasher()
+// Load is the account, or nil when there is none yet. Its secret for two-factor codes stays sealed.
+func (s *AccountStore) Load() (map[string]any, error) {
+	var admin map[string]any
+	_, err := jsonstate.ReadJSON(s.path, &admin)
+	return admin, err
 }
 
-func (s *AccountStore) cloneMap(m map[string]any) map[string]any {
-	out := make(map[string]any, len(m))
-	for k, v := range m {
-		if sub, ok := v.(map[string]any); ok {
-			out[k] = s.cloneMap(sub)
-		} else {
-			out[k] = v
+// change hands over the account and saves it when that says so. Without an account nothing happens.
+func (s *AccountStore) change(do func(admin map[string]any) (save bool, err error)) error {
+	return s.lock.With(func() error {
+		admin, err := s.Load()
+		if err != nil || admin == nil {
+			return err
+		}
+		if save, err := do(admin); err != nil || !save {
+			return err
+		}
+		return jsonstate.WriteJSON(s.path, admin)
+	})
+}
+
+func part(admin map[string]any, key string) map[string]any {
+	m, _ := admin[key].(map[string]any)
+	return m
+}
+
+func (s *AccountStore) seal(secret string) (string, error) {
+	return secretbox.Seal(secret, totpPurpose, filepath.Dir(s.path))
+}
+
+func (s *AccountStore) unseal(part map[string]any) string {
+	secret, _ := part["secret"].(string)
+	return secretbox.UnsealOrBlank(secret, totpPurpose, filepath.Dir(s.path))
+}
+
+// Seal encrypts a secret that is still in plain text (from a restored backup).
+func (s *AccountStore) Seal() error {
+	return s.change(func(admin map[string]any) (save bool, err error) {
+		for _, key := range []string{"totp", "totp_pending"} {
+			p := part(admin, key)
+			if secret, _ := p["secret"].(string); secret != "" && !secretbox.IsSealed(secret) {
+				if p["secret"], err = s.seal(secret); err != nil {
+					return false, err
+				}
+				save = true
+			}
+		}
+		return save, nil
+	})
+}
+
+// Fingerprint changes with the password, which so ends every session.
+func Fingerprint(admin map[string]any) string {
+	hash, _ := admin["hash"].(string)
+	return Hash(hash)[:16]
+}
+
+func (s *AccountStore) setPassword(user, password string, first bool) error {
+	if !usernameRe.MatchString(user) {
+		return errors.New("invalid username")
+	}
+	if len(password) < MinPassword {
+		return fmt.Errorf("password must be at least %d characters", MinPassword)
+	}
+	return s.lock.With(func() error {
+		admin, err := s.Load()
+		if err != nil {
+			return err
+		}
+		if first && admin != nil {
+			return errors.New("The account has already been created.")
+		}
+		if admin == nil || admin["user"] != user { // somebody else's second factor and passkeys do not stay
+			admin = map[string]any{"user": user}
+		}
+		admin["hash"] = hashPassword(password)
+		return jsonstate.WriteJSON(s.path, admin)
+	})
+}
+
+// SetPassword sets the password of the account. Another name replaces it.
+func (s *AccountStore) SetPassword(user, password string) error {
+	return s.setPassword(user, password, false)
+}
+
+// CreateAccount makes the first account; of two at the same time only one gets it.
+func (s *AccountStore) CreateAccount(user, password string) error {
+	return s.setPassword(user, password, true)
+}
+
+// HasTOTP is whether signing in takes a second factor, for the account that the password was checked with: read once
+// more, a file that cannot be opened for a moment would be one without it.
+func HasTOTP(admin map[string]any) bool { return len(part(admin, "totp")) > 0 }
+
+// TOTPEnabled is the same for what has to be on, and to show. It is false when the account cannot be read.
+func (s *AccountStore) TOTPEnabled() bool {
+	admin, _ := s.Load()
+	return HasTOTP(admin)
+}
+
+// RecoveryLeft is how many recovery codes are not used yet.
+func (s *AccountStore) RecoveryLeft() int {
+	admin, _ := s.Load()
+	codes, _ := part(admin, "totp")["recovery"].([]any)
+	return len(codes)
+}
+
+// BeginTOTP starts setting up two-factor sign-in, and is the secret for the authenticator app.
+func (s *AccountStore) BeginTOTP() (secret string, err error) {
+	err = s.change(func(admin map[string]any) (bool, error) {
+		if len(part(admin, "totp")) > 0 {
+			return false, errors.New("two-factor sign-in is already on")
+		}
+		secret = b32.EncodeToString(randomBytes(20))
+		sealed, err := s.seal(secret)
+		admin["totp_pending"] = map[string]any{"secret": sealed, "at": seconds()}
+		return true, err
+	})
+	return secret, err
+}
+
+// pending is the secret of a set-up that is not finished yet, or "".
+func (s *AccountStore) pending(admin map[string]any) string {
+	p := part(admin, "totp_pending")
+	if at, _ := p["at"].(float64); seconds()-at >= setupFor {
+		return ""
+	}
+	return s.unseal(p)
+}
+
+// PendingTOTP is whether such a set-up waits for its first code.
+func (s *AccountStore) PendingTOTP() bool {
+	admin, _ := s.Load()
+	return s.pending(admin) != ""
+}
+
+// newCodes are the recovery codes to show once, and what to save of them.
+func newCodes() (codes, hashes []string) {
+	for range RecoveryCount {
+		letters := randomBytes(16)
+		for i, b := range letters {
+			letters[i] = recoveryLetters[int(b)%len(recoveryLetters)]
+		}
+		code := string(letters)
+		codes = append(codes, strings.Join([]string{code[:4], code[4:8], code[8:12], code[12:]}, "-"))
+		hashes = append(hashes, Hash(code))
+	}
+	return codes, hashes
+}
+
+// ConfirmTOTP turns two-factor sign-in on with a first code, and is the recovery codes; nil when it is wrong.
+func (s *AccountStore) ConfirmTOTP(code string) (codes []string, err error) {
+	err = s.change(func(admin map[string]any) (bool, error) {
+		secret := s.pending(admin)
+		step, ok := matchTOTP(secret, gaps.ReplaceAllString(code, ""), -1)
+		if secret == "" || !ok || len(part(admin, "totp")) > 0 {
+			return false, nil
+		}
+		var hashes []string
+		codes, hashes = newCodes()
+		admin["totp"] = map[string]any{"secret": part(admin, "totp_pending")["secret"], "last_step": step, "recovery": hashes}
+		delete(admin, "totp_pending")
+		return true, nil
+	})
+	return codes, err
+}
+
+// RegenerateRecovery replaces the recovery codes; nil when two-factor sign-in is off.
+func (s *AccountStore) RegenerateRecovery() (codes []string, err error) {
+	err = s.change(func(admin map[string]any) (bool, error) {
+		t := part(admin, "totp")
+		if len(t) == 0 {
+			return false, nil
+		}
+		codes, t["recovery"] = newCodes()
+		return true, nil
+	})
+	return codes, err
+}
+
+// DisableTOTP turns two-factor sign-in off, and is whether it was on.
+func (s *AccountStore) DisableTOTP() (had bool, err error) {
+	err = s.change(func(admin map[string]any) (bool, error) {
+		had = len(part(admin, "totp")) > 0
+		delete(admin, "totp")
+		delete(admin, "totp_pending")
+		return true, nil
+	})
+	return had, err
+}
+
+// CancelPendingTOTP drops a set-up that is not finished. It leaves two-factor sign-in alone when that is on.
+func (s *AccountStore) CancelPendingTOTP() (had, on bool, err error) {
+	err = s.change(func(admin map[string]any) (bool, error) {
+		if on = len(part(admin, "totp")) > 0; !on {
+			_, had = admin["totp_pending"]
+			delete(admin, "totp_pending")
+		}
+		return had, nil
+	})
+	return had, on, err
+}
+
+// useSecondFactor takes a code of the authenticator app ("totp") or a recovery code ("recovery"), each once.
+func (s *AccountStore) useSecondFactor(code string) (how string) {
+	code = gaps.ReplaceAllString(code, "")
+	err := s.change(func(admin map[string]any) (bool, error) {
+		t := part(admin, "totp")
+		if len(t) == 0 {
+			return false, nil
+		}
+		if sixDigits.MatchString(code) {
+			used, known := t["last_step"].(float64)
+			if !known {
+				used = -1
+			}
+			if step, ok := matchTOTP(s.unseal(t), code, int64(used)); ok {
+				t["last_step"], how = step, "totp"
+			}
+			return how != "", nil
+		}
+		given, left := Hash(strings.ToLower(code)), []any{}
+		codes, _ := t["recovery"].([]any)
+		for _, saved := range codes {
+			if hash, _ := saved.(string); Same(hash, given) {
+				how = "recovery"
+			} else {
+				left = append(left, saved)
+			}
+		}
+		t["recovery"] = left
+		return how != "", nil
+	})
+	if err != nil { // a code that cannot be marked as used is not good
+		return ""
+	}
+	return how
+}
+
+// Passkeys, each with the address it was made for ("rp").
+
+func passkeyRows(admin map[string]any) []map[string]any {
+	list, _ := admin["passkeys"].([]any)
+	var out []map[string]any
+	for _, item := range list {
+		if m, ok := item.(map[string]any); ok {
+			out = append(out, m)
 		}
 	}
 	return out
 }
 
-func (s *AccountStore) convertTwoFactor(admin map[string]any, unseal bool) (map[string]any, error) {
-	if admin == nil {
-		return nil, nil
-	}
-	stateDir := filepath.Dir(s.Path)
-	out := s.cloneMap(admin)
-	for _, key := range []string{"totp", "totp_pending"} {
-		sub, ok := out[key].(map[string]any)
-		if !ok || sub == nil {
-			continue
+// Passkeys are the saved ones made for the address party, or all of them when that is empty.
+func (s *AccountStore) Passkeys(party string) []map[string]any {
+	admin, _ := s.Load()
+	return slices.DeleteFunc(passkeyRows(admin), func(p map[string]any) bool { return party != "" && p["rp"] != party })
+}
+
+// PasskeyUser is the random id passkeys know the account by, made on first use.
+func (s *AccountStore) PasskeyUser() (id []byte, err error) {
+	err = s.change(func(admin map[string]any) (save bool, err error) {
+		if saved, _ := admin["passkey_user"].(string); saved != "" {
+			id, err = hex.DecodeString(saved)
+			return false, err
 		}
-		sec, _ := sub["secret"].(string)
-		if sec == "" {
-			continue
+		id = randomBytes(16)
+		admin["passkey_user"] = hex.EncodeToString(id)
+		return true, nil
+	})
+	return id, err
+}
+
+// AddPasskey saves a new one. Those made for an earlier address make room for it.
+func (s *AccountStore) AddPasskey(entry map[string]any) error {
+	return s.change(func(admin map[string]any) (bool, error) {
+		rows := passkeyRows(admin)
+		if slices.ContainsFunc(rows, func(p map[string]any) bool { return p["id"] == entry["id"] }) {
+			return false, errors.New("That passkey is already added.")
 		}
-		if unseal {
-			sub["secret"] = secretbox.UnsealOrBlank(sec, totpPurpose, stateDir)
-		} else {
-			sealed, err := secretbox.Seal(sec, totpPurpose, stateDir)
-			if err != nil {
-				return nil, err
+		for len(rows) >= MaxPasskeys {
+			i := slices.IndexFunc(rows, func(p map[string]any) bool { return p["rp"] != entry["rp"] })
+			if i < 0 {
+				return false, fmt.Errorf("At most %d passkeys. Remove one first.", MaxPasskeys)
 			}
-			sub["secret"] = sealed
+			rows = slices.Delete(rows, i, i+1)
 		}
-	}
-	return out, nil
+		admin["passkeys"] = append(rows, entry)
+		return true, nil
+	})
 }
 
-func (s *AccountStore) readRaw() (map[string]any, error) {
-	data, err := os.ReadFile(s.Path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var admin map[string]any
-	if err := json.Unmarshal(data, &admin); err != nil {
-		return nil, err
-	}
-	return admin, nil
-}
-
-func (s *AccountStore) writeLocked(data map[string]any) error {
-	sealed, err := s.convertTwoFactor(data, false)
-	if err != nil {
-		return err
-	}
-	return jsonstate.WriteJSON(s.Path, sealed)
-}
-
-// Load reads admin.json; if unseal is true, TOTP secrets are decrypted.
-// Returns (nil, nil) if the file does not exist.
-func (s *AccountStore) Load(unseal bool) (map[string]any, error) {
-	admin, err := s.readRaw()
-	if err != nil || admin == nil {
-		return nil, err
-	}
-	if !unseal {
-		return admin, nil
-	}
-	return s.convertTwoFactor(admin, true)
-}
-
-// Seal encrypts any plaintext TOTP secret in admin.json in place.
-func (s *AccountStore) Seal() (bool, error) {
-	var changed bool
-	err := s.lock.With(func() error {
-		raw, err := s.readRaw()
-		if err != nil || raw == nil {
-			return err
-		}
-		for _, key := range []string{"totp", "totp_pending"} {
-			if sub, ok := raw[key].(map[string]any); ok {
-				if sec, _ := sub["secret"].(string); sec != "" && !secretbox.IsSealed(sec) {
-					changed = true
-				}
+// UsePasskey runs check and saves the new counter in one step, so that a counter is accepted once.
+// It is false when there is no such passkey.
+func (s *AccountStore) UsePasskey(id, party string, check func(p map[string]any) (int64, error)) (found bool, err error) {
+	err = s.change(func(admin map[string]any) (bool, error) {
+		for _, p := range passkeyRows(admin) {
+			if p["id"] == id && p["rp"] == party {
+				found = true
+				count, err := check(p)
+				p["count"], p["last_used"] = count, time.Now().Unix()
+				return true, err
 			}
 		}
-		if !changed {
-			return nil
-		}
-		return s.writeLocked(raw)
+		return false, nil
 	})
-	return changed, err
+	return found, err
 }
 
-// Fingerprint returns the first 16 hex chars of SHA-256(admin["hash"]).
-func Fingerprint(admin map[string]any) string {
-	h, _ := admin["hash"].(string)
-	sum := sha256.Sum256([]byte(h))
-	return hex.EncodeToString(sum[:])[:16]
-}
-
-// SetPassword creates or updates the admin password, preserving 2FA/passkeys/scheme for the same user.
-func (s *AccountStore) SetPassword(user, password string) error {
-	if !UsernameRe.MatchString(user) {
-		return errors.New("invalid username")
-	}
-	if len(password) < MinPassword {
-		return fmt.Errorf("password must be at least %d characters", MinPassword)
-	}
-	return s.lock.With(func() error {
-		admin, err := s.Load(true)
-		if err != nil {
-			return err
-		}
-		hash, err := s.hasher().Hash(password)
-		if err != nil {
-			return err
-		}
-		data := map[string]any{
-			"user": user,
-			"hash": hash,
-		}
-		if admin != nil {
-			if existingUser, _ := admin["user"].(string); existingUser == user {
-				for _, key := range []string{"totp", "totp_pending", "passkeys", "passkey_user", "scheme"} {
-					if v, ok := admin[key]; ok {
-						data[key] = v
-					}
-				}
+// RemovePasskeys removes one, or all of them without an id, and is what went.
+func (s *AccountStore) RemovePasskeys(id string) (gone []map[string]any, err error) {
+	err = s.change(func(admin map[string]any) (bool, error) {
+		left := []map[string]any{}
+		for _, p := range passkeyRows(admin) {
+			if id == "" || p["id"] == id {
+				gone = append(gone, p)
+			} else {
+				left = append(left, p)
 			}
 		}
-		return s.writeLocked(data)
+		admin["passkeys"] = left
+		return len(gone) > 0, nil
 	})
+	return gone, err
 }
 
-// CreateAccount creates the first admin account atomically under the account lock.
-func (s *AccountStore) CreateAccount(user, password string) error {
-	if !UsernameRe.MatchString(user) {
-		return errors.New("invalid username")
-	}
-	if len(password) < MinPassword {
-		return fmt.Errorf("password must be at least %d characters", MinPassword)
-	}
-	return s.lock.With(func() error {
-		admin, err := s.readRaw()
-		if err != nil {
-			return err
-		}
-		if admin != nil {
-			return errors.New("The account has already been created.")
-		}
-		hash, err := s.hasher().Hash(password)
-		if err != nil {
-			return err
-		}
-		return s.writeLocked(map[string]any{
-			"user": user,
-			"hash": hash,
-		})
-	})
-}
-
-// TOTPEnabled reports whether active two-factor authentication is configured.
-func (s *AccountStore) TOTPEnabled() bool {
-	admin, err := s.Load(false)
-	if err != nil || admin == nil {
-		return false
-	}
-	t, ok := admin["totp"].(map[string]any)
-	return ok && len(t) > 0
-}
-
-// RecoveryLeft returns how many unused recovery codes remain.
-func (s *AccountStore) RecoveryLeft() int {
-	admin, err := s.Load(false)
-	if err != nil || admin == nil {
-		return 0
-	}
-	t, ok := admin["totp"].(map[string]any)
-	if !ok {
-		return 0
-	}
-	rec, ok := t["recovery"].([]any)
-	if !ok {
-		return 0
-	}
-	return len(rec)
-}
-
-// BeginTOTP starts a 15-minute pending TOTP enrolment and returns the plaintext secret.
-func (s *AccountStore) BeginTOTP(now float64) (string, error) {
-	var secret string
-	err := s.lock.With(func() error {
-		admin, err := s.Load(true)
-		if err != nil {
-			return err
-		}
-		if admin == nil {
-			return errors.New("no admin account")
-		}
-		if t, ok := admin["totp"].(map[string]any); ok && len(t) > 0 {
-			return errors.New("two-factor sign-in is already on")
-		}
-		secret, err = NewTOTPSecret()
-		if err != nil {
-			return err
-		}
-		admin["totp_pending"] = map[string]any{
-			"secret": secret,
-			"at":     now,
-		}
-		return s.writeLocked(admin)
-	})
-	return secret, err
-}
-
-// PendingTOTP returns the pending TOTP secret if still within the 15-minute window.
-func (s *AccountStore) PendingTOTP(now float64) string {
-	admin, err := s.Load(true)
-	if err != nil || admin == nil {
-		return ""
-	}
-	return pendingTOTPFromMap(admin, now)
-}
-
-func pendingTOTPFromMap(admin map[string]any, now float64) string {
-	p, ok := admin["totp_pending"].(map[string]any)
-	if !ok || p == nil {
-		return ""
-	}
-	at, _ := asFloat64(p["at"])
-	if now-at >= PendingTOTPTTL {
-		return ""
-	}
-	sec, _ := p["secret"].(string)
-	return sec
-}
-
-// ConfirmTOTP verifies the first code of a pending enrolment, enables 2FA, and returns
-// the plaintext one-time recovery codes (shown once).
-func (s *AccountStore) ConfirmTOTP(code string, now float64) ([]string, error) {
-	var codes []string
-	err := s.lock.With(func() error {
-		admin, err := s.Load(true)
-		if err != nil || admin == nil {
-			return err
-		}
-		secret := pendingTOTPFromMap(admin, now)
-		if secret == "" {
-			return nil
-		}
-		if t, ok := admin["totp"].(map[string]any); ok && len(t) > 0 {
-			return nil
-		}
-		step, ok := TOTPMatch(secret, code, int64(now), -1)
-		if !ok {
-			return nil
-		}
-		codes, err = NewRecoveryCodes()
-		if err != nil {
-			return err
-		}
-		hashes := make([]string, len(codes))
-		for i, c := range codes {
-			hashes[i] = RecoveryHash(c)
-		}
-		delete(admin, "totp_pending")
-		admin["totp"] = map[string]any{
-			"secret":    secret,
-			"last_step": step,
-			"recovery":  hashes,
-		}
-		return s.writeLocked(admin)
-	})
-	return codes, err
-}
-
-// RegenerateRecovery replaces all recovery codes with fresh ones and returns them in plaintext.
-func (s *AccountStore) RegenerateRecovery() ([]string, error) {
-	var codes []string
-	err := s.lock.With(func() error {
-		admin, err := s.Load(true)
-		if err != nil || admin == nil {
-			return err
-		}
-		t, ok := admin["totp"].(map[string]any)
-		if !ok || len(t) == 0 {
-			return nil
-		}
-		codes, err = NewRecoveryCodes()
-		if err != nil {
-			return err
-		}
-		hashes := make([]string, len(codes))
-		for i, c := range codes {
-			hashes[i] = RecoveryHash(c)
-		}
-		t["recovery"] = hashes
-		return s.writeLocked(admin)
-	})
-	return codes, err
-}
-
-// DisableTOTP removes active and pending 2FA configuration. Returns whether active 2FA was on.
-func (s *AccountStore) DisableTOTP() (bool, error) {
-	var had bool
-	err := s.lock.With(func() error {
-		admin, err := s.Load(true)
-		if err != nil || admin == nil {
-			return err
-		}
-		if t, ok := admin["totp"].(map[string]any); ok && len(t) > 0 {
-			had = true
-		}
-		delete(admin, "totp")
-		delete(admin, "totp_pending")
-		return s.writeLocked(admin)
-	})
-	return had, err
-}
-
-// CancelPendingTOTP cancels a pending enrolment without affecting active 2FA.
-// Returns (cancelled, alreadyActive, err).
-func (s *AccountStore) CancelPendingTOTP() (bool, bool, error) {
-	var had, alreadyActive bool
-	err := s.lock.With(func() error {
-		admin, err := s.Load(true)
-		if err != nil || admin == nil {
-			return err
-		}
-		if t, ok := admin["totp"].(map[string]any); ok && len(t) > 0 {
-			alreadyActive = true
-			return nil
-		}
-		if _, ok := admin["totp_pending"]; ok {
-			had = true
-			delete(admin, "totp_pending")
-			return s.writeLocked(admin)
-		}
-		return nil
-	})
-	return had, alreadyActive, err
-}
-
-// CheckSecondFactor verifies a TOTP or recovery code and burns it on success.
-// Returns "totp", "recovery", or "".
-func (s *AccountStore) CheckSecondFactor(code string, now float64) (string, error) {
-	var result string
-	err := s.lock.With(func() error {
-		admin, err := s.Load(true)
-		if err != nil || admin == nil {
-			return err
-		}
-		t, ok := admin["totp"].(map[string]any)
-		if !ok || len(t) == 0 {
-			return nil
-		}
-		if LooksLikeTOTP(code) {
-			sec, _ := t["secret"].(string)
-			if sec == "" {
-				return nil
-			}
-			lastStep := int64(-1)
-			if v, ok := asInt64(t["last_step"]); ok {
-				lastStep = v
-			}
-			step, ok := TOTPMatch(sec, code, int64(now), lastStep)
-			if !ok {
-				return nil
-			}
-			t["last_step"] = step
-			if err := s.writeLocked(admin); err != nil {
-				return err
-			}
-			result = "totp"
-			return nil
-		}
-		given := RecoveryHash(code)
-		recRaw, _ := t["recovery"].([]any)
-		hit := ""
-		for _, item := range recRaw {
-			h, _ := item.(string)
-			if subtle.ConstantTimeCompare([]byte(h), []byte(given)) == 1 {
-				hit = h
-			}
-		}
-		if hit == "" {
-			return nil
-		}
-		kept := make([]string, 0, len(recRaw)-1)
-		for _, item := range recRaw {
-			h, _ := item.(string)
-			if h != hit {
-				kept = append(kept, h)
-			}
-		}
-		t["recovery"] = kept
-		if err := s.writeLocked(admin); err != nil {
-			return err
-		}
-		result = "recovery"
-		return nil
-	})
-	return result, err
-}
-
-// RemoveAllPasskeys removes all saved passkeys (used by CLI --remove-passkeys).
-func (s *AccountStore) RemoveAllPasskeys() (int, error) {
-	var count int
-	err := s.lock.With(func() error {
-		admin, err := s.Load(true)
-		if err != nil || admin == nil {
-			return err
-		}
-		rows, _ := admin["passkeys"].([]any)
-		count = len(rows)
-		delete(admin, "passkeys")
-		if count > 0 {
-			return s.writeLocked(admin)
-		}
-		return nil
-	})
-	return count, err
-}
-
-// AuthService coordinates credential verification, rate limiting, and session checks.
+// AuthService decides who gets in.
 type AuthService struct {
-	Accounts   *AccountStore
-	Limiter    *RateLimiter
-	Limiter2FA *RateLimiter
-	Sessions   *SessionStore
-	Enabled    bool
-
-	dummyMu   sync.Mutex
-	dummyHash string
-	checks    chan struct{}
+	Accounts *AccountStore
+	Sessions *SessionStore
+	Limiter  *RateLimiter // by address
+	account  *RateLimiter // of two-factor codes, wherever they come from
+	Enabled  bool         // password sign-in
+	checks   chan struct{}
+	waiting  atomic.Int32 // for a check, or in one
 }
 
-// NewAuthService creates an AuthService limiting concurrent Argon2id checks to 2.
-func NewAuthService(accounts *AccountStore, limiter *RateLimiter, enabled bool, sessions *SessionStore) *AuthService {
-	l2 := NewRateLimiter(10, limiter.Window)
-	l2.Now = limiter.Now
+const mostWaiting = 8 // the last of them waits for about a second
+
+func NewAuthService(accounts *AccountStore, sessions *SessionStore, enabled bool) *AuthService {
 	return &AuthService{
-		Accounts:   accounts,
-		Limiter:    limiter,
-		Limiter2FA: l2,
-		Sessions:   sessions,
-		Enabled:    enabled,
-		checks:     make(chan struct{}, 2),
+		Accounts: accounts, Sessions: sessions, Limiter: NewRateLimiter(5), account: NewRateLimiter(10), Enabled: enabled,
+		checks: make(chan struct{}, 2), // each takes 64 MB
 	}
 }
 
-// CheckCredentials verifies user and password in constant time, limiting concurrency to 2.
-func (a *AuthService) CheckCredentials(admin map[string]any, user, password string) bool {
-	adminUser, _ := admin["user"].(string)
-	userOK := admin != nil && subtle.ConstantTimeCompare([]byte(user), []byte(adminUser)) == 1
-
+// CheckCredentials is whether this is the account's name and password. A wrong name takes as long as a wrong password.
+// busy: too many wait for theirs already, so this one was not checked.
+func (a *AuthService) CheckCredentials(admin map[string]any, user, password string) (right, busy bool) {
+	defer a.waiting.Add(-1)
+	if a.waiting.Add(1) > mostWaiting {
+		return false, true
+	}
 	a.checks <- struct{}{}
 	defer func() { <-a.checks }()
-
-	hashToCheck, _ := admin["hash"].(string)
-	if admin == nil {
-		a.dummyMu.Lock()
-		if a.dummyHash == "" {
-			b := make([]byte, 16)
-			_, _ = rand.Read(b)
-			if h, err := a.Accounts.hasher().Hash(base64.RawURLEncoding.EncodeToString(b)); err == nil {
-				a.dummyHash = h
-			}
-		}
-		hashToCheck = a.dummyHash
-		a.dummyMu.Unlock()
-	}
-	pwOK := a.Accounts.hasher().Verify(hashToCheck, password)
-	return userOK && pwOK
+	name, _ := admin["user"].(string)
+	hash, _ := admin["hash"].(string)
+	right = rightPassword(hash, password)
+	return Same(name, user) && right, false
 }
 
-// IsLoggedIn reports whether the given session state represents a live authenticated session.
-func (a *AuthService) IsLoggedIn(sessionUser, sessionFP, sid, touchIP string) bool {
+// SecondFactor uses up a code: how it was right ("totp" or "recovery"), or "" and maybe for how many seconds to wait.
+// first is that of RateLimiter.Try.
+func (a *AuthService) SecondFactor(ip, code string) (how string, wait int, first bool) {
+	const account = "account"
+	key := "2fa:" + ip
+	if wait, first = a.Limiter.Try(key); wait > 0 {
+		return "", wait, first
+	}
+	if wait, first = a.account.Try(account); wait > 0 {
+		a.Limiter.Undo(key)
+		return "", wait, first
+	}
+	if how = a.Accounts.useSecondFactor(code); how != "" {
+		a.Limiter.Reset(key)
+		a.account.Reset(account)
+	}
+	return how, 0, false
+}
+
+// IsLoggedIn is whether a cookie's session is one of the account as it is now, and goes on.
+func (a *AuthService) IsLoggedIn(sd SessionData, ip string) bool {
 	if !a.Enabled {
 		return true
 	}
-	admin, err := a.Accounts.Load(false)
-	if err != nil || admin == nil {
-		return false
-	}
-	adminUser, _ := admin["user"].(string)
-	if sessionUser != adminUser || sessionFP != Fingerprint(admin) {
-		return false
-	}
-	if a.Sessions == nil {
-		return true
-	}
-	if touchIP != "" {
-		return a.Sessions.CheckAndTouch(sid, touchIP)
-	}
-	return a.Sessions.Valid(sid)
-}
-
-func asFloat64(v any) (float64, bool) {
-	switch n := v.(type) {
-	case float64:
-		return n, true
-	case int:
-		return float64(n), true
-	case int64:
-		return float64(n), true
-	case json.Number:
-		f, err := n.Float64()
-		return f, err == nil
-	default:
-		return 0, false
-	}
-}
-
-func asInt64(v any) (int64, bool) {
-	switch n := v.(type) {
-	case float64:
-		return int64(n), true
-	case int:
-		return int64(n), true
-	case int64:
-		return n, true
-	case json.Number:
-		i, err := n.Int64()
-		return i, err == nil
-	default:
-		return 0, false
-	}
+	admin, _ := a.Accounts.Load()
+	name, _ := admin["user"].(string)
+	return admin != nil && sd.User == name && sd.FP == Fingerprint(admin) && a.Sessions.CheckAndTouch(sd.SID, ip)
 }

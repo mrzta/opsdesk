@@ -93,6 +93,7 @@ internal fun PhoneSetupDialog(
     var unread by remember { mutableStateOf<String?>(null) }
     var round by remember { mutableIntStateOf(0) }
     var confirmTakeOver by remember { mutableStateOf<Device?>(null) }
+    var more by rememberSaveable { mutableStateOf(false) }
 
     /** Made on the server, while its settings did not arrive: the next press must not make it again. */
     var made by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
@@ -181,14 +182,14 @@ internal fun PhoneSetupDialog(
             Column(Modifier.selectableGroup()) {
                 TrafficChoice(
                     title = "All traffic",
-                    subtitle = "Everything goes through your server, also on other people's Wi-Fi.",
+                    subtitle = "Everything goes through the VPN, also on other people's Wi-Fi.",
                     selected = allTraffic,
                     enabled = !busy,
                     onClick = { allTraffic = true },
                 )
                 TrafficChoice(
-                    title = "Only the home network",
-                    subtitle = "Other traffic goes out directly.",
+                    title = "Only my other devices",
+                    subtitle = "Websites still see this phone's normal address.",
                     selected = !allTraffic,
                     enabled = !busy,
                     onClick = { allTraffic = false },
@@ -196,10 +197,11 @@ internal fun PhoneSetupDialog(
             }
 
             HorizontalDivider()
-            Text("Or take over an existing device", Modifier.semantics { heading() }, style = Words.card)
+            if (more) Text("Or take over an existing device", Modifier.semantics { heading() }, style = Words.card)
             val found = devices
             val why = unread
             when {
+                !more -> Press("More", { more = true }, kind = PressKind.LINK)
                 why != null -> {
                     Quiet(why, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     Press("Try again", { round++ }, enabled = !busy, small = true)
@@ -255,6 +257,7 @@ internal fun ImportConfirmDialog(
         )
         Field("Device name", name, { name = it.take(15) }, NAME_KEYS, onDone = use)
         KeyValue("Traffic", pending.summary.trafficLabel)
+        if (pending.summary.traffic == TrafficMode.SPLIT) Quiet("Websites still see this phone's normal address.")
         if (pending.summary.dnsServers.isNotEmpty()) KeyValue("DNS", pending.summary.dnsServers.joinToString(", "))
     }
 }

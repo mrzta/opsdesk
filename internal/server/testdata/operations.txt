@@ -1,0 +1,297 @@
+# operations_test.go says how to read this and how to record it again.
+=== auth=none
+GET /api/health && GET /api/v1 => 200 200 70d8011f
+GET /api/v1/session => 200 bab57878
+web_interface.get && web_interface.get?bogus=1 && web_interface.get {} => 200 400 200 56585dd7
+! with X-CSRF-Token: wrong && web_interface.get {} => 400 eef8f1f8
+! with && does.not.exist {} => 404 8709b56e
+clients.add && clients.list?with_spark=false&now=1798459300.5 && clients.list?now=x && clients.add [1] => 405 200 400 400 c85c68c7
+security.view => 200 97fc36e7
+web_interface.get && web_interface.set {"on":false} => 200 400 86f279a1
+app_tokens.list => 200 1a4c6ad1
+GET /login => 302 13cfc857
+GET /api/stream => 404 3229699e
+POST /logout => 200 5588a04d
+! fail status snapshot && ! wait 5s && GET /api/health => 200 f7f67d73
+! wait 5s && clients.list => 502 4969a9f3
+! fail && ! wait 5s && ! helper status {"unit":"wg-quick@wg7","active":"inactive","interface":"down"} && GET /api/health => 200 4ab8fe9c
+! helper status {"unit":"wg-quick@wg7","interface":"up","peer_count":3,"ip_forward":false} && GET /api/health && ! wait 4s && GET /api/health => 200 200 fcc128dc
+=== first-run signed-out
+GET /app => 302 1467c5c0
+GET /login && GET /setup => 200 200 0fb4c8d7
+! file setup-token "tok-123\n" && ! file first-device "10.8.0.2\n" && GET /setup?token=tok-123 && GET /setup?token=wrong => 200 200 5ceb7ca0
+POST /setup username=admin&password=long-password-1&confirm=long-password-1&token=wrong => 403 58c525c2
+! from 10.8.0.2 && GET /login && GET /setup => 200 200 859c7b45
+! with Accept: text/html && GET /login && GET /setup => 200 200 b1ca88c8
+! with && POST /setup username=admin&password=short&confirm=short && POST /setup username=a+b&password=long-password-1&confirm=long-password-1 => 400 400 5ef1c4b4
+POST /setup username=admin&password=long-password-1&confirm=long-password-1 && GET /setup && GET /api/v1/session => 200 200 200 5c6c9475
+=== signed-out
+GET /api/health => 200 dfe1f6ea
+GET /api/v1/session && GET /login && POST /login username=admin&password=wrong => 401 200 401 34d66c0d
+! with X-CSRF-Token: wrong && POST /login username=admin&password=correct+horse+battery+staple => 400 36560e9a
+! with && GET /login/2fa && POST /login username=admin&password=correct+horse+battery+staple && GET /api/v1/session => 200 200 200 fc408c1e
+security.view => 200 098404fc
+! with Accept: text/html && GET /login => 200 a2904aa9
+! with && security.new_recovery_codes {"password":"<password>"} && security.cancel_2fa {} && security.start_2fa {"password":"wrong"} => 400 200 403 33bd98a1
+security.start_2fa {"password":"<password>"} && security.view && security.start_2fa {"password":"<password>"} && security.confirm_2fa {"code":"12345"} => 200 200 200 400 bc373872
+security.confirm_2fa {"code":"<2fa>"} && security.view && security.start_2fa {"password":"<password>"} => 200 200 400 5b7cc55c
+POST /logout && GET /api/v1/session && GET /login && POST /login username=admin&password=correct+horse+battery+staple && GET /api/v1/session && GET /login/2fa => 200 401 200 200 401 200 2b7b8804
+POST /login/2fa code=12345 && POST /login/2fa code=<2fa> => 401 401 c3d8cf6b
+! wait 30s && POST /login/2fa code=<2fa> && GET /api/v1/session => 200 200 e267a95d
+security.new_recovery_codes {"password":"<password>","code":"12345"} && security.new_recovery_codes {"password":"<password>","code":"<codes 1>"} => 403 200 9f81eb85
+security.disable_2fa {"password":"<password>","code":"<codes 1>"} => 403 66a2baf7
+security.confirm_begin {} && security.confirm {"password":"<password>"} && security.confirm {"password":"<password>","code":"<codes 11>"} => 200 403 200 b813df2e
+POST /logout && GET /login && POST /login username=admin&password=correct+horse+battery+staple && POST /login/2fa code=<codes 9> => 200 200 200 200 ccdfdc9f
+security.view && security.disable_2fa {"password":"<password>","code":"<codes 10>"} => 200 200 47d10889
+! wait 1s && ! with User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 Edg/140.0 && GET /login => 200 e6eb2567
+POST /login username=admin&password=correct+horse+battery+staple => 200 38b9303b
+! with && security.view && security.end_all_sessions {} => 200 200 61d86222
+GET /api/v1/session && GET /login && POST /login username=admin&password=correct+horse+battery+staple => 401 200 200 dd1a243b
+security.change_password {"current_password":"<password>","new_password":"another long one","confirm_password":"x"} => 400 a2a1d84f
+security.change_password {"current_password":"<password>","new_password":"x","confirm_password":"x"} => 400 a2db678a
+security.change_password {"current_password":"wrong","new_password":"another long one","confirm_password":"another long one"} => 403 8245d0ca
+! token look && security.change_password {"current_password":"<password>","new_password":"another long one","confirm_password":"another long one"} => 200 852c23f2
+GET /api/v1/session && GET /login && POST /login username=admin&password=another+long+one => 401 200 200 ac413168
+! wait 13h && GET /api/v1/session => 401 4531006a
+# Too many attempts: a longer wait each time, and never the account of somebody else's address.
+=== signed-out
+GET /login && POST /login username=admin&password=1 && POST /login username=admin&password=2 && POST /login username=admin&password=3 && POST /login username=admin&password=4 => 200 401 401 401 401 1ae46c46
+POST /login username=admin&password=5 && POST /login username=admin&password=correct+horse+battery+staple => 401 429 7efd57c1
+! with Accept: text/html && POST /login username=admin&password=correct+horse+battery+staple => 429 5cb0d088
+! with && ! from 192.0.2.8 && GET /login && POST /login username=admin&password=correct+horse+battery+staple => 200 200 05a4d371
+web_interface.set {"on":false,"password":"1"} && web_interface.set {"on":false,"password":"2"} && web_interface.set {"on":false,"password":"3"} => 403 403 403 7b1cdb94
+web_interface.set {"on":false,"password":"4"} && web_interface.set {"on":false,"password":"5"} && web_interface.set {"on":false,"password":"<password>"} => 403 403 429 f34a7cfe
+! with Authorization: Bearer odk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx && app.status && app.status && app.status && app.status && app.status && app.status => 401 401 401 401 401 429 54939246
+! with && ! wait 301s && web_interface.set {"on":false,"password":"<password>"} => 200 5d00e6c3
+=== apps
+web_interface.get && web_interface.set {"on":false,"password":"<password>"} && web_interface.get => 200 200 200 20cc2dd6
+! with Accept: text/html && GET /app => 403 0f6a71f8
+GET /login => 403 0f6a71f8
+GET /static/login.js => 403 0f6a71f8
+! with && GET /login => 200 3a3e350d
+web_interface.set {"on":true} && web_interface.set {"on":true} => 200 200 6356d56b
+security.passkey_begin {"password":"<password>"} => 400 a49c95a0
+app_tokens.list => 200 57d05fc0
+! token look && ! wait 1s && ! token exit phone && app_tokens.list => 200 7deee2dd
+! with Authorization: Bearer <token 1> | Cookie: none && app.status => 200 0fe1bb8e
+GET /api/stream => 200 f3d17194
+clients.list => 403 10ce94bc
+app.set_exit {"exit":""} => 403 65476a13
+logs.send {"app":"windows","lines":[]} => 200 9fc0ad1b
+clients.disable {"name":"nas"} => 403 ffa85821
+GET /api/agent/vpn/settings => 403 804ee82e
+! with Authorization: Bearer <token 2> | Cookie: none && app.status && app.set_exit {"exit":""} => 200 403 2f9e21b9
+! from 10.8.0.2 && app.status => 200 bf5e4387
+! wait 61s && app.set_exit {"exit":""} && app.set_exit {"exit":"nowhere"} => 200 404 8cc5c2e8
+links.set_exit {"device":"phone"} => 403 ffa85821
+! with && ! from 192.0.2.7 && app_tokens.revoke {"id":"tok-00000000"} && app_tokens.revoke {"id":"<id 1>"} && app_tokens.list => 404 200 200 ecff650d
+=== devices
+clients.add {"name":"a b","profile":"full"} && clients.add {"name":"tv","profile":"x"} && clients.add {"name":"tv","profile":"full","expiry":"2d"} => 400 400 400 bf704be1
+clients.add {"name":"tv","profile":"full","expiry":"at","at":"soon"} && clients.add {"name":" tv ","profile":"full"} => 400 200 b328b0cf
+clients.add {"name":"tablet-2","profile":"split","expiry":"7d"} && clients.add {"name":"phone","profile":"full","expiry":"at","at":"2031-05-06T07:08","create_invite":true} => 200 200 49b32d22
+! file clients.json {"version":1,"clients":{"phone":{"tunnel":"split","source":"set","type":"tablet","type_source":"set","note":"a, \"b\"","owner":"Sam","monthly_cap_bytes":5,"pubkey":"PUB1"},"nas":{"tunnel":"split","type":"server","note":"=1+1"}},"places":{"203.0.113.5":"The office"}} => 3f647926
+clients.list?with_spark=false && clients.rename {"name":"phone","display_name":" My\n phone "} && clients.rename {"name":"phone","display_name":"phone"} => 200 200 200 da993ca6
+clients.sheet_live?name=phone && clients.sheet_live?name=phone && clients.sheet_live?name=nas && clients.get_config?name=phone && clients.get_config?name=phone&log_as=download => 200 200 200 200 200 17f84d93
+clients.set_lan_access {"name":"nas","enabled":true} && clients.set_lan_access {"name":"phone","enabled":true} => 400 400 0c73823c
+! helper net-status {"lan_access":true,"lan_subnet":"192.168.1.0/24","c2c_source":"app","split_clients":[{"name":"nas","has_lan":false},{"name":"tv","has_lan":true}]} => e3b0c442
+clients.set_lan_access {"name":"nas","enabled":true} && clients.set_lan_access {"name":"tv","enabled":false} => 200 200 842cf9cb
+clients.set_expiry {"name":"phone","expiry":"at","at":"2031-05-06 07:08:09"} && clients.set_expiry {"name":"phone"} && clients.set_expiry {"name":"phone","expiry":"30d"} => 200 200 200 491df362
+clients.set_expiry {"name":"nas","expiry":"at","at":"2021-05-06T07:08"} && clients.enable {"name":"nas"} && clients.enable {"name":"nas","expiry":"never"} => 200 400 200 48ba3b78
+clients.enable {"name":"nas"} => 200 b91817e5
+! from 10.8.0.2 && clients.disable {"name":"phone"} => 409 73e4948f
+! from 192.0.2.7 && clients.disable {"name":"phone"} && clients.remove {"name":"phone","confirm":"x"} && clients.remove {"name":"phone","confirm":"phone"} => 200 400 200 b5f62a45
+clients.remove {"name":"nas","confirm":"nas"} => 200 7bbaddc0
+=== the helper refuses
+! fail add on off remove conf net-status && clients.add {"name":"tv","profile":"full"} && clients.enable {"name":"phone"} && clients.disable {"name":"phone"} => 502 502 502 cfe8833d
+clients.remove {"name":"phone","confirm":"phone"} && clients.get_config?name=phone && clients.set_lan_access {"name":"nas","enabled":true} && clients.sheet_live?name=phone => 502 404 502 200 d52e3be6
+! fail snapshot net-apply && ! wait 5s && clients.list && clients.sheet_live?name=nas => 502 502 32e7cf26
+! fail && ! helper conf "[Interface]\nAddress = 10.8.0.2/24\n" && clients.get_config?name=phone => 409 f92f7252
+GET /api/v1/files/clients/phone/qr.svg => 409 f92f7252
+# Traffic of the past days: totals, the small chart, reconnects, and a rate from the samples.
+=== history
+! jobs => 82545e49
+! sql DELETE FROM samples; INSERT INTO samples VALUES (1798459020,'phone',100,200,1798459000,0),(1798459080,'phone',400,500,1798459060,1),(1798459140,'phone',60400,120500,1798459140,1),(1798400000,'nas',1,1,1798390000,0) => 61f6a531
+! sql INSERT INTO hourly VALUES ('phone',1798459200,5000000,900000000),('phone',1798452000,1,1),('phone',1798100000,1000,3000),('nas',1798455600,2048,0) => 5cc8e67c
+! sql INSERT INTO events (ts,type,client) VALUES (1798420000,'client_offline','phone'),(1798423600,'client_online','phone'),(1798459080,'client_online','phone') => 1193c61e
+clients.list && clients.sheet_live?name=phone => 200 200 11aa6bd5
+! helper snapshot {"clients":[{"name":"phone","pubkey":"PUB1","ip":"10.8.0.2","enabled":true}],"peers":[{"pubkey":"PUB1","endpoint":"[2001:db8::1]:51000","handshake":1798459140,"rx":1252048,"tx":2500010}]} => e3b0c442
+! wait 10s && clients.sheet_live?name=phone && clients.list?with_spark=false => 200 200 8e5460be
+=== invites
+invites.create {"name":"nobody"} && invites.create {"name":"phone","ttl":"9y"} && invites.lookup {"token":"<token 1>"} && invites.create {"name":"phone","ttl":"1h"} => 404 200 200 200 79c8ddbb
+invites.lookup {"token":"<token 1>"} && invites.get_config {"token":"<token 2>"} && invites.open {"token":"<token 2>"} => 200 403 404 a2fbf075
+! with User-Agent: Test 1 && GET /i/<token 2>/qr.svg && GET /i/<token 2> && GET /i/xyz => 403 200 404 718645fb
+! with X-CSRF-Token: wrong && POST /i/<token 2>/open csrf=x => 400 f8c93543
+! with User-Agent: Test 1 && POST /i/<token 2>/open csrf=<csrf> && GET /i/<token 2> && GET /i/<token 2>/qr.svg && GET /i/<token 2>/download => 200 200 200 200 cfe127de
+POST /i/<token 2>/open csrf=<csrf> => 200 1aa6f6c9
+! with Cookie: none && GET /i/<token 2> && GET /i/<token 2>/download => 200 403 5b51893a
+! with && invites.get_config {"token":"<token 2>","granted_at":1798459200} => 200 20ba7c5f
+! wait 601s && GET /i/<token 2>/download => 403 58c6e8b3
+clients.disable {"name":"phone"} => 200 4f9bd949
+invites.lookup {"token":"<token 2>"} => 200 10c8b83e
+GET /i/<token 2> => 200 5f9011ee
+invites.create {"name":"nas","ttl":"1h"} => 200 2add9e8d
+clients.disable {"name":"nas"} => 200 dd69ec93
+invites.lookup {"token":"<token 3>"} && invites.create {"name":"nas","ttl":"1h"} => 200 200 f047cc25
+! wait 1h && GET /i/<token 4> => 200 d117af40
+=== exits demo
+links.list => 200 b22147a9
+app.status => 200 bf9a1e81
+links.provider_places && links.provider_add {"kind":"pia","place":"uk"} && links.provider_add {"kind":"pia","username":"p1","password":"pia-secret"} => 200 400 400 2853affa
+links.provider_add {"kind":"file","name":"phone","file":"[Interface]\nPrivateKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\nAddress = 10.2.0.2/32\n[Peer]\nPublicKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\nAllowedIPs = 0.0.0.0/0\nEndpoint = 198.51.100.7:51820\n"} => 400 61e4b638
+links.provider_add {"kind":"pia","username":"p1","password":"pia-secret","place":"uk"} && links.provider_add {"kind":"pia","place":"uk"} => 200 200 a41a95b0
+links.provider_add {"kind":"file","name":"office","file":"[Interface]\nPrivateKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\nAddress = 10.2.0.2/32, fd00::2/128\nDNS = 10.2.0.1\nPostUp = echo not run\n[Peer]\nPublicKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = 198.51.100.7:51820\n"} => 200 0c748ff3
+links.provider_places && links.list => 200 200 cf1de677
+! helper info {"vpn_subnet":"10.8.0.0/24"} && links.set_exit {"device":"nobody","node":"office"} && links.set_exit {"device":"phone","node":"office","fallback":"x"} => 404 400 d9da87d3
+links.set_exit {"device":"phone","node":"office","fallback":true} && links.set_exit {"device":"nas","node":"PIA-UK-London","fallback":false} && links.list => 200 200 200 7db6e57a
+app.status && app.set_exit {"exit":"office"} => 200 403 55b9e792
+! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | Cookie: none && GET /api/v1/device && POST /api/v1/device/exit {} && POST /api/v1/device/exit {"exit":"nowhere"} => 200 400 404 1155fae7
+POST /api/v1/device/exit {"exit":"PIA-UK-London"} && POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"x"} => 200 400 67fb8616
+POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} && GET /api/v1/device => 200 200 1649f9f5
+POST /api/v1/device/exit {"exit":"office","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} && POST /api/v1/device/exit {"exit":""} => 200 200 1be17ca7
+! from 10.8.0.3 && GET /api/v1/device && POST /api/v1/device/exit {"exit":""} => 403 403 2e239ac1
+! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | X-Forwarded-For: 10.8.0.2 && GET /api/v1/device => 403 dc2b7aaa
+! with Cookie: none && GET /api/v1/device => 403 c44805d7
+! from 192.0.2.7 && ! with => e3b0c442
+! helper links-status {"nodes":[{"name":"phone","exit":true,"lost":0},{"name":"PIA-UK-London","provider":"pia","exit":true,"lost":130},{"name":"office","exit":true,"lost":130}],"exits":{"nas":"phone"},"fallback":["nas"],"dns":{"nas":{"state":"down"},"a":{"state":"device"},"b":{"state":"off"},"c":{"state":"ipv6"}},"lans":[{"net":"192.168.5.0/24"}]} => e3b0c442
+links.list && links.set_exit {"device":"phone","node":"office"} => 200 400 d2b442c6
+! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | Cookie: none && POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 200 98bbc0d4
+GET /api/v1/device => 200 37c5f538
+! from 192.0.2.7 && ! with && ! fail client-allowed && links.set_exit {"device":"nas","node":"office"} => 400 cec87224
+! fail exit-set && links.set_exit {"device":"nas","node":""} => 400 dee3caf2
+! fail provider-remove && links.provider_remove {"name":"office"} => 200 9354ca47
+! fail && links.provider_remove {"name":"office"} && links.provider_remove {"name":"PIA-UK-London"} && links.provider_remove {"name":"PIA-UK-London-2"} => 200 200 200 4e3a46c0
+links.provider_places => 200 c83087f6
+# The real provider: it hears only of the account, the place and a public key.
+=== a provider
+links.provider_places && links.provider_add {"kind":"pia","username":"p1","password":"pia-secret","place":"nowhere"} => 200 502 7bd14826
+links.provider_add {"kind":"pia","username":"p1","password":"pia-secret","place":"uk"} => 502 00264efe
+! helper links-status {"nodes":[]} && ! fail links-status && links.list => 502 8c920645
+app.status => 200 98bb2c07
+=== dns
+network.summary => 200 7b24e206
+dns.server_save {"part":"upstreams","upstreams":["9.9.9.9"]} && dns.server_save {"part":"blocking","blocking":true,"lists":["https://example.org/l"]} => 200 200 f13000da
+dns.server_save {"part":"allow"} && dns.server_save {"part":"x"} => 200 400 374023da
+! fail dns-server-save dns-status dns-server-status server-dns-status status net-status && dns.server_save {"part":"allow"} => 502 ea598ed8
+network.summary => 200 87cf6918
+=== server
+server.settings && server.setup {"host":" vpn.example.net ","lan_interface":"eth0","subnet":"10.9.0.0/24"} => 200 200 315963c5
+server.settings_save {"host":"vpn.example.net ","port":"51820","keepalive":"25"} => 200 4ed0f468
+network.apply {"lan_access":true,"client_to_client":true,"split_clients":["nas"]} && network.apply {"lan_access":false,"client_to_client":false,"split_clients":["a b"]} => 200 400 bfaa996b
+network.apply {"lan_access":false,"client_to_client":false,"lan_subnet":" 203.0.113.0/24 ","exact":true} => 200 b0af6e35
+! fail server-settings server-init server-save net-apply && server.settings && server.setup {"host":"vpn.example.net","lan_interface":"eth0"} => 502 400 2a631aa1
+server.settings_save {"host":"vpn.example.net","port":"51820"} => 400 83d14ea7
+network.apply {"lan_access":true,"client_to_client":true} => 502 9744e0b7
+=== backups
+GET /api/v1/files/backup => 200 d0415975
+! with Content-Type: multipart/form-data; boundary=XX => e3b0c442
+POST /api/v1/files/backup "--XX\r\nContent-Disposition: form-data; name=\"archive\"; filename=\"b.tar.gz\"\r\n\r\nabc\r\n--XX--\r\n" => 200 b78436d6
+POST /api/v1/files/backup "--XX\r\nContent-Disposition: form-data; name=\"archive\"; filename=\"b.tar.gz\"\r\n\r\n\r\n--XX--\r\n" => 400 211929cb
+POST /api/v1/files/backup "--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"b.tar.gz\"\r\n\r\nabc\r\n--XX--\r\n" => 400 5b8d345d
+! with && backups.create && backups.preview?backup_id=upload-20261212-101500-0a1b2c3d && backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d"} => 404 200 400 3879895e
+backups.restore {"backup_id":"../x","ack":true} && backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d","ack":true} => 404 200 d9570b7f
+! wait 601s && backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d","ack":true} && GET /api/v1/files/backup && security.confirm {"password":"no"} => 403 403 403 d25e42d2
+security.confirm_begin {} && security.confirm {"password":"<password>"} && backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d","ack":true} => 200 200 200 77af13a7
+! helper server-ready {"configured":false} && GET /api/v1/session => 200 309306ee
+backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d","ack":true} => 200 f2a09fc2
+! fail backup-create backup-stage backup-preview backup-restore && GET /api/v1/files/backup => 502 5462ef44
+! with Content-Type: multipart/form-data; boundary=XX => e3b0c442
+POST /api/v1/files/backup "--XX\r\nContent-Disposition: form-data; name=\"archive\"; filename=\"b.tar.gz\"\r\n\r\nabc\r\n--XX--\r\n" => 400 9c2b206e
+! with && backups.preview?backup_id=upload-20261212-101500-0a1b2c3d && backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d","ack":true} => 502 502 3f35d50a
+# The check for new versions, and then the work of one minute.
+=== updates
+! file updates.json {"server_url":"https://git.example","repo":"me/other","own_source":true,"token":"feed-secret"} && updates.check {} => 200 06c5bb36
+! file updates.json {"server_url":"https://git.example/","repo":"me/vpn","own_source":true,"token":"feed-secret"} && updates.check {} => 200 c55312f0
+! file updates.json {"server_url":"https://git.example","repo":"me/vpn","own_source":true,"token":"feed-secret","include_prereleases":true} && updates.check {} => 200 0e0a863e
+app.status?newest_app=true => 200 eda002af
+! wait 61s && app.status?newest_app=true => 200 38108a92
+! file updates.json {"server_url":"https://git.example","repo":"me/vpn","own_source":false} && updates.check {} => 200 38dd4829
+clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 8b50d53c
+! jobs && ! wait 1m && ! run 90s && ! fail off status && clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 de3361f0
+! wait 24h && ! jobs && ! fail snapshot links-status && ! wait 1m && ! jobs => 46a4f350
+=== logs
+client.report_error {"where":" page\n","message":"broke token=abc /i/code","stack":"at x\n at y","version":"4.2.0"} => 200 7c214f3d
+client.report_error {"where":"","message":"","app":"app"} && client.report_error {"where":"x"} => 200 400 eef34431
+POST /api/v1/ops/logs.send {"app":"windows"} => 200 7fbd90a8
+! token exit phone && ! with Authorization: Bearer <token 1> | Cookie: none => edeec43d
+logs.send {"app":"windows","device":"other","lines":[{"at":1798459000,"level":"info","part":"page","text":"three","ref":"b:1"}]} => 200 82e05830
+# What is no operation: the app's page, static files, a device's files and what is not there.
+=== pages
+! file static/site.css "a { color: red }" && ! file static/login.js x && ! file static/icon.svg "<svg/>" && ! file static/icon-192.png x && ! with Accept: text/html && GET / => 302 be9a473e
+GET /app => 503 d49b20d8
+! file static/app/index.html "<!doctype html>the app" && GET /app && GET /app/devices/phone => 200 200 bcf52ecd
+GET /manifest.webmanifest => 200 ff2356d6
+GET /static/site.css && GET /static/icon-192.png && GET /static/app/index.html => 200 200 200 50789b9a
+! with Accept-Encoding: gzip && GET /static/icon-192.png?v=1 && GET /static/site.css?v=1 => 200 200 d56427df
+! with If-None-Match: "1798459200-16" && GET /static/site.css?v=1 => 304 a3ba17a1
+! with Accept: text/html && GET /static/ && GET /static/../clients.json && GET /static/%2e%2e/clients.json => 404 404 404 4ed93039
+GET /api/v1/files/clients/phone/qr.svg && GET /api/v1/files/clients/phone/config => 200 200 ca103e36
+GET /nothing => 404 7d8edd00
+GET /api/v1/nothing && POST /api/v1/ops/invites.open {"token":"x"} => 404 404 bb447582
+GET /login => 200 28cf3beb
+GET /api/stream => 404 0114e99c
+! with Cookie: none && GET /app/devices => 302 697d112f
+GET /api/v1 => 401 4531006a
+! with Host: 192.0.2.10:8090 && GET /api/health => 200 18973bea
+# A visit by bare IP goes to the server's name, except where a device keeps to the VPN address.
+=== canonical=https://opsdesk.example.org:8090
+! with Host: 192.0.2.10:8090 && GET /app/devices?x=1 => 308 ef7f8378
+GET /api/health && GET /api/v1/device => 200 403 9cc842c7
+! with Host: 192.0.2.10:8090 | Authorization: Bearer x && app.status => 401 819312d3
+clients.list => 308 a36d3739
+=== canonical=https://opsdesk.example.org:8090
+security.view && security.confirm_begin {} && security.passkey_begin {"password":"wrong"} && security.passkey_add {"name":"x","credential":{}} => 200 200 403 400 b3b7b7c2
+security.passkey_add {"name":"x","credential":"x"} && security.passkey_begin {"password":"<password>"} => 400 200 9fa8236e
+security.passkey_add {"name":"x","credential":<new phone origin=https://evil.example>} && security.passkey_add {"name":"x","credential":<new phone>} => 400 400 49a38687
+security.passkey_begin {"password":"<password>"} && security.passkey_add {"name":"x","credential":<new phone rp=example.org>} => 200 400 08abe736
+security.passkey_begin {"password":"<password>"} && security.passkey_add {"name":"x","credential":<new phone flags=65>} && security.passkey_begin {"password":"<password>"} => 200 400 200 e17e4142
+security.passkey_add {"name":"x","credential":<new phone flags=5>} && security.passkey_begin {"password":"<password>"} => 400 200 b0f826ec
+security.passkey_add {"name":"bad\nname","credential":<new phone>} && security.passkey_add {"name":" Phone ","credential":<new phone>} => 400 200 da62a008
+security.passkey_begin {"password":"<password>"} && security.passkey_add {"name":"Phone","credential":<new phone>} && security.passkey_begin {"password":"<password>"} => 200 400 200 9778833d
+security.passkey_add {"name":"Laptop","credential":<new laptop>} && security.passkey_begin {"password":"<password>"} => 200 200 d9c1631b
+security.passkey_add {"name":"Key","credential":<new stick>} && security.view && security.confirm_begin {} && security.confirm {"credential":<use phone count=1 forge=1>} => 200 200 200 403 fb359e9a
+security.confirm {"credential":<use phone count=1>} && security.confirm {} => 403 403 1d7d1eca
+! wait 600s && GET /api/v1/files/backup => 403 205c0839
+security.confirm_begin {} && security.confirm {"credential":<use phone count=2>} => 200 200 37cc1874
+GET /api/v1/files/backup => 200 c09f15c6
+security.confirm_begin {} && security.confirm {"credential":<use phone count=2>} && security.confirm {"password":"<password>"} => 200 403 200 32c530fd
+POST /logout => 200 edacc462
+! with Accept: text/html && GET /login => 200 415c94d7
+! with Accept: text/html | Host: other.example && GET /login => 200 8719af02
+! with && GET /login && POST /login/passkey/options {} && POST /login/passkey {"credential":<use laptop count=5>} && GET /api/v1/session && POST /logout && GET /login => 200 200 200 200 200 200 649b56ef
+POST /login/passkey/options {} && POST /login/passkey {"credential":<use stick>} => 200 200 9ffa02b0
+security.view && security.passkey_remove {"id":"x","password":"<password>"} && security.passkey_remove {"id":"x","password":"no"} => 200 404 403 efcd708f
+security.passkey_remove {"id":"<id 2>","password":"<password>"} => 200 059ffe95
+POST /logout && GET /login && POST /login/passkey/options {} && POST /login/passkey {"credential":<use phone count=9>} && POST /login/passkey {} => 200 200 200 401 401 db423425
+POST /login/passkey/options {} => 200 82b3f466
+! wait 6m && POST /login/passkey {"credential":<use laptop count=6>} => 401 8161cec6
+# A PC with the app, from its one-time code to its confirmed key.
+=== pcs
+! file tls/cert.pem "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n" && clients.pc_code {"name":"phone","password":"<password>"} => 400 741af8a4
+security.start_2fa {"password":"<password>"} && security.confirm_2fa {"code":"<2fa>"} => 200 200 d90a9dec
+! file pc-vpn.json {"codes":{},"next":{"endpoint":"new.example.com:51820","public_key":""}} && clients.pc_code {"name":"nobody","password":"<password>"} => 400 49be39c3
+clients.pc_code {"name":"phone","password":"no"} && clients.pc_code {"name":"phone","password":"<password>","code":"1"} => 403 403 2dabb1ad
+clients.pc_code {"name":"phone","password":"<password>","code":"<codes 1>"} => 200 e9d8a79b
+server.settings => 200 57d7e67e
+! with Cookie: none && POST /pc/join {"code":"<pc_code 1>","public_key":"x"} && POST /pc/join {"code":"X","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 400 403 093eaa38
+POST /pc/join {"code":"<pc_code 1>","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 200 a390fff0
+POST /pc/join {"code":"<pc_code 1>","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 4c8d0da6
+! from 10.8.0.2 && GET /api/agent/vpn/settings => 401 4531006a
+! with Authorization: Bearer <token 1> && GET /api/agent/vpn/settings && POST /api/agent/vpn/prepare {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 200 200 dc4aac2b
+POST /api/agent/vpn/confirm {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 409 ef24fbf0
+clients.list => 403 988b864b
+! from 10.8.0.9 && GET /api/agent/vpn/settings && POST /api/agent/vpn/confirm {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 200 34c8e46f
+! from 192.0.2.7 && ! with && app_tokens.list => 200 d994b27f
+security.disable_2fa {"password":"<password>","code":"<codes 3>"} => 200 1c4efcc9
+! from 10.8.0.2 && ! with Authorization: Bearer <token 1> && GET /api/agent/vpn/settings => 403 eaa64908
+app.status => 401 14e28c0e
+! with Cookie: none && ! from 192.0.2.9 && POST /pc/join {"code":"X","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 570b596c
+POST /pc/join {"code":"X","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 f2056ebb
+POST /pc/join {"code":"X","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 0c7df4ff
+POST /pc/join {"code":"X","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 f6ddca89
+POST /pc/join {"code":"X","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 b94ffd84
+POST /pc/join {"code":"X","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 02171fcc
+POST /pc/join {"code":"X","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 d9486ecc
+POST /pc/join {"code":"X","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 5f49940d
+POST /pc/join {"code":"X","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 7fd0fb2d
+POST /pc/join {"code":"X","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 001d894b
+POST /pc/join {"code":"X","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 429 4b8359c5

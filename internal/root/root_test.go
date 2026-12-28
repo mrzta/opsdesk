@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -122,30 +121,6 @@ func TestPublic(t *testing.T) {
 		if public(netip.MustParseAddr(text)) != want {
 			t.Error(text)
 		}
-	}
-}
-
-func TestZones(t *testing.T) {
-	c := testCall(t)
-	st := &zoneState{Enabled: true, Zone: "home.example", Extra: []extraZone{{Zone: "a.home.example"}, {Zone: "BAD"}, {Zone: "a.home.example"}}}
-	if err := c.saveZone(st); err != nil {
-		t.Fatal(err)
-	}
-	c.refreshZone()
-	if got := strings.Join(c.zones(), " "); got != "home.example a.home.example" {
-		t.Error(got)
-	}
-	if got := zoneOf("nas.a.home.example", c.zones()); got != "a.home.example" {
-		t.Error(got)
-	}
-	// Before the domain could be chosen it was only in dnsmasq's configuration.
-	_ = os.Remove(c.zoneFile())
-	if err := writeNew(filepath.Join(c.dnsDir(), "zone.conf"), "local=/old.example/\n", 0o644); err != nil {
-		t.Fatal(err)
-	}
-	c.refreshZone()
-	if err := c.persistZone(); err != nil || c.loadZone().Zone != "old.example" {
-		t.Error(err, c.loadZone())
 	}
 }
 

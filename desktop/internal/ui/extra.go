@@ -101,30 +101,49 @@ func AboutText(s *core.Status) string {
 		server = cut(s.Version, 40)
 	}
 	text := brand.This.Full + " " + core.Version + "\n" + brand.This.Name + " server " + server
-	if brand.This.Support != "" {
-		text += "\n" + brand.This.Support
-	}
 	return text + "\n\n" + payload.Copyright() + "\nThe VPN uses WireGuard.\n\nShow the licence and those of the parts it uses?"
 }
 
 // withOwnExit is the status with the exit node this PC connects to by itself: the server does not route that one.
 func withOwnExit(s *core.Status, vpn *wire.Status) *core.Status {
-	if s == nil || vpn == nil || vpn.Exit == "" {
+	if s == nil || vpn == nil || vpn.Exit == "" && !vpn.Waiting {
 		return s
 	}
 	out := *s
-	out.Me.Exit = vpn.Exit
+	if out.Me.Exit = vpn.Exit; vpn.Waiting {
+		out.Me.Exit = "Not known yet"
+	}
 	return &out
 }
 
-// exitToMake is the exit node this PC should connect to by itself now: one that stopped answering, or one
-// the server still carries although it need not. "" when there is nothing to do.
+// whereTo is what the server's answer says to a PC that does not know where its internet goes: the exit node to
+// connect to by itself, or "" for out through the server, because that was chosen or only the server reaches that exit.
+func whereTo(s *core.Status, err error) (string, error) {
+	switch {
+	case err != nil: // also from a server that does not know the question: only the person may open the internet there
+		return "", err
+	case !s.Me.CanSetExit: // the exit nodes could not be read, or this is no device of that server
+		return "", errors.New("Your server could not say where the internet of this PC goes out.")
+	case s.Me.DirectExit != "":
+		return s.Me.DirectExit, nil
+	case slices.Contains(s.Me.Direct, s.Me.Exit):
+		return s.Me.Exit, nil
+	}
+	return "", nil
+}
+
+// exitToMake is the exit node this PC should connect to by itself now: one that stopped answering or was just chosen,
+// one the server still carries although it need not, or one for which the server carries nothing of this PC any
+// more. "" when there is nothing to do.
 func exitToMake(s *core.Status, live bool, vpn *wire.Status) string {
 	if vpn == nil || vpn.Phase != "active" || !vpn.Want {
 		return ""
 	}
 	if live && s != nil && s.Me.Exit != "" && slices.Contains(s.Me.Direct, s.Me.Exit) {
 		return s.Me.Exit
+	}
+	if live && s != nil && vpn.Exit == "" {
+		return s.Me.DirectExit
 	}
 	if vpn.ExitLost {
 		return vpn.Exit

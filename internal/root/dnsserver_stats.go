@@ -61,7 +61,7 @@ func (c *Call) countQueries() error {
 	}
 	defer f.Close()
 	n := c.loadCounts()
-	found, err := n.read(f, c.zones(), time.Now())
+	found, err := n.read(f, time.Now())
 	if err == nil {
 		err = f.Truncate(0) // at once: dnsmasq writes on, and has nothing written since the end was reached
 	}
@@ -78,7 +78,7 @@ func (c *Call) countQueries() error {
 
 // read counts the lines of dnsmasq's log until there are no more. It warns of a device that asks for one blocked name
 // again and again: its software tries the block over and over, or does not take the answer.
-func (n *dnsCounts) read(queries io.Reader, zones []string, now time.Time) (found bool, err error) {
+func (n *dnsCounts) read(queries io.Reader, now time.Time) (found bool, err error) {
 	open := map[string]string{} // process: who asked, until it counts as blocked. The exits' dnsmasqs write here too
 	again, most := map[string]int{}, map[string]int{}
 	for lines := bufio.NewReader(queries); err == nil; {
@@ -94,9 +94,9 @@ func (n *dnsCounts) read(queries io.Reader, zones []string, now time.Time) (foun
 		client := open[process]
 		name, answer, _ := strings.Cut(said, " is ")
 		name, config := strings.CutPrefix(name, "config ")
-		// An answer from the blocklist. Older versions said NXDOMAIN; the internal names say that too.
+		// An answer from the blocklist. Older versions said NXDOMAIN.
 		blocked := slices.Contains([]string{"0.0.0.0", "::", "NODATA", "NXDOMAIN"}, answer)
-		if client == "" || !config || !blocked || zoneOf(strings.ToLower(name), zones) != "" {
+		if client == "" || !config || !blocked {
 			continue
 		}
 		delete(open, process) // one block for each question, however many lines answer it
@@ -128,11 +128,8 @@ func logDay(line string, now time.Time) string {
 	return fmt.Sprintf("%d-%s", year, t.Format("01-02"))
 }
 
-// cmdDNSStatsCollect runs every minute. It ends a pause of ad blocking too.
+// cmdDNSStatsCollect runs every minute.
 func (c *Call) cmdDNSStatsCollect([]string) error {
-	if err := c.endPause(); err != nil {
-		log.Printf("ad blocking is not back after its pause: %v", err)
-	}
 	if err := c.countQueries(); err != nil {
 		return err
 	}

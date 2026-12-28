@@ -15,11 +15,11 @@
     <input name="password" type="password" autocomplete="new-password" required minlength="10" autofocus></label>
   <label>Password again
     <input name="confirm" type="password" autocomplete="new-password" required minlength="10"></label>
-  <p class="muted">At least 10 characters. You can change it later with <code>docker exec -it opsdesk opsdesk-vpn-passwd</code>.</p>
+  <p class="muted">Anyone on the internet can reach this page. Take a long password that you use nowhere else, at least 10 characters, and write it down.</p>
   <button>Create account</button>
 </form>
 {{else}}
-<p>To set up this server, open the link printed by the setup command in the container log. To print it again, run:</p>
-<p><code>docker compose logs opsdesk</code></p>
+<p>This server is new. Open the whole long link that its black window showed.</p>
+<p class="muted">Is that window gone? Sign in to your server and run the line that installed OpsDesk again: it shows the link once more.</p>
 {{end}}
 {{end}}

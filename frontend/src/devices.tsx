@@ -35,8 +35,12 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
 
   async function setExit(to: string) {
     const r = await act.run(
-      () => call<{ new_config: boolean }>("links.set_exit", { device: d.name, node: to }),
-      () => (to ? `Goes out through ${to} now.` : "Goes out through this server now."),
+      () => call<{ new_config: boolean; by_itself: boolean }>("links.set_exit", { device: d.name, node: to }),
+      (r) => !to
+        ? "Goes out through this server now, which can see the sites it visits."
+        : r.by_itself
+          ? `The app on it connects straight to ${to} within a minute. Until then it has no internet.`
+          : `Goes out through ${to} now, by way of this server, which can see the sites it visits. ${nodes.find((n) => n.name === to)?.provider === "pia" ? "The OpsDesk app on it would go there straight." : ""}`,
     );
     if (r?.new_config) openQr(d, "This device only sent VPN traffic until now. Load its new settings on it once: scan this code or use the file.");
   }
@@ -56,7 +60,8 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
           {node?.exit && <span class="tag">Exit node</span>}
           {(d.expiry.state === "active" || d.expiry.state === "expired") && <span class="tag warn">{d.expiry.label || "Ended"}</span>}
         </small>
-        {at && !!lost && <small class="warn">{at} is not answering{links?.home.includes(d.name) ? ", so it goes out through this server meanwhile" : ", so it has no internet"}.</small>}
+        {at && dns?.direct && <small>Goes straight to {at}, not through this server.</small>}
+        {at && !!lost && !dns?.direct && <small class="warn">{at} is not answering{links?.home.includes(d.name) ? ", so it goes out through this server meanwhile" : ", so it has no internet"}.</small>}
         {at && !lost && dns && !dns.ok && <small class="warn">{dns.text}.</small>}
         {act.error && <small class="error" role="alert">{act.error}</small>}
         {act.note && <small class="ok" role="status">{act.note}</small>}

@@ -52,9 +52,6 @@ func ownedByUs(st fs.FileInfo) bool {
 	return ok && int(s.Uid) == os.Geteuid()
 }
 
-// rootOnly: root's own file, which nobody else can even read.
-func rootOnly(st fs.FileInfo) bool { return ownedByUs(st) && st.Mode().Perm()&0o077 == 0 }
-
 // stop asks a process to end.
 func stop(pid int) {
 	if pid > 0 {

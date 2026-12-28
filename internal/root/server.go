@@ -27,14 +27,12 @@ var serverCommands = map[string]command{
 	"server-save":     {run: (*Call).cmdServerSave, changes: true},
 	"server-settle":   {run: (*Call).cmdServerSettle, changes: true},
 	"app-restart":     {run: (*Call).cmdAppRestart},
-	"secrets-seal":    {run: (*Call).cmdSecretsSeal, changes: true},
 }
 
 var (
 	hostRe  = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
 	routeRe = regexp.MustCompile(`\bdev (\S+)(?:.*\bsrc ([0-9.]+))?`)
 	cardsRe = regexp.MustCompile(`(?m)^\d+: (\S+)\s+inet ([0-9.]+/\d+)`)
-	tokenRe = regexp.MustCompile(`(?m)^CLOUDFLARE_DNS_API_TOKEN=["']?([^\s"']+)["']?\s*$`)
 )
 
 func (c *Call) cmdServerReady([]string) error {
@@ -128,9 +126,11 @@ func (c *Call) taken() []netip.Prefix {
 
 // pickSubnet proposes a network for the VPN that hardly anybody has at home.
 func pickSubnet(taken []netip.Prefix) string {
-	for range 50 {
-		first := netip.AddrFrom4([4]byte{10, byte(20 + rand.IntN(200)), byte(1 + rand.IntN(250)), 0}) //nolint:gosec // no secret
-		if p := netip.PrefixFrom(first, 24); !slices.ContainsFunc(taken, p.Overlaps) {
+	const all = 200 * 250
+	start := rand.IntN(all) //nolint:gosec // no secret
+	for i := range all {
+		n := (start + i*(250+1)) % all // the next one is in another 10.x: a big network in use is left at once
+		if p := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(20 + n/250), byte(1 + n%250), 0}), 24); !slices.ContainsFunc(taken, p.Overlaps) {
 			return p.String()
 		}
 	}
@@ -376,22 +376,4 @@ func (c *Call) cmdServerSettle([]string) error {
 func (c *Call) cmdAppRestart([]string) error {
 	c.restartSoon()
 	return c.ok(nil)
-}
-
-// cmdSecretsSeal encrypts the Cloudflare key of an older version, which kept it as plain text.
-func (c *Call) cmdSecretsSeal([]string) error {
-	const name = "cloudflare.token"
-	path, sealed := filepath.Join(c.Etc, name), []string{}
-	text := readText(path)
-	if m := tokenRe.FindStringSubmatchIndex(text); m != nil && !strings.HasPrefix(text[m[2]:], "enc:") {
-		value, err := c.seal(text[m[2]:m[3]], name)
-		if err == nil {
-			err = writeNew(path, text[:m[2]]+value+text[m[3]:], 0o600)
-		}
-		if err != nil {
-			return err
-		}
-		sealed = append(sealed, name)
-	}
-	return c.answer(map[string]any{"sealed": sealed})
 }

@@ -54,11 +54,32 @@ func TestConnect(t *testing.T) {
 		}
 	}
 
-	// A typed address: the certificate is taken without a question and remembered.
+	// A typed address: the certificate is shown as the installer shows it, and nothing is opened or kept until the yes.
 	d := fresh(store.Settings{})
 	connect(d, strings.TrimPrefix(s.URL, "https://"))
+	shown := strings.ToUpper(pin[:2] + ":" + pin[2:4] + ":" + pin[4:6])
+	if saved, _ := store.Load(path); saved.Address != "" || d.settings.Address != "" || d.offer != (offer{s.URL, pin}) || !strings.Contains(d.line, shown) {
+		t.Fatalf("a typed address was taken without a question: %+v, %q", d.offer, d.line)
+	}
+	d.onCancel()
+	if d.onTrust(); d.settings.Address != "" {
+		t.Fatal("a yes after Cancel")
+	}
+	connect(d, strings.TrimPrefix(s.URL, "https://"))
+	d.onTrust()
 	if saved, err := store.Load(path); err != nil || saved.Address != s.URL || saved.PinSHA256 != pin || d.offer != (offer{}) {
 		t.Fatalf("a typed address: %+v, %v", saved, err)
+	}
+
+	// The link in the server's log names no certificate: that asks too, and its token goes nowhere before the yes.
+	d = fresh(store.Settings{})
+	d.link = link.Link{Origin: s.URL, Token: token}
+	connect(d, s.URL)
+	if d.settings.Address != "" || d.offer != (offer{s.URL, pin}) {
+		t.Fatalf("a link without a certificate: %+v, %+v", d.settings, d.offer)
+	}
+	if d.onCancel(); d.link != (link.Link{}) {
+		t.Fatal("the link's token is kept after the no")
 	}
 
 	// Later another certificate: nothing is opened until the person says yes.
@@ -108,8 +129,15 @@ func TestConnect(t *testing.T) {
 	d = fresh(store.Settings{})
 	d.link = link.Link{Origin: "https://127.0.0.1:1", Token: token, Cert: pin, Code: code}
 	connect(d, "https://127.0.0.1:1")
-	if len(codes) != 1 || codes[0] != (got{code, ""}) || d.link.Token != token {
-		t.Fatalf("a blocked page: %+v", codes)
+	if len(codes) != 1 || codes[0] != (got{code, ""}) || d.link.Token != token || !strings.Contains(d.line, "answer the other window first") {
+		t.Fatalf("a blocked page: %+v, %q", codes, d.line)
+	}
+
+	// An address typed for the first time that does not answer: not a word about a VPN that was never there.
+	d = fresh(store.Settings{})
+	connect(d, "https://127.0.0.1:1")
+	if !strings.Contains(d.line, "TCP port 8090") || strings.Contains(d.line, "VPN") {
+		t.Fatalf("a server that does not answer the first time: %q", d.line)
 	}
 
 	// The VPN is on and no address is saved: the server at its other end is opened without a question, once.

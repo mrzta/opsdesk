@@ -144,11 +144,12 @@ func TestNetworkRefusals(t *testing.T) {
 		{"net-apply speed=9", "", "unknown net-apply key 'speed'"},
 		{"client-allowed phone 10.8.0.0/33", "", "bad network: '10.8.0.0/33' does not appear to be an IPv4 or IPv6 network"},
 		{"client-allowed tv 10.8.0.0/24", "", "no such client"},
-		{"net-test-host phone 80", "", "bad host 'phone' (want an IPv4 address)"},
 		{"exit-set phone phone", "", "a node can't be its own exit"},
 		{"exit-set phone nas", "", "nas is not an exit node"},
 		{"exit-set tv uk", "", "no such client"},
 		{"exit-set phone uk maybe", "", "usage: exit-set DEVICE [NODE [home|block]]"},
+		{"exit-direct phone", "", "usage: exit-direct DEVICE NODE"},
+		{"exit-direct phone nas", "", "nas is not an exit node"},
 		{`link-set phone {"exit":true}`, "", "prepare the link first"},
 		{"provider-set phone", with("", ""), "a device already has that name"},
 		{"provider-set de", with("address", "10.8.0.77"), "the provider gives an address that this VPN already uses"},
@@ -173,7 +174,7 @@ func TestNetworkRefusals(t *testing.T) {
 // No program runs here, so the firewall refuses everything: each change is taken back, a provider's key too.
 func TestFailedNetworkChange(t *testing.T) {
 	for _, x := range [][2]string{
-		{"exit-set phone us home"}, {"exit-set phone"}, {"provider-remove uk"},
+		{"exit-set phone us home"}, {"exit-set phone"}, {"exit-direct phone us"}, {"provider-remove uk"},
 		{"provider-set uk", `{"key":"` + strings.Repeat("N", 43) + `=","pub":"` + pubKey + `","endpoint":"1.2.3.4:5","address":"10.1.1.1","ask":"10.1.1.2"}`},
 	} {
 		c, st := netCall(t)

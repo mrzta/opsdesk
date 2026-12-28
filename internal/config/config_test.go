@@ -1,65 +1,49 @@
 package config
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
-func TestFromEnvDefaults(t *testing.T) {
-	cfg, err := FromEnv("4.1.0", func(k string) (string, bool) {
-		switch k {
-		case "OPSDESK_VPN_CANONICAL_URL":
-			return "https://vpn.example.com///", true
-		case "OPSDESK_HELPER_SOCKET":
-			return "/tmp/custom.sock", true
-		case "OPSDESK_VPN_BIND":
-			return "127.0.0.1 10.8.0.1", true
-		default:
-			return "", false
-		}
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if cfg.AppPort != 8090 {
-		t.Fatalf("port = %d, want 8090", cfg.AppPort)
-	}
-	if cfg.Version != "4.1.0" {
-		t.Fatalf("version = %q, want 4.1.0", cfg.Version)
-	}
-	if cfg.HelperSocket != "/tmp/custom.sock" {
-		t.Fatalf("helper socket = %q, want /tmp/custom.sock", cfg.HelperSocket)
-	}
-	if cfg.CanonicalURL != "https://vpn.example.com" {
-		t.Fatalf("canonical_url = %q, want trailing slash stripped", cfg.CanonicalURL)
-	}
-	if cfg.ServerName == "" {
-		t.Fatal("expected ServerName to fall back to hostname")
-	}
-	if len(cfg.BindAddresses) != 2 || cfg.BindAddresses[0] != "127.0.0.1" || cfg.BindAddresses[1] != "10.8.0.1" {
-		t.Fatalf("unexpected bind addresses: %v", cfg.BindAddresses)
-	}
-}
-
-func TestFromEnvRejectsUnspecifiedBind(t *testing.T) {
-	for _, bad := range []string{"0.0.0.0", "127.0.0.1 0.0.0.0", "::"} {
-		_, err := FromEnv(".", func(k string) (string, bool) {
-			if k == "OPSDESK_VPN_BIND" {
-				return bad, true
+func TestFromEnv(t *testing.T) {
+	read := func(settings ...string) (Config, error) {
+		return FromEnv("4.1.0", func(k string) string {
+			for _, s := range settings {
+				if name, value, _ := strings.Cut(s, "="); name == k {
+					return value
+				}
 			}
-			return "", false
+			return ""
 		})
-		if err == nil {
-			t.Fatalf("expected error for OPSDESK_VPN_BIND=%q", bad)
+	}
+	c, err := read()
+	if err != nil || c.Auth != "password" || c.AppPort != 8090 || c.ServerName == "" || c.Version != "4.1.0" || c.Path("x") == "x" {
+		t.Errorf("%+v %v", c, err)
+	}
+	c, err = read("OPSDESK_VPN_CANONICAL_URL=https://vpn.example.com///", "OPSDESK_VPN_BIND=127.0.0.1 10.8.0.1", "OPSDESK_VPN_PORT=443", "OPSDESK_VPN_AUTH= None ",
+		"OPSDESK_TRUSTED_PROXY=10.0.0.9", "OPSDESK_VPN_SERVER_NAME="+strings.Repeat("x", 70))
+	if err != nil || c.CanonicalURL != "https://vpn.example.com" || !slices.Equal(c.BindAddresses, []string{"127.0.0.1", "10.8.0.1"}) || c.AppPort != 443 ||
+		c.Auth != "none" || len(c.TrustedProxies) != 1 || len(c.ServerName) != 63 {
+		t.Errorf("%+v %v", c, err)
+	}
+	for set, want := range map[string]string{
+		"https://Home.Example.com:8090/": "https://home.example.com:8090",
+		"https://home.example.com/app":   "",
+		"https://home.example.com?x":     "",
+		"https://10.0.0.1:8090":          "",
+		"https://[::1]:8090":             "",
+		"ftp://home.example.com":         "",
+		"https://a:b@home.example.com":   "",
+		"home.example.com":               "",
+	} {
+		if c, _ := read("OPSDESK_VPN_CANONICAL_URL=" + set); c.CanonicalURL != want {
+			t.Errorf("%s: %s", set, c.CanonicalURL)
 		}
 	}
-}
-
-func TestFromEnvInvalidAuth(t *testing.T) {
-	_, err := FromEnv(".", func(k string) (string, bool) {
-		if k == "OPSDESK_VPN_AUTH" {
-			return "magic", true
+	for _, bad := range []string{"OPSDESK_VPN_BIND=0.0.0.0", "OPSDESK_VPN_BIND=127.0.0.1 ::", "OPSDESK_VPN_BIND=home", "OPSDESK_VPN_AUTH=magic"} {
+		if _, err := read(bad); err == nil {
+			t.Errorf("%s is accepted", bad)
 		}
-		return "", false
-	})
-	if err == nil {
-		t.Fatal("expected error for invalid OPSDESK_VPN_AUTH")
 	}
 }

@@ -47,8 +47,13 @@ class SessionStore(private val context: Context) {
 
     /** Nothing in it is a secret: the key is the one of the VPN settings. */
     var directExit: DirectExit?
-        get() = DirectExit.parse(prefs.getString("direct_exit", null))
+        get() = DirectExit.saved(prefs.getString("direct_exit", null))
         set(value) = prefs.edit { putString("direct_exit", value?.json()) }
+
+    /** The server has answered with these settings: from then on the VPN stays on by itself. */
+    var vpnWorked: Boolean
+        get() = prefs.getBoolean("vpn_worked", true)
+        set(value) = prefs.edit { putBoolean("vpn_worked", value) }
 
     /** On until it is switched off, also over a restart. */
     var vpnWanted: Boolean

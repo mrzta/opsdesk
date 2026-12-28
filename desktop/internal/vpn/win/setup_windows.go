@@ -25,6 +25,7 @@ import (
 	"wintray/brand"
 	"wintray/internal/core"
 	"wintray/internal/update"
+	"wintray/internal/vpn/firewall"
 	"wintray/internal/vpn/machine"
 	"wintray/internal/vpn/wire"
 )
@@ -247,7 +248,7 @@ func (u *updater) busyLocked() bool {
 	if u.proc == nil || u.done {
 		return false
 	}
-	if u.began.IsZero() || time.Since(u.began) >= 65*time.Minute {
+	if u.began.IsZero() || time.Since(u.began) >= 2*installLimit {
 		return false
 	}
 	return true
@@ -304,7 +305,7 @@ func (u *updater) install(p *wire.Package) error {
 		}
 		u.mu.Unlock()
 	}(cmd.Process)
-	u.files.log("installing version %s; the VPN and its protection pause for a few seconds", p.Version)
+	u.files.log("installing version %s; nothing goes past the VPN meanwhile", p.Version)
 	return nil
 }
 
@@ -335,13 +336,88 @@ func Apply(version string) error {
 	if err != nil || !strings.EqualFold(filepath.Dir(self), dir) {
 		return errors.New("this is not how an update is started")
 	}
-	msi := filepath.Join(dir, update.Accepted)
-	defer os.Remove(msi)
+	defer os.Remove(filepath.Join(dir, update.Accepted))
 	time.Sleep(3 * time.Second) // the app that asked closes meanwhile
-	system, err := windows.GetSystemDirectory()
+	hold := func() (func(), error) {
+		state, err := f.Load()
+		if err != nil {
+			return nil, err
+		}
+		set, err := firewall.New(machine.Hold(state), 0, 0)
+		if set != nil {
+			err = nil // or a warning: they are in place
+		}
+		return set.Close, err
+	}
+	err = covered(hold, func(over bool) bool {
+		r, err := Ask(wire.Request{Op: wire.OpStatus})
+		if err != nil && over {
+			startService(f)
+		}
+		return guarded(r.Status, version, over)
+	}, func() {
+		runInstaller(f, dir, version)
+		if err := reopen(f); err != nil {
+			f.log("[error] the app could not be opened again: %v", err)
+		}
+	})
+	if err != nil {
+		updateFailed(f, version, "Windows did not take the rules that keep everything closed meanwhile, so the old version stays: "+err.Error())
+		return reopen(f)
+	}
+	return nil
+}
+
+// covered runs work, which replaces the service, while the rules of this program hold in the place of its own. They end
+// as soon as the service's are there, because the new tunnel is blocked by them too, and a minute after the work
+// in any case, or with this process: nobody stays offline for good. Without them nothing is replaced.
+func covered(hold func() (lift func(), err error), guarded func(over bool) bool, work func()) error {
+	lift, err := hold()
 	if err != nil {
 		return err
 	}
+	done, end := make(chan struct{}), (<-chan time.Time)(nil)
+	go func() {
+		defer close(done)
+		work()
+	}()
+	for ended := false; !ended; {
+		select {
+		case <-done:
+			done, end = nil, time.After(time.Minute)
+		case <-end:
+			ended = true
+		case <-time.After(time.Second):
+			ended = guarded(end != nil)
+		}
+	}
+	lift()
+	if done != nil {
+		<-done
+	}
+	return nil
+}
+
+// guarded is whether the service that answers keeps everything closed by itself: the new one, or once the installer is
+// over the one that is there. A person who does not want to be connected needs nothing closed.
+func guarded(s *wire.Status, version string, over bool) bool {
+	return s != nil && (!s.Want || (over || s.Version == version) && s.Protection != nil && s.Protection.Problem == "")
+}
+
+// updateFailed notes the reason for the app, which does not try that version again by itself.
+func updateFailed(f files, version, why string) {
+	f.log("update to %s failed: %s", version, why)
+	data, _ := json.Marshal(failure{version, why}) // two strings: it cannot fail
+	if err := replace(filepath.Join(f.dir, "update.json"), data); err != nil {
+		f.log("the reason the update failed could not be kept for the app: %v", err)
+	}
+}
+
+func runInstaller(f files, dir, version string) {
+	system, err := windows.GetSystemDirectory()
+	// A Windows Installer that hangs must not keep the VPN away for ever.
+	ctx, cancel := context.WithTimeout(context.Background(), installLimit)
+	defer cancel()
 	var code int
 	for try := range 2 { // what stopped it may be over a little later
 		if try > 0 {
@@ -350,13 +426,13 @@ func Apply(version string) error {
 			time.Sleep(20 * time.Second)
 		}
 		code = 0
-		// A Windows Installer that hangs must not keep this helper (and the paused VPN) waiting for ever.
-		ctx, cancel := context.WithTimeout(context.Background(), installLimit)
-		err = exec.CommandContext(ctx, filepath.Join(system, "msiexec.exe"), "/i", msi, "/qn", "/norestart", "/l*", filepath.Join(dir, "install.log")).Run()
+		if err == nil {
+			err = exec.CommandContext(ctx, filepath.Join(system, "msiexec.exe"), "/i", filepath.Join(dir, update.Accepted), "/qn", "/norestart",
+				"/l*", filepath.Join(dir, "install.log")).Run()
+		}
 		if ctx.Err() != nil {
 			err = errHung
 		}
-		cancel()
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
 			code, err = exit.ExitCode(), nil
@@ -372,7 +448,6 @@ func Apply(version string) error {
 		} else if err != nil {
 			why = fmt.Sprintf("Windows Installer did not start, so the old version stays: %v", err)
 		}
-		f.log("update to %s failed: %s", version, why)
 		if data, err := os.ReadFile(filepath.Join(dir, "install.log")); err == nil {
 			for _, line := range update.Reasons(data) {
 				f.log("installer: %s", line)
@@ -381,21 +456,13 @@ func Apply(version string) error {
 				}
 			}
 		}
-		data, _ := json.Marshal(failure{version, why}) // two strings: it cannot fail
-		if err := replace(filepath.Join(f.dir, "update.json"), data); err != nil {
-			f.log("the reason the update failed could not be kept for the app: %v", err)
-		}
+		updateFailed(f, version, why)
 		startService(f)
 	}
-	where, err := installDir()
-	if err != nil {
-		return err
-	}
-	return reopen(f, filepath.Join(where, brand.This.Exe))
 }
 
-// installLimit is how long Windows Installer may take for the app's own update.
-const installLimit = 30 * time.Minute
+// installLimit is how long Windows Installer may take for the app's own update. Nothing goes out meanwhile.
+const installLimit = 5 * time.Minute
 
 var errHung = errors.New("Windows Installer did not finish in time")
 
@@ -419,8 +486,13 @@ func startService(f files) {
 	}
 }
 
-// reopen starts the app again, quietly, as its owner in the sessions they are signed in to.
-func reopen(f files, app string) error {
+// reopen starts the installed app again, quietly, as its owner in the sessions they are signed in to.
+func reopen(f files) error {
+	where, err := installDir()
+	if err != nil {
+		return err
+	}
+	app := filepath.Join(where, brand.This.Exe)
 	want, err := os.ReadFile(filepath.Join(f.dir, "user"))
 	if err != nil {
 		return err

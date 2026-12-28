@@ -1,9 +1,11 @@
-// Package config is what the environment says, read once.
+// Package config is what the environment says, read once: only what docker/env.example names can be set.
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,71 +14,37 @@ import (
 	"github.com/mrzta/opsdesk/internal/proxy"
 )
 
-const (
-	DefaultState        = "/var/lib/opsdesk-vpn"
-	DefaultActionLog    = "/var/log/opsdesk-vpn/actions.log"
-	DefaultSystemLog    = "/var/log/opsdesk-vpn/system.log"
-	DefaultHelperSocket = "/run/opsdesk/helper.sock"
-	DefaultPort         = 8090
-	DefaultOnlineSecs   = 180
-)
-
-// Config holds immutable runtime settings parsed from OPSDESK_* env vars.
+// Config is how this server runs.
 type Config struct {
-	Root               string
-	State              string
-	ActionLog          string
-	HistoryDB          string
-	LogsDB             string
-	SystemLog          string
-	UpdateSettingsFile string
-	Auth               string // "password" or "none"
-	Backend            string // "system" or "fake"
-	Devtools           bool
-	ServerName         string
-	CanonicalURL       string
-	BindAddresses      []string       // space-separated OPSDESK_VPN_BIND; 0.0.0.0 / :: refused
-	TrustedProxies     []netip.Prefix // OPSDESK_TRUSTED_PROXY
-	AppPort            int
-	Version            string
-	HelperSocket       string
-	OnlineSecs         int
+	State          string // the folder of everything that is kept
+	ActionLog      string
+	Auth           string // "password" or "none"
+	ServerName     string
+	CanonicalURL   string
+	BindAddresses  []string
+	TrustedProxies []netip.Prefix
+	AppPort        int
+	Version        string
 }
 
-// Path returns a path under State.
-func (c Config) Path(name string) string {
-	return filepath.Join(c.State, name)
-}
+// Path is a file in the state folder.
+func (c Config) Path(name string) string { return filepath.Join(c.State, name) }
 
 func (c Config) AdminFile() string           { return c.Path("admin.json") }
 func (c Config) SessionsFile() string        { return c.Path("sessions.json") }
-func (c Config) SecretFile() string          { return c.Path("secret_key") }
-func (c Config) MetaFile() string            { return c.Path("clients.json") }
-func (c Config) InvitesFile() string         { return c.Path("invites.json") }
 func (c Config) AppTokensFile() string       { return c.Path("app-tokens.json") }
 func (c Config) WebInterfaceOffFile() string { return c.Path("web-interface-off") }
-func (c Config) TLSCertFile() string         { return filepath.Join(c.State, "tls", "cert.pem") }
-func (c Config) TLSKeyFile() string          { return filepath.Join(c.State, "tls", "key.pem") }
-func (c Config) TLSZonesDir() string         { return filepath.Join(c.State, "tls", "zones") }
+func (c Config) TLSCertFile() string         { return c.Path("tls/cert.pem") }
 
-// WebInterfaceOn reports whether the 4.1.0 web interface switch is enabled.
+// WebInterfaceOn is false when the owner switched the pages off and only the apps are used.
 func (c Config) WebInterfaceOn() bool {
-	if c.State == "" {
-		return true
-	}
 	_, err := os.Stat(c.WebInterfaceOffFile())
-	return os.IsNotExist(err)
+	return errors.Is(err, os.ErrNotExist)
 }
 
-// ParseBindAddresses parses a space-separated OPSDESK_VPN_BIND value and refuses
-// unspecified addresses (0.0.0.0, ::).
-func ParseBindAddresses(raw string) ([]string, error) {
-	fields := strings.Fields(raw)
-	if len(fields) == 0 {
-		return nil, nil
-	}
-	out := make([]string, 0, len(fields))
-	for _, f := range fields {
+func bindAddresses(text string) ([]string, error) {
+	var out []string
+	for _, f := range strings.Fields(text) {
 		addr, err := netip.ParseAddr(f)
 		if err != nil {
 			return nil, fmt.Errorf("invalid OPSDESK_VPN_BIND address %q: %w", f, err)
@@ -89,77 +57,42 @@ func ParseBindAddresses(raw string) ([]string, error) {
 	return out, nil
 }
 
-// FromEnv reads it with a function like os.LookupEnv. The version is the program's own. static/ is in the folder it
-// runs in.
-func FromEnv(version string, lookup func(string) (string, bool)) (Config, error) {
-	get := func(key, fallback string) string {
-		if v, ok := lookup(key); ok && v != "" {
-			return v
-		}
-		return fallback
+// address is scheme://name[:port] as a browser writes it, or "" when that is not what was set.
+func address(text string) string {
+	p, err := url.Parse(strings.TrimRight(text, "/"))
+	if err != nil || p.Scheme != "http" && p.Scheme != "https" || p.Hostname() == "" || *p != (url.URL{Scheme: p.Scheme, Host: p.Host}) {
+		return ""
 	}
-
-	auth := strings.ToLower(strings.TrimSpace(get("OPSDESK_VPN_AUTH", "password")))
-	if auth != "password" && auth != "none" {
-		return Config{}, fmt.Errorf("OPSDESK_VPN_AUTH must be 'password' or 'none'")
+	if _, err := netip.ParseAddr(p.Hostname()); err == nil {
+		return ""
 	}
+	return p.Scheme + "://" + strings.ToLower(p.Host)
+}
 
-	backend := strings.ToLower(strings.TrimSpace(get("OPSDESK_VPN_BACKEND", "system")))
-	if backend != "system" && backend != "fake" {
-		return Config{}, fmt.Errorf("OPSDESK_VPN_BACKEND must be 'system' or 'fake'")
+// FromEnv reads it with a function like os.Getenv. The version is the program's own.
+func FromEnv(version string, getenv func(string) string) (Config, error) {
+	get := func(name string) string { return strings.TrimSpace(getenv("OPSDESK_" + name)) }
+	c := Config{
+		State: "/var/lib/opsdesk-vpn", ActionLog: "/var/log/opsdesk-vpn/actions.log", Version: version,
+		Auth: strings.ToLower(get("VPN_AUTH")), ServerName: get("VPN_SERVER_NAME"), AppPort: 8090,
+		CanonicalURL: address(get("VPN_CANONICAL_URL")), TrustedProxies: proxy.ParseNetworks(get("TRUSTED_PROXY")),
 	}
-
-	state := get("OPSDESK_VPN_STATE", DefaultState)
-	port := DefaultPort
-	if raw := get("OPSDESK_VPN_PORT", ""); raw != "" {
-		if p, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && p >= 1 && p <= 65535 {
-			port = p
-		}
+	switch c.Auth {
+	case "":
+		c.Auth = "password"
+	case "password", "none":
+	default:
+		return c, errors.New("OPSDESK_VPN_AUTH must be 'password' or 'none'")
 	}
-
-	bindAddrs, err := ParseBindAddresses(get("OPSDESK_VPN_BIND", ""))
-	if err != nil {
-		return Config{}, err
+	if port, err := strconv.Atoi(get("VPN_PORT")); err == nil && port >= 1 && port <= 65535 {
+		c.AppPort = port
 	}
-
-	serverName := strings.TrimSpace(get("OPSDESK_VPN_SERVER_NAME", ""))
-	if serverName == "" {
-		if hn, err := os.Hostname(); err == nil {
-			serverName = strings.TrimSpace(hn)
-		}
+	if c.ServerName == "" {
+		name, _ := os.Hostname()
+		c.ServerName = strings.TrimSpace(name)
 	}
-	if len(serverName) > 63 {
-		serverName = serverName[:63]
-	}
-
-	canonicalURL := strings.TrimRight(strings.TrimSpace(get("OPSDESK_VPN_CANONICAL_URL", "")), "/")
-
-	historyDB := get("OPSDESK_VPN_HISTORY_DB", filepath.Join(state, "history.db"))
-	logsDir := filepath.Dir(historyDB)
-	if logsDir == "" || logsDir == "." {
-		logsDir = state
-	}
-
-	devtools := backend == "fake" || get("OPSDESK_VPN_DEVTOOLS", "") == "1"
-
-	return Config{
-		Root:               ".",
-		State:              state,
-		ActionLog:          get("OPSDESK_VPN_LOG", DefaultActionLog),
-		HistoryDB:          historyDB,
-		LogsDB:             get("OPSDESK_VPN_LOGS_DB", filepath.Join(logsDir, "logs.db")),
-		SystemLog:          get("OPSDESK_VPN_SYSTEM_LOG", DefaultSystemLog),
-		UpdateSettingsFile: get("OPSDESK_VPN_UPDATE_SETTINGS", filepath.Join(state, "updates.json")),
-		Auth:               auth,
-		Backend:            backend,
-		Devtools:           devtools,
-		ServerName:         serverName,
-		CanonicalURL:       canonicalURL,
-		BindAddresses:      bindAddrs,
-		TrustedProxies:     proxy.ParseNetworks(get("OPSDESK_TRUSTED_PROXY", "")),
-		AppPort:            port,
-		Version:            version,
-		HelperSocket:       get("OPSDESK_HELPER_SOCKET", DefaultHelperSocket),
-		OnlineSecs:         DefaultOnlineSecs,
-	}, nil
+	c.ServerName = c.ServerName[:min(len(c.ServerName), 63)]
+	var err error
+	c.BindAddresses, err = bindAddresses(get("VPN_BIND"))
+	return c, err
 }

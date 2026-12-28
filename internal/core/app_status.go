@@ -45,6 +45,7 @@ func AppStatus(ctx context.Context, op OpContext, newest bool) map[string]any {
 
 func aboutMe(ctx context.Context, op OpContext) map[string]any {
 	me := map[string]any{"device": "", "exit": "", "choices": []string{}, "direct": []string{}, "can_set_exit": false, "scope": ""}
+	// direct_exit is only there when the device connects to an exit by itself, or did so the last time.
 	tok := op.AppToken
 	if tok == nil {
 		return me
@@ -64,16 +65,18 @@ func aboutMe(ctx context.Context, op OpContext) map[string]any {
 		return me
 	}
 	me["device"] = tok.Device
+	if op.Straight { // the app on it takes over an exit that is chosen for it here
+		op.Meta.HasApp(tok.Device, str(client["pubkey"]))
+	}
 	links, err := linksList(ctx, op)
 	if err != nil {
 		log.Printf("app status: cannot read the exit nodes: %v", err)
 		return me
 	}
-	providers := op.Providers.load()
 	choices, direct := []string{}, []string{} // direct: those the device can connect to by itself
 	for _, n := range rows(links["nodes"]) {
 		name := str(n["name"])
-		alone := providers.direct(name)
+		alone := byItself(links, name)
 		if truthy(n["exit"]) && (alone || asInt64(n["lost"]) == 0) {
 			choices = append(choices, name)
 			if alone {
@@ -82,11 +85,12 @@ func aboutMe(ctx context.Context, op OpContext) map[string]any {
 		}
 	}
 	me["choices"], me["direct"] = choices, direct
-	// Only what this server does for it: a device knows its own connections best.
-	if _, alone := op.Providers.DirectExits()[tok.Device]; !alone {
-		exits, _ := links["exits"].(map[string]any)
-		me["exit"] = str(exits[tok.Device])
+	exits, _ := links["exits"].(map[string]any)
+	which := "exit" // what this server does for it: older apps would take over a direct one again and again
+	if goesDirect(links, tok.Device) {
+		which = "direct_exit"
 	}
+	me[which] = str(exits[tok.Device])
 	me["can_set_exit"] = tok.Scope == "exit" || op.Accounts.TOTPEnabled()
 	return me
 }

@@ -41,12 +41,6 @@ var (
 	exitNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`)
 	notNameRe  = regexp.MustCompile(`[^A-Za-z0-9]+`)
 	fileHostRe = regexp.MustCompile(`^[A-Za-z0-9.-]{1,253}$`)
-	demoPlaces = []pia.Place{
-		{ID: "uk", Name: "UK London", Country: "GB"},
-		{ID: "uk_manchester", Name: "UK Manchester", Country: "GB"},
-		{ID: "nl_amsterdam", Name: "Netherlands", Country: "NL"},
-		{ID: "us_new_york_city", Name: "US New York", Country: "US"},
-	}
 )
 
 type savedLink struct {
@@ -67,33 +61,22 @@ type savedAccount struct {
 type providerData struct {
 	Links  map[string]*savedLink `json:"links"`
 	PIA    *savedAccount         `json:"pia,omitempty"`
-	Direct map[string]string     `json:"direct,omitzero"` // device: the exit node it connects to by itself
+	Direct map[string]string     `json:"direct,omitempty"` // where older versions noted who connects to an exit by itself
 }
 
 // Providers keeps the public VPNs in vpn-providers.json.
 type Providers struct {
 	path, state string
-	demo        bool
 	mu          sync.Mutex
-	pia         pia.Client
-	connect     func(ctx context.Context, user, password, place, publicKey string) (pia.Link, error)
+	// What is asked at Private Internet Access; a test stands in for it.
+	Places  func(ctx context.Context) ([]pia.Place, error)
+	Connect func(ctx context.Context, user, password, place, publicKey string) (pia.Link, error)
 }
 
-// NewProviders keeps them in path. A demo asks no provider.
-func NewProviders(path, state string, demo bool) *Providers {
-	p := &Providers{path: path, state: state, demo: demo}
-	p.connect = p.pia.Connect
-	if demo {
-		p.connect = func(_ context.Context, _, _, place, publicKey string) (pia.Link, error) {
-			for _, d := range demoPlaces {
-				if d.ID == place {
-					place = d.Name
-				}
-			}
-			return pia.Link{Pub: publicKey, Endpoint: "203.0.113.9:1337", Address: "10.20.30.40", Ask: "10.0.0.243", Place: place}, nil
-		}
-	}
-	return p
+// NewProviders keeps them in path.
+func NewProviders(path, state string) *Providers {
+	client := &pia.Client{}
+	return &Providers{path: path, state: state, Places: client.Places, Connect: client.Connect}
 }
 
 func (p *Providers) load() providerData {
@@ -125,38 +108,62 @@ func (p *Providers) notes() map[string]string {
 	return out
 }
 
-// direct is whether a device can connect to this exit node by itself, so that its traffic never passes this
-// server. A provider's file holds one key for one connection, so only an account can do that.
-func (d providerData) direct(node string) bool {
-	x := d.Links[node]
-	return x != nil && x.Kind == "pia"
+// byItself is whether a device can connect to this exit node by itself, so that its traffic never passes this server.
+// A provider's file holds one key for one connection, so only an account can do that. The link itself says so, not
+// what is saved here: that can be gone, as after a backup came back, and then such an exit would be taken for one that
+// only this server reaches.
+func byItself(links map[string]any, node string) bool {
+	return slices.ContainsFunc(rows(links["nodes"]), func(n map[string]any) bool { return n["name"] == node && n["provider"] == "pia" })
 }
 
-// DirectExits is {device: the exit node it connects to by itself}.
-func (p *Providers) DirectExits() map[string]string {
-	d := p.load()
-	maps.DeleteFunc(d.Direct, func(_, node string) bool { return d.Links[node] == nil })
-	return d.Direct
+const accountGone = "Your Private Internet Access account is not saved on this server, as after a backup came back. Press Add, and add it again with the same place"
+
+// adopt notes the exits of a provider that are there without a note, as after a backup came back. name is the one for
+// the place that is added now: that exit is used again, with the devices that have chosen it.
+func (p *Providers) adopt(ctx context.Context, d *providerData, links map[string]any, place string) (name string) {
+	ids := map[string]string{}
+	for _, n := range rows(links["nodes"]) {
+		node := str(n["name"])
+		if n["provider"] != "pia" || d.Links[node] != nil {
+			continue
+		}
+		if len(ids) == 0 {
+			places, err := p.Places(ctx)
+			if err != nil {
+				return ""
+			}
+			for _, x := range places {
+				ids[x.Name] = x.ID
+			}
+		}
+		if id := ids[str(n["place"])]; id != "" {
+			if d.Links[node] = (&savedLink{Kind: "pia", Place: id}); id == place && name == "" {
+				name = node
+			}
+		}
+	}
+	return name
 }
 
-func (p *Providers) setDirect(device, node string) error {
+// LockDirect gives the helper what older versions noted here: from now on it carries nothing of those devices.
+func (p *Providers) LockDirect(ctx context.Context, hc helper.Client) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	d := p.load()
-	now := map[string]string{}
-	for dev, n := range d.Direct {
-		if dev != device && d.Links[n] != nil {
-			now[dev] = n
-		}
-	}
-	if node != "" {
-		now[device] = node
-	}
-	if maps.Equal(now, d.Direct) {
+	if len(d.Direct) == 0 {
 		return nil
 	}
-	d.Direct = now
-	return p.save(d)
+	var failed error
+	for device, node := range d.Direct {
+		if d.Links[node] != nil {
+			if _, err := hc.Call(ctx, []string{"exit-direct", device, node}, nil); err != nil && err.Error() != "no such client" {
+				failed = err // tried again in a minute
+				continue
+			}
+		}
+		delete(d.Direct, device)
+	}
+	return errors.Join(failed, p.save(d))
 }
 
 // connectDirectly makes a device's own key known at the exit node: what the device needs to connect there
@@ -171,14 +178,11 @@ func (p *Providers) connectDirectly(ctx context.Context, name, publicKey string)
 	if x := d.Links[name]; x != nil {
 		place = x.Place
 	}
-	if p.demo {
-		return pia.Link{Pub: publicKey, Endpoint: "203.0.113.9:1337", Address: "10.20.30.41", Ask: "10.0.0.243"}, nil
-	}
 	user, password := p.account(d)
 	if user == "" || password == "" {
-		return pia.Link{}, fail("provider_failed", "The account for this exit node is not saved on the server.", 502)
+		return pia.Link{}, fail("provider_failed", accountGone+".", 502)
 	}
-	link, err := p.connect(ctx, user, password, place, publicKey)
+	link, err := p.Connect(ctx, user, password, place, publicKey)
 	if err != nil {
 		return link, fail("provider_failed", err.Error(), 502)
 	}
@@ -200,7 +204,7 @@ func (p *Providers) piaLink(ctx context.Context, user, password, place string) (
 	if err != nil {
 		return nil, err
 	}
-	got, err := p.connect(ctx, user, password, place, public)
+	got, err := p.Connect(ctx, user, password, place, public)
 	if err != nil {
 		return nil, err
 	}
@@ -324,12 +328,9 @@ func RegisterProviders(r *Registry) {
 }
 
 func providerPlaces(ctx context.Context, op OpContext, _ struct{}) (any, error) {
-	found := demoPlaces
-	if !op.Providers.demo {
-		var err error
-		if found, err = op.Providers.pia.Places(ctx); err != nil {
-			return nil, fail("provider_failed", err.Error(), 502)
-		}
+	found, err := op.Providers.Places(ctx)
+	if err != nil {
+		return nil, fail("provider_failed", err.Error(), 502)
 	}
 	places := []map[string]string{}
 	for _, p := range found {
@@ -414,7 +415,9 @@ func addProvider(ctx context.Context, op OpContext, d *providerData, in provider
 		if err != nil {
 			return "", err
 		}
-		name = freeName("PIA "+link["place"], taken)
+		if name = p.adopt(ctx, d, st, in.Place); name == "" {
+			name = freeName("PIA "+link["place"], taken)
+		}
 		d.PIA = &savedAccount{user, sealed}
 		d.Links[name] = &savedLink{Kind: "pia", Place: in.Place}
 	case "file":

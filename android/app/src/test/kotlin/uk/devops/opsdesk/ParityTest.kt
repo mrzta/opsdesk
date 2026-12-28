@@ -28,6 +28,14 @@ class ParityTest {
     }
 
     @Test
+    fun `Android's own block is asked for whichever way the internet goes`() {
+        val on = PhoneVpn("pixel", on = true, answered = true, traffic = TrafficMode.FULL, dnsServers = listOf("10.8.0.1"))
+        for (exit in listOf(null, "", "paris")) assertTrue(ParityLogic.mayPass(on.copy(exit = exit, lockdown = false)))
+        assertFalse(ParityLogic.mayPass(on.copy(lockdown = true)))
+        assertFalse(ParityLogic.mayPass(on.copy(lockdown = null))) // not known: nothing is said
+    }
+
+    @Test
     fun `where the internet goes`() {
         val on = PhoneVpn("pixel", on = true, answered = true, traffic = TrafficMode.FULL, dnsServers = listOf("10.8.0.1"))
         fun value(phone: PhoneVpn, exit: String? = "", lost: Boolean = false) = ParityLogic.internet(phone, exit, lost).let { "${it.value}/${it.sub}" }
@@ -58,6 +66,15 @@ class ParityTest {
                 PhoneVpn(),
             ).map { ParityLogic.tone(it) },
         )
+
+        // A file without a DNS server, or with only a search domain: the names go past the VPN, and that is no "Protected".
+        for (dns in listOf(emptyList(), listOf("example.org"))) {
+            val open = since.copy(dnsServers = dns)
+            val title = "Connected, but names are not protected"
+            assertEquals(listOf(title, title), listOf(ParityLogic.headline(open, 9L).value, FirstLogic.words(open, 9L).title))
+            assertEquals(Tone.WARN, ParityLogic.tone(open))
+            assertEquals("Protected", ParityLogic.headline(open.copy(traffic = TrafficMode.SPLIT), 9L).value)
+        }
 
         val node = ExitNode("paris", alive = false, lostSeconds = 90, devices = emptyList())
         val links = LinksSnapshot(listOf(node), mapOf("pixel" to "paris"), emptySet(), emptySet(), emptyMap(), listOf(ExitDevice("pixel", true)))

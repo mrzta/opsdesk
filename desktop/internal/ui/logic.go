@@ -10,6 +10,9 @@ import (
 
 	"wintray/brand"
 	"wintray/internal/core"
+	"wintray/internal/vpn/machine"
+	"wintray/internal/vpn/wire"
+	"wintray/internal/window"
 )
 
 const maxMenuRunes = 80
@@ -78,46 +81,26 @@ type TrayState struct {
 	Tip  string
 }
 
-// TrayStateFor turns an update into the tray icon and tooltip.
-func TrayStateFor(u core.Update, last *core.Status) TrayState {
-	st := TrayState{Icon: "unknown", Tip: brand.This.Name + ": Not connected"}
-	s := u.Status
-	if s == nil {
-		s = last
+// TrayStateFor says about the VPN what the window says. The server has no say in it: a green icon while the VPN is off
+// would be taken for protection.
+func TrayStateFor(v window.VPNView) TrayState {
+	st := TrayState{Icon: "unknown", Tip: brand.This.Name + " VPN: " + v.Title}
+	switch v.Tone {
+	case "ok":
+		st.Icon = "healthy"
+	case "warn":
+		st.Icon = "warning"
+	case "bad":
+		st.Icon = "critical"
 	}
-	switch u.Link {
-	case core.Live:
-		switch core.LevelOf(u) {
-		case core.Healthy:
-			st.Icon = "healthy"
-		case core.Warning:
-			st.Icon = "warning"
-		case core.Critical:
-			st.Icon = "critical"
-		}
-		if s != nil {
-			server := s.ServerName
-			if server == "" {
-				server = "unknown"
-			}
-			label := s.Health.Label
-			if label == "" {
-				label = "Status unknown"
-			}
-			st.Tip = brand.This.Name + " - " + server + ": " + label
-		}
-	case core.Offline:
-		st.Tip = brand.This.Name + ": Offline"
-	case core.Refused:
-		st.Tip = brand.This.Name + ": Token refused"
-	case core.BadCert:
-		st.Tip = brand.This.Name + ": Certificate not trusted"
-	case core.Connecting:
-		st.Tip = brand.This.Name + ": Connecting"
+	if v.State == "off" {
+		st.Tip = VPNOff.Title + ": websites see your home address"
 	}
-	st.Tip = stripControl(st.Tip)
 	return st
 }
+
+// VPNOff is said once when Windows starts and the VPN is set up but off.
+var VPNOff = Notification{Title: "VPN off", Body: "Websites see your home address. Click here to turn the VPN on.", Place: "#/pc"}
 
 // Notification is one tray balloon and the place a click on it opens.
 type Notification struct {
@@ -126,15 +109,19 @@ type Notification struct {
 	Place string
 }
 
-// OutageNote is what a notification says about this PC's own VPN.
-func OutageNote(news outageNews) Notification {
-	switch news {
-	case outageBlocked:
-		return Notification{Title: "VPN dropped: internet blocked", Body: "The kill switch keeps this PC offline until the VPN is back. It keeps trying.", Place: "#/pc"}
-	case outageBack:
+// OutageNote is what a notification says about this PC's own VPN: the sentence that the window shows too.
+func OutageNote(news outageNews, st *wire.Status) Notification {
+	if news == outageBack {
 		return Notification{Title: "VPN is back", Body: "This PC is connected again.", Place: "#/pc"}
 	}
-	return Notification{Title: "VPN dropped", Body: "The VPN server does not answer this PC. It keeps trying.", Place: "#/pc"}
+	note := Notification{Title: "VPN dropped: internet on hold", Body: machine.NoAnswer, Place: "#/pc"}
+	switch {
+	case st.Exit != "":
+		note.Title, note.Body = cut(st.Exit, 40)+" does not answer", machine.ExitSilent
+	case news != outageBlocked && st.Protection != nil && st.Protection.Partial:
+		note.Title, note.Body = "VPN dropped", machine.NoNetworks
+	}
+	return note
 }
 
 // PlaceFor is the place in the full app a notification click opens: this PC's VPN, else Home.
@@ -274,20 +261,15 @@ func StartupLabel(enabled bool) string {
 	return "Start with Windows"
 }
 
-// CertPrompt is the certificate pinning question. No is the default button at
-// the call site. The server never shows a fingerprint, so point at the browser.
+// CertPrompt asks about a server that shows another certificate than the one this PC knows. No is the default button.
 func CertPrompt(address, sha string) string {
 	address = stripControl(strings.TrimSpace(address))
 	if address == "" {
 		address = "the server address"
 	}
 	sha = stripControl(strings.TrimSpace(sha))
-	return "The server's certificate is not trusted.\n\n" +
-		"Address: " + address + "\n" +
-		"SHA-256:\n" + sha + "\n\n" +
-		"Only say yes if you know this is your server. Open the same address in your browser " +
-		"and compare the certificate details it shows for that address.\n\n" +
-		"Pin this certificate?"
+	return address + " shows another certificate than before. Did you reinstall the server? If not, stop: choose No.\n\n" +
+		"If you did, its black window showed a new check code. Is it exactly this one?\n\n" + sha
 }
 
 func sameAddress(a, b string) bool {

@@ -6,7 +6,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -20,9 +19,10 @@ type netState struct {
 	LANAccess      bool              `json:"lan_access"`
 	LANSubnet      string            `json:"lan_subnet"`
 	ClientToClient bool              `json:"client_to_client"`
-	Links          map[string]*link  `json:"links,omitempty"`     // who offers their internet or LAN
-	Exits          map[string]string `json:"exits,omitempty"`     // device: the exit it goes out through
-	ExitHome       []string          `json:"exit_home,omitempty"` // devices that may go out here while their exit is down
+	Links          map[string]*link  `json:"links,omitempty"`       // who offers their internet or LAN
+	Exits          map[string]string `json:"exits,omitempty"`       // device: the exit it goes out through
+	ExitHome       []string          `json:"exit_home,omitempty"`   // devices that may go out here while their exit is down
+	Direct         []string          `json:"exit_direct,omitempty"` // devices that connect to their exit by themselves
 }
 
 // link is a tunnel to a node that offers something: a device of this VPN, or a public VPN provider.
@@ -112,117 +112,6 @@ func (c *Call) exitChoices(st *netState) (map[string]string, error) {
 	return out, err
 }
 
-// ---- dns-zone.json: the internal names
-
-type zoneState struct {
-	Enabled bool        `json:"enabled"`
-	Zone    string      `json:"zone,omitempty"`
-	Records []record    `json:"records"`
-	Extra   []extraZone `json:"extra,omitzero"`
-}
-
-type record struct {
-	Domain string `json:"domain"`
-	Answer string `json:"answer"`
-	Kind   string `json:"kind"`   // A, AAAA
-	Source string `json:"source"` // auto: a device's own name; manual
-	Name   string `json:"name"`
-}
-
-type extraZone struct {
-	Zone    string `json:"zone"`
-	Devices bool   `json:"devices"` // device names answer there too
-}
-
-var zoneRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$`)
-
-func validZone(zone string) bool {
-	return len(zone) >= 4 && len(zone) <= 253 && zoneRe.MatchString(zone)
-}
-
-func (h *Helper) zoneFile() string { return filepath.Join(h.State, "dns-zone.json") }
-
-func (h *Helper) loadZone() *zoneState {
-	st := &zoneState{}
-	if !readJSON(h.zoneFile(), st) {
-		st = &zoneState{}
-	}
-	if st.Records == nil {
-		st.Records = []record{}
-	}
-	for i := range st.Records { // an older file has a device's name as it was typed
-		st.Records[i].Domain = strings.ToLower(st.Records[i].Domain)
-	}
-	return st
-}
-
-func (h *Helper) saveZone(st *zoneState) error { return writeJSON(h.zoneFile(), st, 0o644) }
-
-var renderedZone = regexp.MustCompile(`(?m)^local=/([^/\s]+)/\s*$`)
-
-// refreshZone reads which domain is the main one. An old installation has it only in the DNS server's own
-// configuration.
-func (c *Call) refreshZone() {
-	c.zone = c.loadZone().Zone
-	if c.zone == "" {
-		if m := renderedZone.FindStringSubmatch(readText(filepath.Join(c.dnsDir(), "zone.conf"))); m != nil {
-			c.zone = m[1]
-		}
-	}
-	if !validZone(c.zone) {
-		c.zone = ""
-	}
-}
-
-func (c *Call) persistZone() error {
-	if st := c.loadZone(); c.zone != "" && st.Zone != c.zone {
-		st.Zone = c.zone
-		return c.saveZone(st)
-	}
-	return nil
-}
-
-// extraZones are the domains besides the main one.
-func (c *Call) extraZones() []extraZone {
-	var out []extraZone
-	for _, z := range c.loadZone().Extra {
-		if validZone(z.Zone) && z.Zone != c.zone && !slices.ContainsFunc(out, func(o extraZone) bool { return o.Zone == z.Zone }) {
-			out = append(out, z)
-		}
-	}
-	return out
-}
-
-// zones is every domain answered here, the main one first.
-func (c *Call) zones() []string {
-	var out []string
-	if c.zone != "" {
-		out = append(out, c.zone)
-	}
-	for _, z := range c.extraZones() {
-		out = append(out, z.Zone)
-	}
-	return out
-}
-
-// zoneOf is the domain a name belongs to (the longest that fits), or "".
-func zoneOf(name string, zones []string) string {
-	best := ""
-	for _, z := range zones {
-		if (name == z || strings.HasSuffix(name, "."+z)) && len(z) > len(best) {
-			best = z
-		}
-	}
-	return best
-}
-
-func (c *Call) needZone() error {
-	if c.zone == "" {
-		return die("no internal DNS zone is set; turn on internal names and choose a domain first")
-	}
-	return nil
-}
-
 // ---- small things that more than one part needs
 
 func (h *Helper) dnsDir() string  { return filepath.Join(h.State, "dns") }
@@ -254,11 +143,7 @@ func (h *Helper) logAction(action, text string) {
 	}
 }
 
-// seal and unseal are for a credential that is kept in a file.
-func (h *Helper) seal(value, purpose string) (string, error) {
-	return secretbox.Seal(value, purpose, h.State)
-}
-
+// unseal is for a credential that is kept in a file.
 func (h *Helper) unseal(value, purpose string) (string, error) {
 	return secretbox.Unseal(value, purpose, h.State)
 }

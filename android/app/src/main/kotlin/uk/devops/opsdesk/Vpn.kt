@@ -20,7 +20,6 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -52,10 +51,19 @@ data class PhoneVpn(
     val txSpeed: Long? = null,
     val traffic: TrafficMode = TrafficMode.UNKNOWN,
     val dnsServers: List<String> = emptyList(),
+    /** The exit node this phone connects to by itself, "" while it is not known where the internet goes; null: through the server. */
+    val exit: String? = null,
+    /** There is no connection to it yet, so nothing goes out. */
+    val held: Boolean = false,
+    /** Why not, after a try. */
+    val trouble: String = "",
     /** Read from Android's running VpnService (API 29+); null when it can't be known right now. */
     val alwaysOn: Boolean? = null,
     val lockdown: Boolean? = null,
-)
+) {
+    /** Nothing goes out: the exit node is not there yet, does not answer or is not even known. */
+    val onHold: Boolean get() = on && !busy && !answered && exit != null
+}
 
 /** This phone's own WireGuard connection. It works without a sign-in: away from home it comes first. */
 class Vpn(private val context: Context, private val store: SessionStore, private val scope: CoroutineScope) : ExitLink {
@@ -78,23 +86,46 @@ class Vpn(private val context: Context, private val store: SessionStore, private
     }
 
     init {
-        // A look at the exit node this phone connects to by itself, also when no page of the app is open.
+        // Also when no page of the app is open and the screen is off.
         scope.launch(Dispatchers.IO) {
             state.map { it.on }.distinctUntilChanged().collectLatest { on ->
-                var first = true
-                while (on) {
-                    delay(if (first) FIRST_TEND_MS else TEND_MS)
-                    look()
-                    // On its own: making the connection again ends this loop.
-                    if (first || straightLost()) scope.launch { tendExit() }
-                    first = false
-                }
+                if (!on) return@collectLatest
+                tend(
+                    waited = { System.currentTimeMillis() - state.value.connectedSinceMs },
+                    soon = { state.value.onHold || !store.vpnWorked },
+                    look = ::look,
+                    ask = { scope.launch { tendExit() } }, // on its own: making the connection again ends this loop
+                    late = { if (!store.vpnWorked) scope.launch { giveUp() } },
+                )
             }
         }
     }
 
-    private suspend fun tendExit() =
-        context.app.exits.load(DeviceApi.of(this, store.address), state.value.client, this, allowAutoReload = false)
+    private val tending = Mutex()
+
+    private suspend fun tendExit() {
+        if (!tending.tryLock()) return // the last one still waits for the server
+        try {
+            context.app.exits.load(DeviceApi.of(this, store.address), state.value.client, this, allowAutoReload = false)
+        } finally {
+            tending.unlock()
+        }
+    }
+
+    /** The first try with new settings got no answer: a VPN that is not there must not take the internet away. */
+    private suspend fun giveUp() = changes.withLock {
+        // With Android's own block the internet would not come back either.
+        if (!state.value.on || store.vpnWorked || state.value.lockdown == true) return@withLock
+        down("the server did not answer the first time")
+        store.vpnWanted = false
+        val port = DirectExit.port(store.vpnSettings.orEmpty())
+        state.update {
+            it.copy(
+                error = "Your server did not answer, so the VPN is off again. Your internet works as before. Usually the server's firewall is " +
+                    "still closed: let UDP port $port in, on your hosting company's website, under Firewall.",
+            )
+        }
+    }
 
     private val backend by lazy { GoBackend(context) }
     private val changes = Mutex()
@@ -153,12 +184,21 @@ class Vpn(private val context: Context, private val store: SessionStore, private
 
     private fun initialState(): PhoneVpn {
         val settings = store.vpnSettings
-        val summary = settings?.let { PhoneLogic.parseConfigSummary(used(it)) }
-        return PhoneVpn(
+        val phone = PhoneVpn(
             client = store.vpnClient.takeIf { settings != null }, // settings that can't be read are no VPN
             connectedSinceMs = prefs.connectedSinceMs,
-            traffic = summary?.traffic ?: TrafficMode.UNKNOWN,
-            dnsServers = summary?.dnsServers.orEmpty(),
+        )
+        return if (settings == null) phone else phone.using(settings, store.directExit)
+    }
+
+    /** Where the internet goes with these settings, and who is asked for names. */
+    private fun PhoneVpn.using(settings: String, exit: DirectExit?): PhoneVpn {
+        val used = used(settings, exit)
+        val summary = PhoneLogic.parseConfigSummary(used)
+        val goes = exit.takeIf { used != settings }
+        return copy(
+            traffic = summary.traffic, dnsServers = if (goes?.held == true) emptyList() else summary.dnsServers,
+            exit = goes?.name, held = goes?.held == true, trouble = "",
         )
     }
 
@@ -229,7 +269,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
     }
 
     /** The settings of the server, or with an exit node that this phone connects to by itself in front. */
-    private fun used(settings: String, exit: DirectExit? = store.directExit): String = exit?.into(settings) ?: settings
+    private fun used(settings: String, exit: DirectExit? = store.directExit): String = exit?.into(settings) ?: PhoneLogic.withIpv6(settings)
 
     /** What WireGuard gets, with Android Auto outside the VPN when that is chosen. */
     private fun ready(settings: String, exit: DirectExit? = store.directExit): Config {
@@ -241,15 +281,22 @@ class Vpn(private val context: Context, private val store: SessionStore, private
 
     override fun straightLost(): Boolean {
         val now = state.value
-        return now.on && !now.busy && !now.answered && store.directExit != null &&
-            System.currentTimeMillis() - now.connectedSinceMs > STRAIGHT_MS
+        val exit = store.directExit ?: return false
+        if (exit.held) return exit.name.isNotEmpty()
+        return now.on && !now.busy && !now.answered && System.currentTimeMillis() - now.connectedSinceMs > STRAIGHT_MS
     }
+
+    override fun trouble(why: String) = state.update { if (it.exit == null) it else it.copy(trouble = why) }
 
     override suspend fun goStraight(exit: DirectExit?): String? {
         val client = state.value.client ?: return "The VPN is not set up on this phone."
         val settings = store.vpnSettings ?: return "The VPN is not set up on this phone."
-        // The same one, only made known there again: starting over would let traffic out for a moment.
-        if (exit != null && exit == store.directExit) return null
+        // The same one, only made known there again, or both hold everything back: starting over would let traffic out for a moment.
+        if (used(settings, exit) == used(settings)) {
+            store.directExit = exit
+            state.update { it.using(settings, exit) }
+            return null
+        }
         return replace(client, settings, exit)
     }
 
@@ -277,18 +324,15 @@ class Vpn(private val context: Context, private val store: SessionStore, private
     /** Takes over the settings of [client]; refuses what WireGuard can't read. */
     suspend fun setUp(client: String, settings: String) {
         parse(settings)
-        val summary = PhoneLogic.parseConfigSummary(settings)
+        val asked = DirectExit("") // the server says where the internet goes, before any of it goes out
         changes.withLock {
             if (state.value.on) down("set up again")
+            store.directExit = asked
             store.saveVpn(client, settings)
-            store.directExit = null
+            store.vpnWorked = false
             prefs.connectedSinceMs = 0L
             prefs.clearExit(client)
-            state.value = PhoneVpn(
-                client = client,
-                traffic = summary.traffic,
-                dnsServers = summary.dnsServers,
-            )
+            state.value = PhoneVpn(client = client).using(settings, asked)
         }
         context.app.exits.clearMessage() // what went wrong as another device; the list is read again only without it
         WidgetVpnProvider.updateAll(context) // set up as the same device again nothing above changes, only its exit
@@ -308,9 +352,9 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         } catch (e: ApiError) {
             return@withContext e.message
         }
-        val summary = PhoneLogic.parseConfigSummary(used(settings, exit))
         changes.withLock {
             val oldSettings = store.vpnSettings
+            val oldExit = store.directExit
             // The VPN was removed from this phone, or set up as another device, while these were on their way.
             if (!ParityExit.sameDevice(oldSettings, settings)) return@withContext ParityExit.otherDevice(client)
             val oldConfig = oldSettings?.let {
@@ -326,22 +370,16 @@ class Vpn(private val context: Context, private val store: SessionStore, private
             if (wasOn) {
                 state.update { it.copy(busy = true, error = null) }
                 try {
+                    if (exit != null) store.directExit = exit // first: if Android ends the app now, nothing opens by itself
                     down("starts again with new settings")
                     up(newConfig)
                     store.saveVpn(client, settings)
                     store.directExit = exit
                     store.vpnWanted = wasWanted
-                    state.update {
-                        it.copy(
-                            client = client,
-                            busy = false,
-                            error = null,
-                            traffic = summary.traffic,
-                            dnsServers = summary.dnsServers,
-                        )
-                    }
+                    state.update { it.copy(client = client, busy = false, error = null).using(settings, exit) }
                     null
                 } catch (e: Exception) {
+                    store.directExit = oldExit
                     // Keep the old settings active and try to restore the previous tunnel.
                     val back = oldConfig != null && try {
                         up(oldConfig)
@@ -365,14 +403,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
                     return@withContext e.message
                 }
                 store.vpnWanted = wasWanted
-                state.update {
-                    it.copy(
-                        client = client,
-                        error = null,
-                        traffic = summary.traffic,
-                        dnsServers = summary.dnsServers,
-                    )
-                }
+                state.update { it.copy(client = client, error = null).using(settings, exit) }
                 null
             }
         }
@@ -414,8 +445,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
             store.vpnWanted = true
             return@withLock
         }
-        val summary = PhoneLogic.parseConfigSummary(used(settings))
-        state.update { it.copy(busy = true, error = null, traffic = summary.traffic, dnsServers = summary.dnsServers) }
+        state.update { it.copy(busy = true, error = null).using(settings, store.directExit) }
         val error = try {
             if (on) up(ready(settings)) else down("switched off in the app")
             store.vpnWanted = on
@@ -452,10 +482,13 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         } catch (_: Exception) { // going down just now
             return
         }
-        // Straight to an exit node only that one counts: the internet does not need the server.
-        val exit = store.directExit?.publicKey
+        // Straight to an exit node only that one counts: the internet does not need the server. While nothing goes out it
+        // is the server, and that is no connection yet.
+        val held = state.value.held
+        val exit = store.directExit?.publicKey.takeIf { state.value.exit != null && !held }
         val latest = stats.peers().filter { exit == null || it.toBase64() == exit }
             .maxOfOrNull { stats.peer(it)?.latestHandshakeEpochMillis() ?: 0L } ?: 0L
+        if (latest > 0L && !store.vpnWorked) store.vpnWorked = true
         val rx = stats.totalRx()
         val tx = stats.totalTx()
         val flags = readSystemFlags()
@@ -466,7 +499,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         // WireGuard renews within 3 minutes while there is traffic; the server uses the same limit.
         state.update {
             if (!it.on) it else it.copy(
-                answered = latest > 0L && System.currentTimeMillis() - latest < HANDSHAKE_MS,
+                answered = !held && latest > 0L && System.currentTimeMillis() - latest < HANDSHAKE_MS,
                 lastHandshakeMs = latest,
                 rxBytes = rx,
                 txBytes = tx,
@@ -479,7 +512,6 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         val after = state.value
         if (after.answered && !before) {
             log.info("vpn", "The VPN server answers")
-            log.again()
         } else if (before && after.on && !after.answered) {
             log.warn("vpn", "No answer from the VPN server for ${HANDSHAKE_MS / 60_000} minutes")
         }
@@ -514,8 +546,6 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         private const val ALLOWED_VPN = "android:activate_vpn"
 
         /** WireGuard's service, as its library puts it in the manifest. */
-        private const val FIRST_TEND_MS = 15_000L
-        private const val TEND_MS = 60_000L
         private const val STRAIGHT_MS = 20_000L
         private const val SERVICE = "com.wireguard.android.backend.GoBackend\$VpnService"
 

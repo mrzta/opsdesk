@@ -260,7 +260,27 @@ open class Api(val base: String, private val pin: String?, cookie: String? = nul
         const val COOKIE = "opsdeskvpn"
         const val UNREACHABLE = "The server can't be reached. Check that this phone is on its network or VPN."
 
-        /** The name in a Content-Disposition header, as opsdesk/web/blueprints/files.py writes it, or null. */
+        /** For an address that was just typed. */
+        fun closed(address: String): String {
+            val port = address.substringAfterLast(':').toIntOrNull() ?: 443
+            return "The server can't be reached. Check the number. Then let TCP port $port in, on your hosting company's website, under Firewall."
+        }
+
+        /** The first of these where an OpsDesk server answers, with whatever certificate: the person is asked about that later. */
+        fun first(addresses: List<String>): String = addresses.firstOrNull { address ->
+            try {
+                try {
+                    Api(address, null).start()
+                } catch (e: UntrustedCertificate) {
+                    Api(address, e.sha256).start()
+                }
+                true
+            } catch (_: ApiError) {
+                false
+            }
+        } ?: addresses.last()
+
+        /** The name in a Content-Disposition header, or null. */
         fun fileName(header: String?): String? {
             if (header == null) return null
             val coded = Regex("""filename\*=UTF-8''([^;]+)""", RegexOption.IGNORE_CASE).find(header)?.groupValues?.get(1)

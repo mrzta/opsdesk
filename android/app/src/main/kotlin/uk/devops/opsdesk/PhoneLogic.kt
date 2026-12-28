@@ -20,7 +20,7 @@ data class ConfigSummary(
     val trafficLabel: String
         get() = when (traffic) {
             TrafficMode.FULL -> "All traffic"
-            TrafficMode.SPLIT -> "Only the home network"
+            TrafficMode.SPLIT -> "Only my other devices"
             TrafficMode.UNKNOWN -> "Not known"
         }
 }
@@ -99,8 +99,13 @@ data class LeakReport(
 )
 
 object PhoneLogic {
-    private val IPV4_DEFAULT = setOf("0.0.0.0/0")
     private val IPV6_DEFAULT = setOf("::/0", "::0/0")
+
+    /** Addresses that are no part of the internet: for private use, and those for tests, examples and groups. */
+    private val UNUSED = (
+        "0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.0.2.0/24 192.88.99.0/24 " +
+            "192.168.0.0/16 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 224.0.0.0/3"
+        ).split(' ')
     private const val MAX_SERVER_NAME = 100
     private const val MAX_SERVER_TEXT = 200
 
@@ -119,11 +124,43 @@ object PhoneLogic {
     private fun serverString(obj: JSONObject, key: String): String =
         (obj.opt(key) as? String) ?: ""
 
+    /**
+     * Whether these ranges together hold all of the internet (IPv4). A file can list it in many pieces, without the private
+     * addresses and without the server's own.
+     */
+    fun everything(ranges: List<String>): Boolean {
+        var next = 0L
+        for (r in (ranges + UNUSED).mapNotNull(::ipv4Range).sortedBy { it.first }) {
+            if (r.first > next) return false
+            next = maxOf(next, r.last + 1)
+        }
+        return next > 0xFFFF_FFFFL
+    }
+
+    private fun ipv4Range(range: String): LongRange? {
+        val parts = range.substringBefore('/').split('.').map { it.toIntOrNull()?.takeIf { n -> n in 0..255 } ?: return null }
+        val bits = range.substringAfter('/', "32").toIntOrNull()?.takeIf { it in 0..32 } ?: return null
+        if (parts.size != 4) return null
+        val size = 1L shl (32 - bits)
+        val start = parts.fold(0L) { sum, n -> sum * 256 + n } / size * size
+        return start until start + size
+    }
+
+    /** With all traffic in the VPN IPv6 has to go in as well: else Android lets it out past the VPN when the file does not name it. */
+    fun withIpv6(settings: String): String {
+        val summary = parseConfigSummary(settings)
+        if (summary.traffic != TrafficMode.FULL || summary.hasIpv6Default) return settings
+        return settings.lines().joinToString("\n") {
+            if (it.substringBefore('=').trim().equals("AllowedIPs", ignoreCase = true)) it.substringBefore('#') + ", ::/0" else it
+        }
+    }
+
     /** Parses the non-secret fields of a WireGuard .conf file without storing or exposing keys. */
     fun parseConfigSummary(settings: String): ConfigSummary {
         var section = ""
         val dns = mutableListOf<String>()
         val allowed = mutableListOf<String>()
+        val servers = mutableListOf<String>()
         var hasIpv6Addr = false
         var mtu: Int? = null
         var keepalive: Int? = null
@@ -149,12 +186,13 @@ object PhoneLogic {
                 }
                 "peer" -> when (key) {
                     "allowedips" -> value.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach(allowed::add)
+                    "endpoint" -> servers += value.substringBeforeLast(':')
                     "persistentkeepalive" -> value.toIntOrNull()?.takeIf { it in 0..65_535 }?.let { keepalive = it }
                 }
             }
         }
 
-        val hasV4Default = allowed.any { it in IPV4_DEFAULT } || allowed.containsAll(listOf("0.0.0.0/1", "128.0.0.0/1"))
+        val hasV4Default = everything(allowed + servers)
         val hasV6Default = allowed.any { it in IPV6_DEFAULT } || allowed.containsAll(listOf("::/1", "8000::/1"))
         val traffic = when {
             allowed.isEmpty() -> TrafficMode.UNKNOWN

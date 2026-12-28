@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"path/filepath"
 	"time"
 )
 
@@ -20,24 +19,12 @@ func (c *container) jobs() []job {
 	command := func(argv ...string) func() error {
 		return func() error { _, err := c.do(nil, argv...); return err }
 	}
-	renew := command("cert-renew")
 	return []job{
 		{"links-check", 30 * time.Second, 30 * time.Second, 25 * time.Second, command("links-check")},
 		{"dns-stats", time.Minute, time.Minute, 30 * time.Second, command("dns-stats-collect")},
-		{"dns-lists", time.Hour, 24 * time.Hour, 15 * time.Minute, command("dns-lists-update", "scheduled")},
-		{"cert-renew", 10 * time.Minute, 12 * time.Hour, 30 * time.Minute, func() error {
-			if !c.hasKey() {
-				return nil
-			}
-			return renew()
-		}},
+		{"dns-lists", time.Hour, 24 * time.Hour, 15 * time.Minute, command("dns-lists-update")},
+		{"certificate", time.Hour, time.Hour, time.Minute, c.certificate},
 	}
-}
-
-// hasKey: an internal domain has a Cloudflare key, without which there is no certificate to renew.
-func (c *container) hasKey() bool {
-	keys, _ := filepath.Glob(filepath.Join(c.Etc, "cloudflare.d", "*.token"))
-	return len(keys) > 0 || exists(filepath.Join(c.Etc, "cloudflare.token")) && exists(filepath.Join(c.Etc, "cert.conf"))
 }
 
 // every runs the job until ctx ends; one that is running then is finished. A change is never cut off halfway, so one

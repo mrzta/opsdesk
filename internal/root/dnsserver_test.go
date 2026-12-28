@@ -23,13 +23,10 @@ func dnsCall(t *testing.T, pids ...int) *Call {
 	c := testCall(t)
 	c.Proc = filepath.Join(c.Run, "proc")
 	put(t, filepath.Join(c.Proc, "stat"), "") // the folder of the lock
-	put(t, c.zoneFile(), `{"enabled":true,"zone":"home.example","extra":[{"zone":"lab.example"}],"records":[
-		{"domain":"Phone.home.example.","answer":"10.8.0.2","kind":"A"},{"domain":"phone.home.example","answer":"FD11::2","kind":"AAAA"},
-		{"domain":"phone.home.example","answer":"10.8.0.2","kind":"A"},{"domain":"nas.lab.example","answer":"10.8.0.3"},
-		{"domain":"files.home.example","answer":"nas.home.example","kind":"CNAME"},{"domain":"evil.example.com","answer":"10.0.0.1","kind":"A"},
-		{"domain":"bad.home.example","answer":"no address","kind":"A"},{"domain":"line.home.example","answer":"fe80::1%a\nserver=6.6.6.6","kind":"AAAA"}]}`)
+	// What versions up to 4.3 kept of the internal names: nothing reads it.
+	put(t, filepath.Join(c.State, "dns-zone.json"), `{"enabled":true,"zone":"home.example","records":[{"domain":"nas.home.example","answer":"10.8.0.3","kind":"A"}]}`)
+	put(t, filepath.Join(c.dnsDir(), "zone.conf"), "local=/home.example/\n")
 	put(t, c.dnsConf(), "before\n")
-	c.refreshZone()
 	for _, slot := range pids {
 		conf, file := c.dnsFiles(slot)
 		put(t, file, fmt.Sprint(nobody+slot))
@@ -92,14 +89,17 @@ func TestRenderDNS(t *testing.T) {
 		t.Error(got)
 	}
 	for i, want := range [][]string{
-		{"port=53", "listen-address=127.0.0.1", "listen-address=10.8.0.1", "cache-size=10000", "all-servers", "no-resolv", "bind-dynamic", "rebind-domain-ok=/lab.example/"},
-		{"port=10533", "listen-address=10.8.0.1", "cache-size=1000", "all-servers", "no-resolv", "bind-dynamic", "rebind-domain-ok=/home.example/"},
+		{"port=53", "listen-address=127.0.0.1", "listen-address=10.8.0.1", "cache-size=10000", "all-servers", "no-resolv", "bind-dynamic"},
+		{"port=10533", "listen-address=10.8.0.1", "cache-size=1000", "all-servers", "no-resolv", "bind-dynamic"},
 	} {
 		for _, line := range want {
 			if !slices.Contains(both[i], line) {
 				t.Errorf("%d: no %s", i, line)
 			}
 		}
+	}
+	if text := c.renderDNS(st, 0); strings.Contains(text, "zone.conf") || strings.Contains(text, "home.example") {
+		t.Error("internal names are still there:", text)
 	}
 	if slices.Contains(both[1], "listen-address=127.0.0.1") {
 		t.Error("only the main one answers this server itself")
@@ -110,36 +110,19 @@ func TestRenderDNS(t *testing.T) {
 	}
 }
 
-func TestRenderZone(t *testing.T) {
-	c := dnsCall(t)
-	want := "# Internal names (home.example, lab.example), from " + c.zoneFile() + ".\nlocal=/home.example/\nlocal=/lab.example/\n" +
-		"host-record=nas.lab.example,10.8.0.3\nhost-record=phone.home.example,10.8.0.2,fd11::2\ncname=files.home.example,nas.home.example\n"
-	if got := c.renderZone(); got != want {
-		t.Error(got)
-	}
-	put(t, c.zoneFile(), `{"enabled":false,"zone":"home.example","records":[]}`)
-	if got := c.renderZone(); !strings.HasSuffix(got, "\n# The internal DNS zone is off.\n") {
-		t.Error(got)
-	}
-}
-
 func TestRenderBlocklist(t *testing.T) {
 	c := dnsCall(t)
 	st := c.dnsSettings()
 	st.Allow = []string{"shop.example", "a.ads.example"}
-	names := []string{"ads.example", "cdn.shop.example", "example", "myhome.example", "shop.example", "x.home.example"}
-	head := "# Ad blocking, from the lists on the DNS page (updated daily).\n"
+	names := []string{"ads.example", "cdn.shop.example", "example", "myhome.example", "shop.example"}
+	head := "# Ad blocking, from the lists in dns-settings.json (updated daily).\n"
 	block := func(d string) string { return "local=/" + d + "/\naddress=/" + d + "/#\n" }
 	if got, want := c.renderBlocklist(st, names), head+block("ads.example")+block("example")+block("myhome.example")+
 		"server=/a.ads.example/#\nserver=/shop.example/#\n"; got != want {
 		t.Error(got)
 	}
-	st.PausedUntil = time.Now().Unix() + 60
-	if got := c.renderBlocklist(st, names); got != fmt.Sprintf("%s# Ad blocking is paused until %d.\n", head, st.PausedUntil) {
-		t.Error(got)
-	}
-	st.Blocking = false // a pause does not count then
-	if got := c.renderBlocklist(st, names); got != head+"# Ad blocking is off.\n" || st.paused() {
+	st.Blocking = false
+	if got := c.renderBlocklist(st, names); got != head+"# Ad blocking is off.\n" {
 		t.Error(got)
 	}
 }
@@ -263,20 +246,18 @@ func TestDNSChoices(t *testing.T) {
 	}
 }
 
-// Without dnsmasq nothing can be applied: the files, the settings and the pause are what they were.
+// Without dnsmasq nothing can be applied: the files and the settings are what they were.
 func TestApplyDNSPutsBack(t *testing.T) {
 	c := dnsCall(t)
 	put(t, c.blocklistConf(), "# before\n")
 	st := c.dnsSettings()
-	st.PausedUntil = time.Now().Unix() - 5
 	if err := c.saveDNSSettings(st); err != nil {
 		t.Fatal(err)
 	}
 	was := readText(c.dnsSettingsFile())
 	for argv, why := range map[string]string{
-		"dns-pause 5": "dnsmasq refused the new config: dnsmasq is not installed", "dns-server-save": "dnsmasq refused the new config",
-		"dns-stats-collect": "", "dns-setup": "dnsmasq is not installed (package dnsmasq-base)",
-		"dns-pause": "usage: dns-pause MINUTES", "dns-pause x": "usage: ", "dns-pause -5": "usage: ", "dns-pause 1441": "a pause is at most 1440 minutes",
+		"dns-server-save": "dnsmasq refused the new config: dnsmasq is not installed", "dns-stats-collect": "",
+		"dns-setup": "dnsmasq is not installed (package dnsmasq-base)",
 	} {
 		put(t, c.listFile(st.Lists[0]), "ads.example\n")
 		_, err := c.Do(strings.Fields(argv), strings.NewReader(`{"upstreams":["1.1.1.1"]}`))
@@ -285,50 +266,9 @@ func TestApplyDNSPutsBack(t *testing.T) {
 		} else if err != nil {
 			t.Error(err)
 		}
-		if readText(c.dnsConf()) != "before\n" || readText(c.blocklistConf()) != "# before\n" || exists(c.zoneConf()) || readText(c.dnsSettingsFile()) != was {
+		if readText(c.dnsConf()) != "before\n" || readText(c.blocklistConf()) != "# before\n" || readText(c.dnsSettingsFile()) != was {
 			t.Error(argv, "left something behind")
 		}
-	}
-	st.Blocking = false
-	_ = c.saveDNSSettings(st)
-	refused(t, c.cmdDNSPause([]string{"5"}), "ad blocking is off")
-}
-
-func TestDNSLookup(t *testing.T) {
-	c := dnsCall(t, 0)
-	answering(t, c)
-	st := c.dnsSettings()
-	st.Lists = append(st.Lists, listPresets[1].URL)
-	put(t, c.listFile(st.Lists[0]), "example.com\nx.example.com\n")
-	put(t, c.listFile(st.Lists[1]), "ads.example.com\n")
-	look := func(name string) string {
-		_ = c.saveDNSSettings(st)
-		out, err := c.Do([]string{"dns-lookup", name}, nil)
-		if err != nil {
-			return err.Error()
-		}
-		return string(out)
-	}
-	for name, want := range map[string]string{
-		"Ads.Example.com.": `"allowed_by":"","answer":{"server":"127.0.0.1"`,
-		"xexample.com":     `"blocked":false,"blocked_by":[]`,
-		"tv.lab.example":   `"internal":true`,
-		"no name":          `bad name 'no name'`,
-	} {
-		if got := look(name); !strings.Contains(got, want) {
-			t.Error(name, got)
-		}
-	}
-	if got := look("ads.example.com"); !strings.Contains(got, `"blocked":true`) || !strings.Contains(got, `"matched":"example.com"`) || strings.Count(got, "onlydomains") != 2 {
-		t.Error(got)
-	}
-	st.PausedUntil = time.Now().Unix() + 60
-	if got := look("ads.example.com"); !strings.Contains(got, `"blocked":false`) {
-		t.Error("paused:", got)
-	}
-	st.PausedUntil, st.Allow = 0, []string{"example.com"}
-	if got := look("ads.example.com"); !strings.Contains(got, `"allowed_by":"example.com"`) || !strings.Contains(got, `"blocked":false`) {
-		t.Error("allowed:", got)
 	}
 }
 
@@ -340,8 +280,6 @@ Dec 14 13:33:58 dnsmasq[1]: config ads.example.com is 0.0.0.0
 Dec 14 13:33:58 dnsmasq[7]: reply example.org is 203.0.113.77
 Dec 14 13:33:58 dnsmasq[1]: query[A] nas.home.example from 10.8.0.2
 Dec 14 13:33:58 dnsmasq[1]: config nas.home.example is 10.8.0.5
-Dec 14 13:33:58 dnsmasq[1]: query[A] nope.home.example from 10.8.0.2
-Dec 14 13:33:58 dnsmasq[1]: config nope.home.example is NXDOMAIN
 Jan  3 00:00:01 dnsmasq[1]: query[AAAA] ads.example.com from fd11::3
 Jan  3 00:00:01 dnsmasq[1]: config ads.example.com is ::
 `
@@ -351,16 +289,16 @@ func TestCountQueries(t *testing.T) {
 	now := time.Date(2027, 1, 3, 0, 1, 0, 0, time.Local)
 	n := c.loadCounts()
 	for range 2 {
-		if found, err := n.read(strings.NewReader(queries), c.zones(), now); err != nil || !found {
+		if found, err := n.read(strings.NewReader(queries), now); err != nil || !found {
 			t.Fatal(found, err)
 		}
 	}
-	want := &dnsCounts{Days: map[string][2]int{"2026-12-14": {8, 2}, "2027-01-03": {2, 2}},
-		Clients: map[string]map[string][2]int{"2026-12-14": {"10.8.0.2": {6, 2}, "10.8.0.3": {2, 0}}, "2027-01-03": {"fd11::3": {2, 2}}}}
+	want := &dnsCounts{Days: map[string][2]int{"2026-12-14": {6, 2}, "2027-01-03": {2, 2}},
+		Clients: map[string]map[string][2]int{"2026-12-14": {"10.8.0.2": {4, 2}, "10.8.0.3": {2, 0}}, "2027-01-03": {"fd11::3": {2, 2}}}}
 	if !reflect.DeepEqual(n, want) {
 		t.Errorf("%+v", n)
 	}
-	if found, err := n.read(strings.NewReader("Dec 14 13:33:57 dnsmasq[1]: exiting on receipt of SIGTERM\n"), nil, now); found || err != nil {
+	if found, err := n.read(strings.NewReader("Dec 14 13:33:57 dnsmasq[1]: exiting on receipt of SIGTERM\n"), now); found || err != nil {
 		t.Error(found, err)
 	}
 
@@ -376,11 +314,11 @@ func TestCountQueries(t *testing.T) {
 	if err := c.cmdDNSStatsCollect(nil); err != nil || !exists(c.queryLog()) || readText(c.queryLog()) != "" {
 		t.Error(err)
 	}
-	if n := c.loadCounts(); len(n.Days) != 31 || len(n.Clients) != 31 || n.Days[time.Now().Format(time.DateOnly)][0] < 4 || strings.Contains(readText(c.countsFile()), "example") {
+	if n := c.loadCounts(); len(n.Days) != 31 || len(n.Clients) != 31 || n.Days[time.Now().Format(time.DateOnly)][0] < 3 || strings.Contains(readText(c.countsFile()), "example") {
 		t.Errorf("%+v", n)
 	}
 	c.out = bytes.Buffer{}
-	if err := c.cmdDNSClientStats(nil); err != nil || !strings.Contains(c.out.String(), `"10.8.0.2":{"blocked":1,"queries":3}`) {
+	if err := c.cmdDNSClientStats(nil); err != nil || !strings.Contains(c.out.String(), `"10.8.0.2":{"blocked":1,"queries":2}`) {
 		t.Error(err, c.out.String())
 	}
 }
@@ -409,8 +347,10 @@ func TestExitDNSState(t *testing.T) {
 		upstreams []string
 		home      []string
 		off       bool
+		direct    []string
 		want      map[string]exitDNS
 	}{
+		"by itself":        {pids: []int{0, 1}, direct: []string{"phone"}, want: map[string]exitDNS{"phone": {"direct", []string{}}}},
 		"through it":       {pids: []int{0, 1}, want: map[string]exitDNS{"phone": {"ok", []string{}}}},
 		"a public one":     {pids: []int{0, 1}, dns: "9.9.9.9", want: map[string]exitDNS{"phone": {"ok", []string{}}}},
 		"not running":      {pids: []int{0}, want: map[string]exitDNS{"phone": {"down", []string{}}}},
@@ -433,7 +373,9 @@ func TestExitDNSState(t *testing.T) {
 			settings.Upstreams = x.upstreams
 		}
 		_ = c.saveDNSSettings(settings)
-		if got, err := c.exitDNSState(st(), x.home); err != nil || !reflect.DeepEqual(got, x.want) {
+		now := st()
+		now.Direct = x.direct
+		if got, err := c.exitDNSState(now, x.home); err != nil || !reflect.DeepEqual(got, x.want) {
 			t.Error(name, got, err)
 		}
 	}
@@ -476,7 +418,7 @@ func TestDNSServerStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := c.dnsServer()
-	if got["running"] != true || got["ready"] != true || got["vpn_ip"] != "127.0.0.1" || got["paused_until"] != int64(0) ||
+	if got["running"] != true || got["ready"] != true || got["vpn_ip"] != "127.0.0.1" ||
 		fmt.Sprint(got["stats"]) != "map[today:map[blocked:1 pct:12.5 queries:8]]" {
 		t.Error(got)
 	}

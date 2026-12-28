@@ -7,6 +7,9 @@ data class FirstWords(val title: String, val line: String, val tap: String, val 
 
 /** The words of the first page. */
 object FirstLogic {
+    private const val DIRECT = "Straight from this phone, not through your server. The provider sees this phone's address and the sites you visit"
+    private const val SERVER = "It and the company you rent it from can see which sites you visit"
+
     fun words(phone: PhoneVpn, nowMs: Long, applying: Boolean = false): FirstWords {
         val tone = ParityLogic.tone(phone, applying)
         val (title, line) = ParityLogic.headline(phone, nowMs, applying)
@@ -15,7 +18,7 @@ object FirstLogic {
             phone.busy -> FirstWords(title, line, "", tone)
             phone.error != null -> FirstWords(if (phone.on) "Connected, with a problem" else "Not connected", phone.error, if (phone.on) "Tap to disconnect" else "Tap to try again", Tone.BAD)
             !phone.on -> FirstWords("Not connected", "Your traffic is not protected", "Tap to connect", tone)
-            phone.answered -> FirstWords("Connected", connectedFor(phone, nowMs), "Tap to disconnect", tone)
+            phone.answered && !ParityLogic.namesOpen(phone) -> FirstWords("Connected", connectedFor(phone, nowMs), "Tap to disconnect", tone)
             else -> FirstWords(title, line, "Tap to disconnect", tone)
         }
     }
@@ -66,12 +69,12 @@ object FirstLogic {
 
     fun exitState(row: ExitRow, traffic: TrafficMode): String = when {
         row.tone == Tone.WARN || row.option.node.isNotEmpty() -> when (row.tone) {
-            Tone.OK -> if (row.option.direct) "Straight from this phone, not through your server" else "Exit node, answering"
+            Tone.OK -> if (row.option.direct) DIRECT else "Through your server. $SERVER"
             Tone.BAD -> "Not answering"
             else -> row.state
         }
         traffic == TrafficMode.SPLIT -> "Only your own network uses the VPN"
-        else -> "Your server can see the sites you visit"
+        else -> SERVER
     }
 
     /** What the server does when the exit node in use stops answering: its own setting for this device. */

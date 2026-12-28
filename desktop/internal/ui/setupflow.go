@@ -4,10 +4,12 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"time"
 
 	"wintray/brand"
 	"wintray/internal/core"
 	"wintray/internal/vpn/wire"
+	"wintray/internal/window"
 )
 
 // This file is the setup window without the drawing: its pages, words, steps and what each
@@ -38,7 +40,7 @@ type askKind int
 
 const (
 	askRoute   askKind = iota // what goes through the VPN, known only now
-	askWider                  // more than was agreed
+	askWider                  // more than was agreed, or less than now
 	askCert                   // a certificate Windows does not know
 	askReplace                // this PC already has a VPN here
 )
@@ -83,7 +85,6 @@ type setupStep struct {
 
 // The window's buttons. The first two have Windows' numbers for Enter and Esc.
 const (
-	btnNone    = 0
 	btnMain    = 1
 	btnSecond  = 2
 	btnExtra   = 3
@@ -217,9 +218,9 @@ func (m *setupModel) View() setupView {
 	switch m.Page {
 	case pageInput:
 		v.Fields, v.Main = true, "Connect"
-		v.Text = "In " + server + ", open the page of this PC, press + and choose \"Connect with the app\". Type the address and the one-time code you see there. An app token works too."
+		v.Text = "On your server's page, press the name of this PC and then \"Connect with the Windows app\". Type the address and the one-time code you see there."
 		if m.Kind == newPC {
-			v.Text += "\n\nNew server? Paste the link its installer showed, in either box."
+			v.Text += "\n\nNew server? Paste the long link from its black window, in either box."
 		}
 		if m.Kind == fromFile {
 			v.Text = "The VPN works already, so this is only if you want it. With the server's address inside the VPN and an app token, this PC makes its own key and you can delete the file."
@@ -252,8 +253,8 @@ func (m *setupModel) View() setupView {
 			v.Text, v.Main = "The app connects with your file. Windows asks once for permission.", "Connect"
 			if m.Code {
 				v.Heading, v.Main, v.Text = "Turn on the VPN on this PC?", "Turn it on", "Your server made a VPN connection for this PC."
-				if m.Account {
-					v.Second = "Not now"
+				if !m.Back {
+					v.Second = "Later"
 				}
 			}
 		}
@@ -316,6 +317,10 @@ func (m *setupModel) View() setupView {
 	if m.Page == pageDone && m.Service != nil && m.Service.Protection != nil {
 		v.Switches = switches(m.Service)
 	}
+	if m.Page == pageDone && m.Service != nil && m.Service.OnHold() && v.Problem == "" {
+		line, detail := VPNLine(m.Service, time.Time{})
+		v.Problem = strings.TrimPrefix(line, "VPN: ") + " " + detail + "."
+	}
 	if m.Route != nil && (m.Page == pageReady || m.Page == pageWorking || m.Page == pageAsk && (m.Ask == askRoute || m.Ask == askReplace)) {
 		v.Route = "Goes through the VPN: " + routeLine(m.Route)
 		v.Details = "Details"
@@ -329,8 +334,9 @@ func (m *setupModel) View() setupView {
 // switches shows what the service really has in place, and why when that is not what was chosen.
 func switches(s *wire.Status) []setupSwitch {
 	p := s.Protection
-	leaks, kill := setupSwitch{btnLeaks, leaksLabel, leaksNote, p.DNSHeld}, setupSwitch{btnKill, killLabel, killNote, p.KillHeld}
-	if len(p.Servers) == 0 {
+	name, note := window.KillWords(p)
+	leaks, kill := setupSwitch{btnLeaks, leaksLabel, leaksNote, p.DNSHeld}, setupSwitch{btnKill, name, note, p.KillHeld}
+	if len(p.Servers) == 0 && !s.OnHold() {
 		leaks.Note = "Your server gives no DNS server, so there is nothing to protect."
 	}
 	if p.Problem != "" {
@@ -350,7 +356,7 @@ func (m *setupModel) question(v *setupView) {
 		v.Heading, v.Main = "Is this what you want?", "Connect"
 		v.Text = "The server accepted this PC. This is what will go through the VPN."
 	case askWider:
-		v.Heading, v.Main, v.Second, v.Default = "More would go through the VPN", "Allow", "Do not allow", btnSecond
+		v.Heading, v.Main, v.Second, v.Default = "The server wants to change what the VPN carries", "Allow", "Do not allow", btnSecond
 		v.Text = widerText(m.Wider) + "\n\nIf you did not expect this, do not allow it. Then nothing changes."
 	case askReplace:
 		v.Heading, v.Main, v.Second, v.Default = "Replace the VPN on this PC?", "Replace", "Keep the old one", btnSecond
@@ -358,8 +364,8 @@ func (m *setupModel) question(v *setupView) {
 			"If you replace it, this PC's key and sign-in for the old server are deleted. To go back you need a new code from that server. Nothing on the old server itself changes."
 	case askCert:
 		v.Heading, v.Main, v.Second, v.Default = "Is this your server?", "Yes, use it", "Cancel", btnSecond
-		v.Text = "Windows does not know the certificate of " + stripControl(m.Address) + ". Open that address in your browser and compare the certificate's SHA-256:\n\n" +
-			twoLines(m.Cert) + "\n\nOnly say yes if they are the same."
+		v.Text = "The black window of your server showed a check code when " + brand.This.Name + " was installed. Is it exactly this one?\n\n" +
+			twoLines(m.Cert) + "\n\nIf not, press Cancel: someone may be in between."
 	}
 }
 
@@ -381,21 +387,30 @@ func (m *setupModel) port() string {
 	return "51820"
 }
 
+func (m *setupModel) firewall() string {
+	return " Usually the server's firewall is still closed: let UDP port " + m.port() + " in, on your hosting company's website, under Firewall."
+}
+
 func (m *setupModel) oldText() string {
 	switch m.Failed {
 	case oldNone:
-		return "This PC is not connected yet. Nothing else was changed."
+		text := "This PC is not connected yet, and its internet works as before."
+		if m.At == stepTested {
+			text += m.firewall()
+		}
+		return text
 	case oldBack:
 		return "The old connection is back. It was checked."
 	case oldStarted:
 		return "The old connection was started again. Please check it in the WireGuard app."
 	case oldSilent:
 		return "The old connection was started again, but " + brand.This.Name + " has not answered through it yet. If it stays away, switch it on in the WireGuard app."
-	case oldTrying:
+	case oldOff:
+		text := "The VPN is off again, and the internet of this PC works as before."
 		if m.Code {
-			return "The VPN stays on and keeps trying. Check that the firewall on your provider's website lets UDP port " + m.port() + " in."
+			return text + m.firewall() + " Then press Try again."
 		}
-		return "The VPN stays on and keeps trying. Check your internet connection, and that the file is right."
+		return text + " Check that the file is right." + m.firewall() + " Then press Try again."
 	case oldOpen:
 		return "The app tries the new and the old connection in turn until one works. This can take some minutes."
 	}
@@ -453,7 +468,7 @@ func (m *setupModel) Press(button int) setupAction {
 		case pageAsk:
 			return actNo
 		case pageReady:
-			if m.Kind == fromFile && m.Back && !m.Account {
+			if m.Kind == fromFile && m.Back {
 				m.Kind, m.Page, m.Back, m.Code = newPC, pageInput, false, false
 				return actNone
 			}
@@ -510,14 +525,14 @@ func (m *setupModel) Looked(l look) setupAction {
 		m.Page = pageOffline
 	case lookRefused:
 		m.Page, m.Kind = pageInput, m.typed()
-		m.Problem = brand.This.Name + " no longer accepts this app's token. Make a new one-time code or token."
+		m.Problem = brand.This.Name + " no longer accepts this app's token. Make a new one-time code."
 	case lookScope:
 		if m.Kind == fromFile {
 			m.Page, m.FileKey = pageDone, true
 			break
 		}
 		m.Page, m.Kind = pageInput, newPC
-		m.Problem = "This app's token may not manage this PC, and that is needed to set up the VPN. Make a one-time code, or a token with \"Manage a Windows PC\"."
+		m.Problem = "This app's token may not manage this PC, and that is needed to set up the VPN. Make a one-time code."
 	case lookCert:
 		m.Page, m.Ask, m.Cert = pageAsk, askCert, l.cert
 		if strings.TrimSpace(l.cert) == "" {
@@ -568,7 +583,7 @@ func (m *setupModel) Ended(r vpnResult) (act setupAction, note string) {
 	}
 	m.Failed = r.old
 	switch {
-	case m.Stopped && r.old != oldSilent && r.old != oldOpen && r.old != oldTrying:
+	case m.Stopped && r.old != oldSilent && r.old != oldOpen:
 		return actClose, "Cancelled. " + m.oldText()
 	case r.offline && m.Kind != newPC && m.tries < 3:
 		m.Page, m.At, m.Outside = pageOffline, stepConnected, false
@@ -676,7 +691,7 @@ func exampleSetup(state string) (setupModel, bool) {
 	case "replace": // a new server's code on a PC with a VPN
 		m.Page, m.Ask, m.Kind, m.Code, m.At = pageAsk, askReplace, fromFile, true, stepInstalled
 	case "newserver": // the VPN of a server that was just set up
-		m.Page, m.Kind, m.Code, m.Account, m.Back, m.At = pageReady, fromFile, true, true, true, stepInstalled
+		m.Page, m.Kind, m.Code, m.Account, m.At = pageReady, fromFile, true, true, stepInstalled
 	case "newdone":
 		m.Page, m.Kind, m.Code, m.Account = pageDone, fromFile, true, true
 	case "file": // only the person's own file

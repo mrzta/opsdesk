@@ -3,20 +3,15 @@ package core
 import (
 	"context"
 	"log"
+	"maps"
 	"slices"
-	"strconv"
-	"sync"
 	"time"
 
 	"github.com/mrzta/opsdesk/internal/history"
 )
 
-// helperSealed is whether the root helper has encrypted its saved credentials since this program started.
-var helperSealed sync.Once
-
-// Collect is the work of every minute: traffic, devices whose time is up, new lines of the system log, newer
-// versions, credentials that are still in plain text, and exit nodes that stopped answering. A part that fails is
-// logged and never stops the rest.
+// Collect is the work of every minute: traffic, devices whose time is up, newer versions, credentials that are still
+// in plain text, and exit nodes that stopped answering. A part that fails is logged and never stops the rest.
 func Collect(ctx context.Context, op OpContext) map[string]any {
 	events, expired := []history.Event{}, []string{}
 	op.CallerUser, op.CallerIP = "opsdesk", "-"
@@ -29,25 +24,18 @@ func Collect(ctx context.Context, op OpContext) map[string]any {
 		try("reading the devices", err)
 	} else {
 		st, _ := op.helperJSON(ctx, "status") // not the remembered one: a restart must show
-		if events, err = op.History.Collect(snap, asInt64(st["since"]), op.now(), int64(op.Config.OnlineSecs)); err != nil {
+		if events, err = op.History.Collect(snap, asInt64(st["since"]), op.now(), onlineSecs); err != nil {
 			try("traffic history", err)
 			events = []history.Event{}
 		}
 		expired = op.expireDevices(ctx, snap)
 	}
-	_, err := op.Logs.ReadSystem(op.Config.SystemLog, op.Config.Version, op.nowSecs())
-	try("system log", err)
 	op.Updates.RefreshApp(ctx, 3600)
 	op.Updates.Daily(ctx)
-	_, err = op.Updates.Seal()
-	try("encrypting the update token", err)
-	_, err = op.Accounts.Seal()
-	try("encrypting the two-factor secret", err)
-	helperSealed.Do(func() { // when it fails, the next start tries again
-		_, err := op.helperJSON(ctx, "secrets-seal")
-		try("encrypting the Cloudflare token", err)
-	})
-	_, err = op.Providers.RenewLost(ctx, op.Helper, time.Unix(op.now(), 0))
+	try("encrypting the update token", op.Updates.Seal())
+	try("encrypting the two-factor secret", op.Accounts.Seal())
+	try("devices that go to their exit by themselves", op.Providers.LockDirect(ctx, op.Helper))
+	_, err := op.Providers.RenewLost(ctx, op.Helper, time.Unix(op.now(), 0))
 	try("public VPN", err)
 	return map[string]any{"events": events, "expired": expired}
 }
@@ -59,12 +47,7 @@ func (o OpContext) expireDevices(ctx context.Context, snap map[string]any) []str
 		on[str(c["name"])] = truthy(c["enabled"])
 	}
 	saved := o.Meta.Load()
-	names := make([]string, 0, len(saved))
-	for name := range saved {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(saved)) {
 		end := asInt64(saved[name]["expires_at"])
 		if end == 0 || end > o.now() || truthy(saved[name]["expired_at"]) {
 			continue
@@ -76,12 +59,12 @@ func (o OpContext) expireDevices(ctx context.Context, snap map[string]any) []str
 			}
 		}
 		// Its invite would hand out a profile that cannot connect.
-		if err := o.Invites.RevokeClient(name); err != nil {
+		if _, err := o.Invites.RevokeClient(name); err != nil {
 			log.Printf("jobs: the invite of %s: %v", name, err)
 			continue
 		}
-		o.Meta.MarkExpired(name)
-		o.logFor("expire", name, "ok", field{Key: "expires", Value: strconv.FormatInt(end, 10)})
+		_ = o.Meta.Set(name, func(e map[string]any) { e["expired_at"] = o.now() })
+		o.logFor("expire", name, "ok", field{Key: "expires", Value: end})
 		if err := o.History.Add(o.now(), "client_expired", name, "Expired and disabled automatically"); err != nil {
 			log.Printf("jobs: history of %s: %v", name, err)
 		}

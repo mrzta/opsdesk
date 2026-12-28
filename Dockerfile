@@ -6,14 +6,11 @@ FROM cgr.dev/chainguard/node:latest-dev AS ui
 USER root
 WORKDIR /src/frontend
 COPY frontend/ ./
-COPY desktop/brand/brand.json /src/desktop/brand/brand.json
 RUN sh build.sh
 
 # The program, and all that goes with it, in /out.
 FROM golang:1 AS build
 WORKDIR /src
-COPY packaging/fetch-lego.sh ./
-RUN sh fetch-lego.sh /out/usr/lib/opsdesk-vpn/bin/lego
 # Wolfi's wireguard-tools has no wg-quick: take that one bash script from Debian's package.
 RUN apt-get update -q && apt-get download -q wireguard-tools \
  && dpkg-deb -x wireguard-tools_*.deb /wg && install -D /wg/usr/bin/wg-quick /out/usr/bin/wg-quick
@@ -31,7 +28,7 @@ COPY static static
 COPY --from=ui /src/static/app static/app
 
 FROM cgr.dev/chainguard/wolfi-base:latest
-# What the root helper calls: wg-quick (bash), iptables, dnsmasq (DNS for the devices: ad blocking, internal names),
+# What the root helper calls: wg-quick (bash), iptables, dnsmasq (DNS for the devices, with ad blocking),
 # qrencode (a device's QR code) and conntrack: a device that changes its exit node starts its connections again at once.
 # "iptables" is the variant that this server uses: "opsdesk start" makes that link. opsdesk-vpn-passwd is what people
 # type to reset the password. No package manager stays: a process that is broken into cannot install tools.

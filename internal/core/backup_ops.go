@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -30,10 +31,8 @@ func RegisterBackups(r *Registry) {
 	define(r, "backups.preview", ModeRead, "Preview the contents and diff of a staged or automatic backup before restoring.",
 		"invalid_id helper_failed", "preview:dict[str, Any]", backupPreview)
 	define(r, "backups.restore", ModeWrite, "Restore a staged or automatic backup, saving the current state first.",
-		"invalid_id not_confirmed helper_failed",
+		"invalid_id not_confirmed confirm_needed helper_failed",
 		"pre_restore:str, clients:int, unit:str, peer_count:int | None, notes:tuple[str, ...]"+rawOut, backupRestore)
-	define(r, "backups.discard", ModeWrite, "Discard a staged uploaded backup without making any changes.",
-		"invalid_id", "backup_id:str, discarded:bool", backupDiscard)
 }
 
 func (o OpContext) backupName() string {
@@ -46,17 +45,16 @@ func (o OpContext) backupArgs() []string {
 }
 
 func backupCreate(ctx context.Context, op OpContext, _ none) (any, error) {
-	// It holds every key, so a passkey is asked for again.
-	if err := op.needConfirmed(false); err != nil {
+	if err := op.needConfirmed(); err != nil {
 		return nil, err
 	}
 	data, err := op.Helper.Call(ctx, append([]string{"backup-create"}, op.backupArgs()...), nil)
 	if err != nil {
-		op.logAction("backup", "error: "+err.Error())
+		op.Log("backup", "error: "+err.Error())
 		return nil, fail("helper_failed", "Backup failed: "+err.Error(), 502)
 	}
 	name := "opsdesk-vpn-backup-" + op.backupName() + "-" + time.Unix(op.now(), 0).Format("20060102-150405") + ".tar.gz"
-	op.logAction("backup", "", field{Key: "file", Value: name}, field{Key: "size", Value: fmt.Sprint(len(data))})
+	op.Log("backup", "", field{Key: "file", Value: name}, field{Key: "size", Value: fmt.Sprint(len(data))})
 	return map[string]any{"filename": name, "data": data}, nil
 }
 
@@ -72,12 +70,12 @@ func backupStage(ctx context.Context, op OpContext, in backupStageInput) (any, e
 		return nil, fail("too_large", "That file is larger than 32 MiB: not a backup from this app.", 413)
 	}
 	size := field{Key: "size", Value: fmt.Sprint(len(in.Data))}
-	res, err := op.helperTold(ctx, in.Data, 0, "backup-stage")
+	res, err := op.helperTold(ctx, in.Data, "backup-stage")
 	if err != nil {
-		op.logAction("restore_upload", "rejected: "+err.Error(), size)
+		op.Log("restore_upload", "rejected: "+err.Error(), size)
 		return nil, fail("invalid_backup", "Backup not accepted: "+err.Error(), 400)
 	}
-	op.logAction("restore_upload", "", field{Key: "backup", Value: shown(res["id"], "-")}, size)
+	op.Log("restore_upload", "", field{Key: "backup", Value: shown(res["id"], "-")}, size)
 	return map[string]any{"backup_id": str(res["id"]), "raw": res}, nil
 }
 
@@ -115,25 +113,29 @@ func backupRestore(ctx context.Context, op OpContext, in backupRestoreInput) (an
 	if !in.Ack {
 		return nil, fail("not_confirmed", "Tick the box to confirm the restore.", 400)
 	}
-	fresh := !op.VPNReady(ctx)
+	if op.VPNReady(ctx) { // on a new server there is nothing to take over yet
+		if err := op.needConfirmed(); err != nil {
+			return nil, err
+		}
+	}
 	id := field{Key: "backup", Value: in.ID}
 	res, err := op.order(ctx, order{action: "restore", extra: []field{id}}, append([]string{"backup-restore", "id=" + in.ID}, op.backupArgs()...)...)
 	if err != nil {
 		return nil, err
 	}
-	if op.Status != nil {
-		op.Status.DropStatus()
-	}
-	op.forget("")
-	op.logAction("restore", "", id, field{Key: "pre_restore", Value: str(has(res, "pre_restore", "-"))},
+	op.Status.forget(true)
+	op.Helper.Invalidate("")
+	op.Log("restore", "", id, field{Key: "pre_restore", Value: str(has(res, "pre_restore", "-"))},
 		field{Key: "clients", Value: shown(res["clients"], "0")})
 	notes := texts(res["notes"])
-	if fresh { // a restore on a new machine also sets up what a first setup does
-		if err := op.helperRun(ctx, 90*time.Second, "server-settle"); err != nil {
-			log.Printf("restore on a new machine: %v", err)
-			notes = append(notes, err.Error())
-		}
-		notes = append(notes, op.finishNewServer(ctx)...)
+	// The network, the DNS and the page move to the addresses of the backup, as after a first setup.
+	if err := op.helperRun(ctx, 90*time.Second, "server-settle"); err != nil {
+		log.Printf("restore: %v", err)
+		notes = append(notes, err.Error())
+	}
+	notes = append(notes, op.finishNewServer(ctx)...)
+	if st, err := op.helperJSON(ctx, "links-status"); err == nil && slices.ContainsFunc(rows(st["nodes"]), func(n map[string]any) bool { return n["provider"] == "pia" }) {
+		notes = append(notes, "Private Internet Access: add your account again under Exit nodes, with the same place. Until then the devices that use it have no internet.")
 	}
 	return map[string]any{
 		"pre_restore": str(res["pre_restore"]), "clients": asInt64(res["clients"]), "unit": str(res["unit"]),
@@ -141,25 +143,8 @@ func backupRestore(ctx context.Context, op OpContext, in backupRestoreInput) (an
 	}, nil
 }
 
-func backupDiscard(ctx context.Context, op OpContext, in backupIDInput) (any, error) {
-	if err := knownBackup(in.ID); err != nil {
-		return nil, err
-	}
-	if !strings.HasPrefix(in.ID, "upload-") {
-		return map[string]any{"backup_id": in.ID, "discarded": false}, nil
-	}
-	if _, err := op.helperText(ctx, "backup-discard", "id="+in.ID); err != nil {
-		log.Printf("discarding the uploaded backup %s: %v", in.ID, err)
-	}
-	op.logAction("restore_discard", "", field{Key: "backup", Value: in.ID})
-	return map[string]any{"backup_id": in.ID, "discarded": true}, nil
-}
-
 // VPNReady is whether this machine has its VPN. Unknown counts as yes: only a clear "no" opens the setup.
 func (o OpContext) VPNReady(ctx context.Context) bool {
-	if o.Helper == nil {
-		return true
-	}
 	ctx, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
 	data, err := o.Helper.Call(ctx, []string{"server-ready"}, nil)

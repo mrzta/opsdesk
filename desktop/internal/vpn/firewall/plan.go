@@ -77,7 +77,7 @@ func Plan(r machine.Rules, tunnel, exit uint64) []Rule {
 	if len(r.Around) > 0 && !r.Only {
 		add(14, true, Rule{Name: "Allow the chosen DNS", Protocol: both, Remote: []uint16{53}, To: addresses(r.Around)})
 	}
-	if len(r.DNS)+len(r.Around) > 0 {
+	if r.GuardsDNS() {
 		add(13, false, Rule{Name: "Block other DNS", Protocol: both, Remote: []uint16{53, 853}})
 		add(13, false, Rule{Name: "Block Windows' own DNS over HTTPS", Out: true, Resolver: true, Protocol: both, Remote: []uint16{443}})
 	}
@@ -109,8 +109,11 @@ func Plan(r machine.Rules, tunnel, exit uint64) []Rule {
 	if r.NoIPv6 { // also into the VPN, where nobody would answer: programs go to IPv4 at once
 		add(11, false, Rule{Name: "Block IPv6", V6: true})
 	}
-	if tunnel != 0 {
+	switch own := addresses(r.Own); {
+	case !r.Exit && tunnel != 0:
 		add(10, true, Rule{Name: "Allow the VPN", Adapter: tunnel})
+	case tunnel != 0 && len(own) > 0: // also while the server's tunnel still has the routes for everything
+		add(10, true, Rule{Name: "Allow the VPN's own networks", Adapter: tunnel, To: own})
 	}
 	if r.Exit && exit != 0 {
 		add(10, true, Rule{Name: "Allow the exit node", Adapter: exit})

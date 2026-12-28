@@ -105,38 +105,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ choosing the server
 
     fun connect(typed: String) {
-        val address = Address.normalize(typed)
-        if (address == null) {
+        val addresses = Address.candidates(typed)
+        if (addresses.isEmpty()) {
             val why = if (typed.trim().startsWith("http://", ignoreCase = true)) {
                 "OpsDesk uses https, not http. Change the start of the address to https://."
             } else {
-                "Enter an address like vpn.example.org or 192.168.1.10:8090."
+                "Enter a number like 203.0.113.25, or a name like vpn.example.org."
             }
             state.update { it.copy(address = typed, error = why) }
             return
         }
-        connect(address, if (address == store.address) store.pin else null)
+        connect(addresses, null, Address.certificate(typed))
     }
 
     /** The user compared the fingerprint and accepted this certificate. */
     fun trust() {
         val cert = state.value.certificate ?: return
-        connect(state.value.address, cert.sha256)
+        connect(listOf(state.value.address), cert.sha256)
     }
 
-    private fun connect(address: String, pin: String?) {
+    /** [known] is the certificate that the installer's link names: that one needs no question. */
+    private fun connect(addresses: List<String>, pin: String?, known: String? = null) {
         if (state.value.busy) return
-        state.update { it.copy(address = address, busy = true, error = null) }
+        state.update { it.copy(address = addresses.first(), busy = true, error = null) }
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { Api(address, pin).start() }
+                val address = if (addresses.size == 1) addresses.first() else withContext(Dispatchers.IO) { Api.first(addresses) }
+                state.update { it.copy(address = address) }
+                var use = pin ?: store.pin.takeIf { address == store.address }
+                try {
+                    withContext(Dispatchers.IO) { Api(address, use).start() }
+                } catch (e: UntrustedCertificate) {
+                    if (e.changed || e.sha256 != known) throw e
+                    use = known
+                    withContext(Dispatchers.IO) { Api(address, use).start() }
+                }
                 if (address != store.address) {
                     if (store.address != null) home.log.clear() // it is for the server that goes
                     forgetSession()
                     withContext(disk) { Passkeys.forget(home) } // it was made for the server that goes
                 }
-                store.saveServer(address, pin)
-                state.update { it.copy(step = Step.DESK, certificate = null, server = Server(address, pin)) }
+                store.saveServer(address, use)
+                state.update { it.copy(step = Step.DESK, certificate = null, server = Server(address, use)) }
                 newPage(startAfresh = true)
                 check()
             } catch (e: UntrustedCertificate) {
@@ -144,7 +154,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Moved) {
                 state.update { it.copy(step = Step.SERVER, address = e.address, error = e.message) }
             } catch (e: ApiError) {
-                state.update { it.copy(error = e.message) }
+                state.update { it.copy(error = if (e.message == Api.UNREACHABLE) Api.closed(it.address) else e.message) }
             } finally {
                 state.update { it.copy(busy = false) }
             }
@@ -241,7 +251,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             session = Api(server.address, server.pin, cookie) // a new one: a new session has another token
             viewModelScope.launch(disk) {
                 store.cookie = cookie
-                home.log.again()
             }
         }
         check() // the page also says "on" when the server did not answer
