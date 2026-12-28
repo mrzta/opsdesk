@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"regexp"
 
+	"github.com/mrzta/opsdesk/internal/clientmeta"
+	"github.com/mrzta/opsdesk/internal/connectfrom"
+	"github.com/mrzta/opsdesk/internal/dnsbypass"
 	"github.com/mrzta/opsdesk/internal/jsonstate"
 )
 
@@ -31,14 +34,15 @@ func RegisterClients(r *Registry) {
 	r.Register(Spec{
 		ID:      "clients.list",
 		Mode:    ModeRead,
-		Summary: "List WireGuard clients merged with metadata from clients.json.",
+		Summary: "List WireGuard clients enriched with metadata, endpoint labels, and DNS status.",
 		Handler: func(ctx context.Context, op OpContext, _ json.RawMessage) (any, error) {
 			return ListClients(ctx, op)
 		},
 	})
 }
 
-// ListClients combines the helper's `status` peer list with metadata in clients.json.
+// ListClients combines the helper's `status` peer list with clients.json metadata,
+// friendly endpoint labels, device type guesses, and DNS bypass classification.
 func ListClients(ctx context.Context, op OpContext) (map[string]any, error) {
 	if op.Helper == nil {
 		return nil, &OpError{Code: "helper_unavailable", Message: "helper not configured", Status: 503}
@@ -48,27 +52,61 @@ func ListClients(ctx context.Context, op OpContext) (map[string]any, error) {
 		return nil, &OpError{Code: "helper_error", Message: err.Error(), Status: 502}
 	}
 
+	var bypass map[string]any
+	_ = op.Helper.JSON(ctx, &bypass, "dns-bypass-status")
+	dnsMap := dnsbypass.ByName(bypass)
+
 	meta := map[string]any{}
 	if op.Config.State != "" {
 		_, _ = jsonstate.ReadJSON(filepath.Join(op.Config.State, "clients.json"), &meta)
 	}
 
 	rawClients, _ := st["clients"].([]any)
+	hosts := make([]string, 0, len(rawClients))
+	for _, item := range rawClients {
+		if m, ok := item.(map[string]any); ok {
+			if ep, ok := m["endpoint"].(string); ok {
+				hosts = append(hosts, connectfrom.EndpointHost(ep))
+			}
+		}
+	}
+	epLabels := connectfrom.LabelsForHosts(hosts)
+
 	out := make([]map[string]any, 0, len(rawClients))
 	for _, item := range rawClients {
 		m, ok := item.(map[string]any)
 		if !ok {
 			continue
 		}
-		row := make(map[string]any, len(m)+1)
+		row := make(map[string]any, len(m)+6)
 		for k, v := range m {
 			row[k] = v
 		}
-		if name, ok := m["name"].(string); ok {
-			if cm, ok := meta[name]; ok {
-				row["meta"] = cm
+		name, _ := m["name"].(string)
+		cmMap, _ := meta[name].(map[string]any)
+		if cm, ok := meta[name]; ok {
+			row["meta"] = cm
+		}
+		if row["device_type"] == nil && name != "" {
+			if cmMap != nil {
+				if dt, ok := cmMap["type"].(string); ok && dt != "" {
+					row["device_type"] = dt
+				}
+			}
+			if row["device_type"] == nil {
+				row["device_type"] = clientmeta.GuessType(name)
 			}
 		}
+		if ep, ok := m["endpoint"].(string); ok && ep != "" {
+			h := connectfrom.EndpointHost(ep)
+			if label := epLabels[h]; label != "" {
+				row["endpoint_label"] = label
+			}
+		}
+		cls := dnsbypass.ClassifyDNS(dnsMap[name], cmMap)
+		row["dns_state"] = cls.DNSState
+		row["dns_label"] = cls.DNSLabel
+		row["dns_config"] = cls.DNSConfig
 		out = append(out, row)
 	}
 	return map[string]any{"clients": out}, nil
