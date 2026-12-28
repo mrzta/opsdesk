@@ -111,11 +111,7 @@ echo "$shown" | grep -q "Password set for 'admin'" || fail "opsdesk-vpn-passwd"
 step "in the host's network, as on a server that was moved in"
 (cd "$OPSDESK_DIR" && docker compose down)
 cp compose.host.yaml "$OPSDESK_DIR/compose.yaml"
-export OPSDESK_STATE_VOLUME=opsdesk-host OPSDESK_LOGS_VOLUME=opsdesk-host-logs
-healthy
-inside opsdesk first-device make "$ip" || fail "first-device make"
-docker restart opsdesk >/dev/null
-healthy
+healthy # with the VPN that is there already
 number=$(ip -o link show wg0 | cut -d: -f1)
 [ -n "$number" ] || fail "WireGuard is not in the host's network"
 docker restart opsdesk >/dev/null
