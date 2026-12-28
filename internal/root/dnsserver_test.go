@@ -409,8 +409,10 @@ func TestExitDNSState(t *testing.T) {
 		upstreams []string
 		home      []string
 		off       bool
+		direct    []string
 		want      map[string]exitDNS
 	}{
+		"by itself":        {pids: []int{0, 1}, direct: []string{"phone"}, want: map[string]exitDNS{"phone": {"direct", []string{}}}},
 		"through it":       {pids: []int{0, 1}, want: map[string]exitDNS{"phone": {"ok", []string{}}}},
 		"a public one":     {pids: []int{0, 1}, dns: "9.9.9.9", want: map[string]exitDNS{"phone": {"ok", []string{}}}},
 		"not running":      {pids: []int{0}, want: map[string]exitDNS{"phone": {"down", []string{}}}},
@@ -433,7 +435,9 @@ func TestExitDNSState(t *testing.T) {
 			settings.Upstreams = x.upstreams
 		}
 		_ = c.saveDNSSettings(settings)
-		if got, err := c.exitDNSState(st(), x.home); err != nil || !reflect.DeepEqual(got, x.want) {
+		now := st()
+		now.Direct = x.direct
+		if got, err := c.exitDNSState(now, x.home); err != nil || !reflect.DeepEqual(got, x.want) {
 			t.Error(name, got, err)
 		}
 	}

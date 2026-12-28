@@ -67,7 +67,7 @@ type savedAccount struct {
 type providerData struct {
 	Links  map[string]*savedLink `json:"links"`
 	PIA    *savedAccount         `json:"pia,omitempty"`
-	Direct map[string]string     `json:"direct,omitzero"` // device: the exit node it connects to by itself
+	Direct map[string]string     `json:"direct,omitempty"` // 4.2.0 noted here who connects to an exit by itself
 }
 
 // Providers keeps the public VPNs in vpn-providers.json.
@@ -132,31 +132,25 @@ func (d providerData) direct(node string) bool {
 	return x != nil && x.Kind == "pia"
 }
 
-// DirectExits is {device: the exit node it connects to by itself}.
-func (p *Providers) DirectExits() map[string]string {
-	d := p.load()
-	maps.DeleteFunc(d.Direct, func(_, node string) bool { return d.Links[node] == nil })
-	return d.Direct
-}
-
-func (p *Providers) setDirect(device, node string) error {
+// LockDirect gives the helper what 4.2.0 noted here: from now on it carries nothing of those devices.
+func (p *Providers) LockDirect(ctx context.Context, hc helper.Client) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	d := p.load()
-	now := map[string]string{}
-	for dev, n := range d.Direct {
-		if dev != device && d.Links[n] != nil {
-			now[dev] = n
-		}
-	}
-	if node != "" {
-		now[device] = node
-	}
-	if maps.Equal(now, d.Direct) {
+	if len(d.Direct) == 0 {
 		return nil
 	}
-	d.Direct = now
-	return p.save(d)
+	var failed error
+	for device, node := range d.Direct {
+		if d.Links[node] != nil {
+			if _, err := hc.Call(ctx, []string{"exit-direct", device, node}, nil); err != nil && err.Error() != "no such client" {
+				failed = err // tried again in a minute
+				continue
+			}
+		}
+		delete(d.Direct, device)
+	}
+	return errors.Join(failed, p.save(d))
 }
 
 // connectDirectly makes a device's own key known at the exit node: what the device needs to connect there

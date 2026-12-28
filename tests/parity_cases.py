@@ -252,17 +252,8 @@ def exits(both: Both) -> None:
         phone,
         status=400,
     )
-    ask("device goes direct", "POST", choose, {"exit": "PIA-UK-London", "public_key": key}, phone, status=200)
-    ask(
-        "device goes direct again",
-        "POST",
-        choose,
-        {"exit": "PIA-UK-London", "public_key": key},
-        phone,
-        status=200,
-    )
-    ask("device, direct", "GET", device, headers=phone, status=200)
-    op("links.list", case="direct")
+    # A device that goes to its exit by itself is not compared: only the new server locks it out here
+    # (internal/core/links_test.go, internal/root/network_direct_test.go).
     ask(
         "device: a file is not direct",
         "POST",

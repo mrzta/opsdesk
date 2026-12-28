@@ -27,6 +27,7 @@ var networkCommands = map[string]command{
 	"links-check":     {run: (*Call).cmdLinksCheck, changes: true},
 	"link-set":        {run: (*Call).cmdLinkSet, changes: true},
 	"exit-set":        {run: (*Call).cmdExitSet, changes: true},
+	"exit-direct":     {run: (*Call).cmdExitDirect, changes: true},
 	"provider-set":    {run: (*Call).cmdProviderSet, changes: true},
 	"provider-remove": {run: (*Call).cmdProviderRemove, changes: true},
 }
@@ -113,6 +114,13 @@ func (c *Call) eachOther() string { return "-i " + c.iface + " -o " + c.iface + 
 // rules are what our chains hold.
 func (p *netPlan) rules() (fwd, nat, dns []string) {
 	vpn, card, ways := p.vpn(), p.lanCard(), slices.Sorted(maps.Keys(p.ways))
+	for _, device := range ways {
+		if slices.Contains(p.st.Direct, device) { // it asks at its exit; here also when the DNS rules below are not there
+			for _, proto := range []string{"udp", "tcp"} {
+				fwd = append(fwd, fmt.Sprintf("-s %s -i %s -p %s --dport 53 -j DROP", p.devices[device].IP, p.iface, proto))
+			}
+		}
+	}
 	for _, l := range p.links {
 		to, from := "-i "+p.iface+" -o "+l.card(), "-i "+l.card()
 		for _, lan := range l.LANs {
@@ -206,6 +214,9 @@ func (c *Call) applyNetwork(st *netState) error {
 	p.setChain("filter", fwdChain, fwd)
 	p.setChain("nat", natChain, nat)
 	p.atTop("", first, "-j "+fwdChain)
+	if len(st.Direct) > 0 {
+		p.atTop("", "INPUT", "-i "+p.iface+" -j "+fwdChain)
+	}
 	p.atTop("nat", "POSTROUTING", "-j "+natChain)
 	if p.err != nil {
 		return p.err

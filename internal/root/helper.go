@@ -38,7 +38,8 @@ type Helper struct {
 	DNSPort    int
 	Verify     time.Duration // how long a restarted WireGuard gets to be back
 
-	Web   http.RoundTripper // the way to the blocklists
+	Web   http.RoundTripper                        // the way to the blocklists
+	Stand func(stdin string, argv []string) result // in for every program, in a test
 	later sync.WaitGroup
 }
 
@@ -175,6 +176,9 @@ func (h *Helper) runFor(most time.Duration, stdin string, argv ...string) result
 	env := []string{"PATH=" + strings.Join(h.Tools, ":"), "LANG=C.UTF-8", "TERM=dumb"}
 	for strings.Contains(argv[0], "=") {
 		env, argv = append(env, argv[0]), argv[1:]
+	}
+	if h.Stand != nil {
+		return h.Stand(stdin, argv)
 	}
 	path := h.tool(argv[0])
 	if path == "" {

@@ -93,12 +93,4 @@ func TestADirectConnectionNeedsAnAccountAndARealKey(t *testing.T) {
 			t.Errorf("%q was accepted", key)
 		}
 	}
-	for _, step := range []struct{ device, node string }{{"phone", "PIA"}, {"nas", "office"}, {"phone", ""}} {
-		if err := p.setDirect(step.device, step.node); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := p.DirectExits(); len(got) != 1 || got["nas"] != "office" {
-		t.Errorf("%v", got)
-	}
 }

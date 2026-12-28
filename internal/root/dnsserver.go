@@ -183,7 +183,7 @@ func (c *Call) followDNS(first bool) {
 
 // ---- the exits
 
-// exitsOf is the exit that each device goes out through, for those whose exit is there.
+// exitsOf is the exit that each device goes out through here, for those whose exit is there.
 func (c *Call) exitsOf(st *netState) (map[string]*link, error) {
 	links, err := c.activeLinks(st)
 	if err != nil {
@@ -193,7 +193,7 @@ func (c *Call) exitsOf(st *netState) (map[string]*link, error) {
 	out := map[string]*link{}
 	for name, exit := range chosen {
 		for _, l := range links {
-			if l.Exit && l.Name == exit {
+			if l.Exit && l.Name == exit && !slices.Contains(st.Direct, name) {
 				out[name] = l
 			}
 		}
@@ -257,7 +257,7 @@ func changedAt(path string) int64 {
 }
 
 type exitDNS struct {
-	State   string   `json:"state"` // ok, or why its questions do not leave through the exit
+	State   string   `json:"state"` // ok, direct (it asks there by itself), or why its questions do not leave through the exit
 	Servers []string `json:"servers"`
 }
 
@@ -269,6 +269,9 @@ func (c *Call) exitDNSState(st *netState, home []string) (map[string]exitDNS, er
 	}
 	out, upstreams := map[string]exitDNS{}, c.dnsSettings().Upstreams
 	own := slices.DeleteFunc(slices.Clone(upstreams), func(u string) bool { return !ownServer(u) })
+	for _, name := range st.Direct {
+		out[name] = exitDNS{"direct", []string{}}
+	}
 	for name, exit := range exits {
 		if slices.Contains(home, name) {
 			continue

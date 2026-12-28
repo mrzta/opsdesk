@@ -337,7 +337,9 @@ func (c *Call) cmdRemove(args []string) error {
 	if node || out {
 		delete(st.Links, d.Name)
 		delete(st.Exits, d.Name)
-		st.ExitHome = slices.DeleteFunc(st.ExitHome, func(name string) bool { return name == d.Name })
+		for _, list := range []*[]string{&st.ExitHome, &st.Direct} {
+			*list = slices.DeleteFunc(*list, func(name string) bool { return name == d.Name })
+		}
 		if err = c.saveNet(st); err == nil {
 			err = c.applyNetwork(st)
 		}

@@ -20,9 +20,10 @@ type netState struct {
 	LANAccess      bool              `json:"lan_access"`
 	LANSubnet      string            `json:"lan_subnet"`
 	ClientToClient bool              `json:"client_to_client"`
-	Links          map[string]*link  `json:"links,omitempty"`     // who offers their internet or LAN
-	Exits          map[string]string `json:"exits,omitempty"`     // device: the exit it goes out through
-	ExitHome       []string          `json:"exit_home,omitempty"` // devices that may go out here while their exit is down
+	Links          map[string]*link  `json:"links,omitempty"`       // who offers their internet or LAN
+	Exits          map[string]string `json:"exits,omitempty"`       // device: the exit it goes out through
+	ExitHome       []string          `json:"exit_home,omitempty"`   // devices that may go out here while their exit is down
+	Direct         []string          `json:"exit_direct,omitempty"` // devices that connect to their exit by themselves
 }
 
 // link is a tunnel to a node that offers something: a device of this VPN, or a public VPN provider.

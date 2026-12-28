@@ -169,7 +169,7 @@ type netPlan struct {
 	devices map[string]device
 	links   []*link
 	exits   map[string]string // device: its exit. One that is off or gone stays chosen, and blocked
-	ways    map[string]int    // device: the slot of the exit it goes out through
+	ways    map[string]int    // device: the slot of the exit it goes out through; 0: no way out, neither internet nor DNS
 	home    []string          // devices that go out here meanwhile: they may, and their exit does not answer
 	seen    linksSeen
 	err     error // the first command that failed
@@ -187,9 +187,10 @@ func (c *Call) planNet(st *netState) (*netPlan, error) {
 		p.seen = c.lookAtLinks()
 	}
 	for device, exit := range exits {
-		if slices.Contains(st.ExitHome, device) && p.goesHome(device, exitNamed(links, exit)) {
+		direct := slices.Contains(st.Direct, device) // it needs no way out here, so it gets none
+		if !direct && slices.Contains(st.ExitHome, device) && p.goesHome(device, exitNamed(links, exit)) {
 			p.home = append(p.home, device)
-		} else if p.ways[device] = 0; st.Links[exit] != nil { // 0: nothing is there, so no way out
+		} else if p.ways[device] = 0; !direct && st.Links[exit] != nil { // 0 as well when nothing is there
 			p.ways[device] = st.Links[exit].Slot
 		}
 	}
@@ -587,9 +588,10 @@ func (c *Call) changeLinks(st *netState) error {
 	return c.cmdLinksStatus(nil)
 }
 
-// leaveExit gives the devices of an exit this server's internet again. The page says so before it asks.
+// leaveExit gives the devices of an exit this server's internet again. The page says so before it asks. One that
+// connects there by itself did not have it, and does not get it.
 func (st *netState) leaveExit(name string) {
-	maps.DeleteFunc(st.Exits, func(_, exit string) bool { return exit == name })
+	maps.DeleteFunc(st.Exits, func(device, exit string) bool { return exit == name && !slices.Contains(st.Direct, device) })
 }
 
 // removeLink takes a link away; its key only when it is gone, as putting it back would need it.
@@ -712,6 +714,19 @@ func (c *Call) cmdExitSet(args []string) error {
 	if len(args) < 1 || len(args) > 3 || len(args) == 3 && args[2] != "home" && args[2] != "block" {
 		return die("usage: exit-set DEVICE [NODE [home|block]]")
 	}
+	return c.setExit(args, false)
+}
+
+// cmdExitDirect: the device has its own connection to this exit: DEVICE NODE. From then on none of its internet and
+// none of its DNS leaves here, whatever happens to that exit, until exit-set says where it goes.
+func (c *Call) cmdExitDirect(args []string) error {
+	if len(args) != 2 {
+		return die("usage: exit-direct DEVICE NODE")
+	}
+	return c.setExit(append(args, "block"), true)
+}
+
+func (c *Call) setExit(args []string, direct bool) error {
 	st, device := c.loadNet(), args[0]
 	if err := c.nodeNamed(device); err != nil {
 		return err
@@ -737,5 +752,9 @@ func (c *Call) cmdExitSet(args []string) error {
 		st.ExitHome = append(st.ExitHome, device)
 	}
 	slices.Sort(st.ExitHome)
+	st.Direct = slices.DeleteFunc(st.Direct, func(d string) bool { return exits[d] == "" || d == device })
+	if direct {
+		st.Direct = append(st.Direct, device)
+	}
 	return c.changeLinks(st)
 }

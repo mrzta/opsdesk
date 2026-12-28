@@ -47,6 +47,7 @@ func Collect(ctx context.Context, op OpContext) map[string]any {
 		_, err := op.helperJSON(ctx, "secrets-seal")
 		try("encrypting the Cloudflare token", err)
 	})
+	try("devices that go to their exit by themselves", op.Providers.LockDirect(ctx, op.Helper))
 	_, err = op.Providers.RenewLost(ctx, op.Helper, time.Unix(op.now(), 0))
 	try("public VPN", err)
 	return map[string]any{"events": events, "expired": expired}
