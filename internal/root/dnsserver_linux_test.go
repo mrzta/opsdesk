@@ -14,11 +14,11 @@ import (
 func TestNoDeadDNSMasqStays(t *testing.T) {
 	path, err := exec.LookPath("dnsmasq")
 	if err != nil || os.Geteuid() != 0 {
-		t.Fatal("needs root and dnsmasq")
+		t.Skip("needs root and dnsmasq")
 	}
 	runtime.LockOSThread() // a network of its own; the thread ends with the test
 	if err := syscall.Unshare(syscall.CLONE_NEWNET); err != nil {
-		t.Fatal(err)
+		t.Skip(err)
 	}
 	const subreaper = 36 // PR_SET_CHILD_SUBREAPER: like process 1
 	if _, _, e := syscall.Syscall(syscall.SYS_PRCTL, subreaper, 1, 0); e != 0 {

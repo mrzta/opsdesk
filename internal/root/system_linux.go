@@ -64,7 +64,7 @@ func collect(name string) {
 	for _, path := range all {
 		pid := 0
 		if _, err := fmt.Sscanf(readText(path), "%d ("+name+") Z", &pid); err == nil {
-			_ = pid
+			_, _ = syscall.Wait4(pid, nil, syscall.WNOHANG, nil)
 		}
 	}
 }
