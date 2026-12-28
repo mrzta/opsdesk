@@ -20,11 +20,11 @@ import (
 
 type dnsSettings struct {
 	dnsChoices
-	PausedUntil  int64          `json:"paused_until"` // ad blocking is off for a while
+	PausedUntil  int64          `json:"paused_until,omitzero"` // ad blocking is off for a while
 	BlockedCount int            `json:"blocked_count"`
 	ListCounts   map[string]int `json:"list_counts"`
-	ListsUpdated int64          `json:"lists_updated"`
-	ListsError   string         `json:"lists_error"`
+	ListsUpdated int64          `json:"lists_updated,omitzero"`
+	ListsError   string         `json:"lists_error,omitzero"`
 }
 
 type dnsChoices struct {

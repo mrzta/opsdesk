@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	"testing"
 	"time"
 )
+
+const nobody = 99999000 // no process has a number like this, so none is stopped by mistake
 
 // dnsCall is testCall with a domain, and dnsmasq set up; pids says which of them run: 0 the main one, else an exit's.
 func dnsCall(t *testing.T, pids ...int) *Call {
@@ -27,12 +30,36 @@ func dnsCall(t *testing.T, pids ...int) *Call {
 		{"domain":"bad.home.example","answer":"no address","kind":"A"},{"domain":"line.home.example","answer":"fe80::1%a\nserver=6.6.6.6","kind":"AAAA"}]}`)
 	put(t, c.dnsConf(), "before\n")
 	c.refreshZone()
-	for i, slot := range pids {
+	for _, slot := range pids {
 		conf, file := c.dnsFiles(slot)
-		put(t, file, fmt.Sprint(100+i))
-		put(t, filepath.Join(c.Proc, fmt.Sprint(100+i), "cmdline"), "/usr/sbin/dnsmasq\x00--conf-file="+conf+"\x00")
+		put(t, file, fmt.Sprint(nobody+slot))
+		put(t, filepath.Join(c.Proc, fmt.Sprint(nobody+slot), "cmdline"), "/usr/sbin/dnsmasq\x00--conf-file="+conf+"\x00")
 	}
 	return c
+}
+
+// answering lets a DNS server on this computer answer where dnsmasq would: no such name.
+func answering(t *testing.T, c *Call) {
+	t.Helper()
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	go func() {
+		for msg := make([]byte, 512); ; {
+			n, from, err := conn.ReadFrom(msg)
+			if err != nil {
+				return
+			}
+			msg[2], msg[3] = 0x81, 0x83
+			_, _ = conn.WriteTo(msg[:n], from)
+		}
+	}()
+	c.DNSPort = conn.LocalAddr().(*net.UDPAddr).Port
+	if _, err := c.saveServer(map[string]string{"SUBNET": "127.0.0.0/24"}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func put(t *testing.T, path, text string) {
@@ -269,6 +296,7 @@ func TestApplyDNSPutsBack(t *testing.T) {
 
 func TestDNSLookup(t *testing.T) {
 	c := dnsCall(t, 0)
+	answering(t, c)
 	st := c.dnsSettings()
 	st.Lists = append(st.Lists, listPresets[1].URL)
 	put(t, c.listFile(st.Lists[0]), "example.com\nx.example.com\n")
@@ -282,7 +310,7 @@ func TestDNSLookup(t *testing.T) {
 		return string(out)
 	}
 	for name, want := range map[string]string{
-		"Ads.Example.com.": `"allowed_by":"","answer":{"server":"10.8.0.1"`,
+		"Ads.Example.com.": `"allowed_by":"","answer":{"server":"127.0.0.1"`,
 		"xexample.com":     `"blocked":false,"blocked_by":[]`,
 		"tv.lab.example":   `"internal":true`,
 		"no name":          `bad name 'no name'`,
@@ -359,12 +387,12 @@ func TestCountQueries(t *testing.T) {
 
 func TestDNSPID(t *testing.T) {
 	c := dnsCall(t, 0, 2)
-	if c.dnsPID(0) != 100 || c.dnsPID(2) != 101 || c.dnsPID(1) != 0 {
+	if c.dnsPID(0) != nobody || c.dnsPID(2) != nobody+2 || c.dnsPID(1) != 0 {
 		t.Error(c.dnsPID(0), c.dnsPID(2), c.dnsPID(1))
 	}
 	conf, _ := c.dnsFiles(0)
 	for _, other := range []string{"", "nginx\x00--conf-file=" + conf + "\x00", "dnsmasq\x00--conf-file=/etc/other.conf\x00"} {
-		if put(t, filepath.Join(c.Proc, "100", "cmdline"), other); c.dnsPID(0) != 0 {
+		if put(t, filepath.Join(c.Proc, fmt.Sprint(nobody), "cmdline"), other); c.dnsPID(0) != 0 {
 			t.Errorf("%q is not ours", other)
 		}
 	}
@@ -442,16 +470,17 @@ func TestApplyExitDNS(t *testing.T) {
 
 func TestDNSServerStatus(t *testing.T) {
 	c := dnsCall(t, 0)
+	answering(t, c)
 	n := &dnsCounts{Days: map[string][2]int{time.Now().Format(time.DateOnly): {8, 1}}, Clients: map[string]map[string][2]int{}}
 	if err := writeJSON(c.countsFile(), n, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	got := c.dnsServer()
-	if got["running"] != true || got["ready"] != true || got["vpn_ip"] != "10.8.0.1" || got["paused_until"] != int64(0) ||
+	if got["running"] != true || got["ready"] != true || got["vpn_ip"] != "127.0.0.1" || got["paused_until"] != int64(0) ||
 		fmt.Sprint(got["stats"]) != "map[today:map[blocked:1 pct:12.5 queries:8]]" {
 		t.Error(got)
 	}
-	_ = removeFile(filepath.Join(c.Proc, "100", "cmdline"))
+	_ = removeFile(filepath.Join(c.Proc, fmt.Sprint(nobody), "cmdline"))
 	if got := c.dnsServer(); got["running"] != false || got["ready"] != false || got["detail"] != "the DNS service is not running" {
 		t.Error(got)
 	}

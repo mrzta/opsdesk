@@ -50,15 +50,21 @@ exec dnsmasq "$@"
 
 
 def unread(h):
-    """Take away what neither the web interface nor the apps nor the jobs read. The new helper lacks it."""
-    full, say = h.dns_server_dict, h.print
+    """Take away what neither the web interface nor the apps nor the jobs read. The new helper lacks it. It also
+    names a program that listens on several addresses once."""
+    full, say, listening = h.dns_server_dict, h.print, h._ss_port53
     dropped = {"first", "stopped_adguard", "client_dns", "reason", "counted"}
 
     def server():
         doc = {k: v for k, v in full().items() if k not in ("zone", "answering")}
         return doc | {"stats": {"today": {k: v for k, v in doc["stats"]["today"].items() if k != "day"}}}
 
-    h.dns_server_dict = server
+    def port53():
+        doc = listening()
+        names = list(dict.fromkeys(doc["owners"]))
+        return doc | {"owners": names, "detail": ", ".join(names) or doc["detail"]}
+
+    h.dns_server_dict, h._ss_port53 = server, port53
     h.print = lambda text: say(json.dumps({k: v for k, v in json.loads(text).items() if k not in dropped}))
 
 
@@ -205,19 +211,20 @@ class World:
         )
         return [int(pid) for pid in said.stdout.split()]
 
-    def end(self) -> None:
+    def dies(self) -> None:
+        """Every dnsmasq ends at once."""
         for side in self.sides:
-            if self.space(side) not in self.spaces:
-                continue
-            for _ in range(50):
-                pids = self.pids(side)
+            while pids := self.pids(side):
                 for pid in pids:
                     with contextlib.suppress(ProcessLookupError):
-                        os.kill(pid, signal.SIGTERM)
-                if not pids:
-                    break
-                time.sleep(0.1)
-            settle(side)
+                        os.kill(pid, signal.SIGKILL)
+                time.sleep(0.05)
+
+    def end(self) -> None:
+        if len(self.spaces) == 6:
+            self.dies()
+            settle(self.both.old)
+            settle(self.both.new)
         for server in self.servers:
             server.shutdown()
             server.server_close()
@@ -291,6 +298,8 @@ def first_setup(w: World) -> None:
     assert w.asks("example.net", tcp=True) == (w.WAN, ["wan"])
     assert w.asks("use-application-dns.net") == ("", [])
     assert both.ask("dns-setup")["unchanged"] and pids == [w.pids(side) for side in w.sides]
+    both.ask("dns-stats-collect")  # the old one asked its DNS once more before it gave it to new devices
+    both.remove("state/dns/stats.json")
     status = both.ask("dns-server-status")
     assert status["ready"] and status["blocked_count"] == 2 and status["port53"]["conflict"] is False
 
@@ -569,6 +578,7 @@ def only_its_own(w: World) -> None:
     """Another program on port 53, one that got the old number of dnsmasq, and a dnsmasq that died."""
     both, pid_file = w.both, "run/opsdesk-vpn-dnsmasq.pid"
     w.web[PRO] = b"ads.example\n"
+    both.ask("dns-lists-update")  # the old one fetches missing lists before it looks at the port
 
     def take() -> list[socket.socket]:
         taken = [socket.socket(socket.AF_INET, k) for k in (socket.SOCK_DGRAM, socket.SOCK_STREAM)]
@@ -577,6 +587,7 @@ def only_its_own(w: World) -> None:
         taken[1].listen()
         return taken
 
+    w.dies()
     held = [s for side in w.sides for s in inside(w.space(side), take)]
     both.ask("dns-server-status")
     assert both.ask("dns-setup") is None
@@ -589,9 +600,7 @@ def only_its_own(w: World) -> None:
         assert other.poll() is None
         other.kill()
     for text in "", "x\n", "0\n", "-1\n", "999999999\n":
-        for side in w.sides:
-            for pid in w.pids(side):
-                os.kill(pid, signal.SIGKILL)
+        w.dies()
         both.write(pid_file, text)
         assert both.ask("dns-setup")["restarted"]
 
