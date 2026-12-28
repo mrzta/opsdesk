@@ -176,27 +176,43 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
     home = authed.get("/", follow_redirects=False)
     assert home.status_code == 302 and home.headers["Location"] in ("/app", "/app/")
 
-    # "Web interface" switched off: of all routes the hook takes away the /app pages only.
+    # "Web interface" switched off: the hook takes away every page for a browser, and nothing the apps use.
     from opsdesk.web.blueprints.auth import web_interface_switch
 
     marker = pathlib.Path(app_mod.container.config.path("web-interface-off"))
-    for off in (False, True):
+    pages = {"webapp.home", "webapp.app_page", "pwa.manifest"}
+    sign_in = {"auth.login", "auth.login_2fa", "auth.first_run"}
+    for off, accept in ((False, "text/html"), (True, "text/html"), (True, "application/json")):
         if off:
             marker.touch()
         left_out = set()
         for rule in app_mod.app.url_map.iter_rules():
             url = rule.build({a: "1" for a in rule.arguments}, append_unknown=False)[1]
             method = "GET" if "GET" in (rule.methods or ()) else "POST"
-            with app_mod.app.test_request_context(url, method=method):
+            with app_mod.app.test_request_context(url, method=method, headers={"Accept": accept}):
                 if web_interface_switch() is not None:
                     left_out.add(rule.endpoint)
-        assert left_out == ({"webapp.app_page"} if off else set())
-    for url in ("/app", "/app/", "/app/settings"):
+        assert left_out == ((pages | (sign_in if accept == "text/html" else set())) if off else set())
+    for url in (
+        "/",
+        "/app",
+        "/app/",
+        "/app/settings",
+        "/login",
+        "/setup",
+        "/static/app/index.html",
+        "/static/login.js",
+    ):
         r = authed.get(url)
         assert r.status_code == 403 and b"opsdesk-vpn-passwd --web-on" in r.data, url
-        # The sign-in gate answers first, as before.
-        assert anon.get(url).headers["Location"].endswith("/login"), url
-    for url in ("/login", "/api/health", "/manifest.webmanifest"):
+    # Someone not signed in ends at the same notice, and gets no form to try a password in.
+    r = anon.get("/app", follow_redirects=True)
+    assert r.status_code == 403 and b"<form" not in r.data
+    assert anon.post("/login", data={"username": "admin", "password": "x"}).status_code in (400, 403)
+    # The apps sign in as before, and one-time links keep their style.
+    r = anon.get("/login", headers={"Accept": "application/json"})
+    assert r.status_code == 200 and r.get_json()["csrf"]
+    for url in ("/api/health", "/static/site.css"):
         assert anon.get(url).status_code == 200, url
     assert authed.get("/api/v1/session").status_code == 200
     assert anon.get("/api/v1/session").status_code == 401

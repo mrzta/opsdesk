@@ -122,6 +122,10 @@ On a server with a public address the web interface is on the internet, behind H
 and two-factor sign-in. `WEB_IP=127.0.0.1` closes it, and it then opens through the VPN only. For a new server you can
 choose that from the start: `curl ... | sudo OPSDESK_PRIVATE=1 sh`.
 
+**No web interface at all:** turn it off in Settings, Web interface. Browsers then get no page and no sign-in form; the
+Windows and Android apps (4.1 or newer) do everything over the same port. One-time links for new devices still open. To
+turn it on again, use Settings in an app, or run `docker exec opsdesk opsdesk-vpn-passwd --web-on` on the server.
+
 ## How it works
 
 | Part | Where | Runs as |

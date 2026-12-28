@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -130,7 +131,7 @@ func check(ctx context.Context, origin string, transport http.RoundTripper) *Fai
 	if err != nil {
 		return &Failure{Kind: NotOpsDesk, Reason: notOpsDesk}
 	}
-	req.Header.Set("Accept", "text/html")
+	req.Header.Set("Accept", "application/json") // the server's web pages may be switched off
 	resp, err := client.Do(req)
 	if err != nil {
 		f := classify(err)
@@ -146,7 +147,13 @@ func check(ctx context.Context, origin string, transport http.RoundTripper) *Fai
 		return &Failure{Kind: NotOpsDesk, Reason: notOpsDesk, Detail: resp.Status}
 	}
 	text := string(body)
-	looksOpsDesk := strings.Contains(text, "Sign in to OpsDesk") ||
+	var answer struct {
+		OK      bool   `json:"ok"`
+		CSRF    string `json:"csrf"`
+		NoAdmin *bool  `json:"no_admin"`
+	}
+	looksOpsDesk := json.Unmarshal(body, &answer) == nil && answer.OK && answer.CSRF != "" && answer.NoAdmin != nil ||
+		strings.Contains(text, "Sign in to OpsDesk") ||
 		strings.Contains(text, "Welcome to OpsDesk") ||
 		strings.Contains(text, "<title>OpsDesk</title>") ||
 		strings.Contains(text, "OpsDesk's interface is not built")

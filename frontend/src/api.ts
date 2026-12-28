@@ -59,6 +59,13 @@ export function signedOut() {
   else location.assign("/login");
 }
 
+/** Sign out here, then show the sign-in. No page of the server is opened: it may serve none. */
+export async function signOut() {
+  const headers = { Accept: "application/json", "X-CSRF-Token": csrf };
+  await fetch("/logout", { method: "POST", credentials: "same-origin", redirect: "manual", headers }).catch(() => null);
+  signedOut();
+}
+
 const failed = (code: string, message: string, write = false, status = 0) => new ApiFailure(status, { code, message }, write);
 
 /** No answer at all: say whether this computer is offline, the server is silent or it was too slow. */

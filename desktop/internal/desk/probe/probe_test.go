@@ -30,6 +30,18 @@ func TestCheckOKAndNotOpsDesk(t *testing.T) {
 	if f := check(context.Background(), good.URL, good.Client().Transport); f != nil {
 		t.Fatalf("good server = %v", f)
 	}
+	// With its web interface off a server only answers data.
+	data := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept") != "application/json" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"csrf":"abc","no_admin":false,"passkeys":false}`))
+	}))
+	defer data.Close()
+	if f := check(context.Background(), data.URL, data.Client().Transport); f != nil {
+		t.Fatalf("a server without web pages = %v", f)
+	}
 	sum := sha256.Sum256(good.Certificate().Raw)
 	if f := Check(context.Background(), good.URL, strings.ToUpper(hex.EncodeToString(sum[:]))); f != nil {
 		t.Fatalf("the accepted certificate = %v", f)

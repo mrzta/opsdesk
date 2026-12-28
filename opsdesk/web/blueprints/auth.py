@@ -39,8 +39,21 @@ PUBLIC_ENDPOINTS = (
     "invites.invite_download",
 )
 
-# All that the "Web interface" setting leaves out when it is off: the /app pages. Everything else stays.
-WEB_INTERFACE_ENDPOINTS = ("webapp.app_page",)
+# What the "Web interface" setting takes away when it is off: every page made for a browser. The apps ask the
+# sign-in routes for data instead of a page (_wants_data) and need none of these. The one-time links for a new
+# device stay: someone made each of them on purpose, and it works once.
+WEB_INTERFACE_ENDPOINTS = ("webapp.home", "webapp.app_page", "pwa.manifest")
+SIGN_IN_ENDPOINTS = ("auth.login", "auth.login_2fa", "auth.first_run")
+
+
+def _web_page():
+    """Whether this request is for a page of the web interface."""
+    if request.endpoint == "static":
+        name = str((request.view_args or {}).get("filename") or "")
+        return name.startswith("app/") or name == "login.js"
+    if request.endpoint in SIGN_IN_ENDPOINTS:
+        return not _wants_data()
+    return request.endpoint in WEB_INTERFACE_ENDPOINTS
 
 
 def setup_token_path():
@@ -238,11 +251,11 @@ def _go(url):
 def web_interface_switch():
     """The one place the "Web interface" setting is applied. Registered after require_login, so it only
     ever takes pages away from a request the sign-in gate (and, before it, CSRF) has let through."""
-    if request.endpoint not in WEB_INTERFACE_ENDPOINTS or core_web_interface.is_on(container()):
+    if not _web_page() or core_web_interface.is_on(container()):
         return None
     message = (
-        "The web interface is switched off. Turn it on again in the OpsDesk Windows app "
-        "(Settings, Web interface), or run this on the server: %s" % core_web_interface.TURN_ON_COMMAND
+        "The web interface is switched off. Use the OpsDesk app for Windows or Android. To turn it on again, "
+        "open Settings in the app, or run this on the server: %s" % core_web_interface.TURN_ON_COMMAND
     )
     return render_template("notice.html", title="Web interface off", message=message), 403
 
@@ -446,4 +459,4 @@ def logout():
     if c.auth.sessions is not None and session.get("sid"):
         c.auth.sessions.end(session["sid"])
     session.clear()
-    return redirect(url_for("auth.login"))
+    return _go(url_for("auth.login"))
