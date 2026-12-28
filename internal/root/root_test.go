@@ -107,6 +107,10 @@ func TestSetLine(t *testing.T) {
 			t.Errorf("%v: %q", x[:3], got)
 		}
 	}
+	const block = "\n### begin phone ###\n[Peer]\n" // it goes when the device goes
+	if got := setLine("[Interface]\nAddress = x\n"+block, "Interface", "MTU", "1380"); got != "[Interface]\nAddress = x\nMTU = 1380\n"+block {
+		t.Errorf("%q", got)
+	}
 }
 
 func TestPublic(t *testing.T) {

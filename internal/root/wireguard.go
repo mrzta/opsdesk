@@ -243,9 +243,9 @@ func setLine(text, section, key, value string) string {
 	var out []string
 	here, done := false, false
 	line := key + " = " + value
-	insert := func() { // before the empty lines that end the section
+	insert := func() { // before the empty lines and comments that end the section: a device's block begins with one
 		at := len(out)
-		for at > 0 && strings.TrimSpace(out[at-1]) == "" {
+		for at > 0 && (strings.TrimSpace(out[at-1]) == "" || strings.HasPrefix(out[at-1], "#")) {
 			at--
 		}
 		out, done = slices.Insert(out, at, line), true
