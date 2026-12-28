@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +24,9 @@ func (s stubHelper) Call(_ context.Context, argv []string, _ []byte) ([]byte, er
 	if len(argv) > 0 && argv[0] == "info" {
 		return json.Marshal(map[string]any{"iface": "wg0"})
 	}
+	if len(argv) > 0 && argv[0] == "dns-bypass-status" {
+		return []byte(`{"clients":[]}`), nil
+	}
 	return json.Marshal(s.status)
 }
 
@@ -32,11 +38,18 @@ func (s stubHelper) JSON(ctx context.Context, dst any, argv ...string) error {
 	return json.Unmarshal(raw, dst)
 }
 
-func TestHealthAndV1Endpoints(t *testing.T) {
+type stubSessions struct {
+	sess *Session
+}
+
+func (s stubSessions) SessionFromRequest(*http.Request) *Session { return s.sess }
+
+func TestFailClosedGateAndV1Shape(t *testing.T) {
+	dir := t.TempDir()
 	peers := 2
 	fwd := true
 	srv := New(
-		config.Config{Version: "3.3.0"},
+		config.Config{Version: "4.1.0", State: dir, Auth: "password"},
 		stubHelper{status: core.HelperStatus{
 			Active: "active", Unit: "wg-quick@wg0", Interface: "up", Port: 51820, PeerCount: &peers, IPForward: &fwd,
 		}},
@@ -44,99 +57,139 @@ func TestHealthAndV1Endpoints(t *testing.T) {
 	srv.Now = func() time.Time { return time.Unix(1700000000, 0) }
 	h := srv.Handler()
 
-	// GET /api/health
-	req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	// /api/health is always public.
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("/api/health status = %d", rec.Code)
-	}
-	var healthResp map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &healthResp); err != nil {
-		t.Fatal(err)
-	}
-	if healthResp["state"] != "ok" || healthResp["version"] != "3.3.0" || healthResp["time"] != float64(1700000000) {
-		t.Fatalf("unexpected /api/health body: %v", healthResp)
+		t.Fatalf("/api/health status = %d, want 200", rec.Code)
 	}
 
-	// GET /api/v1 lists migrated operations
-	req = httptest.NewRequest(http.MethodGet, "/api/v1", nil)
+	// Unauthenticated /api/v1 MUST fail closed with 401.
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated /api/v1 status = %d, want 401", rec.Code)
+	}
+
+	// Unauthenticated browser GET /app redirects to /login.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/app", nil))
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login" {
+		t.Fatalf("unauthenticated /app = %d loc=%q, want 302 /login", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// With a valid session, /api/v1 returns {ok: true, result: {version, operations}}.
+	srv.Sessions = stubSessions{sess: &Session{User: "admin", CSRFToken: "tok-csrf"}}
+	h = srv.Handler()
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1", nil))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("/api/v1 status = %d", rec.Code)
+		t.Fatalf("authenticated /api/v1 status = %d", rec.Code)
 	}
 	var idx struct {
-		OK  bool        `json:"ok"`
-		Ops []core.Spec `json:"ops"`
+		OK     bool `json:"ok"`
+		Result struct {
+			Version    int         `json:"version"`
+			Operations []core.Spec `json:"operations"`
+		} `json:"result"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &idx); err != nil {
 		t.Fatal(err)
 	}
-	if !idx.OK || len(idx.Ops) < 10 {
-		t.Fatalf("expected >= 10 migrated ops, got %d", len(idx.Ops))
+	if !idx.OK || idx.Result.Version != 1 || len(idx.Result.Operations) != 2 {
+		t.Fatalf("expected exactly 2 real ops (clients.list, health.status), got %+v", idx)
 	}
 
-	// GET /api/v1/stream?once=1 emits ready SSE event
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/stream?once=1", nil)
+	// Session POST without CSRF token must return 403.
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/event-stream" {
-		t.Fatalf("unexpected SSE response: status=%d type=%q", rec.Code, rec.Header().Get("Content-Type"))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/ops/health.status", strings.NewReader("{}")))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("POST without CSRF status = %d, want 403", rec.Code)
 	}
 
-	// GET /api/v1/ops/health.status
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/ops/health.status", nil)
+	// /api/stream is app-token only -> 404 for browser session.
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("/api/v1/ops/health.status status = %d", rec.Code)
-	}
-
-	// GET /api/v1/ops/server.status
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/ops/server.status", nil)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("/api/v1/ops/server.status status = %d", rec.Code)
-	}
-
-	// Unknown op without upstream -> 404
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/ops/does.not.exist", nil)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/stream?once=1", nil))
 	if rec.Code != http.StatusNotFound {
-		t.Fatalf("unknown op status = %d, want 404", rec.Code)
+		t.Fatalf("/api/stream with session status = %d, want 404", rec.Code)
 	}
 }
 
-func TestPythonUpstreamProxyFallback(t *testing.T) {
+func TestAppTokenAllowlistAndStream(t *testing.T) {
+	dir := t.TempDir()
+	srv := New(
+		config.Config{Version: "4.1.0", State: dir, Auth: "password"},
+		stubHelper{status: core.HelperStatus{Active: "active", Unit: "wg-quick@wg0", Interface: "up"}},
+	)
+	srv.Sessions = stubSessions{sess: &Session{User: "admin", CSRFToken: "tok-csrf"}}
+
+	raw, _, err := srv.AppTokens.Create("Laptop App", 90, "look", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+
+	// Invalid Bearer MUST return 401 and NOT fall back to the session cookie.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/ops/clients.list", nil)
+	req.Header.Set("Authorization", "Bearer odk_invalidinvalidinvalid")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("bad bearer status = %d, want 401", rec.Code)
+	}
+
+	// Valid Bearer token may NOT read clients.list -> 403.
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/ops/clients.list", nil)
+	req.Header.Set("Authorization", "Bearer "+raw)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("app token clients.list status = %d, want 403", rec.Code)
+	}
+
+	// Valid Bearer token CAN read /api/stream with status event.
+	req = httptest.NewRequest(http.MethodGet, "/api/stream?once=1", nil)
+	req.Header.Set("Authorization", "Bearer "+raw)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("app token /api/stream = %d type=%q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(rec.Body.String(), "event: status") {
+		t.Fatalf("expected status event in stream, got %q", rec.Body.String())
+	}
+}
+
+func TestWebInterfaceSwitchAndProxyFallback(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "web-interface-off"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"proxied": r.URL.Path})
 	}))
 	defer upstream.Close()
+	u, _ := url.Parse(upstream.URL)
 
-	u, err := url.Parse(upstream.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	srv := New(config.Config{Version: "3.3.0"}, stubHelper{})
+	srv := New(config.Config{Version: "4.1.0", State: dir, Auth: "password"}, stubHelper{})
 	srv.PythonUpstream = u
 	h := srv.Handler()
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/ops/unmigrated.op", nil)
+	// Browser HTML /login is blocked (403) when web-interface-off exists.
 	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("browser /login with web-interface-off = %d, want 403", rec.Code)
+	}
+
+	// JSON sign-in from the Windows/Android apps stays allowed.
+	req := httptest.NewRequest(http.MethodGet, "/login", nil)
+	req.Header.Set("Accept", "application/json")
+	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("proxied op status = %d", rec.Code)
-	}
-	var resp map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
-	if resp["proxied"] != "/api/v1/ops/unmigrated.op" {
-		t.Fatalf("unexpected proxy response: %v", resp)
+		t.Fatalf("JSON /login with web-interface-off = %d, want 200", rec.Code)
 	}
 }

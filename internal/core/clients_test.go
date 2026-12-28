@@ -2,10 +2,35 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+type dispatchHelper struct {
+	replies map[string]any
+	errs    map[string]error
+}
+
+func (d dispatchHelper) Call(_ context.Context, argv []string, _ []byte) ([]byte, error) {
+	cmd := ""
+	if len(argv) > 0 {
+		cmd = argv[0]
+	}
+	if err := d.errs[cmd]; err != nil {
+		return nil, err
+	}
+	return json.Marshal(d.replies[cmd])
+}
+
+func (d dispatchHelper) JSON(ctx context.Context, dst any, argv ...string) error {
+	raw, err := d.Call(ctx, argv, nil)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, dst)
+}
 
 func TestValidClientName(t *testing.T) {
 	valid := []string{"laptop", "phone-1", "a", "work.pc_2"}

@@ -1,16 +1,20 @@
-// Command opsdesk is the Go backend entrypoint replacing app.py.
+// Command opsdesk is the Go backend entrypoint replacing app.py and gunicorn.conf.py.
 // Subcommands mirror app.py so docker/jobs.sh can cut over incrementally.
 package main
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -61,9 +65,8 @@ func main() {
 }
 
 func runServe(cfg config.Config) {
-	addr := fmt.Sprintf(":%d", cfg.AppPort)
-	if host := os.Getenv("OPSDESK_VPN_BIND"); host != "" {
-		addr = fmt.Sprintf("%s:%d", host, cfg.AppPort)
+	if len(cfg.BindAddresses) == 0 {
+		log.Fatal("OPSDESK_VPN_BIND is empty: set space-separated LAN/VPN addresses (0.0.0.0 is refused)")
 	}
 
 	srv := server.New(cfg, helper.NewSocketClient(cfg.HelperSocket))
@@ -76,10 +79,22 @@ func runServe(cfg config.Config) {
 		log.Printf("proxying unmigrated routes to Python upstream %s", u.String())
 	}
 
+	var tlsCfg *tls.Config
+	certFile, keyFile := cfg.TLSCertFile(), cfg.TLSKeyFile()
+	if _, err := os.Stat(certFile); err == nil {
+		tlsCfg, err = server.NewSNITLSConfig(certFile, keyFile, cfg.TLSZonesDir())
+		if err != nil {
+			log.Fatalf("failed to load TLS certificate: %v", err)
+		}
+	} else if cfg.Backend != "fake" {
+		log.Fatalf("TLS certificate missing: %s", certFile)
+	}
+
 	httpSrv := &http.Server{
-		Addr:              addr,
 		Handler:           srv.Handler(),
+		TLSConfig:         tlsCfg,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       75 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -92,17 +107,33 @@ func runServe(cfg config.Config) {
 		_ = httpSrv.Shutdown(shutdownCtx)
 	}()
 
-	certFile := os.Getenv("OPSDESK_VPN_TLS_CERT")
-	keyFile := os.Getenv("OPSDESK_VPN_TLS_KEY")
-	log.Printf("opsdesk (go) %s listening on %s (helper: %s)", cfg.Version, addr, cfg.HelperSocket)
-
-	var err error
-	if certFile != "" && keyFile != "" {
-		err = httpSrv.ListenAndServeTLS(certFile, keyFile)
-	} else {
-		err = httpSrv.ListenAndServe()
+	var wg sync.WaitGroup
+	errCh := make(chan error, len(cfg.BindAddresses))
+	for _, host := range cfg.BindAddresses {
+		addr := net.JoinHostPort(host, strconv.Itoa(cfg.AppPort))
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			log.Fatalf("listen %s failed: %v", addr, err)
+		}
+		log.Printf("opsdesk (go) %s listening on %s (tls=%v helper=%s)", cfg.Version, addr, tlsCfg != nil, cfg.HelperSocket)
+		wg.Add(1)
+		go func(l net.Listener) {
+			defer wg.Done()
+			var sErr error
+			if tlsCfg != nil {
+				sErr = httpSrv.ServeTLS(l, "", "")
+			} else {
+				sErr = httpSrv.Serve(l)
+			}
+			if sErr != nil && sErr != http.ErrServerClosed {
+				errCh <- sErr
+			}
+		}(ln)
 	}
-	if err != nil && err != http.ErrServerClosed {
+	wg.Wait()
+	select {
+	case err := <-errCh:
 		log.Fatalf("server failed: %v", err)
+	default:
 	}
 }

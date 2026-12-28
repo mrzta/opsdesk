@@ -1,10 +1,11 @@
 // Package config loads runtime configuration once from the environment,
-// matching opsdesk/config.py.
+// matching opsdesk/config.py and gunicorn.conf.py.
 package config
 
 import (
 	"bufio"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,7 +21,7 @@ const (
 	DefaultOnlineSecs   = 180
 )
 
-// Config holds immutable runtime settings parsed from OPSDESK_VPN_* env vars.
+// Config holds immutable runtime settings parsed from OPSDESK_* env vars.
 type Config struct {
 	Root               string
 	State              string
@@ -29,15 +30,61 @@ type Config struct {
 	LogsDB             string
 	SystemLog          string
 	UpdateSettingsFile string
-	Auth               string // "password" or "none"
-	Backend            string // "system" or "fake"
+	Auth               string   // "password" or "none"
+	Backend            string   // "system" or "fake"
 	Devtools           bool
 	ServerName         string
 	CanonicalURL       string
+	BindAddresses      []string // space-separated OPSDESK_VPN_BIND; 0.0.0.0 / :: refused
 	AppPort            int
 	Version            string
 	HelperSocket       string
 	OnlineSecs         int
+}
+
+// Path returns a path under State.
+func (c Config) Path(name string) string {
+	return filepath.Join(c.State, name)
+}
+
+func (c Config) AdminFile() string          { return c.Path("admin.json") }
+func (c Config) SecretFile() string         { return c.Path("secret_key") }
+func (c Config) MetaFile() string           { return c.Path("clients.json") }
+func (c Config) InvitesFile() string        { return c.Path("invites.json") }
+func (c Config) AppTokensFile() string      { return c.Path("app-tokens.json") }
+func (c Config) WebInterfaceOffFile() string { return c.Path("web-interface-off") }
+func (c Config) TLSCertFile() string        { return filepath.Join(c.State, "tls", "cert.pem") }
+func (c Config) TLSKeyFile() string         { return filepath.Join(c.State, "tls", "key.pem") }
+func (c Config) TLSZonesDir() string        { return filepath.Join(c.State, "tls", "zones") }
+
+// WebInterfaceOn reports whether the 4.1.0 web interface switch is enabled.
+func (c Config) WebInterfaceOn() bool {
+	if c.State == "" {
+		return true
+	}
+	_, err := os.Stat(c.WebInterfaceOffFile())
+	return os.IsNotExist(err)
+}
+
+// ParseBindAddresses parses a space-separated OPSDESK_VPN_BIND value and refuses
+// unspecified addresses (0.0.0.0, ::), matching gunicorn.conf.py.
+func ParseBindAddresses(raw string) ([]string, error) {
+	fields := strings.Fields(raw)
+	if len(fields) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		addr, err := netip.ParseAddr(f)
+		if err != nil {
+			return nil, fmt.Errorf("invalid OPSDESK_VPN_BIND address %q: %w", f, err)
+		}
+		if addr.IsUnspecified() {
+			return nil, fmt.Errorf("refusing to listen on all interfaces (%s): list LAN/VPN addresses", f)
+		}
+		out = append(out, addr.String())
+	}
+	return out, nil
 }
 
 // FromEnv builds a Config from the provided lookup function (e.g. os.LookupEnv).
@@ -67,6 +114,23 @@ func FromEnv(root string, lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 
+	bindAddrs, err := ParseBindAddresses(get("OPSDESK_VPN_BIND", ""))
+	if err != nil {
+		return Config{}, err
+	}
+
+	serverName := strings.TrimSpace(get("OPSDESK_VPN_SERVER_NAME", ""))
+	if serverName == "" {
+		if hn, err := os.Hostname(); err == nil {
+			serverName = strings.TrimSpace(hn)
+		}
+	}
+	if len(serverName) > 63 {
+		serverName = serverName[:63]
+	}
+
+	canonicalURL := strings.TrimRight(strings.TrimSpace(get("OPSDESK_VPN_CANONICAL_URL", "")), "/")
+
 	historyDB := get("OPSDESK_VPN_HISTORY_DB", filepath.Join(state, "history.db"))
 	logsDir := filepath.Dir(historyDB)
 	if logsDir == "" || logsDir == "." {
@@ -86,11 +150,12 @@ func FromEnv(root string, lookup func(string) (string, bool)) (Config, error) {
 		Auth:               auth,
 		Backend:            backend,
 		Devtools:           devtools,
-		ServerName:         get("OPSDESK_VPN_SERVER_NAME", ""),
-		CanonicalURL:       get("OPSDESK_VPN_CANONICAL_URL", ""),
+		ServerName:         serverName,
+		CanonicalURL:       canonicalURL,
+		BindAddresses:      bindAddrs,
 		AppPort:            port,
 		Version:            ReadVersion(root),
-		HelperSocket:       get("OPSDESK_VPN_HELPER_SOCKET", DefaultHelperSocket),
+		HelperSocket:       get("OPSDESK_HELPER_SOCKET", DefaultHelperSocket),
 		OnlineSecs:         DefaultOnlineSecs,
 	}, nil
 }

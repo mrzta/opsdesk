@@ -1,11 +1,8 @@
-# Python to Go Migration (`go` branch)
+# Python to Go Migration (`go-server` branch)
 
-Incremental migration of the OpsDesk VPN **4.0.1** Python backend (rebased onto `origin/main` `016f858`, where `OpsDesk is only the VPN` cut the Python footprint by ~80%) to Go **1.27.5**, using the Go standard library wherever practical.
-
-Remaining Python footprint in 4.0.1:
-- `opsdesk/`: 83 files (~20,942 lines; `opsdesk/helper.py` is 6,666 lines)
-- `app.py`: 43 lines (`set-password` and `collect-history` CLI jobs only)
-- `docker/`: `healthcheck.py` and `fetch.py` (100 lines total — both ported to Go)
+Incremental migration of the OpsDesk VPN **4.1.0** Python backend (`origin/main` `efb7075`) to Go **1.27.5**.
+- `go` branch in the main checkout is left untouched; active work lives on `go-server` in `.claude/worktrees/fix-add-device`.
+- Remaining Python footprint: `opsdesk/` (83 files, ~21k lines; `opsdesk/helper.py` is 6,666 lines, ~68 commands; 92 registered operations in `docs/CORE.md`).
 
 The existing `desktop/` module (`module wintray`) remains its own Go module. The server module lives at the repo root (`github.com/mrzta/opsdesk`, Go 1.27.5).
 

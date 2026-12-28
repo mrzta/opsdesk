@@ -1,5 +1,5 @@
 // Package actionlog implements the single-line append-only action log
-// matching opsdesk/services/actionlog.py.
+// matching opsdesk/services/actionlog.py. Extra fields are written in call order.
 package actionlog
 
 import (
@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +19,12 @@ func oneLine(v any) string {
 	return breaksRe.ReplaceAllString(fmt.Sprint(v), " ")
 }
 
+// Field is an ordered key=value pair appended to an action log line.
+type Field struct {
+	Key   string
+	Value any
+}
+
 // Logger writes one timestamped key=value line per action.
 type Logger struct {
 	Path   string
@@ -28,8 +33,9 @@ type Logger struct {
 	mu     sync.Mutex
 }
 
-// Record appends one line to Path. On write failure it logs to Stderr instead of returning an error.
-func (l *Logger) Record(action, user, ip, client, result string, extra map[string]any) {
+// Record appends one line to Path preserving extra field order.
+// On write failure it logs to Stderr instead of returning an error.
+func (l *Logger) Record(action, user, ip, client, result string, extra ...Field) {
 	if result == "" {
 		result = "ok"
 	}
@@ -48,15 +54,8 @@ func (l *Logger) Record(action, user, ip, client, result string, extra map[strin
 	if client != "" {
 		parts = append(parts, "client="+oneLine(client))
 	}
-	if len(extra) > 0 {
-		keys := make([]string, 0, len(extra))
-		for k := range extra {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			parts = append(parts, k+"="+oneLine(extra[k]))
-		}
+	for _, f := range extra {
+		parts = append(parts, f.Key+"="+oneLine(f.Value))
 	}
 	res := oneLine(result)
 	if len(res) > 200 {
