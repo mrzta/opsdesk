@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [lint, python, parity, root, go, image]
+        part: [lint, python, parity, root, go, image, imageold]
     steps:
       - uses: actions/checkout@v7
         with:
