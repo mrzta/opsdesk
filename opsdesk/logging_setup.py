@@ -353,7 +353,7 @@ def _record_part(record):
         return "helper"
     if "update" in name:
         return "update"
-    if any(x in name for x in ("collect", "jobs", "patch", "activity", "heal", "cves", "morning")):
+    if any(x in name for x in ("collect", "jobs")):
         return "jobs"
     if any(x in name for x in ("auth", "signin", "sign-in", "passkey")):
         return "sign-in"
@@ -533,15 +533,6 @@ def warn_once(log, key, msg, *args):
             return
         _warned_once.add(k)
     log.warning(msg, *args)
-
-
-@contextlib.contextmanager
-def best_effort(log, what, level=logging.WARNING):
-    """Like contextlib.suppress(Exception), but the failure is logged (throttled, see degraded)."""
-    try:
-        yield
-    except Exception as e:  # noqa: BLE001 - the caller asked for best effort
-        degraded(log, what, e, level)
 
 
 if __name__ == "__main__":  # docker/jobs.sh appends its lines through this

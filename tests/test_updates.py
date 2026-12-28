@@ -1,8 +1,5 @@
 """OpsDesk release checks, Docker update path and next-version scenarios."""
 
-import runpy
-import subprocess
-import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -152,57 +149,3 @@ def test_update_settings_token_is_sealed_and_token_stripped_on_redirect(tmp_path
     assert app.refresh_app(3600) == app.refresh_app(3600) == want
     assert asked == [("https://api.github.com/repos/o/r/releases?per_page=30", "")]
     assert app.check(force=True)["tray"] == want[0] == away.refresh_app(0)[0] and away.refresh_app(0)[1]
-
-    publish_mod = runpy.run_path(str(ROOT / "packaging" / "publish.py"))
-    assert publish_mod["to_prune"](
-        ["desktop-v1.2.0", "v1.5.0", "v1.4.0", "not-a-version"],
-        1,
-    ) == ["v1.4.0"]
-
-    # One number for all, from the commit alone; a Windows app that did not change is not published again.
-    repo = tmp_path / "repo"
-    (repo / "desktop" / "ui").mkdir(parents=True)
-    (repo / "frontend" / "src").mkdir(parents=True)
-    (repo / "frontend" / "desktop").mkdir(parents=True)
-
-    def git(*args):
-        who = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false")
-        subprocess.run(["git", "-C", str(repo), *who, *args], check=True, capture_output=True)
-
-    def push(name, text="x"):
-        (repo / name).write_text(text)
-        git("add", ".")
-        git("commit", "-m", name)
-        script = [sys.executable, str(ROOT / "packaging" / "next-version.py")]
-        run = (subprocess.run([*script, *a], cwd=repo, capture_output=True, text=True) for a in KINDS)
-        return [r.stdout.strip() for r in run]
-
-    KINDS: tuple[list[str], ...] = ([], ["--desktop"])
-    git("init")
-    git("commit", "--allow-empty", "-m", "before")
-    for old in ("v3.1.9", "desktop-v1.10.0"):
-        git("tag", old)
-    assert push("pyproject.toml", '[project]\nversion = "3.2.0"\n') == [
-        "3.2.0",
-        "desktop-v3.2.0",
-    ]
-    for new in ("v3.2.0", "desktop-v3.2.0"):
-        git("tag", new)
-    assert push("desktop/README.md") == ["3.2.1", ""]
-    assert push("desktop/ui/a_test.go") == ["3.2.2", ""]
-    assert push("desktop/ui/a.go") == ["3.2.3", "desktop-v3.2.3"]
-    git("tag", "desktop-v3.2.3")
-    # The exact commit already released gives nothing.
-    same = subprocess.run(
-        [sys.executable, str(ROOT / "packaging" / "next-version.py"), "--desktop"],
-        cwd=repo,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert same.stdout.strip() == ""
-    assert push("frontend/src/a.ts") == ["3.2.4", "desktop-v3.2.4"]
-    git("tag", "desktop-v3.2.4")
-    assert push("frontend/desktop/a.ts") == ["3.2.5", "desktop-v3.2.5"]
-    git("tag", "v3.2.9")  # a newer one is out: an old commit never replaces it
-    assert push("server.py")[0] == ""

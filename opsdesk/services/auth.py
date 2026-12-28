@@ -220,33 +220,6 @@ class AccountStore:
                 raise ValueError("The account has already been created.")
             self._write({"user": user, "hash": self.hasher.hash(password)})
 
-    def _scheme_file(self):
-        return os.path.join(os.path.dirname(self.path), "scheme.json")
-
-    def scheme(self):
-        """The admin's saved colour scheme id, or "" when none has been chosen yet."""
-        admin = self.load(unseal=False)
-        if admin is not None:
-            value = admin.get("scheme", "")
-            return value if isinstance(value, str) else ""
-        try:
-            with open(self._scheme_file()) as f:
-                data = json.load(f)
-        except OSError, ValueError:
-            return ""
-        value = data.get("scheme", "") if isinstance(data, dict) else ""
-        return value if isinstance(value, str) else ""
-
-    def set_scheme(self, scheme):
-        """Save the admin's colour scheme. Without an account file, a small preferences file keeps it."""
-        with self._lock:
-            admin = self.load()
-            if admin is None:
-                write_json(self._scheme_file(), {"scheme": scheme})
-                return
-            admin["scheme"] = scheme
-            self._write(admin)
-
     def _write(self, data):
         write_json(self.path, self._two_factor(data, secretbox.seal))
 

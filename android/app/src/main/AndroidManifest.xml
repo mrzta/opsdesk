@@ -9,7 +9,6 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- The update check and the VPN come back after a restart. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Opening the app and using its passkey with a fingerprint or face; Android asks nothing for it. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Saving to Downloads; newer versions of Android need no permission for it. -->
@@ -48,12 +47,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="*/*" />
-            </intent-filter>
         </activity>
 
         <service
@@ -84,9 +77,6 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-        <receiver
-            android:name=".PhoneMoreNotificationReceiver"
-            android:exported="false" />
         <activity
             android:name=".ShortcutActionActivity"
             android:excludeFromRecents="true"

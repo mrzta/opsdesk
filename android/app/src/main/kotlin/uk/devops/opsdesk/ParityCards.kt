@@ -62,7 +62,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import java.time.ZoneId
 
 // ---------------------------------------------------------------- the parts, as in desktop/internal/window/app.css
 
@@ -76,14 +75,12 @@ internal object Signs {
 
     val shield = sign(SHIELD)
     val safe = sign(SHIELD, "M8.7 12.2l2.2 2.2 4.4-4.6")
-    val alert = sign(SHIELD, "M12 8v4.5", "M12 15.6h.01")
     val next = sign("M9 5.3l6.7 6.7L9 18.7")
     val back = sign("M15 5.3L8.3 12l6.7 6.7")
     val power = sign("M12 3v9", "M18.4 6.6a9 9 0 1 1-12.8 0")
     val settings = sign("M4 7h9", "M17 7h3", "M15 5v4", "M4 17h3", "M11 17h9", "M9 15v4")
     val close = sign("M6 6l12 12", "M18 6L6 18")
     val check = sign("M5 12.5l4.5 4.5L19 7.5")
-    val warning = sign("M12 4L2.8 20h18.4L12 4z", "M12 10v4.5", "M12 17.3h.01")
 
     private fun sign(vararg paths: String): ImageVector {
         val drawing = ImageVector.Builder(
@@ -520,88 +517,9 @@ private fun ExitState(row: ExitRow, align: TextAlign) = Row(
     )
 }
 
-/** Open alerts and the last ten. [onOpen] gets a place in the screens. */
-@Composable
-fun ParityAlerts(state: WatchState, nowMs: Long, onOpen: (String) -> Unit) {
-    val status = state.status
-    if (status != null) {
-        Group("Open alerts", sub = "Opens in OpsDesk") {
-            when {
-                "alerts" in status.missing -> Quiet("The open alerts could not be read.")
-                status.alerts.isEmpty() -> Quiet("No open alerts")
-                else -> Column {
-                    status.alerts.forEach { a ->
-                        val since = if (a.sinceMs > 0L) PhoneLogic.formatAgo(a.sinceMs, nowMs) else ""
-                        OpenRow(a.title, since, a.subject, { onOpen(a.place) }, tone = if (a.critical) Tone.BAD else Tone.WARN)
-                    }
-                }
-            }
-        }
-    }
-    if (state.recent.isNotEmpty()) {
-        Group("Recent alerts", sub = "Last ${ParityLogic.MAX_RECENT}") {
-            Column {
-                state.recent.forEach { r ->
-                    val times = if (r.count > 1) "${r.count} times" else ""
-                    OpenRow(r.title, ParityLogic.clock(r.atMs, ZoneId.systemDefault()), times, { onOpen(r.place) })
-                }
-            }
-        }
-    }
-}
-
-/** [me] is this phone's own device on the server. */
-@Composable
-fun ParityDevices(state: WatchState, me: String?, onOpen: (String) -> Unit) {
-    val status = state.status ?: return
-    val online = status.devices.count { it.online }
-    Group("Devices", sub = if (status.devices.isEmpty()) "" else "$online of ${status.devices.size} online") {
-        if ("devices" in status.missing || status.devices.isEmpty()) {
-            Quiet("No devices have been read yet.")
-        } else {
-            Column {
-                status.devices.forEachIndexed { i, d ->
-                    if (i > 0) HorizontalDivider()
-                    OpenRow(
-                        if (d.id == me) "${d.name} · This phone" else d.name,
-                        "",
-                        d.state,
-                        { onOpen(d.place) },
-                        tone = d.tone,
-                        warning = d.alert,
-                        warningTone = if (d.alertCritical) Tone.BAD else Tone.WARN,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Alert notifications. [onAllowNotes] is null when Android shows this app's notifications. */
-@Composable
-fun ParityOptions(state: WatchState, nowMs: Long, watch: ServerWatch, onAllowNotes: (() -> Unit)?) = Group("Notifications", quiet = true) {
-    val muted = ParityLogic.muted(state.mutedUntilMs, nowMs)
-    SettingRow(
-        "Alert notifications",
-        when {
-            onAllowNotes != null -> "Android does not show notifications of this app, so OpsDesk alerts stay silent."
-            muted -> "Muted. Muted until ${ParityLogic.clock(state.mutedUntilMs, ZoneId.systemDefault())}."
-            else -> "Show OpsDesk alerts on this phone, while the app is open."
-        },
-    )
-    when {
-        onAllowNotes != null -> Press("Allow notifications", onAllowNotes, small = true)
-        muted -> Press("Unmute", watch::unmute, small = true)
-        else -> Presses { side ->
-            Press("Mute for 1 hour", { watch.mute(tomorrow = false) }, side, small = true)
-            Press("Until tomorrow (8:00)", { watch.mute(tomorrow = true) }, side, small = true)
-        }
-    }
-}
-
 /** [pin] is the accepted certificate; null when Android itself trusts the server's. */
 @Composable
-fun ParityServer(address: String?, pin: String?, state: WatchState, me: String?, onOpen: (String) -> Unit) {
+fun ParityServer(address: String?, pin: String?, state: WatchState) {
     if (address == null) return
     Group("OpsDesk server", quiet = true) {
         val status = state.status
@@ -619,7 +537,6 @@ fun ParityServer(address: String?, pin: String?, state: WatchState, me: String?,
                 Fingerprint(pin, Words.small)
             }
         }
-        status?.devices?.firstOrNull { it.id == me }?.let { d -> Press("Open this phone in OpsDesk", { onOpen(d.place) }, kind = PressKind.LINK) }
     }
 }
 

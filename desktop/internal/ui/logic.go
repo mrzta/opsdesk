@@ -3,8 +3,6 @@ package ui
 import (
 	"encoding/binary"
 	"fmt"
-	"net/url"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -12,7 +10,6 @@ import (
 
 	"wintray/brand"
 	"wintray/internal/core"
-	"wintray/internal/desk/bridge"
 )
 
 const maxMenuRunes = 80
@@ -134,121 +131,34 @@ func TrayStateFor(u core.Update, last *core.Status) TrayState {
 	return st
 }
 
-// Notification is one tray balloon and the page a click on it opens.
+// Notification is one tray balloon and the place a click on it opens.
 type Notification struct {
 	Title string
 	Body  string
-	Path  string
-}
-
-// NotificationFor groups all fresh alerts of one update into one notification.
-func NotificationFor(alerts []core.Alert) (Notification, bool) {
-	if len(alerts) == 0 {
-		return Notification{}, false
-	}
-	if len(alerts) == 1 {
-		a := alerts[0]
-		title := a.Title
-		if title == "" {
-			title = a.Subject
-		}
-		if title == "" {
-			title = brand.This.Name + " alert"
-		}
-		body := a.Subject
-		if body == "" {
-			body = "A new alert is available"
-		}
-		path := a.URL
-		if path == "" {
-			path = "/app"
-		}
-		return Notification{Title: stripControl(title), Body: stripControl(body), Path: path}, true
-	}
-	return Notification{
-		Title: fmt.Sprintf("%d things need you", len(alerts)),
-		Body:  strings.Join(alertTitles(alerts), "\n"),
-		Path:  "/app",
-	}, true
-}
-
-// alertTitles is one line for each problem, as many as a notification shows.
-func alertTitles(alerts []core.Alert) []string {
-	var lines []string
-	for i, alert := range alerts {
-		if i == 3 {
-			return append(lines, fmt.Sprintf("and %d more", len(alerts)-i))
-		}
-		title := stripControl(alert.Title)
-		if title == "" {
-			title = stripControl(alert.Subject)
-		}
-		if title == "" {
-			title = "Alert"
-		}
-		if r := []rune(title); len(r) > 80 {
-			title = string(r[:79]) + "…"
-		}
-		lines = append(lines, title)
-	}
-	return lines
+	Place string
 }
 
 // OutageNote is what a notification says about this PC's own VPN.
 func OutageNote(news outageNews) Notification {
 	switch news {
 	case outageBlocked:
-		return Notification{Title: "VPN dropped: internet blocked", Body: "The kill switch keeps this PC offline until the VPN is back. It keeps trying.", Path: "#/pc"}
+		return Notification{Title: "VPN dropped: internet blocked", Body: "The kill switch keeps this PC offline until the VPN is back. It keeps trying.", Place: "#/pc"}
 	case outageBack:
-		return Notification{Title: "VPN is back", Body: "This PC is connected again.", Path: "#/pc"}
+		return Notification{Title: "VPN is back", Body: "This PC is connected again.", Place: "#/pc"}
 	}
-	return Notification{Title: "VPN dropped", Body: "The VPN server does not answer this PC. It keeps trying.", Path: "#/pc"}
+	return Notification{Title: "VPN dropped", Body: "The VPN server does not answer this PC. It keeps trying.", Place: "#/pc"}
 }
 
-// FinishedNote is about work that ended while nobody was looking.
-func FinishedNote(name string, failed bool) (title, body string) {
-	title = "Finished"
-	if failed {
-		title = "Did not work"
-	}
-	return title, stripControl(name)
-}
-
-// PlaceFor is the place in the full app for a server page, as a notification click can carry
-// it: a machine's page, else Home.
-func PlaceFor(path string) string {
-	if path == "#/pc" {
-		return "#/pc"
-	}
-	u, err := url.Parse(path)
-	if err != nil {
-		return "#/"
-	}
-	id, ok := strings.CutPrefix(u.Path, "/app/devices/")
-	if !ok && u.Path == "/app/updates" {
-		id = u.Query().Get("server")
-	}
-	id, _, _ = strings.Cut(id, "/")
-	place := "#/m/" + id
-	if _, ok := bridge.HandoverData(place, "check"); !ok {
-		return "#/"
-	}
-	return place
-}
-
-// PathFor is the server page of a place, for when only the browser can show it.
-func PathFor(place string) string {
+// PlaceFor is the place in the full app a notification click opens: this PC's VPN, else Home.
+func PlaceFor(place string) string {
 	if place == "#/pc" {
-		return "/app"
+		return place
 	}
-	if id, ok := strings.CutPrefix(place, "#/m/"); ok {
-		return DevicePath(core.Device{ID: id})
-	}
-	return "/app"
+	return "#/"
 }
 
 // InstallWait says what a downloaded update is waiting for, or "" when nothing is in its way.
-func InstallWait(question, exitNode, vpnChange, deskBusy, windowsUpdates bool) string {
+func InstallWait(question, exitNode, vpnChange bool) string {
 	switch {
 	case question:
 		return "the question this app is asking is answered"
@@ -256,10 +166,6 @@ func InstallWait(question, exitNode, vpnChange, deskBusy, windowsUpdates bool) s
 		return "the exit node change has finished"
 	case vpnChange:
 		return "the VPN change has finished"
-	case deskBusy:
-		return "the open terminal or file transfer has finished"
-	case windowsUpdates:
-		return "the Windows updates have finished"
 	}
 	return ""
 }
@@ -371,125 +277,6 @@ func containsMissing(missing []string, part string) bool {
 		}
 	}
 	return false
-}
-
-// AlertMenu returns the alert menu lines, the alerts they point at (a snapshot
-// for later clicks), how many alerts did not fit, and whether the list is unknown.
-func AlertMenu(alerts []core.Alert, missingAlerts bool, limit int) (lines []string, shown []core.Alert, more int, unknown bool) {
-	if len(alerts) == 0 && missingAlerts {
-		return []string{"Open alerts: unknown"}, nil, 0, true
-	}
-	if len(alerts) == 0 {
-		return nil, nil, 0, false
-	}
-	if limit < 1 {
-		limit = 1
-	}
-	shown = append([]core.Alert(nil), alerts...)
-	if len(shown) > limit {
-		more = len(shown) - limit
-		shown = shown[:limit]
-	}
-	lines = make([]string, 0, len(shown))
-	for _, a := range shown {
-		text := a.Title
-		if text == "" {
-			text = a.Subject
-		}
-		if text == "" {
-			text = "Alert"
-		}
-		lines = append(lines, MenuText(text))
-	}
-	return lines, shown, more, false
-}
-
-// DeviceMenu returns the submenu summary and its sorted device lines.
-func DeviceMenu(status *core.Status) (summary string, lines []string) {
-	if status == nil {
-		return "Devices: unknown", nil
-	}
-	if containsMissing(status.Missing, "devices") {
-		return "Devices: unknown", []string{"unknown"}
-	}
-	online := 0
-	for _, d := range status.Devices {
-		if d.Online {
-			online++
-		}
-	}
-	summary = fmt.Sprintf("Devices: %d of %d online", online, len(status.Devices))
-	if len(status.Devices) == 0 {
-		return summary, []string{"unknown"}
-	}
-	type devLine struct {
-		name   string
-		online bool
-	}
-	items := make([]devLine, 0, len(status.Devices))
-	for _, d := range status.Devices {
-		name := d.Name
-		if name == "" {
-			name = "unknown"
-		}
-		items = append(items, devLine{name: name, online: d.Online})
-	}
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := strings.ToLower(items[i].name), strings.ToLower(items[j].name)
-		if a != b {
-			return a < b
-		}
-		return items[i].name < items[j].name
-	})
-	lines = make([]string, 0, len(items))
-	for _, it := range items {
-		state := "offline"
-		if it.online {
-			state = "online"
-		}
-		lines = append(lines, MenuText(it.name+" — "+state))
-	}
-	return summary, lines
-}
-
-// ExitMenu returns the sorted exit-node lines. Exits.Devices is keyed by
-// device name, not by device ID.
-func ExitMenu(status *core.Status) []string {
-	if status == nil {
-		return nil
-	}
-	if containsMissing(status.Missing, "exits") {
-		return []string{"Exit node: unknown"}
-	}
-	if len(status.Exits.Devices) == 0 {
-		return nil
-	}
-	names := make([]string, 0, len(status.Exits.Devices))
-	for name := range status.Exits.Devices {
-		if name != status.Me.Device || name == "" { // this PC has a line of its own
-			names = append(names, name)
-		}
-	}
-	sort.Slice(names, func(i, j int) bool {
-		a, b := strings.ToLower(names[i]), strings.ToLower(names[j])
-		if a != b {
-			return a < b
-		}
-		return names[i] < names[j]
-	})
-	lines := make([]string, 0, len(names))
-	for _, name := range names {
-		device := name
-		if device == "" {
-			device = "unknown"
-		}
-		node := status.Exits.Devices[name]
-		if node == "" {
-			node = "unknown"
-		}
-		lines = append(lines, MenuText(fmt.Sprintf("Exit node: %s through %s", device, node)))
-	}
-	return lines
 }
 
 func StartupLabel(enabled bool) string {

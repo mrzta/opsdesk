@@ -36,12 +36,9 @@ def _wait_for_addresses(addrs, timeout=30.0):
 
 _wait_for_addresses(_addrs)
 bind = [("[%s]:%d" if ":" in _a else "%s:%d") % (_a, _port) for _a in _addrs]
-# The sign-in page of sites put online: a separate small app on its own socket (opsdesk/web/gate.py).
-if os.environ.get("OPSDESK_VPN_GATE"):
-    bind.append("unix:" + os.environ["OPSDESK_VPN_GATE"])
 workers = 1  # login rate limiting and the live-stream hub are kept in memory
 worker_class = "gthread"
-# Open tabs, apps, PCs and terminals may hold 30 of these; the rest serve requests.
+# Open apps hold a live connection each; the rest serve requests.
 threads = 64
 # Gunicorn closes an idle connection after 2 s by default, so nearly every page change opened a new
 # TCP/TLS connection (and a fresh DNS lookup: "Looking up host..." in Firefox/Edge). Keep them open.

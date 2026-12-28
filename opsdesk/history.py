@@ -59,123 +59,7 @@ ADDRESS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS client_addresses (
   client TEXT NOT NULL, host TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (client, host));
 """
-ADDRESS_SECS = 31 * 86400
 
-# Live host monitoring (Machines): per-minute samples kept 48 h, hourly roll-ups kept
-# 90 days, and the latest full sample per host (processes, services, mounts) as JSON.
-MACHINE_SCHEMA = """
-CREATE TABLE IF NOT EXISTS machine_samples (
-  host_id TEXT NOT NULL, ts INTEGER NOT NULL, cpu REAL NOT NULL, mem REAL NOT NULL,
-  disk_root REAL NOT NULL, load1 REAL NOT NULL, load5 REAL NOT NULL, load15 REAL NOT NULL,
-  PRIMARY KEY (host_id, ts));
-CREATE TABLE IF NOT EXISTS machine_hourly (
-  host_id TEXT NOT NULL, hour INTEGER NOT NULL,
-  cpu_avg REAL NOT NULL, cpu_max REAL NOT NULL, mem_avg REAL NOT NULL, mem_max REAL NOT NULL,
-  disk_avg REAL NOT NULL, disk_max REAL NOT NULL,
-  load1_avg REAL NOT NULL, load1_max REAL NOT NULL, load5_avg REAL NOT NULL, load5_max REAL NOT NULL,
-  load15_avg REAL NOT NULL, load15_max REAL NOT NULL, n INTEGER NOT NULL,
-  PRIMARY KEY (host_id, hour));
-CREATE TABLE IF NOT EXISTS machine_latest (
-  host_id TEXT PRIMARY KEY, ts INTEGER NOT NULL, last_good_ts INTEGER NOT NULL DEFAULT 0,
-  down_since INTEGER NOT NULL DEFAULT 0, fetch_secs REAL NOT NULL DEFAULT 0,
-  ok INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '', payload TEXT NOT NULL DEFAULT '{}');
-CREATE TABLE IF NOT EXISTS machine_rules (
-  host_id TEXT PRIMARY KEY, body TEXT NOT NULL, updated INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS machine_alert_state (
-  host_id TEXT NOT NULL, key TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0,
-  acked INTEGER NOT NULL DEFAULT 0, acked_by TEXT NOT NULL DEFAULT '',
-  opened_at INTEGER NOT NULL DEFAULT 0, last_sent INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (host_id, key));
-CREATE INDEX IF NOT EXISTS idx_machine_samples_host_ts ON machine_samples (host_id, ts);
-CREATE INDEX IF NOT EXISTS idx_machine_hourly_host_hour ON machine_hourly (host_id, hour);
-"""
-# Monitoring v2: paused alerts / maintenance windows and per-host retention overrides.
-MONITORING_V2_SCHEMA = """
-CREATE TABLE IF NOT EXISTS monitor_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS machine_maintenance (
-  host_id TEXT PRIMARY KEY, until INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '');
-"""
-
-
-# v3: an alert can be snoozed, and keeps what it said for its page.
-def monitoring_v3(db):
-    """Like services_v2: the other process may have added a column already, or an update stopped half way."""
-    for column in ("snoozed INTEGER NOT NULL DEFAULT 0", "text TEXT NOT NULL DEFAULT ''"):
-        try:
-            db.execute("ALTER TABLE machine_alert_state ADD COLUMN %s" % column)
-        except sqlite3.OperationalError as e:
-            if "duplicate column" not in str(e):
-                raise
-
-
-MONITORING_V4_INDEXES = """
-CREATE INDEX IF NOT EXISTS idx_machine_samples_ts ON machine_samples (ts);
-CREATE INDEX IF NOT EXISTS idx_machine_hourly_hour ON machine_hourly (hour);
-"""
-
-MONITORING_MIGRATIONS = (
-    (1, MACHINE_SCHEMA),
-    (2, MONITORING_V2_SCHEMA),
-    (3, monitoring_v3),
-    (4, MONITORING_V4_INDEXES),
-)
-
-# Service checks ("Services" page): definitions, the latest result, and per-minute results
-# rolled up as counts per hour (for the 24 h uptime and future history views).
-SERVICE_SCHEMA = """
-CREATE TABLE IF NOT EXISTS service_checks (
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, target TEXT NOT NULL, port INTEGER NOT NULL,
-  kind TEXT NOT NULL, expected INTEGER NOT NULL DEFAULT 0, external INTEGER NOT NULL DEFAULT 0,
-  created INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS service_latest (
-  service_id TEXT PRIMARY KEY, ts INTEGER NOT NULL, ok INTEGER NOT NULL,
-  state TEXT NOT NULL, ms INTEGER NOT NULL DEFAULT 0, status INTEGER NOT NULL DEFAULT 0,
-  detail TEXT NOT NULL DEFAULT '');
-CREATE TABLE IF NOT EXISTS service_hourly (
-  service_id TEXT NOT NULL, hour INTEGER NOT NULL,
-  up INTEGER NOT NULL DEFAULT 0, slow INTEGER NOT NULL DEFAULT 0, down INTEGER NOT NULL DEFAULT 0,
-  total INTEGER NOT NULL DEFAULT 0, ms_sum REAL NOT NULL DEFAULT 0, ms_max INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (service_id, hour));
-CREATE INDEX IF NOT EXISTS idx_service_hourly_hour ON service_hourly (service_id, hour);
-"""
-# Websites with a path, pings, DNS checks, pausing, every answer of a day, outages, and the apps page.
-SERVICE_COLUMNS = {
-    "service_checks": (
-        "path TEXT NOT NULL DEFAULT '/'", "text TEXT NOT NULL DEFAULT ''",
-        "insecure INTEGER NOT NULL DEFAULT 0", "record TEXT NOT NULL DEFAULT 'A'",
-        "server TEXT NOT NULL DEFAULT ''", "answer TEXT NOT NULL DEFAULT ''",
-        "paused INTEGER NOT NULL DEFAULT 0", "link TEXT NOT NULL DEFAULT ''",
-        "section TEXT NOT NULL DEFAULT ''", "icon TEXT NOT NULL DEFAULT ''",
-    ),
-    "service_latest": ("cert_end INTEGER NOT NULL DEFAULT 0",),
-}  # fmt: skip
-SERVICE_TABLES_2 = (
-    "CREATE TABLE IF NOT EXISTS service_beats (service_id TEXT NOT NULL, ts INTEGER NOT NULL, "
-    "state TEXT NOT NULL, ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (service_id, ts)) WITHOUT ROWID",
-    "CREATE INDEX IF NOT EXISTS idx_service_beats_ts ON service_beats (ts)",
-    "CREATE TABLE IF NOT EXISTS service_outages (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-    "service_id TEXT NOT NULL, started INTEGER NOT NULL, ended INTEGER NOT NULL DEFAULT 0, "
-    "detail TEXT NOT NULL DEFAULT '')",
-    "CREATE INDEX IF NOT EXISTS idx_service_outages ON service_outages (service_id, started)",
-)
-
-
-def services_v2(db):
-    """The web app and the minute job may both open the file first after an update: adding a column that
-    the other one just added is fine."""
-    for table, columns in SERVICE_COLUMNS.items():
-        for column in columns:
-            try:
-                db.execute("ALTER TABLE %s ADD COLUMN %s" % (table, column))
-            except sqlite3.OperationalError as e:
-                if "duplicate column" not in str(e):
-                    raise
-    for statement in SERVICE_TABLES_2:
-        db.execute(statement)
-
-
-SERVICE_V3_INDEXES = "CREATE INDEX IF NOT EXISTS idx_service_hourly_only_hour ON service_hourly (hour);"
-SERVICE_MIGRATIONS = ((1, SERVICE_SCHEMA), (2, services_v2), (3, SERVICE_V3_INDEXES))
 # The traffic map (removed in 2.17) kept its tables in this file: dropped on first open.
 LEGACY_TABLES = (
     "flow_minute",
@@ -208,8 +92,8 @@ def delta(prev, cur):
 
 
 def connect(path):
-    """Open the app's SQLite database for several writers (the web app plus the history and
-    patching collectors): WAL so readers never block the writer, and a busy timeout so a
+    """Open the app's SQLite database for several writers (the web app and the
+    minute collector): WAL so readers never block the writer, and a busy timeout so a
     write waits for another one instead of failing with "database is locked"."""
     db = sqlite3.connect(str(path), check_same_thread=False, timeout=10)
     db.execute("PRAGMA busy_timeout=10000")
@@ -242,8 +126,6 @@ class History:
                 "history",
                 ((1, SCHEMA + DROP_LEGACY), (2, ADDRESS_SCHEMA), (3, HISTORY_V3_INDEXES)),
             )
-            migrate(self.db, "monitoring", MONITORING_MIGRATIONS)
-            migrate(self.db, "services", SERVICE_MIGRATIONS)
 
     def close(self):
         db = getattr(self, "db", None)
@@ -277,20 +159,6 @@ class History:
                 (int(ts), etype, client, detail),
             )
 
-    def events_since(self, cursor, limit=50):
-        """(new events oldest first, new cursor). A None cursor only learns the newest id, so a
-        new listener starts from now and is not flooded with history."""
-        with self._lock:
-            if cursor is None:
-                row = self.db.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()
-                return [], int(row[0])
-            rows = self.db.execute(
-                "SELECT id, ts, type, client, detail FROM events WHERE id > ? ORDER BY id LIMIT ?",
-                (int(cursor), int(limit)),
-            ).fetchall()
-        rows = [dict(r) for r in rows]
-        return rows, (rows[-1]["id"] if rows else cursor)
-
     def events(self, client=None, etype=None, limit=100):
         q, args = "SELECT id, ts, type, client, detail FROM events WHERE 1=1", []
         if client:
@@ -303,17 +171,6 @@ class History:
         args.append(int(limit))
         with self._lock:
             return [dict(r) for r in self.db.execute(q, args).fetchall()]
-
-    def known_clients(self):
-        with self._lock:
-            names = {
-                r["client"]
-                for r in self.db.execute(
-                    "SELECT DISTINCT client FROM samples "
-                    "UNION SELECT DISTINCT client FROM events WHERE client IS NOT NULL"
-                )
-            }
-        return sorted(n for n in names if n)
 
     # ---------------------------------------------------------- collecting
     def collect(self, snap, now=None, since=None, online_secs=180):
@@ -436,20 +293,6 @@ class History:
             left -= gone
 
     # ---------------------------------------------------------- where devices connect from
-    def note_addresses(self, seen, now):
-        """`seen`: [(client, public address)] connected now."""
-        with self._lock, self.db:
-            self.db.executemany(
-                "INSERT INTO client_addresses VALUES (?,?,?) "
-                "ON CONFLICT(client,host) DO UPDATE SET last=excluded.last",
-                [(name, host, int(now)) for name, host in seen],
-            )
-            self.db.execute("DELETE FROM client_addresses WHERE last < ?", (int(now) - ADDRESS_SECS,))
-
-    def addresses_since(self, since):
-        with self._lock:
-            q = "SELECT DISTINCT host FROM client_addresses WHERE last >= ? ORDER BY host"
-            return [r["host"] for r in self.db.execute(q, (int(since),)).fetchall()]
 
     def has_samples(self):
         with self._lock:
@@ -457,46 +300,6 @@ class History:
             return row["n"] > 0
 
     # ---------------------------------------------------------- queries
-    def traffic_series(self, client, table, since):
-        """[{start, rx, tx}] from a roll-up table ("hourly"/"daily") since ts.
-        client=None sums all clients. Missing buckets are filled with zeroes
-        by the caller-facing app layer only within the requested window."""
-        if table not in ("hourly", "daily"):
-            raise ValueError("table must be hourly or daily")
-        queries = {
-            ("hourly", True): "SELECT hour AS b, SUM(rx) AS rx, SUM(tx) AS tx FROM hourly "
-            "WHERE hour >= ? AND client=? GROUP BY hour ORDER BY hour",
-            ("hourly", False): "SELECT hour AS b, SUM(rx) AS rx, SUM(tx) AS tx FROM hourly "
-            "WHERE hour >= ? GROUP BY hour ORDER BY hour",
-            ("daily", True): "SELECT day AS b, SUM(rx) AS rx, SUM(tx) AS tx FROM daily "
-            "WHERE day >= ? AND client=? GROUP BY day ORDER BY day",
-            ("daily", False): "SELECT day AS b, SUM(rx) AS rx, SUM(tx) AS tx FROM daily "
-            "WHERE day >= ? GROUP BY day ORDER BY day",
-        }
-        q = queries[(table, bool(client))]
-        args = [int(since)] + ([client] if client else [])
-        with self._lock:
-            return [
-                {"start": r["b"], "rx": r["rx"], "tx": r["tx"]} for r in self.db.execute(q, args).fetchall()
-            ]
-
-    def online_periods(self, client, since):
-        """Contiguous online runs from raw samples: [{start, end, ongoing}]."""
-        with self._lock:
-            rows = self.db.execute(
-                "SELECT ts, online FROM samples WHERE client=? AND ts>=? ORDER BY ts", (client, int(since))
-            ).fetchall()
-        periods, start, prev_ts = [], None, None
-        for r in rows:
-            if r["online"] and start is None:
-                start = r["ts"]
-            elif not r["online"] and start is not None:
-                periods.append({"start": start, "end": prev_ts, "ongoing": False})
-                start = None
-            prev_ts = r["ts"]
-        if start is not None:
-            periods.append({"start": start, "end": rows[-1]["ts"], "ongoing": True})
-        return periods
 
     def sessions(self, client, since, now=None):
         """Online sessions since `since`, newest first, each with its traffic delta."""
@@ -695,11 +498,3 @@ class History:
                 (2, "server_restarted", "Demo: WireGuard restarted"),
             ):
                 self.add_event(now - back_d * 86400, etype, None, detail)
-            # What OpsDesk did on its own: patching runs, stack updates and a reboot.
-            for back_m, etype, detail in (
-                (20, "patch_stack_completed", "nas: stacks updated"),
-                (5 * 60, "patch_run_completed", "uk: 2 security packages updated"),
-                (6 * 60, "patch_run_completed", "uk-vps: 2 packages updated"),
-                (2 * 1440, "patch_reboot_completed", "nas: back after reboot (38s down)"),
-            ):
-                self.add_event(now - back_m * 60, etype, None, detail)

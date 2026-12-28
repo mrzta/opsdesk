@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+This version is only the VPN. **Before you update a server, export the passwords you keep in OpsDesk and arrange your backups somewhere
+else:** both features are gone, and so are the others in the list below. What they saved stays on the server's disk, but nothing opens it.
+
+- **One simple page.** Your devices with their live traffic, your exit nodes, and a Settings window. The Windows and Android apps show the same page.
+- **Exit nodes stay:** Private Internet Access with your own account, or the WireGuard file of any other provider or server. Servers you linked
+  as an exit node keep working; new ones are added with a WireGuard file.
+- **Gone from the server:** looking after servers, Docker and Proxmox, updates of other machines, the terminal, files, shared folders, backups,
+  passwords, the security check-up, sites online, service checks, alerts, Activity and Ask. A site you put online is no longer reachable.
+- **Gone from the Windows app:** letting OpsDesk manage the PC, Windows updates, alert notices and colour schemes. It is now the VPN, the exit node,
+  protection and the page.
+- **Gone from the Android app:** alert notifications and the screens for all of the above. The VPN page, exit nodes, widget and tile stay.
+- **A WireGuard file is enough.** The Windows app says the VPN is on as soon as your file connects. It no longer stops at two empty boxes for a
+  server address and a token; signing in to a server is a button for later.
+- Internal names, own domains and their certificates keep working. They have no button any more, only the API.
+
 ## 3.3.0 (2026-12-28)
 
 - **Everything it is built with is at its newest version,** which also fixes the known security problems in the Windows app's

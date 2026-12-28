@@ -19,7 +19,6 @@ import (
 	"wintray/internal/desk/store"
 	"wintray/internal/safe"
 	"wintray/internal/vpn/wire"
-	webwindow "wintray/internal/window"
 )
 
 // Options are what the host gives the full app's view.
@@ -36,7 +35,6 @@ type Options struct {
 	OnOther      func(way string)           // "code" or "file": the start page's two other ways in
 	Pin          func(origin string) string // SHA-256 of the certificate the person accepted for it, or ""
 	RunLater     func(func())
-	Scheme       string
 	OnZoom       func(factor float64)
 	Covered      func() bool // the local VPN page is open over the full app
 }
@@ -59,7 +57,6 @@ type Desk struct {
 	restarts     int
 	sessionKnown bool
 	signedIn     bool
-	scheme       string
 	link         link.Link // of a new server, until someone is signed in to it. Never saved
 	offer        offer
 }
@@ -73,7 +70,7 @@ func New(parent uintptr, opts Options) (*Desk, error) {
 		opts.Logf = func(format string, a ...any) { log.Printf("desk: "+format, a...) }
 	}
 	d := &Desk{opts: opts, parent: parent, settingsPath: opts.SettingsPath, mode: ModeStarting,
-		done: make(chan struct{}), scheme: webwindow.NormalizeScheme(opts.Scheme)}
+		done: make(chan struct{})}
 	d.alive.Store(true)
 	if opts.SettingsPath != "" {
 		settings, err := store.Load(opts.SettingsPath)
@@ -118,7 +115,6 @@ func (d *Desk) controllerOptions() ControllerOptions {
 		OnPlaceChanged: d.onPlaceChanged,
 		RunLater:       d.opts.RunLater,
 		DataDir:        d.opts.DataDir,
-		Scheme:         d.scheme,
 		OnZoom:         d.opts.OnZoom,
 	}
 }
@@ -162,14 +158,6 @@ func (d *Desk) setMode(mode Mode, detail string) {
 
 // Settings returns the full app's saved settings (UI thread).
 func (d *Desk) Settings() store.Settings { return d.settings }
-
-// SetScheme tells the start page the colour scheme chosen in the full app's page.
-func (d *Desk) SetScheme(id string) {
-	d.scheme = webwindow.NormalizeScheme(id)
-	if d.ctrl != nil {
-		d.ctrl.SetScheme(d.scheme)
-	}
-}
 
 func (d *Desk) saveSettings() error {
 	if d.settingsPath == "" {

@@ -16,10 +16,10 @@ type App struct {
 
 // Note is one notification.
 type Note struct {
-	ID          string // the alert's id: a second note with the same ID replaces the first
-	Group       string // "alerts", "updates", ...
+	ID          string // a second note with the same ID replaces the first
+	Group       string // "vpn", "tray", ...
 	Title, Body string
-	Open        string   // place in the app to open on a click, "#/m/<id>" for example
+	Open        string   // place in the app to open on a click, "#/pc" for example
 	Buttons     []Button // at most 3 are used
 	Urgent      bool     // stays on screen until dismissed
 	Silent      bool

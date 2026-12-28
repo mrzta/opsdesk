@@ -47,7 +47,7 @@ def history_store(container: Container) -> histmod.History:
 
 
 def logs_store(container: Container) -> logsmod.LogsStore:
-    """One logs.db connection per database per process, seeded on the demo backend."""
+    """One logs.db connection per database per process."""
     path = container.config.logs_db
     with _logs_lock:
         store = _logs_open.get(path)
@@ -56,20 +56,6 @@ def logs_store(container: Container) -> logsmod.LogsStore:
                 if other != path:
                     _logs_open.pop(other).close()
             store = _logs_open[path] = logsmod.LogsStore(path)
-    if container.config.backend == "fake" and not store.state_get("demo"):
-        try:
-            store.set_state("demo", "1")
-            from opsdesk.services import demo_logs
-
-            store.add(
-                demo_logs.lines(
-                    now=container.clock.time(),
-                    server_version=container.config.version,
-                ),
-                now=container.clock.time(),
-            )
-        except Exception as e:  # noqa: BLE001 - demo seeding must never break a page
-            degraded(log, "demo log seeding", e, logging.DEBUG)
     return store
 
 

@@ -1,19 +1,13 @@
-"""Network: the state of the VPN server, DNS, LAN access and service checks (Flask-free).
+"""Network: the state of the VPN server, DNS and LAN access (Flask-free).
 
-One record for all four parts (`network.summary`, and the stream's `network` event) and one
-record per service check (`network.services`, `service` events), for the interface at /app.
-Every part carries one state, worked out here and nowhere else, so the header pill, the Network
-summary and each part's page agree:
+One record for all three (`network.summary`). Every part carries one state, worked out here:
 
   vpn       up · partial (running, but a peer or the port is wrong) · down · unknown
   dns       answering · paused · stale (some devices use other DNS) · stopped · not_answering ·
             off (not set up) · unknown
   lan       on · off · unknown
-  services  ok · slow · down · waiting · none
 
-Times are timestamps (the browser renders "3 min ago"), so a record changes, and the stream
-sends it, only when something real changed. Every source is guarded: one failing helper call
-degrades its own part and is logged once, it never blanks the page.
+Every source is guarded: one failing helper call degrades its own part and is logged once.
 """
 
 import logging
@@ -21,15 +15,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from opsdesk.container import Container
-from opsdesk.core import clients as core_clients
 from opsdesk.core import dns as core_dns
 from opsdesk.core import server as core_server
 from opsdesk.core.clients import ONLINE_SECS
 from opsdesk.core.context import OpContext
 from opsdesk.core.registry import operation
 from opsdesk.formatting import guard, plural
-from opsdesk.service_checks_store import SLOW_MS
-from opsdesk.services.service_checks import KIND_LABELS
 
 log = logging.getLogger(__name__)
 
@@ -54,20 +45,6 @@ STATES = {
         "off": ("Off", "idle"),
         "none": ("None here", "idle"),
         "unknown": ("Can't tell", "warn"),
-    },
-    "services": {
-        "ok": ("All up", "ok"),
-        "slow": ("Slow", "warn"),
-        "down": ("Down", "bad"),
-        "waiting": ("Waiting for results", "wait"),
-        "none": ("None yet", "idle"),
-    },
-    "service": {
-        "up": ("Up", "ok"),
-        "slow": ("Slow", "warn"),
-        "down": ("Down", "bad"),
-        "never": ("No result yet", "wait"),
-        "paused": ("Paused", "idle"),
     },
 }
 
@@ -259,7 +236,6 @@ def build_lan(container: Container) -> dict[str, Any]:
     snap: dict[str, Any] = guard(log, "VPN peers", container.status.snapshot, {})
     by_key = {p.get("pubkey"): str(p.get("endpoint") or "") for p in snap.get("peers") or []}
     endpoints = {str(c.get("name")): by_key.get(c.get("pubkey"), "") for c in snap.get("clients") or []}
-    managed: set[str] = guard(log, "managed servers", lambda: core_clients.managed_names(container), set())
     return {
         "state": _lan_state(st),
         "available": core_server.has_lan(st),
@@ -275,7 +251,6 @@ def build_lan(container: Container) -> dict[str, Any]:
             {
                 "name": str(c.get("name") or ""),
                 "has_lan": bool(c.get("has_lan")),
-                "managed": str(c.get("name")) in managed,
                 "here": core_server.on_lan(st, endpoints.get(str(c.get("name")), "")),
                 "allowed": str(c.get("allowed") or ""),
             }
@@ -284,66 +259,13 @@ def build_lan(container: Container) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------- service checks
-SERVICE_FORM = ("path", "text", "insecure", "record", "server", "answer", "link", "section", "icon")
-
-
-def _service_record(check: dict[str, Any]) -> dict[str, Any]:
-    last = check.get("latest") or {}
-    key = str(check.get("state") or "")
-    if key not in STATES["service"]:
-        key = "never"
-    return {
-        "id": str(check["id"]),
-        "name": str(check.get("name") or ""),
-        "target": str(check.get("target") or ""),
-        "port": int(check.get("port") or 0),
-        "kind": str(check.get("kind") or ""),
-        "kind_label": KIND_LABELS.get(str(check.get("kind") or ""), str(check.get("kind") or "")),
-        "expected": int(check.get("expected") or 0),
-        "external": bool(check.get("external")),
-        **{k: check.get(k) for k in SERVICE_FORM},
-        "state": _state("service", key, 0, str(last.get("detail") or "")),
-        "checked": int(last.get("ts") or 0),
-        "ms": int(last.get("ms") or 0),
-        "uptime_pct": check.get("uptime_pct"),
-        "hours": str(check.get("hours") or ""),
-        "cert_end": int(last.get("cert_end") or 0),
-    }
-
-
-def _services_state(records: list[dict[str, Any]]) -> dict[str, Any]:
-    counts = {k: sum(1 for r in records if r["state"]["key"] == k) for k in STATES["service"]}
-    if not records:
-        return _state("services", "none", 0, "Add a check to watch a website, a port or a machine.")
-    if counts["down"]:
-        return _state("services", "down", 0, "%d of %d down." % (counts["down"], len(records)))
-    if counts["slow"]:
-        return _state("services", "slow", 0, "%d of %d slow." % (counts["slow"], len(records)))
-    if counts["never"] == len(records):
-        return _state("services", "waiting", 0, "No check has run yet.")
-    return _state("services", "ok", 0, "%s answering." % plural(len(records), "check"))
-
-
-def build_services(container: Container) -> list[dict[str, Any]]:
-    svc = container.service_checks
-    svc.ensure_demo()
-    now = int(container.clock.time())
-    return [_service_record(c) for c in svc.list_view(now)]
-
-
 def build_network(container: Container) -> dict[str, Any]:
-    """The `network` record: all four parts, each with its state."""
-    services = guard(log, "service checks for the network summary", lambda: build_services(container), [])
+    """The `network` record: all three parts, each with its state."""
     return {
         "id": "network",
         "vpn": build_vpn(container),
         "dns": build_dns(container),
         "lan": build_lan(container),
-        "services": {
-            "state": _services_state(services),
-            "counts": {k: sum(1 for r in services if r["state"]["key"] == k) for k in STATES["service"]},
-        },
     }
 
 
@@ -359,37 +281,12 @@ class NetworkSummaryResult:
     time: int
 
 
-@dataclass(frozen=True)
-class NetworkServicesInput:
-    pass
-
-
-@dataclass(frozen=True)
-class NetworkServicesResult:
-    services: list[dict[str, Any]]
-    slow_ms: int
-    time: int
-
-
 @operation(
     "network.summary",
     mode="read",
-    summary="The network record: VPN server, DNS, LAN access and services, each with its one state.",
+    summary="The network record: VPN server, DNS and LAN access, each with its one state.",
     input_type=NetworkSummaryInput,
     output_type=NetworkSummaryResult,
 )
 def network_summary(ctx: OpContext, _inp: NetworkSummaryInput) -> NetworkSummaryResult:
     return NetworkSummaryResult(network=build_network(ctx.container), time=int(ctx.container.clock.time()))
-
-
-@operation(
-    "network.services",
-    mode="read",
-    summary="Every service check with its one state and when it was last checked.",
-    input_type=NetworkServicesInput,
-    output_type=NetworkServicesResult,
-)
-def network_services(ctx: OpContext, _inp: NetworkServicesInput) -> NetworkServicesResult:
-    return NetworkServicesResult(
-        services=build_services(ctx.container), slow_ms=SLOW_MS, time=int(ctx.container.clock.time())
-    )

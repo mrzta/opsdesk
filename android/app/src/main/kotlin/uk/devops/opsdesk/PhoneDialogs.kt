@@ -103,7 +103,7 @@ internal fun PhoneSetupDialog(
         unread = null
         withContext(Dispatchers.IO) {
             try {
-                devices = api.devices().filter { !it.managed }
+                devices = api.devices()
             } catch (e: ApiError) {
                 unread = e.message ?: "The devices could not be read."
             }

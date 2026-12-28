@@ -4,7 +4,6 @@ package ui
 
 import (
 	"encoding/json"
-	"time"
 	"unsafe"
 
 	"wintray/internal/core"
@@ -12,7 +11,6 @@ import (
 	deskapp "wintray/internal/desk/app"
 	"wintray/internal/desk/bridge"
 	deskstore "wintray/internal/desk/store"
-	"wintray/internal/toast"
 )
 
 type copyData struct {
@@ -35,51 +33,7 @@ func (state *appState) logf(format string, a ...any) {
 		state.appLog.Logf(format, a...)
 		return
 	}
-	if state.manage.agent.Log != nil {
-		state.manage.agent.Log.Printf(format, a...)
-		return
-	}
 	appLog(format, a...)
-}
-
-// deskNote shows a notification from the full app's page, through the app's one registration.
-func (state *appState) deskNote(m bridge.Message) {
-	if state == nil || !state.toastReady || Muted(state.settings.MutedUntil, time.Now()) {
-		return
-	}
-	if state.announced.told(m.ID, time.Now()) {
-		return // the tray said it first
-	}
-	if !state.deskLimiter.Allow(time.Now()) {
-		if !state.deskHeld {
-			state.deskHeld = true
-			state.logf("notifications held back: more than 10 in one minute")
-		}
-		return
-	}
-	err := toast.Show(state.toastApp, toast.Note{
-		ID:     m.ID,
-		Group:  "alerts",
-		Title:  m.Title,
-		Body:   m.Body,
-		Open:   m.Open,
-		Urgent: m.Urgent,
-	})
-	if err != nil {
-		state.logf("a notification could not be shown: %v", err)
-		return
-	}
-	state.announced.mark(time.Now(), m.ID)
-}
-
-func (state *appState) deskUnnote(id string) {
-	if state == nil || !state.toastReady || id == "" {
-		return
-	}
-	delete(state.announced, id)
-	if err := toast.Remove(state.toastApp, "alerts", id); err != nil {
-		state.logf("a notification could not be removed: %v", err)
-	}
 }
 
 // sendDeskUpdate tells the full app's version row what the app's one updater is doing.
@@ -187,7 +141,7 @@ func handlePlace(state *appState, place string) {
 	h := state.win
 	switch {
 	case state.winFail != "" || (h != nil && h.desk == nil && !h.wiping):
-		openPage(state, PathFor(place))
+		openPage(state, "/app")
 		return
 	case h == nil || h.desk == nil:
 		state.earlyPlace = place
@@ -214,11 +168,11 @@ func handlePlace(state *appState, place string) {
 // clickedBalloon opens what the last balloon was about. Toasts carry their own place; only the
 // old-style balloon, the fallback, has to be remembered.
 func clickedBalloon(state *appState) {
-	path := state.balloonPath
-	state.balloonPath = ""
+	place := state.balloonPlace
+	state.balloonPlace = ""
 	switch {
-	case path != "":
-		handlePlace(state, PlaceFor(path))
+	case place != "":
+		handlePlace(state, place)
 	case state.winFail != "":
 		openServer(state)
 	default:

@@ -1,6 +1,6 @@
 """Small versioned migration runner for the shared history.db SQLite file.
 
-Each feature owns a component name (history, monitoring, services, mounts, patching) and
+Each feature owns a component name (such as history) and
 an ordered list of `(version, migration)` pairs. Migrations are applied once per component
 and recorded in `schema_migrations`, so existing databases get new columns/tables without
 recreating anything. A migration may be a SQL script string, a list of statements, or a
@@ -8,14 +8,6 @@ callable taking the sqlite3 connection.
 """
 
 import time
-
-
-def ensure_column(db, table, column, definition):
-    """Add a column to an existing table when it is missing. Safe to call repeatedly."""
-    cols = {row[1] for row in db.execute("PRAGMA table_info(%s)" % table)}
-    if column not in cols:
-        db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, definition))
-    return column in cols
 
 
 def applied_versions(db, component):

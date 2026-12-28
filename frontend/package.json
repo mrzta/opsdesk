@@ -4,15 +4,11 @@
   "type": "module",
   "description": "OpsDesk's new interface (/app). Built into ../static/app by build.sh.",
   "scripts": {
-    "build": "tsc --noEmit && vite build && vite build -c vite.site.config.ts",
+    "build": "tsc --noEmit && vite build",
     "build:desktop": "tsc --noEmit && vite build -c vite.desktop.config.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@xterm/addon-fit": "0.11.0",
-    "@xterm/xterm": "6.0.0",
-    "hash-wasm": "4.13.0",
-    "kdbxweb": "2.1.1",
     "lucide-preact": "1.96.0",
     "preact": "11.3.0"
   },
@@ -22,7 +18,6 @@
     "vite": "8.4.6"
   },
   "overrides": {
-    "@xmldom/xmldom": "0.8.15",
     "node-html-parser": "9.0.23"
   }
 }

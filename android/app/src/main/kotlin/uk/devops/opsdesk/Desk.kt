@@ -31,8 +31,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import androidx.activity.result.ActivityResult
-import androidx.annotation.ChecksSdkIntAtLeast
-import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isInvisible
@@ -47,9 +45,6 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** The session cookie as the screens have it. */
 object DeskCookies {
@@ -94,17 +89,14 @@ interface DeskWindow {
 }
 
 /**
- * The WebView with the Windows app's screens. They come from the app itself, at <server>/desktop/; only what
- * they ask the server for goes over the network.
+ * The WebView with the VPN page. It comes from the app itself, at <server>/desktop/; only what
+ * it asks the server for goes over the network.
  */
 class Desk(private val window: DeskWindow, private val model: MainViewModel) {
-    private val fullScreen = DeskMoreFullScreen(window.activity)
     private var view: WebView? = null
     private var files: DeskFiles? = null
     private var page: JavaScriptReplyProxy? = null
     private var ready = false
-    private var offered = emptyList<Uri>()
-    private var place: String? = null
     private var picking: ValueCallback<Array<Uri>>? = null
     private var passkeys: PasskeyDesk? = null
     private var question: AlertDialog? = null
@@ -130,7 +122,7 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
         val own = DeskFiles(window.activity.applicationContext, server.address, model::apiOrNew, window::askStorage, ::kept)
         files = own
         new.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        new.setBackgroundColor(DeskBridge.colour(model.ui.value.scheme))
+        new.setBackgroundColor(DeskBridge.PAGE)
         // The window around it already leaves room for the bars and the keyboard.
         ViewCompat.setOnApplyWindowInsetsListener(new) { _, _ -> WindowInsetsCompat.CONSUMED }
         lock(new)
@@ -154,11 +146,9 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
             passkeys?.cancel()
             passkeys = null
             closeQuestion()
-            DeskMoreWeb.setKeepScreenOn(window.activity, false)
             view = null
             page = null
             ready = false
-            model.heard(DeskMessage.Busy(false)) // it can't say so itself any more
         }
         old.destroy()
     }
@@ -195,14 +185,7 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
         WebViewCompat.addWebMessageListener(view, "opsdeskFiles", here) { from, sent, _, isMainFrame, reply ->
             text(from, sent, isMainFrame, origin)?.let { raw -> files.heard(raw) { reply.postMessage(it) } }
         }
-        WebViewCompat.addWebMessageListener(view, "opsdeskMore", here) { from, sent, _, isMainFrame, reply ->
-            text(from, sent, isMainFrame, origin)?.takeIf { !locked || DeskMore.whileLocked(it) }?.let { raw ->
-                DeskMoreWeb.handle(window.activity, view, raw) { reply.postMessage(it) }
-            }
-        }
         WebViewCompat.addDocumentStartJavaScript(view, SCRIPT, here)
-        WebViewCompat.addDocumentStartJavaScript(view, DeskMoreWeb.SCRIPT, here)
-        if (FOLDERS) WebViewCompat.addDocumentStartJavaScript(view, "window.opsdeskFolders = true;", here)
     }
 
     /** The app is the page's browser and authenticator, or the page sees that there are no passkeys here, and why. */
@@ -235,16 +218,6 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
         page?.postMessage(message)
     }
 
-    /** Opens a place from a notification, without loading the page again. */
-    fun go(to: String) {
-        val now = view
-        if (now == null || !ready) {
-            place = to
-        } else if (DeskBridge.knownPlace(to)) { // so there is nothing to escape in it
-            now.evaluateJavascript("window.location.hash = \"$to\";", null)
-        }
-    }
-
     /** Opens the server's own window for adding a passkey, which asks for the password and code. */
     fun addPasskey() {
         val now = view
@@ -255,11 +228,10 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
         }
     }
 
-    /** Closes what is on top: a video, then a window or the search in the page, then the page itself, then the app. */
+    /** Closes what is on top: a window in the page, then the page itself, then the app. */
     fun back() {
         val now = view
         when {
-            fullScreen.isShowing -> fullScreen.hide()
             now == null -> window.leave()
             else -> now.evaluateJavascript(CLOSE_TOP) { closed ->
                 when {
@@ -276,7 +248,6 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
         locked = true
         passkeys?.cancel()
         closeQuestion()
-        fullScreen.hide()
         view?.isInvisible = true
     }
 
@@ -301,29 +272,13 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
             .setTitle(name)
             .setMessage("Saved in Downloads.")
             .setPositiveButton("Open") { _, _ ->
-                if (!DeskMoreFiles.openFile(activity, file, type)) model.say("No app on this phone can open this file.")
+                if (!DeskShare.openFile(activity, file, type)) model.say("No app on this phone can open this file.")
             }
             .setNeutralButton("Share") { _, _ ->
-                if (!DeskMoreFiles.shareFile(activity, file, type, "Share $name")) model.say("No app on this phone can share this file.")
+                if (!DeskShare.shareFile(activity, file, type, "Share $name")) model.say("No app on this phone can share this file.")
             }
             .setNegativeButton("Close", null)
             .show()
-    }
-
-    /** Files another app shares with this one. They wait until the user taps "Upload files" where they want them. */
-    fun offer(files: List<Uri>) {
-        window.activity.app.scope.launch(Dispatchers.Main) {
-            // Without the other app's leave to read it, a file would arrive empty.
-            val open = withContext(Dispatchers.IO) { files.filter { DeskMoreFiles.readable(window.activity, it) } }
-            offered = open
-            if (open.isEmpty()) {
-                model.say("The other app did not let OpsDesk VPN read what you shared.")
-                return@launch
-            }
-            model.open(DeskBridge.FILES)
-            val left = if (open.size < files.size) " ${files.size - open.size} could not be read." else ""
-            model.say("${if (open.size == 1) "1 file is" else "${open.size} files are"} ready. Open a folder and tap Upload files.$left")
-        }
     }
 
     /** Android's window for a question of the page or a word from the app. Locking the app answers it with [no]. */
@@ -401,23 +356,6 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame) return true
             val url = request.url.toString()
-            when (DeskMore.classifySameOriginWindow(origin, url)) {
-                SameOriginWindowAction.IN_APP_TERMINAL ->
-                    // Its own address in the app is where the page already may be: nothing to rewrite then.
-                    DeskMore.rewriteTerminalUrl(origin, url)?.takeIf { it != url }?.let { terminal ->
-                        view.post { view.loadUrl(terminal) }
-                        return true
-                    }
-                SameOriginWindowAction.DOWNLOAD -> {
-                    files?.fetch(url, "", null)
-                    return true
-                }
-                SameOriginWindowAction.EXTERNAL_BROWSER -> {
-                    if (request.hasGesture()) openOutside(request.url)
-                    return true
-                }
-                else -> Unit
-            }
             return when (DeskNav.mainFrame(origin, url)) {
                 DeskNav.Verdict.ALLOW -> false
                 DeskNav.Verdict.DESKTOP -> {
@@ -425,7 +363,7 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
                     true
                 }
                 DeskNav.Verdict.REFUSE -> {
-                    if (DeskMore.mayOpenOutside(origin, url, request.hasGesture())) DeskMoreWeb.openExternal(window.activity, url)
+                    if (DeskNav.outside(origin, url, request.hasGesture())) openOutside(request.url)
                     true
                 }
             }
@@ -440,10 +378,6 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
         override fun onPageFinished(view: WebView, url: String) {
             if (view !== this@Desk.view || !DeskNav.mayTalk(origin, url)) return
             ready = true
-            place?.let {
-                place = null
-                go(it)
-            }
             if (adding) {
                 adding = false
                 addPasskey()
@@ -476,8 +410,7 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
     }
 
     private inner class Chrome : WebChromeClient() {
-        // Most screens have their own dialogs; Passwords asks this way before it deletes. Camera, microphone and
-        // location are refused by not answering for them: that is what WebChromeClient itself does.
+        // Camera, microphone and location are refused by not answering for them: that is what WebChromeClient does.
         override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
             ask(message, result::cancel, choice = false) { result.confirm() }
             return true
@@ -502,11 +435,6 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
             return true
         }
 
-        override fun onShowCustomView(shown: View, callback: CustomViewCallback) =
-            if (locked) callback.onCustomViewHidden() else fullScreen.show(shown, callback)
-
-        override fun onHideCustomView() = fullScreen.hide()
-
         override fun onJsBeforeUnload(view: WebView, url: String, message: String, result: JsResult): Boolean {
             result.confirm()
             return true
@@ -516,27 +444,11 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
             picking?.onReceiveValue(null)
             picking = null
             val types = wanted.acceptTypes.orEmpty().flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
-            val shared = offered
             val several = wanted.mode == FileChooserParams.MODE_OPEN_MULTIPLE
-            if (shared.isNotEmpty() && several && types.isEmpty()) {
-                offered = emptyList()
-                chosen.onReceiveValue(shared.toTypedArray())
-                return true
-            }
             picking = chosen
-            if (FOLDERS && wanted.mode == FileChooserParams.MODE_OPEN_FOLDER) {
-                try {
-                    window.pickFiles(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
-                } catch (_: ActivityNotFoundException) {
-                    picking = null
-                    chosen.onReceiveValue(null)
-                    model.say("There is no app on this phone to choose a folder.")
-                }
-                return true
-            }
             val intent = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                 .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, several)
-            // Endings like .kdbx mean nothing to Android: then every file can be chosen.
+            // Endings like .conf mean nothing to Android: then every file can be chosen.
             if (types.isNotEmpty() && types.all { '/' in it }) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
             try {
                 window.pickFiles(intent)
@@ -550,15 +462,11 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
     }
 
     private companion object {
-        /** Android itself can hand a page a whole folder. */
-        @get:ChecksSdkIntAtLeast(api = 37)
-        val FOLDERS get() = Build.VERSION.SDK_INT >= 37
-
         /** Asks the page's topmost window to close, the way Escape does: one that is busy stays. True when there was one. */
         private const val CLOSE_TOP = "(function(){var d=[].slice.call(document.querySelectorAll('dialog[open]')).pop();" +
             "if(!d)return false;if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();return true})()"
 
-        /** As openPage in frontend/desktop/nav.ts; frontend/desktop/screens/security opens the window. */
+        /** frontend/src/page.tsx opens the window for it. */
         const val ADD_PASSKEY = "history.pushState(null, '', '/desktop/app/settings/security?add=passkey');" +
             "dispatchEvent(new PopStateEvent('popstate'));"
 
@@ -574,7 +482,7 @@ class Desk(private val window: DeskWindow, private val model: MainViewModel) {
 
         /**
          * Runs before the page's own scripts. It gives the page the object the Windows app gives it
-         * (frontend/desktop/bridge.ts), and hands downloads to [DeskFiles]: a WebView can't save what the page made
+         * (frontend/src/bridge.ts), and hands downloads to [DeskFiles]: a WebView can't save what the page made
          * itself, and forgets the name or the form of the rest.
          */
         val SCRIPT = """

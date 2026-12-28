@@ -21,7 +21,6 @@ import (
 	"wintray/internal/safe"
 	"wintray/internal/vpn/machine"
 	"wintray/internal/vpn/wire"
-	"wintray/internal/winupd"
 )
 
 const (
@@ -149,32 +148,25 @@ func (handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status cha
 		time.Sleep(2 * time.Second)
 		return true, 3
 	}
-	updates := winupd.NewManager(winupd.NewWindowsBackend(f.log), f.log)
-	m := &machine.Machine{Engine: &Engine{}, Official: Official{}, Store: f, Updates: updates, Now: time.Now, Log: f.log}
+	m := &machine.Machine{Engine: &Engine{}, Official: Official{}, Store: f, Now: time.Now, Log: f.log}
 	if err := m.Start(); err != nil {
 		f.log("the state could not be read: %v", err)
 		return true, 2
 	}
 	up := &updater{files: f, m: m}
-	var one sync.Mutex // an app update and Windows updates never run at the same time
+	var one sync.Mutex // one install at a time
 	handle := func(r wire.Request) wire.Response {
 		var out wire.Response
 		if r.Op == wire.OpLog {
 			out.Logs = readServiceLog(f, r.LogGen, r.LogOffset)
 			return out
 		}
-		if r.Op == wire.OpInstall || r.Op == wire.OpUpdates {
+		if r.Op == wire.OpInstall {
 			one.Lock()
 			defer one.Unlock()
 		}
-		if r.Op == wire.OpUpdates && up.busy() {
-			out = m.Handle(wire.Request{Op: wire.OpStatus})
-			out.Error = "The app is being updated right now. Try again in a few minutes."
-		} else if r.Op == wire.OpInstall {
-			err := errors.New("Windows updates are being installed. The app is updated after that.")
-			if p := updates.Status(); p == nil || p.Finished != 0 {
-				err = up.install(r.Package)
-			}
+		if r.Op == wire.OpInstall {
+			err := up.install(r.Package)
 			out = m.Handle(wire.Request{Op: wire.OpStatus})
 			if err != nil {
 				f.log("[error] %s refused: %v", r.Op, err)

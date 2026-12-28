@@ -15,9 +15,8 @@ from opsdesk.container import Container, build_container
 from opsdesk.core import web_interface as core_web_interface
 from opsdesk.logging_setup import configure_logging
 from opsdesk.ports import Clock, Helper, SystemClock
-from opsdesk.web import gate, proxy, security
+from opsdesk.web import proxy, security
 from opsdesk.web.blueprints import (
-    actions,
     agent,
     api_v1,
     auth,
@@ -27,12 +26,11 @@ from opsdesk.web.blueprints import (
     invites,
     pwa,
     stream,
-    terminal,
     webapp,
 )
 
 BLUEPRINTS = (
-    auth, webapp, api_v1, files, stream, terminal, health, invites, enrol, actions, pwa, agent,
+    auth, webapp, api_v1, files, stream, health, invites, enrol, pwa, agent,
 )  # fmt: skip
 
 
@@ -77,22 +75,16 @@ def create_app(
         SESSION_COOKIE_SECURE=True,
         SESSION_COOKIE_HTTPONLY=True,
         # Not Strict: Android hands a link to the installed app as if another app had opened it, so a
-        # Strict cookie is missing and the terminal asked for a sign-in every time. Every POST checks CSRF.
+        # Strict cookie is missing and the page asked for a sign-in every time. Every POST checks CSRF.
         SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=12),
         MAX_CONTENT_LENGTH=16 * 1024,
     )
     container: Container = build_container(config, helper or default_helper(config), clock or SystemClock())
-    if config.backend == "fake":
-        # Seed the demo data before the first request, so no page pays for it (and so the
-        # first overview and CVE read are as fast as later ones).
-        container.patching.ensure_local()
-        container.monitoring.hosts()
     app.extensions["opsdesk"] = container
     security.install(app)
     for module in BLUEPRINTS:
         app.register_blueprint(module.bp)
-    gate.install(app)  # the sign-in page of sites put online, on its own socket
     if trusted := proxy.networks(os.environ.get("OPSDESK_TRUSTED_PROXY", "")):
         app.wsgi_app = proxy.TrustedProxy(app.wsgi_app, trusted)  # type: ignore[method-assign]
 

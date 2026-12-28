@@ -1,6 +1,5 @@
 package uk.devops.opsdesk
 
-import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -42,15 +41,13 @@ object ParityExit {
     fun otherDevice(client: String) =
         "The server has another device called $client. Set up this phone again to choose its exit node here."
 
-    /** The address the internet sees when [node] is the exit, or "" when the server does not know it. Blocks. */
-    fun address(api: Api, node: String): String {
-        if (node.isEmpty()) return ""
-        return try {
-            val found = api.read("devices.detail?id=" + URLEncoder.encode(node, "UTF-8"))
-            ParityLogic.publicAddress(found.optJSONObject("vpn")?.optString("endpoint").orEmpty())
-        } catch (_: ApiError) {
-            "" // the news is also right without it
-        }
+    /** The address the internet sees for each exit node, as far as the server knows it. Blocks. */
+    fun addresses(api: Api): Map<String, String> = try {
+        val nodes = api.read("links.list").optJSONArray("nodes")
+        (0 until (nodes?.length() ?: 0)).mapNotNull { nodes?.optJSONObject(it) }
+            .associate { it.optString("name") to it.optString("address") }.filterValues { it.isNotEmpty() }
+    } catch (_: ApiError) {
+        emptyMap() // the news is also right without them
     }
 
     /**
@@ -68,6 +65,7 @@ object ParityExit {
             }
             true
         }
-        if (connected == null) null else ParityLogic.exitNews(node, address(api, node), vpn.phone.value.traffic)
+        if (connected == null) return@withContext null
+        ParityLogic.exitNews(node, addresses(api)[node].orEmpty(), vpn.phone.value.traffic)
     }
 }

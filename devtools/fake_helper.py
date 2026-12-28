@@ -9,11 +9,8 @@ Only paths are redirected; the helper's own code (validation, parsing, locking,
 WireGuard file handling) runs unchanged.
 """
 
-import contextlib
 import os
-import subprocess
 import sys
-import time
 import types
 from pathlib import Path
 from typing import Any
@@ -21,7 +18,6 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # the helper imports the opsdesk package
-import fake_cloudflare  # noqa: E402
 import fakesys  # noqa: E402
 
 
@@ -46,7 +42,6 @@ def load_helper(root: Path) -> Any:
     h.link_key = h._wg_stdin = lambda *_a: "A" * 43 + "="
     h.link_alive = lambda *_a: True
     h.own_networks = lambda: [h.ipaddress.ip_network("192.168.0.0/24")]
-    import os
 
     if os.environ.get("OPSDESK_VPN_FAKE_DNS_PORT"):  # tests: point dns-check at a local fake resolver
         h.DNS_PORT = int(os.environ["OPSDESK_VPN_FAKE_DNS_PORT"])
@@ -62,10 +57,6 @@ def load_helper(root: Path) -> Any:
     h.ROOT_OWNER = (os.getuid(), os.getgid())
     if os.environ.get("OPSDESK_VPN_FAKE_VERIFY_SECS"):  # tests: fail a verified restart quickly
         h.RESTART_VERIFY_SECS = float(os.environ["OPSDESK_VPN_FAKE_VERIFY_SECS"])
-    h.APT_CACHE, h.NEEDRESTART = str(b / "apt-cache"), str(b / "needrestart")
-    h.REBOOT_REQUIRED = str(sb.root / "reboot-required")
-    h.REBOOT_REQUIRED_PKGS = str(sb.root / "reboot-required.pkgs")
-    h.TAR = str(b / "tar")
     # DNS for VPN clients (dnsmasq), internal names and certs in the sandbox.
     state_dir = os.environ.get("OPSDESK_VPN_STATE") or str(sb.root / "state")
     h.DNSMASQ = str(sb.bin / "dnsmasq")
@@ -76,27 +67,9 @@ def load_helper(root: Path) -> Any:
     h.ZONE_STATE_FILE = os.path.join(
         os.environ.get("OPSDESK_VPN_STATE") or str(sb.root / "state"), "dns-zone.json"
     )
-    h.PATCH_APT_STAMP = str(sb.root / "apt-stamp")
     h.CLOUDFLARE_TOKEN_FILE = str(sb.root / "etc" / "opsdesk-vpn" / "cloudflare.token")
     h.CLOUDFLARE_DIR = str(sb.root / "etc" / "opsdesk-vpn" / "cloudflare.d")
     h.CERT_CONF = str(sb.root / "etc" / "opsdesk-vpn" / "cert.conf")
-    h.AI_CONF_FILE = str(sb.root / "etc" / "opsdesk-vpn" / "ai.conf")
-    # Cloudflare domains: the real helper code runs against a fake Cloudflare kept in the sandbox.
-    h.FAKE_CLOUDFLARE = fake_cloudflare.FakeCloudflare(h, os.path.join(h.STATE_DIR, "fake-cloudflare.json"))
-    h._cf_api = h.FAKE_CLOUDFLARE.api
-    if not os.path.exists(h._cf_index_path()):
-        import time as _time
-
-        now = int(_time.time())
-        os.makedirs(h._cf_key_dir(), 0o700, exist_ok=True)
-        h._cf_write_key_file("k-00000001", fake_cloudflare.OWNER_KEY)
-        h._cf_write_key_file("k-00000002", fake_cloudflare.READONLY_KEY)
-        h._cf_save_index(
-            [
-                {"id": "k-00000001", "label": "Home key", "added": now, "checked": now, "status": "ok"},
-                {"id": "k-00000002", "label": "Work key", "added": now, "checked": now, "status": "ok"},
-            ]
-        )
     # No Cloudflare from the sandbox: tokens starting "bad" are refused, the rest pass.
     h.cf_verify = lambda token: (
         (False, "token is not valid") if token.startswith("bad") else (True, "token is valid and active")
@@ -224,57 +197,6 @@ def load_helper(root: Path) -> Any:
     h.cmd_cert_renew = _fake_cert_renew
     h.CMDS["cert-renew"] = _fake_cert_renew
 
-    # Host metrics for the Machines pages (the fake backend serves the scenario hosts from
-    # fakesys.fake_host_metrics; this keeps a direct `metrics` helper call believable too).
-    def _fake_metrics(_args):
-        import json as _json
-        import time as _time
-
-        print(_json.dumps(fakesys.fake_host_metrics("local", int(_time.time()))))
-
-    h.CMDS["metrics"] = _fake_metrics
-
-    # Service checks and DNS lookups (Services page): the real validation, then made-up answers. Port 8080
-    # is down, 445 is slow, anything else answers quickly.
-    def _fake_service_check(_):
-        import json as _json
-        import time as _time
-
-        c = h.parse_service_check(h.stdin_read(1 << 16))
-        ms = 1480 if c["port"] == 445 else 18 + (c["port"] * 7 + len(c["host"])) % 70
-        got = {"ok": True, "status": 0, "ms": ms, "detail": "connected in %d ms" % ms}
-        if c["port"] in (8006, 8080):
-            got = {"ok": False, "status": 0, "ms": 0, "detail": "connection refused"}
-        elif c["type"] in ("http", "https"):
-            ok = c["expect"] in (0, 200)
-            said = "HTTP 200 in %d ms%s" % (ms, "" if ok else ", expected %d" % c["expect"])
-            got = {"ok": ok, "status": 200, "ms": ms, "detail": said}
-            got["cert_end"] = int(_time.time()) + 61 * 86400 if c["type"] == "https" else 0
-        elif c["type"] == "ping":
-            got["detail"] = "answers in %d ms" % ms
-        elif c["type"] == "dns":
-            got["detail"] = "10.8.0.10"
-        print(_json.dumps({"outside": False, "cert_end": 0, **got}))
-
-    def _fake_dns_ask(_):
-        import json as _json
-
-        req = _json.loads(h.stdin_read(1 << 16))
-        name, rtype = h.service_valid_host(req["name"]), req["type"]
-        inside = "int." in name
-        a = [{"type": rtype, "value": "10.8.0.10" if inside else "93.184.216.34", "ttl": 300}]
-        rows = [{"server": "10.8.0.1", "who": "This VPN's DNS", "ok": True, "ms": 1, "rcode": 0,
-                 "said": "NOERROR", "records": a}]  # fmt: skip
-        for i, server in enumerate(["9.9.9.9", *req["servers"]]):
-            if server not in [r["server"] for r in rows]:
-                rows.append({"server": server, "who": "" if i else "Its upstream", "ok": True, "ms": 9 + 4 * i,
-                             "rcode": 3 if inside else 0, "said": "NXDOMAIN" if inside else "NOERROR",
-                             "records": [] if inside else a})  # fmt: skip
-        print(_json.dumps({"name": name, "type": rtype, "rows": rows}))
-
-    h.CMDS["dns-ask"] = _fake_dns_ask
-    h.CMDS["service-check"] = _fake_service_check
-
     # Relax root-only checks in the fake sandbox (files are owned by the test user).
     _real_read_cf = h._read_cloudflare_token
 
@@ -330,47 +252,7 @@ def load_helper(root: Path) -> Any:
 
     h._read_cert_conf = _fake_cert_conf
 
-    _fake_online(h, str(sb.root))
-
     return h
-
-
-def _fake_online(h, root):
-    """Sites online without Caddy: the files are written into the sandbox, and "running" is a file there."""
-    o = h.online
-    o.SAVED, o.RUN = root + "/etc/opsdesk-vpn/online", root + "/run/opsdesk-online"
-    o.CADDYFILE, o.LOG = o.RUN + "/Caddyfile", root + "/var/log/opsdesk-online/access.log"
-    h._online_owner = lambda: (os.getuid(), os.getgid())
-    h._online_running = lambda: os.path.exists(o.CADDYFILE)
-
-    def caddy(*_args):
-        return subprocess.CompletedProcess(_args, 0, "", "")
-
-    def zones():
-        with contextlib.suppress(OSError):
-            made = [n[:-4] for n in os.listdir(o.SAVED + "/certs") if n.endswith(".crt")]
-            return sorted({*h.all_zones(), *made})
-        return sorted(h.all_zones())
-
-    def issue(zone):
-        time.sleep(3)
-        os.makedirs(o.SAVED + "/certs", exist_ok=True)
-        for ext in (".crt", ".key"):
-            with open(o.SAVED + "/certs/" + zone + ext, "w") as f:
-                f.write("demo")
-        return True
-
-    real_paths = h._online_cert_paths
-
-    def paths(zone):
-        demo = o.SAVED + "/demo"
-        os.makedirs(o.SAVED, exist_ok=True)
-        with open(demo, "w") as f:
-            f.write("demo")
-        got = real_paths(zone)
-        return got if all(os.path.exists(p) for p in got) else (demo, demo)
-
-    h._online_caddy, h._online_zones, h._online_issue, h._online_cert_paths = caddy, zones, issue, paths
 
 
 def main(argv):

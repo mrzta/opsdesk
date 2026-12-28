@@ -133,7 +133,7 @@ object DeskNav {
 
 /** The packed screens under /desktop/: the rules of desktop/internal/desk/page/page.go. */
 object DeskFilesServed {
-    const val CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; " +
+    const val CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
         "font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; " +
         "frame-ancestors 'none'; form-action 'self'"
 

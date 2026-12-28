@@ -19,8 +19,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"wintray/internal/winupd"
 )
 
 const (
@@ -58,7 +56,6 @@ type Request struct {
 	Widen      bool      `json:"widen,omitempty"`       // the person agreed to more traffic or other DNS
 	PrivateKey string    `json:"private_key,omitempty"` // import only: from the person's own .conf
 	Replace    bool      `json:"replace,omitempty"`     // import only: the person agreed that it takes the place of the VPN that is here
-	UpdateIDs  []string  `json:"update_ids,omitempty"`  // updates only: waiting updates chosen on the server
 	Package    *Package  `json:"package,omitempty"`     // install_update only
 	LogGen     string    `json:"log_gen,omitempty"`     // service_log only: file generation wanted
 	LogOffset  int64     `json:"log_offset,omitempty"`  // service_log only: byte offset in that file
@@ -83,9 +80,8 @@ const (
 	OpImport  = "import"  // a .conf the person chose
 	OpUp      = "up"
 	OpDown    = "down"
-	OpBlock   = "block"   // the kill switch
-	OpLeaks   = "leaks"   // DNS leak protection
-	OpUpdates = "updates" // install these waiting update ids
+	OpBlock   = "block" // the kill switch
+	OpLeaks   = "leaks" // DNS leak protection
 	OpInstall = "install_update"
 	OpForget  = "forget"      // uninstall with "remove my data": the tunnel, key and settings
 	OpLog     = "service_log" // read the service's own log tail, cut and cleaned
@@ -124,8 +120,7 @@ type Status struct {
 	UpdateVersion string `json:"update_version,omitempty"`
 	UpdateError   string `json:"update_error,omitempty"`
 
-	Protection *Protection      `json:"protection,omitempty"` // nil: a service from before there was any
-	Updates    *winupd.Progress `json:"updates,omitempty"`    // latest Windows update run, if any
+	Protection *Protection `json:"protection,omitempty"` // nil: a service from before there was any
 }
 
 // LogLine is one line of the service's own log. Gen names the file generation (old or

@@ -78,7 +78,6 @@ const (
 	WM_USER       = 0x0400
 	WM_APP        = 0x8000
 	WM_APP_UPDATE = WM_APP + 1
-	WM_APP_AGENT  = WM_APP + 2
 	WM_APP_DO     = WM_APP + 3
 	WM_RBUTTONUP  = 0x0205
 	WM_LBUTTONUP  = 0x0202

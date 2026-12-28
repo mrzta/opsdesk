@@ -11,7 +11,6 @@ import sqlite3
 import ssl
 import subprocess
 import sys
-import threading
 import time
 import types
 from dataclasses import replace
@@ -166,18 +165,13 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
         == 405
     )
 
-    # The interface answers with and without a trailing slash; / redirects there. A computer gets the
-    # Windows app's screens, a phone its own layout, and no cache mixes the two up.
+    # The interface answers with and without a trailing slash; / redirects there.
     static = tmp_path / "static"
-    (static / "app" / "desk").mkdir(parents=True)
-    (static / "app" / "index.html").write_text("<html>phone")
-    (static / "app" / "desk" / "site.html").write_text("<html>computer")
-    with monkeypatch.context() as built:
-        built.setattr(app_mod.app, "static_folder", str(static))
-        agents = {"Windows NT 10.0": b"computer", "Android 16; Mobile": b"phone", "iPhone": b"phone"}
-        for agent, kind in agents.items():
-            r = authed.get("/app/apps", headers={"User-Agent": agent})
-            assert kind in r.data and "User-Agent" in r.headers["Vary"], agent
+    (static / "app").mkdir(parents=True)
+    (static / "app" / "index.html").write_text("<html>page")
+    monkeypatch.setattr(app_mod.app, "static_folder", str(static))
+    assert authed.get("/app/settings").data == b"<html>page"
+    monkeypatch.undo()
     assert authed.get("/app").status_code == 200 and authed.get("/app/").status_code == 200
     home = authed.get("/", follow_redirects=False)
     assert home.status_code == 302 and home.headers["Location"] in ("/app", "/app/")
@@ -227,7 +221,7 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
     probe = (pathlib.Path(__file__).parents[1] / "desktop/internal/desk/probe/probe.go").read_text()
     assert any(words in html for words in re.findall(r'strings\.Contains\(text, "([^"]+)"\)', probe))
     assert not re.search(r"\sstyle=|<script(?![^>]*\bsrc=)", html)
-    assert "scheme.js" in html and 'name="theme-color"' in html
+    assert 'name="theme-color"' in html
     m = re.search(r'href="(/static/site\.css\?v=[0-9]+-[0-9]+)"', html)
     assert m
     r = anon.get(m.group(1))
@@ -583,20 +577,6 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
         ).status_code
         == 401
     )
-    # What cannot be read is named: an app must not take an empty list for good news.
-    from opsdesk.core import app_status
-
-    real = app_status.execute
-
-    def alerts_fail(op_id, *a):
-        if op_id == "attention.list":
-            raise ValueError("secret detail")
-        return real(op_id, *a)
-
-    monkeypatch.setattr(app_status, "execute", alerts_fail)
-    broken = app_status.build_app_status(app_mod.container)
-    assert "alerts" in broken["missing"] and "secret detail" not in json.dumps(broken)
-    monkeypatch.setattr(app_status, "execute", real)
     assert anon.post("/api/v1/ops/app.status", json={}, headers=tok_hdr).status_code == 403
     assert anon.get("/api/v1/ops/app_tokens.list", headers=tok_hdr).status_code == 403
 
@@ -609,17 +589,6 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
         == 401
     )
     app_mod.container.limiter.reset("app:127.0.0.1")
-
-    # Online gate never accepts app tokens.
-    from opsdesk.helper_online import GATE_PATH
-    from opsdesk.web.gate import create_gate
-
-    gate_client = create_gate(app_mod.app).test_client()
-    gate_resp = gate_client.get(
-        GATE_PATH + "/check",
-        headers={**tok_hdr, "X-Forwarded-Host": "app.example.com", "X-Forwarded-Method": "GET"},
-    )
-    assert gate_resp.status_code == 401
 
     # Filtered SSE stream emits `status` (never raw events) and closes after revoke.
     sse_resp = anon.get("/api/stream", headers=tok_hdr, buffered=False)
@@ -682,311 +651,6 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
         with open(log_path) as f:
             log_text = f.read()
         assert tok_raw not in log_text and exp_raw not in log_text
-
-    # The Windows PC agent API: only a manage token from its own PC's VPN address reaches it.
-    c = app_mod.container
-    real_totp_enabled = c.accounts.totp_enabled
-    monkeypatch.setattr(c.accounts, "totp_enabled", lambda: True)
-    mg_raw, mg_row = c.app_tokens.create("PC Agent", 90)
-    nas_raw, nas_row = c.app_tokens.create("Other PC", 90)
-    look_raw, _look_row = c.app_tokens.create("Look Only", 30)
-    with open(tok_file) as f:
-        rows = json.load(f)
-    for row in rows:
-        if row["id"] == mg_row["id"]:
-            row["scope"], row["device"] = "manage", "phone"
-        elif row["id"] == nas_row["id"]:
-            row["scope"], row["device"] = "manage", "nas"
-    with open(tok_file, "w") as f:
-        json.dump(rows, f)
-    mg_hdr = {"Authorization": f"Bearer {mg_raw}"}
-    nas_hdr = {"Authorization": f"Bearer {nas_raw}"}
-    look_hdr = {"Authorization": f"Bearer {look_raw}"}
-    pc_env, other_env = {"REMOTE_ADDR": "10.8.0.2"}, {"REMOTE_ADDR": "10.8.0.3"}
-    pc = app_mod.app.test_client()
-    assert pc.get("/api/agent/stream", environ_overrides=pc_env).status_code == 401
-    assert pc.get("/api/agent/stream", headers=look_hdr, environ_overrides=pc_env).status_code == 403
-    wrong_ip = {"REMOTE_ADDR": "127.0.0.1"}
-    assert pc.get("/api/agent/stream", headers=mg_hdr, environ_overrides=wrong_ip).status_code == 403
-    stream = pc.get("/api/agent/stream", headers=mg_hdr, buffered=False, environ_overrides=pc_env)
-    assert stream.status_code == 200 and stream.mimetype == "text/event-stream"
-    chunks = iter(stream.response)
-    pending: list[bytes] = []
-
-    def next_line() -> bytes:
-        while not pending:
-            pending.extend(next(chunks).splitlines(keepends=True))
-        return pending.pop(0)
-
-    def next_event(name: str | None = None):
-        ev, data = "", None
-        while True:
-            line = next_line().decode("utf-8")
-            if line.startswith("event: "):
-                ev = line[7:].strip()
-            elif line.startswith("data: "):
-                data = json.loads(line[6:])
-                if name is None or ev == name:
-                    return ev, data
-
-    ev, hello = next_event("job")
-    assert hello["op"] == "hello" and hello["input"] == {}
-    assert type(hello["timeout"]) is int and hello["timeout"] > 0
-    hello_body = {
-        "ok": True,
-        "result": {
-            "computer": "OFFICE-PC", "edition": "Windows 11 Pro", "version": "10.0.26100",
-            "app_version": "1.1.0", "user": "Reception", "is_admin": False, "restart_pending": False,
-        },
-    }  # fmt: skip
-    r = pc.post(f"/api/agent/result/{hello['id']}", json=hello_body, headers=mg_hdr, environ_overrides=pc_env)
-    assert r.status_code == 200
-    # Replayed result id is refused.
-    r = pc.post(f"/api/agent/result/{hello['id']}", json=hello_body, headers=mg_hdr, environ_overrides=pc_env)
-    assert r.status_code == 409
-    host = None
-    deadline = time.monotonic() + 3
-    pause = threading.Event()
-    while host is None and time.monotonic() < deadline:
-        pause.wait(0.01)
-        host = c.patching.store.app_host_by_address("10.8.0.2")
-    assert host is not None and host["kind"] == "windows" and host["transport"] == "app"
-    # Another PC's token cannot answer this PC's job id.
-    other_job = c.agents.start("phone", "files.list", {"path": "C:/"}, timeout=5)
-    r = pc.post(f"/api/agent/result/{other_job.id}", json={"ok": True, "result": {}}, headers=nas_hdr,
-                environ_overrides=other_env)  # fmt: skip
-    assert r.status_code == 404
-    c.agents.cancel(other_job, "done in test")
-    # Wrong order, too big, result replay, and data server -> PC.
-    job_w = c.agents.start(
-        "phone", "files.write", {"path": "C:/x.txt"}, timeout=5, outgoing=io.BytesIO(b"abc")
-    )
-    assert pc.post(f"/api/agent/data/{job_w.id}?seq=1", data=b"x", headers=mg_hdr,
-                   environ_overrides=pc_env).status_code == 409  # fmt: skip
-    assert pc.post(f"/api/agent/data/{job_w.id}?seq=0", data=b"x" * (1024 * 1024 + 1),
-                   headers=mg_hdr, environ_overrides=pc_env).status_code == 413  # fmt: skip
-    assert pc.post(f"/api/agent/data/{job_w.id}?seq=0", data=b"abc", headers=mg_hdr,
-                   environ_overrides=pc_env).status_code == 200  # fmt: skip
-    payload_ok = {"ok": True, "result": {"size": 3}}
-    assert pc.post(f"/api/agent/result/{job_w.id}", json=payload_ok, headers=mg_hdr,
-                   environ_overrides=pc_env).status_code == 200  # fmt: skip
-    assert pc.post(f"/api/agent/result/{job_w.id}", json=payload_ok, headers=mg_hdr,
-                   environ_overrides=pc_env).status_code == 409  # fmt: skip
-    job_g = c.agents.start(
-        "phone", "files.write", {"path": "C:/y.txt"}, timeout=5, outgoing=io.BytesIO(b"hello")
-    )
-    got = pc.get(f"/api/agent/data/{job_g.id}?seq=0", headers=mg_hdr, environ_overrides=pc_env)
-    assert got.status_code == 200 and got.data == b"hello"
-    assert pc.get(f"/api/agent/data/{job_g.id}?seq=1", headers=mg_hdr,
-                  environ_overrides=pc_env).status_code == 204  # fmt: skip
-    assert pc.post(f"/api/agent/result/{job_g.id}", json={"ok": True, "result": {}}, headers=mg_hdr,
-                   environ_overrides=pc_env).status_code == 200  # fmt: skip
-    # Good metrics are stored like Linux ones and drive machines.host_view / charts / history.
-    good = {
-        "schema": 1, "ts": int(time.time()),
-        "host": {"name": "OFFICE-PC", "os": "Windows 11 Pro", "vcpus": 8,
-                 "ram_total": 16_000_000_000, "uptime": 3600},
-        "cpu": 22.5, "mem": {"used": 4_000_000_000, "total": 16_000_000_000, "pct": 25.0},
-        "disk": {"root": {"mount": "C:\\", "device": "C:", "total": 1000, "used": 250,
-                          "free": 750, "pct": 25.0}},
-        "processes": [{"name": "explorer", "cpu": 1.5, "mem": 1000}],
-        "network": {"rx_bytes": 10, "tx_bytes": 5},
-        "temperature": [{"name": "CPU", "celsius": 44.0}],
-        "vpn": {"dns": True, "kill": False},
-    }  # fmt: skip
-    r = pc.post("/api/agent/metrics", json=good, headers=mg_hdr, environ_overrides=pc_env)
-    assert r.status_code == 200
-    from flask import g
-
-    g.pop("app_token", None)  # the test's outer app context keeps `g` between requests
-    latest = c.monitoring.store.latest(host["id"])
-    assert latest and latest["ok"] and latest["payload"]["cpu"] == 22.5
-    assert latest["payload"]["network"] == [{"name": "Total", "rx": 10, "tx": 5}]
-    assert latest["payload"]["vpn"] == {"dns": True, "kill": False}
-    hv = authed.get("/api/v1/ops/machines.host?host_id=" + host["id"]).get_json()["result"]
-    assert hv["payload"]["cpu"] == 22.5 and hv["chart"]["has_data"] and hv["tiles"]
-    # One bad or unknown part is left out and logged once; the rest of the sample is kept.
-    caplog.set_level(logging.WARNING, logger="opsdesk.agents")
-    caplog.clear()
-    mixed = {
-        "cpu": 12.5,
-        "network": {"rx_bytes": 7, "tx_bytes": 8},
-        "bogus": 1,
-        "vpn": {"dns": "yes"},
-        "processes": [{"name": "ok", "cpu": 1, "mem": 2}, {"name": "bad", "cpu": "x", "mem": 2}],
-    }
-    r = pc.post("/api/agent/metrics", json=mixed, headers=mg_hdr, environ_overrides=pc_env)
-    assert r.status_code == 200
-    g.pop("app_token", None)
-    latest = c.monitoring.store.latest(host["id"])
-    assert latest["payload"]["cpu"] == 12.5
-    assert latest["payload"]["network"] == [{"name": "Total", "rx": 7, "tx": 8}]
-    assert latest["payload"]["processes"] == [{"name": "ok", "cpu": 1.0, "mem": 2}]
-    assert "bogus" not in latest["payload"] and "vpn" not in latest["payload"]
-    dropped = [m for m in caplog.messages if "left out" in m]
-    assert len(dropped) == 3 and sum("field bogus" in m for m in dropped) == 1
-    # Bad metrics are refused field by field.
-    good_txt = json.dumps(good)
-    assert len(good_txt) < 128 * 1024
-    bad_metrics = [
-        {}, {"cpu": 150}, {"cpu": "fast"}, {"host": {"name": "x" * 200}},
-        {"mem": {"used": 10, "total": 5, "pct": 50}},
-        {"disk": {"root": {"mount": "C:", "total": 10, "used": 10, "free": 0, "pct": 100, "x": 1}}},
-        {"processes": [{"name": "x", "cpu": "high", "mem": 1}]},
-        {"processes": [{"name": "x", "cpu": 1, "mem": 1, "extra": 1}]},
-        {"network": "nope"}, {"temperature": [{"name": "CPU", "celsius": 999}]},
-        {"schema": 2}, {"unknown": 1},
-    ]  # fmt: skip
-    for bad in bad_metrics:
-        r = pc.post("/api/agent/metrics", json=bad, headers=mg_hdr, environ_overrides=pc_env)
-        assert r.status_code == 400, bad
-    # A look token cannot post metrics either.
-    assert pc.post("/api/agent/metrics", json=good, headers=look_hdr,
-                   environ_overrides=pc_env).status_code == 403  # fmt: skip
-    # The updates part a PC sends is validated, cut to its limits and stored beside the PC.
-    up: dict[str, Any] = {
-        "checked": int(time.time()), "ok": True, "edition": "Windows 11 Pro", "build": "24H2",
-        "restart": True, "waiting": [{"id": "1", "title": "A" * 300 + "\x00", "kb": "KB1",
-                                      "kind": "security", "size": 10, "restart": True,
-                                      "downloaded": True, "since": int(time.time())}],
-        "recent": [{"title": "r", "kb": "KB0", "at": int(time.time()), "ok": True, "code": "0"}] * 60,
-        "app": "1.1.0",
-    }  # fmt: skip
-    # Hostile text, install progress and the missing-service flag are bounded too; a Windows run's
-    # history row follows the PC's progress and result.
-    now = int(time.time())
-    run_id = c.patching.store.record_run(
-        host["id"],
-        "os",
-        "security",
-        "running",
-        summary="Installing 1 Windows update",
-        actor="admin",
-        finished=False,
-        now=now - 10,
-        checks={"windows": True, "ids": ["1"], "total": 1},
-    )
-    up["waiting"].append(
-        {
-            "id": "2",
-            "title": "<script>alert(1)</script>\x1b[31m" + "B" * 300,
-            "kb": "KB2",
-            "kind": "driver",
-            "size": 1,
-            "restart": False,
-            "downloaded": False,
-            "since": now,
-        }
-    )
-    up["can_install"] = False
-    up["install"] = {
-        "state": "downloading",
-        "done": 1,
-        "total": 2,
-        "error": "bad\x00" * 100,
-        "reboot": False,
-        "started": now - 5,
-        "finished": 0,
-        "ids": ["1", "x" * 300],
-    }
-    r = pc.post("/api/agent/updates", json={"updates": up}, headers=mg_hdr, environ_overrides=pc_env)
-    assert r.status_code == 200
-    g.pop("app_token", None)
-    saved = c.patching.store.pc_updates(host["id"])
-    assert saved and len(saved["record"]["waiting"][0]["title"]) == 200
-    assert "\x00" not in saved["record"]["waiting"][0]["title"] and len(saved["record"]["recent"]) == 50
-    second = saved["record"]["waiting"][1]["title"]
-    assert second.startswith("<script>") and len(second) == 200
-    assert saved["record"]["can_install"] is False
-    inst = saved["record"]["install"]
-    assert inst["state"] == "downloading" and len(inst["error"]) == 200
-    running = next(r for r in c.patching.store.runs(host["id"], 10) if r["id"] == run_id)
-    assert running["result"] == "running" and "Downloading 1 of 2" in running["summary"]
-    up["install"] = {
-        "state": "done",
-        "done": 1,
-        "total": 1,
-        "error": "",
-        "reboot": True,
-        "started": now - 10,
-        "finished": now,
-        "ids": ["1"],
-    }
-    r = pc.post("/api/agent/updates", json={"updates": up}, headers=mg_hdr, environ_overrides=pc_env)
-    assert r.status_code == 200
-    g.pop("app_token", None)
-    done_run = next(r for r in c.patching.store.runs(host["id"], 5) if r["id"] == run_id)
-    assert done_run["result"] == "ok" and done_run["duration_secs"] >= 9
-    assert "Installed 1 Windows update" in done_run["summary"] and done_run["actor"] == "admin"
-    fleet = authed.get("/api/v1/ops/patching.runs_fleet?limit=100").get_json()["result"]["runs"]
-    assert any(
-        r["host_id"] == host["id"] and r["action"] == "security" and r["result"] == "ok" for r in fleet
-    )
-    # The same rule as the other PC management actions: two-factor sign-in must be on.
-    monkeypatch.setattr(c.accounts, "totp_enabled", lambda: False)
-    r = authed.post(
-        "/api/v1/ops/agent.updates_install",
-        json={"host_id": host["id"], "mode": "security"},
-        headers={"X-CSRF-Token": authed.csrf},
-    )
-    assert r.status_code == 403 and r.get_json()["error"]["code"] == "two_factor_required"
-    r = authed.post(
-        "/api/v1/ops/agent.updates_check", json={"host_id": host["id"]}, headers={"X-CSRF-Token": authed.csrf}
-    )
-    assert r.status_code == 403 and r.get_json()["error"]["code"] == "two_factor_required"
-    for op_name, body in (
-        ("agent.restart", {"host_id": host["id"], "confirm": host["name"]}),
-        ("agent.shutdown", {"host_id": host["id"], "confirm": host["name"]}),
-        ("agent.cancel_power", {"host_id": host["id"]}),
-        ("agent.lock", {"host_id": host["id"]}),
-        ("files.list", {"kind": "app", "cid": host["name"], "path": ""}),
-    ):
-        r = authed.post("/api/v1/ops/" + op_name, json=body, headers={"X-CSRF-Token": authed.csrf})
-        assert r.status_code == 403 and r.get_json()["error"]["code"] == "two_factor_required", op_name
-    monkeypatch.setattr(c.accounts, "totp_enabled", lambda: True)
-    assert pc.post("/api/agent/updates", json=up, headers=look_hdr,
-                   environ_overrides=pc_env).status_code == 403  # fmt: skip
-    g.pop("app_token", None)
-    # Four jobs include terminals, on both sides; a bad timeout is refused.
-    from opsdesk.services.agents import AgentError
-
-    held = [c.agents.start("phone", "files.list", {"path": "C:/"}, timeout=5) for _ in range(3)]
-    held.append(
-        c.agents.start("phone", "term.open", {"cols": 80, "rows": 24}, timeout=8 * 3600, terminal=True)
-    )
-    try:
-        c.agents.start("phone", "files.list", {"path": "C:/"}, timeout=5)
-        raise AssertionError("a fifth job was accepted")
-    except AgentError as e:
-        assert e.code == "too_many" and "busy" in e.message
-    try:
-        c.agents.start("phone", "files.list", {"path": "C:/"}, timeout=5.5)
-        raise AssertionError("a fractional timeout was accepted")
-    except AgentError as e:
-        assert e.code == "invalid_input"
-    for job in held:
-        c.agents.cancel(job, "done in test")
-    # A new stream replaces the old one; its waiting job fails and nothing is sent twice.
-    cut_job = c.agents.start("phone", "files.list", {"path": "C:/"}, timeout=5)
-    stream2 = pc.get("/api/agent/stream", headers=mg_hdr, buffered=False, environ_overrides=pc_env)
-    assert stream2.status_code == 200
-    deadline = time.monotonic() + 2
-    while not cut_job.done.is_set() and time.monotonic() < deadline:
-        pause.wait(0.01)
-    assert cut_job.state == "failed" and "connected again" in cut_job.error
-    stream2.close()
-    stream.close()
-    deadline = time.monotonic() + 2
-    while c.agents.reachable("phone") and time.monotonic() < deadline:
-        pause.wait(0.01)
-    assert not c.agents.reachable("phone")
-    latest = c.monitoring.store.latest(host["id"])
-    assert latest and not latest["ok"] and latest["error"] == "not connected"
-    devs = authed.get("/api/v1/ops/devices.list").get_json()["result"]["devices"]
-    phone = next(d for d in devs if d["id"] == "phone")
-    assert phone["state"]["key"] == "not_connected"
-    assert not any(st.get("active") for st in c.monitoring.store.alert_state(host["id"]).values())
-    monkeypatch.setattr(c.accounts, "totp_enabled", real_totp_enabled)
 
     # Changing the admin password with default revoke_apps=True revokes all connected apps.
     _, keep_row = app_mod.container.app_tokens.create("Revoke Me", 30)
@@ -1361,7 +1025,6 @@ def test_signin_sessions_lockout_and_2fa_lifecycle(tmp_path, capsys):
 def test_logging_error_handlers_and_degradation(app_mod, tmp_path, monkeypatch, caplog, capsys):
     from opsdesk import logging_setup
     from opsdesk.services import cache as cachemod
-    from opsdesk.services.insights import InsightsStore
     from opsdesk.web import ctx
     from opsdesk.web.factory import create_app
 
@@ -1682,7 +1345,7 @@ def test_logging_error_handlers_and_degradation(app_mod, tmp_path, monkeypatch, 
 
         am.patch(am.container.status, "snapshot", locked)
         caplog.set_level(logging.WARNING, logger="opsdesk")
-        assert c.get("/api/v1/ops/alerts.view").status_code == 200
+        assert c.get("/api/v1/ops/clients.list").status_code == 200
         assert any(
             "failed, using fallback: RuntimeError: history.db is locked" in x.getMessage()
             for x in caplog.records
@@ -1742,18 +1405,6 @@ def test_logging_error_handlers_and_degradation(app_mod, tmp_path, monkeypatch, 
     tc["now"] += 30
     assert ctx.cached("test-key", fetch) == {"ok": 1} and calls["n"] == 2
     ctx._cache.pop("test-key", None)
-
-    caplog.clear()
-    caplog.set_level(logging.WARNING)
-    assert InsightsStore(lambda: str(tmp_path / "missing.json")).load() is not None
-    bad = tmp_path / "insights-bad.json"
-    bad.write_text("{not json")
-    store = InsightsStore(lambda: str(bad))
-    for _ in range(3):
-        store.load()
-    lines = [rec.getMessage() for rec in caplog.records if "unreadable" in rec.getMessage()]
-    assert len(lines) == 1 and str(bad) in lines[0]
-    assert not any("missing.json" in rec.getMessage() for rec in caplog.records)
 
     # collect-history CLI failure keeps stdout clean & exits 1
     env = dict(

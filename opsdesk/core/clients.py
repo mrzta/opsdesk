@@ -3,14 +3,12 @@
 import csv
 import datetime
 import io
-import ipaddress
 import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from opsdesk import history as histmod
-from opsdesk import remote_hosts
 from opsdesk.connectfrom import endpoint_host
 from opsdesk.container import Container
 from opsdesk.core import rates as core_rates
@@ -23,7 +21,6 @@ from opsdesk.core.stores import history_store
 from opsdesk.errors import HelperError
 from opsdesk.formatting import abs_time, ago, duration_words, human_bytes, rate_units
 from opsdesk.logging_setup import degraded
-from opsdesk.patching_store import is_own_host
 from opsdesk.services import invites as invitemod
 from opsdesk.services import usage as usagemod
 from opsdesk.services.cache import cached, invalidate
@@ -48,13 +45,6 @@ OWN_KEY = (
 EXPIRY_PRESETS = {"1d": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
 
 BULK_ACTIONS = ("enable", "disable", "expiry", "rewrite-dns", "remove")
-BULK_VERBS = {
-    "enable": "Enabled",
-    "disable": "Disabled",
-    "expiry": "Updated expiry for",
-    "rewrite-dns": "Rewrote DNS for",
-    "remove": "Removed",
-}
 
 
 # ---------------------------------------------------------------- pure & read helpers
@@ -152,22 +142,6 @@ def build_client_rows(
             }
         )
     return rows
-
-
-def dns_client_counts(container: Container, ip: str) -> dict[str, int]:
-    """Today's DNS query/blocked counts for one client IP (numbers only)."""
-    if not ip:
-        return {"queries": 0, "blocked": 0}
-    try:
-        data = cached("dns-client-stats", lambda: container.helper_client.json("dns-client-stats"), ttl=60)
-    except Exception as e:  # noqa: BLE001 - counts must never break a page
-        degraded(log, "client DNS counts", e)
-        return {"queries": 0, "blocked": 0}
-    counts = (data.get("clients") or {}).get(ip) or {}
-    return {
-        "queries": int(counts.get("queries") or 0),
-        "blocked": int(counts.get("blocked") or 0),
-    }
 
 
 def dns_info_for(container: Container, name: str) -> dict[str, Any]:
@@ -421,16 +395,6 @@ def client_list_rows(
         r["reconnecting"] = bool(r["enabled"] and reconnects >= 4)
         r["expired_disabled"] = not r["enabled"] and r["expiry"]["state"] == "expired"
     return rows
-
-
-class _EmptyHistory:
-    """Fallback when history.db cannot be read: the usage section still renders zeroes."""
-
-    def traffic_between(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        return {}
-
-    def hourly_rows_between(self, *args: Any, **kwargs: Any) -> list[Any]:
-        return []
 
 
 # ---------------------------------------------------------------- operation types
@@ -766,20 +730,6 @@ def _end_access(ctx: OpContext, name: str) -> list[str]:
     return []
 
 
-def _stop_managing(ctx: OpContext, address: str) -> None:
-    """A removed device is not a managed server any more. Its history stays."""
-    patching = ctx.container.patching
-    host = patching.store.host_by_address(address) if address else None
-    if not host or is_own_host(host):
-        return
-    try:
-        patching.remove_host(host, host["name"])
-    except ValueError as e:
-        ctx.log_action("patch_remove_host", result="error: %s" % e, host=host["name"])
-        return
-    ctx.log_action("patch_remove_host", result="ok", host=host["name"])
-
-
 @operation(
     "clients.remove",
     mode="write",
@@ -798,19 +748,14 @@ def remove_client(ctx: OpContext, inp: RemoveClientInput) -> ClientActionResult:
             status=400,
         )
     try:
-        address = str((ctx.container.status.find_client(inp.name) or {}).get("ip") or "")
         ctx.container.helper("remove", inp.name)
     except HelperError as e:
         ctx.log_action("remove", inp.name, result="error: %s" % e)
         raise CoreError("helper_failed", "Could not remove %s: %s" % (inp.name, e), status=502) from e
     ctx.log_action("remove", inp.name)
     ctx.drop_state("client:%s" % inp.name)
-    left = _end_access(ctx, inp.name)
+    warnings = _end_access(ctx, inp.name)
     ctx.container.clientmeta.forget(inp.name)
-    _stop_managing(ctx, address)
-    from opsdesk.core.online import switch_off_removed
-
-    warnings = left + switch_off_removed(ctx, address)
     maybe_zone_reconcile(ctx.container)
     return ClientActionResult(name=inp.name, action="remove", warnings=warnings)
 
@@ -923,74 +868,13 @@ def set_client_tunnel(ctx: OpContext, inp: SetTunnelInput) -> SetTunnelResult:
     return SetTunnelResult(name=inp.name, tunnel=tunnel)
 
 
-def managed_host(container: Container, name: str) -> dict[str, Any] | None:
-    """The server OpsDesk manages over SSH at this client's VPN address, if there is one."""
-    ip = str((container.status.find_client(name) or {}).get("ip") or "")
-    if not ip:
-        return None
-    for h in container.patching.store.hosts():
-        if h.get("kind") != "local" and h.get("transport") != "app" and h.get("address") == ip:
-            return dict(h)
-    return None
-
-
-def managed_names(container: Container) -> set[str]:
-    """Clients that are servers OpsDesk manages over SSH."""
-    at = {
-        h.get("address")
-        for h in container.patching.store.hosts()
-        if h.get("kind") != "local" and h.get("transport") != "app"
-    }
-    return {str(c["name"]) for c in container.status.snapshot().get("clients") or [] if c.get("ip") in at}
-
-
-def _set_managed_lan(
-    ctx: OpContext, name: str, host: dict[str, Any], subnet: str, want: bool
-) -> SetLanAccessResult:
-    """Change the route on the server itself, then make its saved profile say the same: a server that
-    joined by itself has VPN-only routes whatever the profile it started from said."""
-    c = ctx.container
-    ip = str((c.status.find_client(name) or {}).get("ip") or "")
-    try:
-        if c.config.backend == "fake":
-            net = str(ipaddress.ip_network(ip + "/24", strict=False))
-            res: dict[str, Any] = {"allowed": [net, *([subnet] if want else [])]}
-        else:
-            res = remote_hosts.run_remote(
-                c.config.state,
-                host,
-                "vpn-route",
-                input_obj={"subnet": subnet, "vpn_ip": ip, "on": want},
-                timeout=60,
-            )
-        allowed = [str(t) for t in res.get("allowed") or []]
-        saved = c.helper_client.json("client-allowed", name, ",".join(allowed))
-    except (HelperError, ValueError) as e:
-        ctx.log_action("client_lan_access", name, result="error: %s" % e)
-        raise CoreError("remote_failed", "Could not change %s: %s" % (name, e), status=502) from e
-    everything = "0.0.0.0/0" in allowed
-    pubkey = str((c.status.find_client(name) or {}).get("pubkey") or "")
-    c.clientmeta.set_tunnel(name, "full" if everything else "split", "set", pubkey)
-    ctx.drop_state("client:%s" % name, "net")
-    actual = everything or subnet in allowed
-    ctx.log_action(
-        "client_lan_access",
-        name,
-        result="ok",
-        lan="on" if actual else "off",
-        on_server=str(res.get("iface") or ""),
-        allowed=",".join(allowed),
-    )
-    return SetLanAccessResult(name, actual, (name,) if saved.get("changed") else (), applied=True)
-
-
 @operation(
     "clients.set_lan_access",
     mode="write",
-    summary="Let one client reach this server's LAN, or stop it; a managed server is changed directly.",
+    summary="Let one client reach this server's LAN, or stop it.",
     input_type=SetLanAccessInput,
     output_type=SetLanAccessResult,
-    errors=("invalid_name", "not_split_client", "lan_access_disabled", "helper_failed", "remote_failed"),
+    errors=("invalid_name", "not_split_client", "lan_access_disabled", "helper_failed"),
 )
 def set_client_lan_access(ctx: OpContext, inp: SetLanAccessInput) -> SetLanAccessResult:
     if not valid_name(inp.name):
@@ -1005,8 +889,7 @@ def set_client_lan_access(ctx: OpContext, inp: SetLanAccessInput) -> SetLanAcces
             status=502,
         )
     split = {c["name"]: c for c in st.get("split_clients") or []}
-    host = managed_host(ctx.container, inp.name)
-    if inp.name not in split and not host:
+    if inp.name not in split:
         raise CoreError(
             "not_split_client",
             "%s sends everything through the VPN, so it can already reach the LAN." % inp.name,
@@ -1018,8 +901,6 @@ def set_client_lan_access(ctx: OpContext, inp: SetLanAccessInput) -> SetLanAcces
             "Turn on LAN access on the VPN page first.",
             status=400,
         )
-    if host:
-        return _set_managed_lan(ctx, inp.name, host, str(st.get("lan_subnet") or ""), want)
     chosen = [n for n, c in split.items() if c.get("has_lan")]
     if want and inp.name not in chosen:
         chosen.append(inp.name)
@@ -1156,7 +1037,7 @@ def bulk_clients(ctx: OpContext, inp: BulkClientsInput) -> BulkClientsResult:
             else:
                 changed = set(res.get("clients_changed") or [])
                 skipped = set(res.get("skipped_split") or [])
-                extra_keys = ("dns-bypass", "insights") if (changed or skipped) else ()
+                extra_keys = ("dns-bypass",) if (changed or skipped) else ()
                 ctx.drop_state(*("client:%s" % n for n in valid), *extra_keys)
                 for name in valid:
                     if name in skipped:
@@ -1218,13 +1099,8 @@ def bulk_clients(ctx: OpContext, inp: BulkClientsInput) -> BulkClientsResult:
                 ctx.log_action("disable", name, result="error: invite link stayed: %s" % e)
                 done = {"name": name, "ok": False, "error": "Disabled, but its invite link still works."}
         if verb == "remove":
-            left = _end_access(ctx, name)
+            warnings = _end_access(ctx, name)
             ctx.container.clientmeta.forget(name)
-            address = str(existing[name].get("ip") or "")
-            _stop_managing(ctx, address)
-            from opsdesk.core.online import switch_off_removed
-
-            warnings = left + switch_off_removed(ctx, address)
             if warnings:
                 done["warnings"] = warnings
         results.append(done)

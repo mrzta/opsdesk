@@ -125,21 +125,6 @@ internal fun FirstRow(label: String, value: String, bad: Boolean = false, onClic
     }
 }
 
-@Composable
-internal fun FirstAttention(count: Int, onClick: () -> Unit) = Column {
-    HorizontalDivider()
-    val ink = toneColour(Tone.WARN)
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp),
-        Arrangement.spacedBy(10.dp),
-        Alignment.CenterVertically,
-    ) {
-        Icon(Signs.warning, null, Modifier.size(20.dp), tint = ink)
-        Text(FirstLogic.attention(count), Modifier.weight(1f), color = ink, style = Words.name)
-        Icon(Signs.next, null, Modifier.size(16.dp), tint = ink)
-    }
-}
-
 /** The exit nodes, from the bottom of the screen. [why] is the result, or why nothing can be chosen. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

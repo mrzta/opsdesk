@@ -1,20 +1,17 @@
-"""Exit nodes and LANs offered by managed servers, and which device uses which exit (Flask-free).
-Public VPN providers are exit nodes too: see vpn_providers.
+"""Exit nodes, and which device uses which exit (Flask-free). Public VPN providers and servers of your own
+are added in vpn_providers; servers linked by OpsDesk before 4.0 keep working.
 
 The two are independent: a node can offer either or both, and a device keeps its LAN access whatever
 exit it uses. This server is never listed as an exit: going out here is what a full tunnel does.
 """
 
 import ipaddress
-import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from opsdesk import remote_hosts
 from opsdesk.container import Container
-from opsdesk.core.clients import managed_host, managed_names
 from opsdesk.core.context import OpContext
 from opsdesk.core.errors import CoreError
 from opsdesk.core.registry import operation
@@ -39,35 +36,7 @@ class LinksResult:
     fallback: list[str]  # devices that go out through this server while their exit does not answer
     home: list[str]  # those that do so now
     dns: dict[str, dict[str, Any]]  # device that uses its exit now -> {ok, text}: its DNS leaves there too
-    servers: list[str]  # managed servers that could offer something
     devices: list[dict[str, Any]]  # devices that can choose an exit; `full`: no new config needed
-
-
-@dataclass(frozen=True)
-class NodeInput:
-    name: str
-
-
-@dataclass(frozen=True)
-class NodeFactsResult:
-    name: str
-    exit_ok: bool
-    lans: list[str]
-
-
-@dataclass(frozen=True)
-class SetNodeInput:
-    name: str
-    exit: bool = False
-    lans: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class SetNodeResult:
-    name: str
-    exit: bool
-    lans: list[str]
-    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -141,134 +110,33 @@ def dns_lines(st: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return out
 
 
-def link_troubles(st: dict[str, Any]) -> list[dict[str, Any]]:
-    """Nodes that stopped answering, and what that means for the devices that use them. And exits whose DNS
-    does not work (`secs` 0): their devices get no names, because asking from here would give them away."""
-    out = []
-    dns, lines = st.get("dns") or {}, dns_lines(st)
-    for n in st["nodes"]:
-        if not n.get("lost"):
-            dark = [d for d in n["devices"] if (dns.get(d) or {}).get("state") in ("down", "ipv6")]
-            if dark:
-                text = "%s: %s." % (", ".join(dark), lines[dark[0]]["text"])
-                title = "Devices that use %s get no names" % n["name"]
-                out.append({"name": n["name"], "secs": 0, "cut": True, "text": text, "title": title})
-            continue
-        cut = [d for d in n["devices"] if d not in st["home"]] if n["exit"] else []
-        here = [d for d in n["devices"] if d in st["home"]]
-        nets = [x for x in st["lans"] if n["name"] in x["nodes"] and x["via"]]
-        moved = ["%s now goes through %s" % (x["net"], x["via"]) for x in nets if x["via"] != n["name"]]
-        dark = [x["net"] for x in nets if x["via"] == n["name"]]
-        says = []
-        if cut:
-            says.append("%s: no internet until it is back" % ", ".join(cut))
-        if here:
-            says.append("%s: out through this server meanwhile" % ", ".join(here))
-        if dark:
-            says.append("%s can't be reached through the VPN" % ", ".join(dark))
-        text = ". ".join(says + moved) + "." if says or moved else "Nothing uses it now."
-        out.append({"name": n["name"], "secs": int(n["lost"]), "cut": bool(cut or dark), "text": text})
-    return out
-
-
-def _node(ctx: OpContext, name: str) -> tuple[dict[str, Any], str]:
-    host = managed_host(ctx.container, name)
-    if not host:
-        raise CoreError("not_managed", "%s is not a server OpsDesk manages." % name, status=400)
-    return host, str((ctx.container.status.find_client(name) or {}).get("ip") or "")
-
-
-def _remote(ctx: OpContext, host: dict[str, Any], req: dict[str, Any]) -> dict[str, Any]:
-    if ctx.container.config.backend == "fake":
-        return {"exit_ok": True, "lans": ["192.168.50.0/24"], "pub": "A" * 43 + "="}
-    return dict(
-        remote_hosts.run_remote(ctx.container.config.state, host, "vpn-link", input_obj=req, timeout=600)
-    )
-
-
 @operation(
     "links.list",
     mode="read",
-    summary="Exit nodes, LANs offered by managed servers, and which device uses which exit.",
+    summary="Exit nodes, the LANs they carry, and which device uses which exit.",
     input_type=LinksInput,
     output_type=LinksResult,
     errors=("helper_failed",),
 )
 def links_list(ctx: OpContext, _inp: LinksInput) -> LinksResult:
     c, st = ctx.container, _status(ctx)
-    managed = managed_names(c)
+    servers = {str(n["name"]) for n in st["nodes"]}
     split = {x["name"] for x in net_status(c).get("split_clients") or []}
     why = notes(c)  # a public VPN that could not be connected again
     known = [str(x["name"]) for x in c.status.snapshot().get("clients") or []]
     return LinksResult(
-        nodes=[{**n, "problem": why.get(n["name"], "")} for n in st["nodes"]],
+        nodes=[
+            {**n, "problem": why.get(n["name"], ""), "address": exit_address(c, n["name"])}
+            for n in st["nodes"]
+        ],
         exits=dict(st["exits"]),
         lans=list(st["lans"]),
         own=list(st["own"]),
         fallback=list(st["fallback"]),
         home=list(st["home"]),
         dns=dns_lines(st),
-        servers=sorted(managed),
-        devices=[{"name": n, "full": n not in split} for n in known if n not in managed],
+        devices=[{"name": n, "full": n not in split} for n in known if n not in servers],
     )
-
-
-@operation(
-    "links.node_facts",
-    mode="read",
-    summary="What a managed server could offer: its internet connection, and the private networks it is on.",
-    input_type=NodeInput,
-    output_type=NodeFactsResult,
-    errors=("not_managed", "remote_failed"),
-)
-def links_node_facts(ctx: OpContext, inp: NodeInput) -> NodeFactsResult:
-    host, ip = _node(ctx, inp.name)
-    try:
-        res = _remote(ctx, host, {"facts": True, "vpn_ip": ip})
-    except HelperError as e:
-        raise CoreError("remote_failed", "Could not ask %s: %s" % (inp.name, e), status=502) from e
-    return NodeFactsResult(inp.name, bool(res.get("exit_ok")), [str(n) for n in res.get("lans") or []])
-
-
-@operation(
-    "links.set_node",
-    mode="write",
-    summary="Choose what a managed server offers VPN devices: its internet connection, its LANs, or nothing.",
-    input_type=SetNodeInput,
-    output_type=SetNodeResult,
-    errors=("not_managed", "remote_failed", "helper_failed"),
-)
-def links_set_node(ctx: OpContext, inp: SetNodeInput) -> SetNodeResult:
-    host, ip = _node(ctx, inp.name)
-    helper, lans, note = ctx.container.helper_client, sorted(set(inp.lans)), ""
-    offer = {"exit": inp.exit, "lans": lans}
-    said = "exit=%s lans=%s" % ("on" if inp.exit else "off", ",".join(lans) or "-")
-    try:
-        if inp.exit or lans:
-            link = helper.json("link-prepare", inp.name)
-            before: dict[str, Any] = next((n for n in _status(ctx)["nodes"] if n["name"] == inp.name), {})
-            res = _remote(ctx, host, {**link, **offer, "vpn_ip": ip})
-            try:
-                helper.json("link-set", inp.name, json.dumps({**offer, "pub": res.get("pub")}))
-            except HelperError, ValueError:  # this side kept what it had, so the server goes back too
-                had = {"exit": bool(before.get("exit")), "lans": list(before.get("lans") or [])}
-                _undo(inp.name, lambda: _remote(ctx, host, {**link, **had, "vpn_ip": ip}))
-                raise
-        else:  # closed here first: it stops being used even if the server can't be reached now
-            if inp.name in {n["name"] for n in _status(ctx)["nodes"]}:
-                helper.json("link-set", inp.name, json.dumps(offer))
-            try:
-                _remote(ctx, host, {**offer, "vpn_ip": ip})
-            except HelperError as e:
-                log.warning("vpn link on %s not removed: %s", inp.name, e)
-                note = "%s could not be reached to remove its side; nothing uses it any more." % inp.name
-    except (HelperError, ValueError) as e:
-        ctx.log_action("link_node", inp.name, result="error: %s" % e, offer=said)
-        raise CoreError("remote_failed", "Could not set up %s: %s" % (inp.name, e), status=502) from e
-    finally:
-        ctx.drop_state("net")
-    ctx.log_action("link_node", inp.name, result="ok", offer=said)
-    return SetNodeResult(inp.name, inp.exit, lans, note)
 
 
 def _undo(name: str, step: Callable[[], object]) -> None:
@@ -311,10 +179,10 @@ def links_set_exit(ctx: OpContext, inp: SetExitInput) -> SetExitResult:
     client = c.status.find_client(inp.device)
     if not client:
         raise CoreError("not_found", "Client not found.", status=404)
-    if inp.node and managed_host(c, inp.device):
+    if inp.node and any(str(n["name"]) == inp.device for n in _status(ctx)["nodes"]):
         raise CoreError(
             "is_server",
-            "%s is a server. Sending its own traffic elsewhere would cut off what it hosts." % inp.device,
+            "%s is an exit node itself, so it can't go out through another one." % inp.device,
             status=400,
         )
     split = {x["name"]: str(x.get("allowed") or "") for x in net_status(c).get("split_clients") or []}

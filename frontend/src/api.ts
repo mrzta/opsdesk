@@ -1,8 +1,6 @@
 // Client for /api/v1: one call per core operation, the CSRF token from /api/v1/session.
 // Every failure becomes an ApiFailure in plain words; reads have a time limit and one quiet retry,
 // writes are never repeated by themselves.
-import { decode } from "./router";
-import { startTask, track } from "./progress";
 
 // Extra fields a refusal carries (for example `record` on a 409 changed answer) stay on the error.
 export type ApiError = { code: string; message: string; [key: string]: unknown };
@@ -34,19 +32,7 @@ export const SAY = {
 };
 
 const READ_MS = 45_000;
-const LONG_MS = 5 * 60_000;
 const WRITE_MS = 5 * 60_000;
-const LONG_WRITE_MS = 30 * 60_000;
-// Reads that ask other machines or search a lot: a short limit would cut them off.
-const SLOW_READS = new Set([
-  "patching.dryrun", "files.search", "files.size", "files.list", "security.cves", "services.find_apps", "mounts.browse",
-  "mounts.plan", "mounts.drives", "docker.logs", "proxmox.task_log", "proxmox.content", "dns.lookup", "services.dns_lookup",
-  "security.lookup", "registry.repo", "ai.report", "ai.report_markdown", "backups.preview", "home.look",
-  "backup_plans.look", "backup_plans.suggest", "backup_plans.list", "backup_plans.copies",
-]);
-// Writes that run for minutes on purpose: updates, AI, backups, machines being set up, certificates.
-const LONG_WRITES = /^(patching|proxmox|ai|ask|explain|agent|backups|backup_plans|mounts|docker\.stack|registry|online|cloudflare|domains|server|files\.(paste|upload)|dns\.lists_update|updates|security\.(ai_|fix)|services\.(try|find_apps|check))/;
-
 let csrf = "";
 let me: Session | null = null;
 let answered = false;
@@ -60,16 +46,7 @@ export const signedIn = () => answered;
 export const IN_APP = location.pathname.startsWith("/desktop/");
 export const SIGNED_OUT = "opsdesk:signed-out";
 
-/** The session is over: the sign-in page, or in the Windows app its own screen over the same place. */
-/** An AI plan names what is wrong on a server: it does not stay in the browser after signing out. */
-export function forgetPlans() {
-  try {
-    for (const store of [sessionStorage, localStorage])
-      for (const k of Object.keys(store)) if (k.startsWith("opsdesk-ai-server-plan:")) store.removeItem(k);
-  } catch {
-    // private mode keeps nothing
-  }
-}
+/** The session is over: the sign-in page, or in the apps their own screen over the same place. */
 let held = false;
 /** While a last message is being read (the password was changed), don't leave the page for the sign-in. */
 export const holdSignOut = (on: boolean) => void (held = on);
@@ -78,7 +55,6 @@ export function signedOut() {
   if (held) return;
   me = null;
   answered = false;
-  forgetPlans();
   if (IN_APP) dispatchEvent(new Event(SIGNED_OUT));
   else location.assign("/login");
 }
@@ -159,7 +135,7 @@ export async function refused(r: Response, write = false): Promise<ApiFailure> {
  * the statuses the caller reads itself (a refusal otherwise). */
 export function fetchRaw<T>(url: string, init: RequestInit, take: (r: Response) => Promise<T>, ok: number[] = []): Promise<T> {
   const write = !!init.method && init.method !== "GET";
-  return request<T>(url, { cache: "no-store", ...init }, write ? WRITE_MS : LONG_MS, write, async (r) => {
+  return request<T>(url, { cache: "no-store", ...init }, write ? WRITE_MS : READ_MS, write, async (r) => {
     if (!r.ok && !ok.includes(r.status)) throw await refused(r, write);
     return take(r);
   });
@@ -192,156 +168,29 @@ export async function session(): Promise<Session> {
 export async function read<T>(op: string, input: Record<string, string | number | boolean> = {}): Promise<T> {
   const q = new URLSearchParams(Object.entries(input).map(([k, v]) => [k, String(v)]));
   const url = `/api/v1/ops/${encodeURIComponent(op)}${q.size ? `?${q}` : ""}`;
-  return readTwice<T>(url, SLOW_READS.has(op) ? LONG_MS : READ_MS);
+  return readTwice<T>(url, READ_MS);
 }
 
-/** Any operation, as POST with a JSON body. It shows as in progress unless it is `quiet`. Never sent twice. */
-export async function call<T>(op: string, input: Record<string, unknown> = {}, quiet = false): Promise<T> {
-  const end = track(quiet || op.startsWith("terminal."));
-  try {
-    if (!csrf) await session();
-    return await request<T>(
-      `/api/v1/ops/${encodeURIComponent(op)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(input),
-      },
-      LONG_WRITES.test(op) ? LONG_WRITE_MS : WRITE_MS,
-      true,
-    );
-  } finally {
-    end();
-  }
+/** Any operation, as POST with a JSON body. Never sent twice. */
+export async function call<T>(op: string, input: Record<string, unknown> = {}): Promise<T> {
+  if (!csrf) await session();
+  return request<T>(
+    `/api/v1/ops/${encodeURIComponent(op)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify(input),
+    },
+    WRITE_MS,
+    true,
+  );
 }
 
-/** Send files to /api/v1/files/<path> (a backup, objects for S3). */
-export async function upload<T>(path: string, files: Record<string, File[]>, fields: Record<string, string> = {}): Promise<T> {
+/** Send a backup file. */
+export async function uploadBackup(file: File): Promise<string> {
   if (!csrf) await session();
   const body = new FormData();
-  for (const [k, v] of Object.entries(fields)) body.append(k, v);
-  for (const [k, list] of Object.entries(files)) for (const f of list) body.append(k, f);
-  const all = Object.values(files).flat();
-  const what = all.length === 1 ? all[0].name : `${all.length} files`;
-  const stop = new AbortController();
-  const task = startTask(`Uploading ${what}`, { unit: "bytes", cancel: () => stop.abort() });
-  try {
-    const r = await send<T>(path, body, (done, total) => task.update({ done, total, detail: done >= total ? "Saving on the server" : "" }), stop.signal);
-    task.finish(`Uploaded ${what}`);
-    return r;
-  } catch (e) {
-    task.remove(); // the page shows the error where the upload was started
-    throw e;
-  }
-}
-
-const PIECE_MS = 5 * 60_000;
-
-/** An XMLHttpRequest's answer as a Response, with its request id, for parse(). */
-function answer(x: XMLHttpRequest): Response {
-  const rid = x.getResponseHeader("X-Request-Id");
-  return new Response(x.responseText || null, { status: x.status || 502, headers: rid ? { "X-Request-Id": rid } : {} });
-}
-
-/** One form post with upload progress, which fetch does not report. */
-export async function send<T>(path: string, body: FormData, onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) throw failed("stopped", "The upload was stopped.", true);
-  if (!csrf) await session();
-  if (signal.aborted) throw failed("stopped", "The upload was stopped.", true);
-  return new Promise<T>((resolve, reject) => {
-    const x = new XMLHttpRequest();
-    const fail = (code: string, message: string) => reject(failed(code, message, true));
-    x.open("POST", `/api/v1/files/${path}`);
-    x.setRequestHeader("X-CSRF-Token", csrf);
-    x.upload.onprogress = (e) => onProgress(e.loaded, e.total);
-    x.onload = () => parse<T>(answer(x), true).then(resolve, reject);
-    x.onerror = () => fail("offline", "The connection dropped during the upload. Try again.");
-    x.onabort = () => fail("stopped", "The upload was stopped.");
-    const stop = () => x.abort();
-    signal.addEventListener("abort", stop);
-    x.onloadend = () => signal.removeEventListener("abort", stop); // one signal serves every piece of a file
-    x.send(body); // no time limit: a large backup may take long, and the person can stop it
-  });
-}
-
-/** One piece of an upload (files.upload_start), sent raw; resolves to the bytes the server has stored.
- * A piece that can't follow on is refused with `have` in the error. */
-export async function sendPiece(id: string, offset: number, piece: Blob, signal: AbortSignal): Promise<number> {
-  if (signal.aborted) throw failed("stopped", "The upload was stopped.", true);
-  if (!csrf) await session();
-  if (signal.aborted) throw failed("stopped", "The upload was stopped.", true);
-  return new Promise<number>((resolve, reject) => {
-    const x = new XMLHttpRequest();
-    const fail = (code: string, message: string) => reject(failed(code, message, true));
-    x.open("POST", `/api/v1/files/upload/${encodeURIComponent(id)}?offset=${offset}`);
-    x.setRequestHeader("X-CSRF-Token", csrf);
-    x.setRequestHeader("Content-Type", "application/octet-stream");
-    x.timeout = PIECE_MS;
-    x.onload = () => parse<{ have: number }>(answer(x), true).then((r) => resolve(r.have), reject);
-    x.onerror = () => fail("offline", "The connection dropped during the upload.");
-    x.ontimeout = () => fail("timeout", "The server took too long to store a piece of the file.");
-    x.onabort = () => fail("stopped", "The upload was stopped.");
-    const stop = () => x.abort();
-    signal.addEventListener("abort", stop);
-    x.onloadend = () => signal.removeEventListener("abort", stop); // one signal serves every piece of a file
-    x.send(piece);
-  });
-}
-
-/** Fetch a zip of files with progress; null when it holds more than `most` bytes. */
-export async function zipFile(fields: Record<string, string>, most: number, onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<{ name: string; blob: Blob } | null> {
-  if (!csrf) await session();
-  // No time limit: the person sees the progress and can stop it.
-  return request("/api/v1/files/zip", { method: "POST", headers: { "X-CSRF-Token": csrf }, body: new URLSearchParams(fields), signal }, 0, false, async (r) => {
-    if (!r.ok || !r.body) {
-      await parse(r);
-      throw refusal(r.status, null, r.headers.get("X-Request-Id"));
-    }
-    const total = Number(r.headers.get("X-Files-Bytes") ?? 0);
-    if (total > most) {
-      void r.body.cancel().catch(() => {}); // only stops the transfer: nothing to tell
-      return null;
-    }
-    const parts: BlobPart[] = [];
-    let done = 0;
-    const reader = r.body.getReader();
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) break;
-      parts.push(next.value);
-      done += next.value.length;
-      onProgress(Math.min(done, total), total);
-    }
-    const said = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)/i.exec(r.headers.get("Content-Disposition") ?? "");
-    return { name: said ? decode(said[1] ?? said[2]) : "files.zip", blob: new Blob(parts, { type: "application/zip" }) };
-  });
-}
-
-/** Save an answer to a form post as a file: the browser downloads it as it arrives. */
-export async function download(path: string, fields: Record<string, string>) {
-  if (!csrf) await session();
-  const form = document.createElement("form");
-  form.method = "post";
-  form.action = `/api/v1/files/${path}`;
-  form.hidden = true;
-  for (const [k, v] of Object.entries({ ...fields, csrf })) {
-    const i = document.createElement("input");
-    i.type = "hidden";
-    i.name = k;
-    i.value = v;
-    form.append(i);
-  }
-  document.body.append(form);
-  form.submit();
-  form.remove();
-}
-
-/** Save text made in the page as a file. */
-export function saveText(name: string, text: string, type = "text/csv") {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  body.append("archive", file);
+  const r = await request<{ backup_id: string }>("/api/v1/files/backup", { method: "POST", headers: { "X-CSRF-Token": csrf }, body }, WRITE_MS, true);
+  return r.backup_id;
 }

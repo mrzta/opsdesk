@@ -10,14 +10,6 @@ COPY frontend/ ./
 COPY desktop/brand/brand.json /src/desktop/brand/brand.json
 RUN sh build.sh
 
-# The web server for sites the user puts online; it only runs while public access is on. Built here so it has
-# the newest Go and libraries. CI passes the date: at most one build a day.
-FROM cgr.dev/chainguard/go:latest-dev AS caddy
-USER root
-COPY packaging/build-caddy.sh /tmp/
-ARG CADDY_REFRESH=0
-RUN echo "caddy refresh $CADDY_REFRESH" && sh /tmp/build-caddy.sh /caddy
-
 FROM debian:trixie-slim AS build
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
@@ -42,15 +34,9 @@ RUN /usr/lib/opsdesk-vpn/python/bin/python3 -m venv /usr/lib/opsdesk-vpn/venv \
       /usr/lib/opsdesk-vpn/python/lib/python3.*/site-packages/setuptools*
 
 FROM build AS wgquick
-# Wolfi's wireguard-tools has no wg-quick: take that one bash script from Debian's package. And the list of
-# hardware makers, so the home map can say who made a device.
-COPY packaging/make-vendors.py /tmp/
-COPY packaging/make-countries.py /tmp/
-RUN apt-get update -q && cd /tmp && apt-get download -q wireguard-tools ieee-data \
- && dpkg-deb -x wireguard-tools_*.deb /wg && test -x /wg/usr/bin/wg-quick \
- && dpkg-deb -x ieee-data_*.deb /ieee \
- && /usr/lib/opsdesk-vpn/python/bin/python3 make-vendors.py /ieee/usr/share/ieee-data/oui.txt /vendors.txt \
- && /usr/lib/opsdesk-vpn/python/bin/python3 make-countries.py /countries.bin
+# Wolfi's wireguard-tools has no wg-quick: take that one bash script from Debian's package.
+RUN apt-get update -q && cd /tmp && apt-get download -q wireguard-tools \
+ && dpkg-deb -x wireguard-tools_*.deb /wg && test -x /wg/usr/bin/wg-quick
 
 FROM cgr.dev/chainguard/wolfi-base:latest
 LABEL org.opencontainers.image.title="OpsDesk VPN" \
@@ -58,20 +44,15 @@ LABEL org.opencontainers.image.title="OpsDesk VPN" \
 # Tools the root helper calls (wg-quick, iptables, qrencode for client QR codes, openssl for the self-signed
 # certificate), dnsmasq: DNS for VPN clients (ad blocking, internal names) runs in this container, and
 # conntrack: a device that changes its exit node starts its connections again at once (1.2 MB with its libraries).
-# tzdata: update windows and planned restarts follow the clock changes of each server's own time zone.
+# tzdata: times are shown in the server's own time zone.
 # Wolfi: a small glibc base rebuilt daily with fixes, so far fewer packages and open CVEs than a general
 # distribution. No curl or dig (the health check and the backup download are Python), and no package
 # manager left in the image: a compromised process cannot install tools.
-RUN apk add --no-cache wireguard-tools iptables iproute2 conntrack-tools dnsmasq openssl qrencode procps bash coreutils setpriv \
-      openssh-client openssh-keygen openssh-keyscan smartmontools tzdata \
+RUN apk add --no-cache wireguard-tools iptables iproute2 conntrack-tools dnsmasq openssl qrencode procps bash coreutils setpriv tzdata \
  && addgroup -S -g 10001 opsdesk-vpn \
  && adduser -S -D -H -u 10001 -G opsdesk-vpn -h /nonexistent -s /sbin/nologin opsdesk-vpn \
- && addgroup -S -g 10002 opsdesk-online \
- && adduser -S -D -H -u 10002 -G opsdesk-online -h /nonexistent -s /sbin/nologin opsdesk-online \
  && rm -f /usr/bin/apk /sbin/apk
 COPY --from=wgquick /wg/usr/bin/wg-quick /usr/bin/wg-quick
-COPY --from=wgquick /vendors.txt /usr/lib/opsdesk-vpn/vendors.txt
-COPY --from=wgquick /countries.bin /usr/lib/opsdesk-vpn/countries.bin
 COPY --from=build /usr/lib/opsdesk-vpn/python /usr/lib/opsdesk-vpn/python
 COPY --from=build /usr/lib/opsdesk-vpn/venv /usr/lib/opsdesk-vpn/venv
 WORKDIR /usr/lib/opsdesk-vpn
@@ -97,13 +78,11 @@ COPY desktop/brand/brand.json desktop/brand/brand.json
 COPY bin bin
 COPY opsdesk-vpn-passwd /usr/local/bin/opsdesk-vpn-passwd
 COPY --from=build /usr/lib/opsdesk-vpn/lego bin/lego
-COPY --from=caddy /caddy bin/caddy
 COPY static static
 COPY --from=ui /src/static/app static/app
 COPY templates templates
 COPY docker/entrypoint.sh /usr/local/bin/opsdesk-entrypoint
 COPY docker/jobs.sh /usr/local/bin/opsdesk-jobs
-COPY docker/online.sh /usr/local/bin/opsdesk-online
 COPY docker/systemctl /usr/bin/systemctl
 COPY docker/as-web /usr/local/bin/opsdesk-as-web
 COPY docker/first-device /usr/local/bin/opsdesk-first-device
@@ -111,7 +90,7 @@ COPY docker/healthcheck.py /usr/local/lib/opsdesk-healthcheck.py
 COPY docker/fetch.py /usr/local/lib/opsdesk-fetch.py
 COPY docker/iptables-auto /usr/local/lib/opsdesk-iptables-auto
 # Compiled here once: the background jobs start Python several times a minute, and the image is read-only.
-RUN chmod 0755 /usr/bin/systemctl /usr/local/bin/opsdesk-as-web /usr/local/bin/opsdesk-first-device /usr/local/bin/opsdesk-entrypoint /usr/local/bin/opsdesk-jobs /usr/local/bin/opsdesk-online /usr/local/bin/opsdesk-vpn-passwd bin/* \
+RUN chmod 0755 /usr/bin/systemctl /usr/local/bin/opsdesk-as-web /usr/local/bin/opsdesk-first-device /usr/local/bin/opsdesk-entrypoint /usr/local/bin/opsdesk-jobs /usr/local/bin/opsdesk-vpn-passwd bin/* \
  && chmod 0755 /usr/local/lib/opsdesk-iptables-auto \
  && for n in iptables iptables-save iptables-restore ip6tables ip6tables-save ip6tables-restore; do \
       ln -sf /usr/local/lib/opsdesk-iptables-auto /usr/bin/$n; done \

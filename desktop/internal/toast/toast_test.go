@@ -9,15 +9,11 @@ import (
 )
 
 func TestParseLaunch(t *testing.T) {
-	long := strings.Repeat("a", maxPlace)
 	for _, c := range []struct{ arg, want string }{
 		{address("opsdesk", "#/"), "#/"},
 		{address("opsdesk", "#/pc"), "#/pc"},
-		{address("opsdesk", "#/m/web-1.a_b:c"), "#/m/web-1.a_b:c"},
-		{"OpsDesk:open?to=%23%2Fm%2Fx", "#/m/x"},
-		{address("opsdesk", "#/m/"+long), "#/m/" + long},
+		{"OpsDesk:open?to=%23%2Fpc", "#/pc"},
 		{address("opsdesk", "#/anything"), "#/"}, // never a dead click
-		{"opsdesk:open?to=%23%2Fm%2F" + long + "a", ""},
 		{"opsdesk:open?to=%23%2Fupdates", ""},
 		{"opsdesk:open?to=%23%2Fm%2F..", ""},
 		{"opsdesk:open?to=%23%2Fm%2Fa%2Frestart", ""},
@@ -42,8 +38,8 @@ func TestDocument(t *testing.T) {
 		note      Note
 		has, lack []string
 	}{
-		{Note{Title: "<a&\"b>\x00\x1b", Body: "one\ntwo\xff", Open: "#/m/7"},
-			[]string{"&lt;a&amp;&#34;b&gt;</text>", "<text>one two</text>", `launch="opsdesk:open?to=%23%2Fm%2F7"`},
+		{Note{Title: "<a&\"b>\x00\x1b", Body: "one\ntwo\xff", Open: "#/pc"},
+			[]string{"&lt;a&amp;&#34;b&gt;</text>", "<text>one two</text>", `launch="opsdesk:open?to=%23%2Fpc"`},
 			[]string{"scenario", "duration", "<actions>", "<audio"}},
 		{Note{Urgent: true, Silent: true},
 			[]string{`duration="long"`, "<text>OpsDesk</text>", `silent="true"`},

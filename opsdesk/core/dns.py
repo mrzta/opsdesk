@@ -93,18 +93,15 @@ def maybe_zone_reconcile(container: Container) -> None:
 
 
 def _mark_reimport(container: Container) -> None:
-    """Drop the cached client-DNS and insight views so labels update at once."""
+    """Drop the cached client-DNS views so labels update at once."""
     _forget_dns_views(container)
-    invalidate("dns-bypass", "insights")
+    invalidate("dns-bypass")
 
 
 def _forget_dns_views(container: Container) -> None:
-    from opsdesk.core.insights import forget_cached_report
-
     container.helper_client.invalidate()
     for key in ("dns-server-status", "zone-status", "dns-status", "dns-bypass-status"):
         invalidate(key)
-    forget_cached_report()
 
 
 # ---------------------------------------------------------------- operation types

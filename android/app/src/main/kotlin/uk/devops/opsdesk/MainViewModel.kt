@@ -46,9 +46,6 @@ data class Ui(
     val page: Int = 0,
     /** The page itself could not be shown, and why. */
     val failed: String? = null,
-    /** Somewhere a notification wants to go. */
-    val place: String? = null,
-    val scheme: String? = null,
     val row: DeskBridge.Row = DeskBridge.Row("idle"),
     /** Goes up when the page asks how the app is doing. */
     val asked: Int = 0,
@@ -65,7 +62,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val phone = home.vpn.phone
 
     private val disk = Dispatchers.IO.limitedParallelism(1) // what is saved stays in order
-    private val limiter = DeskBridge.Limiter()
 
     /** Of whoever is signed in; null when nobody is. */
     private var session: Api? = null
@@ -85,7 +81,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var checking = false // for an update
     private var said = "" // what the last press of an update button led to
 
-    private val state = MutableStateFlow(Ui(address = store.address.orEmpty(), scheme = store.scheme, section = "vpn"))
+    private val state = MutableStateFlow(Ui(address = store.address.orEmpty(), section = "vpn"))
     val ui = state.asStateFlow()
 
     init {
@@ -189,7 +185,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val old = api()
         if (old != null) home.log.info("sign-in", "Signed out in the app")
         looking?.cancel()
-        state.update { it.copy(section = "", link = Link.SIGNED_OUT, place = null, offer = null) }
+        state.update { it.copy(section = "", link = Link.SIGNED_OUT, offer = null) }
         viewModelScope.launch {
             forgetSession()
             newPage()
@@ -213,7 +209,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             home.log.clear()
             withContext(disk) {
                 store.saveServer(null, null)
-                store.scheme = null
                 Passkeys.forget(home)
             }
             at = null
@@ -385,7 +380,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (startAfresh) at = null
         missed = false
         answered = false
-        home.busy = false
         state.update { it.copy(page = it.page + 1, failed = null) }
     }
 
@@ -413,15 +407,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when (message) {
             is DeskMessage.Session -> signedIn(message.on)
             is DeskMessage.Offline -> if (message.on || state.value.link == Link.AWAY) check()
-            is DeskMessage.Scheme -> {
-                store.scheme = message.id
-                state.update { it.copy(scheme = message.id) }
-            }
-            is DeskMessage.Note -> if (!home.watch.muted() && limiter.allow(SystemClock.elapsedRealtime())) {
-                home.notes.show(message.id, message.title, message.body, message.open, message.urgent)
-            }
-            is DeskMessage.Unnote -> home.notes.remove(message.id)
-            is DeskMessage.Busy -> home.busy = message.on
             is DeskMessage.Vpn -> if (message.open == "away") closePhone() else openPhone(message.open.ifEmpty { "vpn" })
             is DeskMessage.Update -> when (message.act) {
                 "check" -> checkUpdate()
@@ -441,13 +426,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun backFromPhone() = state.update { it.copy(section = it.before, before = "") }
 
     fun closePhone() = state.update { it.copy(section = "") }
-
-    /** From a notification. Any app can start this one, so only known places count. */
-    fun open(place: String?) {
-        if (place != null && DeskBridge.knownPlace(place)) state.update { it.copy(place = place, section = "") }
-    }
-
-    fun opened() = state.update { it.copy(place = null) }
 
     suspend fun lookAtPhone() = withContext(Dispatchers.IO) { home.vpn.look() }
 

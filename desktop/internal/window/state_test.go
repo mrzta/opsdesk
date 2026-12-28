@@ -9,13 +9,12 @@ import (
 	"wintray/brand"
 	"wintray/internal/core"
 	"wintray/internal/vpn/wire"
-	"wintray/internal/winupd"
 )
 
 func baseInput() Input {
 	return Input{
 		PCName:   "OFFICE-PC",
-		Settings: core.Settings{Address: "https://203.0.113.10:8090", Manage: true},
+		Settings: core.Settings{Address: "https://203.0.113.10:8090"},
 		Update:   core.Update{Link: core.Live},
 		Status: &core.Status{
 			Version:    "1.2.2",
@@ -24,10 +23,6 @@ func baseInput() Input {
 			Me: core.Me{
 				Device: "office-pc", Scope: "manage", CanSetExit: true, Exit: "Home",
 				Choices: []string{"Home", "uk", "us"},
-			},
-			Devices: []core.Device{
-				{ID: "office-pc", Name: "office-pc", Online: true, Tone: "ok", Label: "Healthy"},
-				{ID: "mail", Name: "mail", Online: true, Tone: "warn", Label: "Warning"},
 			},
 		},
 		VPN: &wire.Status{
@@ -55,18 +50,18 @@ func TestRemoveWireGuardOnlyWhileItIsThere(t *testing.T) {
 	}
 }
 
-func TestAppUpdateCard(t *testing.T) {
+func TestAppVersion(t *testing.T) {
 	in := baseInput()
 	in.AppUpdate = AppUpdate{Checking: true}
-	if a := BuildView(in).Updates.App; !a.Checking || a.Busy || !strings.HasPrefix(a.Text, "Checking") {
+	if a := BuildView(in).App; !a.Checking || a.Busy || !strings.HasPrefix(a.Text, "Checking") {
 		t.Fatalf("checking: %+v", a)
 	}
 	in.AppUpdate = AppUpdate{NewerVersion: "9.0.0", Said: "Version 9.0.0 is available."}
-	if a := BuildView(in).Updates.App; a.Newer != "9.0.0" || a.Text != "Version 9.0.0 is available." {
+	if a := BuildView(in).App; a.Newer != "9.0.0" || a.Text != "Version 9.0.0 is available." {
 		t.Fatalf("found: %+v", a)
 	}
 	in.AppUpdate = AppUpdate{NewerVersion: "9.0.0", Downloading: true}
-	if a := BuildView(in).Updates.App; !a.Busy || a.Text != "Downloading version 9.0.0..." {
+	if a := BuildView(in).App; !a.Busy || a.Text != "Downloading version 9.0.0..." {
 		t.Fatalf("downloading: %+v", a)
 	}
 	in.AppUpdate = AppUpdate{Downloading: true}
@@ -106,7 +101,6 @@ func TestBuildViewStates(t *testing.T) {
 		{"noserver", func(in *Input) { in.HasToken = false; in.Settings.Address = ""; in.VPN = nil }, "noserver", "Not set up", ""},
 		{"forgotten", func(in *Input) { in.HasToken = false; in.Settings.Address = "" }, "connected", "Protected", "Not connected to OpsDesk"},
 		{"not_setup", func(in *Input) { in.VPN = nil }, "not_setup", "Not set up", ""},
-		{"restart_planned", func(in *Input) { in.PowerAt = in.Now + 60 }, "connected", "Protected", "Restart planned"},
 		{"refused", func(in *Input) { in.Update.Link = core.Refused }, "refused", "Token refused", "Token refused"},
 		{"cert_changed", func(in *Input) { in.Update.Link = core.BadCert }, "cert_changed", "Certificate changed", "Certificate changed"},
 		{"dns_lost", func(in *Input) { in.VPN.Protection.Servers = nil }, "dns_lost", "DNS server missing", ""},
@@ -115,7 +109,6 @@ func TestBuildViewStates(t *testing.T) {
 		{"app_update_installing", func(in *Input) { in.AppUpdate.Installing = true }, "app_update_installing", "Protected", "Installing the " + brand.This.Name + " app"},
 		{"offline", func(in *Input) { in.Update.Link = core.Offline }, "connected", "Protected", "server not reachable"},
 		{"offline said once", func(in *Input) { in.Update.Link = core.Offline; in.ServerLine = "Not answering." }, "connected", "Protected", ""},
-		{"muted", func(in *Input) { in.Settings.MutedUntil = in.Now + 1800 }, "connected", "Protected", "Notifications muted"},
 		{"other_exit", func(in *Input) { in.Status.Me.Exit = "uk" }, "connected", "Protected", ""},
 	}
 	for _, tc := range cases {
@@ -137,9 +130,6 @@ func TestBuildViewStates(t *testing.T) {
 				for _, n := range v.Notices {
 					if strings.Contains(n.Title, tc.notice) {
 						found = true
-						if tc.name == "muted" && n.Action != "unmute" {
-							t.Fatalf("muted notice action = %q, want unmute", n.Action)
-						}
 					}
 				}
 				if !found {
@@ -166,45 +156,6 @@ func TestBuildViewStates(t *testing.T) {
 	}
 }
 
-func TestUpdatesStates(t *testing.T) {
-	in := baseInput()
-	in.HaveUpdates = true
-	in.Updates = winupd.Record{
-		Checked: in.Now - 600, OK: true, Edition: "Windows 11 Pro", Build: "26100", Restart: true,
-		ActiveHours: []int{8, 17},
-		Waiting: []winupd.Waiting{
-			{ID: "id-security", Title: "Security Update", KB: "KB5030001", Kind: "security", Size: 400 << 20, Downloaded: true, Since: in.Now - 7200},
-			{ID: "id-driver", Title: "Wi-Fi driver", KB: "KB5030002", Kind: "driver", Size: 20 << 20},
-			{ID: "id-feature", Title: "Windows 11 25H2", Kind: "feature"},
-		},
-		Recent: []winupd.Recent{{Title: "Installed security update", KB: "KB5030000", At: in.Now - 86400, OK: true}},
-	}
-	in.Progress = &winupd.Progress{State: "downloading", Done: 1, Total: 2}
-	v := BuildView(in)
-	u := v.Updates
-	if !u.Available || !u.Restart || !u.CanInstall {
-		t.Fatalf("updates view flags = %+v", u)
-	}
-	if u.System != "Windows 11 Pro (build 26100)" || u.ActiveHours == "" {
-		t.Fatalf("system = %q hours = %q", u.System, u.ActiveHours)
-	}
-	if len(u.Waiting) != 3 {
-		t.Fatalf("waiting = %d", len(u.Waiting))
-	}
-	if !u.Waiting[0].DefaultOn || u.Waiting[1].DefaultOn || u.Waiting[2].DefaultOn {
-		t.Fatalf("default ticks = %+v", u.Waiting)
-	}
-	if u.Waiting[0].SizeText == "" || u.Waiting[0].SinceText == "unknown" {
-		t.Fatalf("waiting text = %+v", u.Waiting[0])
-	}
-	if u.Progress == nil || !strings.Contains(u.Progress.Text, "Downloading 1 of 2") {
-		t.Fatalf("progress = %+v", u.Progress)
-	}
-	if in.Updates.Waiting[0].Kind == "security" && !strings.Contains(u.Waiting[0].KindWord, "Security") {
-		t.Fatalf("kind word = %q", u.Waiting[0].KindWord)
-	}
-}
-
 func TestLeaksAndSettings(t *testing.T) {
 	in := baseInput()
 	if got := BuildView(in).PC; got != "OFFICE-PC" {
@@ -224,22 +175,11 @@ func TestLeaksAndSettings(t *testing.T) {
 	if v.Leaks.Tone != "ok" || v.Leaks.Title != "No leak found" || v.Leaks.IPv6 != "Blocked" {
 		t.Fatalf("leaks = %+v", v.Leaks)
 	}
-	if v.Setting.AppVersion == "" || v.Setting.Address == "" || !v.Setting.ManageAllowed || v.Setting.ThisPCPath != "/app/devices/office-pc" {
+	if v.Setting.AppVersion == "" || v.Setting.Address == "" {
 		t.Fatalf("settings = %+v", v.Setting)
 	}
-	if v.Setting.Scheme != "warm" {
-		t.Fatalf("missing scheme = %q, want warm", v.Setting.Scheme)
-	}
-	in.Settings.Scheme = "neon"
-	if got := BuildView(in).Setting.Scheme; got != "warm" {
-		t.Fatalf("unknown scheme = %q, want warm", got)
-	}
-	in.Settings.Scheme = "slate"
-	if got := BuildView(in).Setting.Scheme; got != "slate" {
-		t.Fatalf("chosen scheme = %q, want slate", got)
-	}
-	if len(v.Devices) != 2 || len(v.Exits.Options) != 4 || !v.Exits.CanSet {
-		t.Fatalf("devices/exits = %+v %+v", v.Devices, v.Exits)
+	if len(v.Exits.Options) != 4 || !v.Exits.CanSet {
+		t.Fatalf("exits = %+v", v.Exits)
 	}
 	if v.Prot.DNSHeld != true || v.Prot.DNSLabel != "On" {
 		t.Fatalf("protection = %+v", v.Prot)
@@ -247,26 +187,10 @@ func TestLeaksAndSettings(t *testing.T) {
 }
 
 func TestHostileServerText(t *testing.T) {
-	// Said once: a repeated alert is one row, and a label that repeats the state is left out.
-	once := baseInput()
-	once.Status.Devices = []core.Device{{ID: "r", Name: "router", Online: true, Tone: "ok", Label: "Online"}, {ID: "u", Name: "uk", Online: true, Tone: "ok", Label: "Reporting"}}
-	once.Recent = []RecentInput{{Title: "us is down", At: 300}, {Title: "mail is full", At: 200}, {Title: "us is down", At: 100}}
-	seen := BuildView(once)
-	if seen.Devices[0].State != "Online" || seen.Devices[1].State != "Online · Reporting" {
-		t.Fatalf("states = %+v", seen.Devices)
-	}
-	if len(seen.Recent) != 2 || seen.Recent[0].Count != 2 || seen.Recent[0].At != 300 || seen.Recent[1].Count != 1 {
-		t.Fatalf("recent = %+v", seen.Recent)
-	}
-
 	in := baseInput()
 	long := strings.Repeat("A", 5000)
 	in.Status.ServerName = "bad\x00\x1b[31m\r\n" + long
 	in.Status.Health.Label = "x\x00y\nz"
-	in.Status.Alerts = []core.Alert{{
-		Title: "Alert\x00\u2028" + long, Subject: "\x1b[2J" + long, URL: "https://evil.example/x", Severity: "critical",
-	}}
-	in.Status.Devices = []core.Device{{ID: "bad\x00id", Name: strings.Repeat("N", 500), Online: true}}
 	in.Status.Me.Choices = []string{long}
 	in.VPN.Message = "\x00\x01" + long
 	in.VPN.Protection.Problem = "\x00" + long
@@ -276,19 +200,6 @@ func TestHostileServerText(t *testing.T) {
 	}
 	if strings.ContainsAny(v.VPN.Line, "\x00\x1b\r\n") || len([]rune(v.VPN.Line)) > maxTitle+10 {
 		t.Fatalf("vpn line not cleaned: %q", v.VPN.Line)
-	}
-	if len(v.Alerts) != 1 {
-		t.Fatalf("alerts = %d", len(v.Alerts))
-	}
-	a := v.Alerts[0]
-	if strings.ContainsAny(a.Title, "\x00\x1b\u2028") || len([]rune(a.Title)) > maxTitle {
-		t.Fatalf("alert title not cleaned: %q", a.Title)
-	}
-	if a.Path != "/app" {
-		t.Fatalf("hostile URL path = %q, want /app", a.Path)
-	}
-	if len(v.Devices) != 1 || len([]rune(v.Devices[0].Name)) > maxTitle || strings.ContainsAny(v.Devices[0].Path, "\x00 ") {
-		t.Fatalf("device not cleaned: %+v", v.Devices[0])
 	}
 	for _, ex := range v.Exits.Options {
 		if len([]rune(ex.Label)) > 80 || strings.ContainsAny(ex.Label, "\x00\x1b") {

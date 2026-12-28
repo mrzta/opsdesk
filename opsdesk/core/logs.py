@@ -33,7 +33,6 @@ MAX_TEXT = 2000
 MAX_CALL_BYTES = 256 * 1024
 MAX_LINES = 200
 REF_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}\Z")
-APPS = ("server", "web", "windows", "android")
 SEND_APPS = ("windows", "android")
 LEVELS = ("info", "warn", "error")
 PARTS = frozenset({"vpn", "exit", "update", "agent", "page", "sign-in", "helper", "jobs", "app", "crash"})
@@ -251,7 +250,7 @@ def _part_for_logger(name):
         return "helper"
     if "update" in low:
         return "update"
-    if any(x in low for x in ("collect", "jobs", "patch", "activity", "heal", "cves", "morning")):
+    if any(x in low for x in ("collect", "jobs")):
         return "jobs"
     if any(x in low for x in ("auth", "signin", "sign-in", "passkey")):
         return "sign-in"

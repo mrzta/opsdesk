@@ -63,45 +63,6 @@ class DeskFiles(
             "form" -> fetch(message.optString("url"), "", message.optString("body"))
             "blob" -> start(message.optString("id"), name, message.optLong("size", -1), next)
             "stop" -> forget(message.optString("id"))
-            "data" -> saveDataUrl(message.optString("url"), name)
-        }
-    }
-
-    /** A file the page wrote into the link itself. */
-    private fun saveDataUrl(raw: String, name: String) {
-        val parsed = DeskMore.parseDataUrl(raw, name)
-        if (parsed == null) {
-            say(if (isApp(name)) "This page can't save an app." else NOT_SAVED)
-            return
-        }
-        if (!allowed()) return
-        context.app.scope.launch(Dispatchers.IO) {
-            var whole = false
-            val target = try {
-                create(parsed.name)
-            } catch (_: IOException) {
-                withContext(Dispatchers.Main) { say(NOT_SAVED) }
-                return@launch
-            } catch (_: SecurityException) {
-                withContext(Dispatchers.Main) { say(NOT_SAVED) }
-                return@launch
-            }
-            try {
-                target.out.write(parsed.bytes)
-                target.out.close()
-                target.done()
-                whole = true
-            } catch (_: IOException) {
-                // dropped below
-            } finally {
-                if (!whole) target.drop()
-            }
-            withContext(Dispatchers.Main) {
-                if (whole) {
-                    say("${parsed.name} is in Downloads.")
-                    target.uri()?.let { kept(it, type(parsed.name), parsed.name) }
-                } else say(NOT_SAVED)
-            }
         }
     }
 

@@ -15,28 +15,20 @@ func TestEveryFixedActionParses(t *testing.T) {
 		"connect":            `{"action":"connect"}`,
 		"disconnect":         `{"action":"disconnect"}`,
 		"check_leaks":        `{"action":"check_leaks"}`,
-		"check_updates":      `{"action":"check_updates"}`,
-		"restart":            `{"action":"restart"}`,
 		"check_app_updates":  `{"action":"check_app_updates"}`,
 		"install_app_update": `{"action":"install_app_update"}`,
-		"mute_hour":          `{"action":"mute_hour"}`,
-		"mute_tomorrow":      `{"action":"mute_tomorrow"}`,
-		"unmute":             `{"action":"unmute"}`,
 		"new_token":          `{"action":"new_token"}`,
 		"check_cert":         `{"action":"check_cert"}`,
 		"about":              `{"action":"about"}`,
 		"disconnect_all":     `{"action":"disconnect_all"}`,
 		"uninstall":          `{"action":"uninstall"}`,
 		"remove_wireguard":   `{"action":"remove_wireguard"}`,
-		"open_page":          `{"action":"open_page","path":"/app/devices/office-pc"}`,
+		"open_app":           `{"action":"open_app"}`,
 		"choose_exit":        `{"action":"choose_exit","exit":"uk"}`,
 		"set_dns":            `{"action":"set_dns","on":true}`,
 		"set_kill":           `{"action":"set_kill","on":false}`,
 		"set_startup":        `{"action":"set_startup","on":true}`,
 		"set_auto_update":    `{"action":"set_auto_update","on":false}`,
-		"manage":             `{"action":"manage","on":true}`,
-		"install_updates":    `{"action":"install_updates","ids":["a"," b ","a"]}`,
-		"cancel_power":       `{"action":"cancel_power"}`,
 		"retry_server":       `{"action":"retry_server"}`,
 	}
 	names := ActionNames()
@@ -56,11 +48,7 @@ func TestEveryFixedActionParses(t *testing.T) {
 			t.Fatalf("%s parsed as %q", name, a.Name)
 		}
 	}
-	a, err := ParseAction(examples["install_updates"])
-	if err != nil || len(a.IDs) != 2 || a.IDs[0] != "a" || a.IDs[1] != "b" {
-		t.Fatalf("ids = %v, %v", a.IDs, err)
-	}
-	a, _ = ParseAction(examples["choose_exit"])
+	a, _ := ParseAction(examples["choose_exit"])
 	if a.Exit != "uk" {
 		t.Fatalf("exit = %q", a.Exit)
 	}
@@ -84,19 +72,11 @@ func TestBadMessagesAreDropped(t *testing.T) {
 		`{"action":"set_dns"}`,
 		`{"action":"set_dns","on":"yes"}`,
 		`{"action":"set_dns","on":true,"on":true}`,
-		`{"action":"open_page"}`,
-		`{"action":"open_page","path":"https://evil.example/"}`,
-		`{"action":"open_page","path":"//evil.example/"}`,
-		`{"action":"open_page","path":"/app\\..\\secret"}`,
-		`{"action":"open_page","path":"/app\u0000x"}`,
-		`{"action":"open_page","path":"` + "/" + strings.Repeat("a", 400) + `"}`,
-		`{"action":"open_page","path":"/app","other":"x"}`,
 		`{"action":"choose_exit","exit":` + string(mustJSON(strings.Repeat("x", 101))) + `}`,
 		`{"action":"choose_exit","exit":"a\nb"}`,
-		`{"action":"install_updates","ids":[]}`,
-		`{"action":"install_updates","ids":["ok",""]}`,
-		`{"action":"install_updates","ids":["ok",5]}`,
-		`{"action":"install_updates","ids":` + string(mustJSON(repeatN(101))) + `}`,
+		`{"action":"open_app","path":"/app"}`,
+		`{"action":"open_page","path":"/app"}`,
+		`{"action":"install_updates","ids":["a"]}`,
 		`{"action":"ready"} trailing`,
 		`{"action":"ready"}{"action":"ready"}`,
 		`{"action":"` + strings.Repeat("x", 5000) + `"}`,
@@ -111,14 +91,6 @@ func TestBadMessagesAreDropped(t *testing.T) {
 func mustJSON(v any) []byte {
 	b, _ := json.Marshal(v)
 	return b
-}
-
-func repeatN(n int) []string {
-	out := make([]string, n)
-	for i := range out {
-		out[i] = "id"
-	}
-	return out
 }
 
 func truncate(s string) string {

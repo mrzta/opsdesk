@@ -16,14 +16,12 @@ the operation's HTTP status. Operations whose input normally comes from the requ
 import logging
 import types
 import typing
-import urllib.parse
 from dataclasses import MISSING, fields
 from typing import Any
 
-from flask import Blueprint, Response, jsonify, request, session, stream_with_context
+from flask import Blueprint, jsonify, request, session
 
 from opsdesk.core import CoreError, registry
-from opsdesk.core import backup_plans as core_backup_plans
 from opsdesk.core.serialize import serialize
 from opsdesk.core.server import vpn_ready
 from opsdesk.logging_setup import warn_once
@@ -36,9 +34,7 @@ bp = Blueprint("api_v1", __name__)
 
 VERSION = 1
 # Input fields the web layer fills in from the request: a client must not choose them.
-TRANSPORT_FIELDS = frozenset({"remote_addr", "user_agent", "enrol_base"})
-# Inputs only tests and the web layer set (a fake S3 client, for example): refused from clients.
-INTERNAL_FIELDS = frozenset({"client_factory"})
+TRANSPORT_FIELDS = frozenset({"remote_addr", "user_agent"})
 # Operations that answer with a file rather than data.
 FILE_OUTPUTS = frozenset({"backups.create"})
 
@@ -138,7 +134,7 @@ def build_input(spec: registry.OperationSpec, data: dict[str, Any], from_query: 
         )
         hints = {}
     known = {f.name for f in fields(spec.input_type)}
-    unknown = sorted(set(data) - (known - INTERNAL_FIELDS))
+    unknown = sorted(set(data) - known)
     if unknown:
         raise InputError("unknown input: %s" % ", ".join(unknown))
     kwargs: dict[str, Any] = {}
@@ -209,34 +205,3 @@ def run_any(op_id):
     if not isinstance(data, dict):
         return _fail("invalid_input", "The body must be a JSON object.", 400)
     return _run(op_id, data, from_query=False)
-
-
-@bp.get("/api/v1/files/backup-plans/<plan_id>/<copy_id>")
-def backup_file(plan_id, copy_id):
-    try:
-        stream, filename = core_backup_plans.stream_backup_file(core_ctx(), plan_id, copy_id)
-    except CoreError as e:
-        return _fail(e.code, e.message, e.status, e.extra)
-
-    def chunks():
-        try:
-            if hasattr(stream, "read"):
-                while True:
-                    block = stream.read(65536)
-                    if not block:
-                        break
-                    yield block
-            elif isinstance(stream, (bytes, bytearray)):
-                yield bytes(stream)
-            else:
-                yield from stream
-        finally:
-            close = getattr(stream, "close", None)
-            if callable(close):
-                close()
-
-    headers = {
-        "Content-Disposition": "attachment; filename*=UTF-8''%s" % urllib.parse.quote(filename),
-        "Cache-Control": "no-store",
-    }
-    return Response(stream_with_context(chunks()), mimetype="application/octet-stream", headers=headers)

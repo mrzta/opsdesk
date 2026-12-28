@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,46 +10,9 @@ import (
 	"wintray/internal/vpn/wire"
 )
 
-func TestRecentMuteAndManage(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	path := filepath.Join(t.TempDir(), "alerts.json")
-	for _, bad := range []string{"{damaged", strings.Repeat(" ", maxRecentBytes+1) + "[]"} {
-		os.WriteFile(path, []byte(bad), 0o600)
-		if LoadRecent(path) != nil {
-			t.Fatal("damaged file was used")
-		}
-	}
-	now := time.Date(2026, 12, 22, 23, 0, 0, 0, time.UTC)
-	var list []RecentAlert
-	for i := 0; i < 12; i++ {
-		list = AddRecent(list, []core.Alert{{Title: strings.Repeat("x", i+1), URL: "/app/alerts"}}, now)
-	}
-	SaveRecent(path, list)
-	if got := LoadRecent(path); len(got) != 10 || got[0].Title != strings.Repeat("x", 12) {
-		t.Fatal(got)
-	}
-
-	until := MuteUntil(now, true)
-	if until.Day() != 23 || until.Hour() != 8 || !Muted(until.Unix(), now) || Muted(until.Unix(), until) || Muted(now.Unix()+1e9, now) {
-		t.Fatal(until)
-	}
-
-	s := &core.Status{Me: core.Me{Scope: "look", Device: "my pc"}, Devices: []core.Device{{ID: "a b", Name: "my pc"}}}
-	if label, ok := ManageItem(false, s); ok || !strings.Contains(label, `"manage" token`) {
-		t.Fatal(label)
-	}
-	if label, ok := ManageItem(true, s); !ok || !strings.HasPrefix(label, "✓") {
-		t.Fatal("cannot switch off", label)
-	}
-	s.Me.Scope = "manage"
-	if _, ok := ManageItem(false, s); !ok {
-		t.Fatal("manage token refused")
-	}
-	if ThisPC(s) != "/app/devices/a%20b" {
-		t.Fatal(ThisPC(s))
-	}
-	s.Alerts = []core.Alert{{}, {}}
-	if got := StatusLine(core.Update{Link: core.Live, Status: s}, nil); !strings.HasSuffix(got, "2 alerts") {
+func TestAbout(t *testing.T) {
+	s := &core.Status{Missing: []string{"exits"}}
+	if got := StatusLine(core.Update{Link: core.Live, Status: s}, nil); !strings.HasSuffix(got, "Some parts could not be read") {
 		t.Fatal(got)
 	}
 	about, licences := AboutText(s), payload.Licenses()

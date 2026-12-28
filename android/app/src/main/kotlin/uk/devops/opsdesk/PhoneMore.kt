@@ -1,8 +1,5 @@
 package uk.devops.opsdesk
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.Composable
 import java.net.URL
 import java.security.cert.X509Certificate
@@ -12,9 +9,6 @@ import org.json.JSONObject
 
 /** Actions outside the WebView that belong to Android, rather than the server screens. */
 object PhoneMoreLogic {
-    fun isAllowedNotificationAction(action: String?): Boolean =
-        action == ACTION_MUTE_HOUR || action == ACTION_MUTE_TOMORROW || action == ACTION_UNMUTE
-
     fun safeDiagnosticText(raw: String): String =
         raw
             .replace(Regex("(?i)(privatekey|cookie|password|token|authorization)\\s*[=:]\\s*[^\\s,]+"), "$1=[hidden]")
@@ -34,7 +28,6 @@ object PhoneMoreLogic {
         alwaysOn: Boolean?,
         lockdown: Boolean?,
         updateAvailable: String?,
-        notificationsGranted: Boolean,
     ): String {
         return listOf(
             "OpsDesk VPN $version",
@@ -49,13 +42,8 @@ object PhoneMoreLogic {
             "Always-on VPN: ${alwaysOn?.let { if (it) "on" else "off" } ?: "not known"}",
             "Block connections without VPN: ${lockdown?.let { if (it) "on" else "off" } ?: "not known"}",
             "Update: ${updateAvailable ?: "none known"}",
-            "Notifications: ${if (notificationsGranted) "allowed" else "not allowed"}",
         ).joinToString("\n", transform = ::safeDiagnosticText)
     }
-
-    const val ACTION_MUTE_HOUR = "uk.devops.opsdesk.NOTIFICATION_MUTE_HOUR"
-    const val ACTION_MUTE_TOMORROW = "uk.devops.opsdesk.NOTIFICATION_MUTE_TOMORROW"
-    const val ACTION_UNMUTE = "uk.devops.opsdesk.NOTIFICATION_UNMUTE"
 }
 
 /** Reads the name of whoever is signed in, from the same `/api/v1/session` the screens use. */
@@ -98,19 +86,6 @@ internal object AccountLogic {
             null
         } finally {
             conn.disconnect()
-        }
-    }
-}
-
-/** Handles notification buttons only; no external app may ask it to change VPN or server state. */
-class PhoneMoreNotificationReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (!PhoneMoreLogic.isAllowedNotificationAction(intent.action)) return
-        val watch = context.app.watch
-        when (intent.action) {
-            PhoneMoreLogic.ACTION_MUTE_HOUR -> watch.mute(tomorrow = false)
-            PhoneMoreLogic.ACTION_MUTE_TOMORROW -> watch.mute(tomorrow = true)
-            PhoneMoreLogic.ACTION_UNMUTE -> watch.unmute()
         }
     }
 }

@@ -65,7 +65,7 @@ class PinGate(private val check: () -> Seen, private val now: () -> Long) {
 
         /**
          * What the page gets instead of the server's answer. An empty event stream makes it connect again by itself;
-         * an error would end an open terminal.
+         * an error would end what is open.
          */
         fun instead(accept: String?): DeskFilesServed.Answer {
             if (accept?.contains("text/event-stream") == true) {

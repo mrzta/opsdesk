@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"wintray/brand"
-	"wintray/internal/agent"
 	"wintray/internal/core"
 	"wintray/internal/setup"
 	"wintray/internal/toast"
@@ -52,9 +51,7 @@ func removeOldCopy(exe string, settings *core.Settings) {
 		Processes: newWindowsProcesses(), Dir: dir}
 	got, err := m.RemoveOldCopy()
 	if err != nil {
-		if log := updateLogger(); log != nil {
-			log.Printf("[error] old copy: %v", err)
-		}
+		appLog("[error] old copy: %v", err)
 	}
 	if got.Found && got.StartupOff && !settings.NoStartup {
 		settings.NoStartup = true
@@ -62,13 +59,6 @@ func removeOldCopy(exe string, settings *core.Settings) {
 			appLog("old copy: the start-up choice was not saved: %v", err)
 		}
 	}
-}
-
-func updateLogger() *agent.Log {
-	if dir := dataDir(); dir != "" {
-		return &agent.Log{Path: filepath.Join(dir, "update.log")}
-	}
-	return nil
 }
 
 // forgetEverything removes the saved token and settings, and has the service forget the VPN.
@@ -123,9 +113,7 @@ func uninstalling(level string) {
 	}
 	if exe, err := os.Executable(); err == nil {
 		if err := toast.Unregister(notificationApp(exe)); err != nil {
-			if log := updateLogger(); log != nil {
-				log.Printf("[error] notifications: could not remove registration: %v", err)
-			}
+			appLog("[error] notifications: could not remove registration: %v", err)
 		}
 	}
 	if level == "2" {

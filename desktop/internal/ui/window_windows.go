@@ -4,7 +4,6 @@ package ui
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -26,7 +24,6 @@ import (
 	"wintray/internal/safe"
 	"wintray/internal/vpn/win"
 	webwindow "wintray/internal/window"
-	"wintray/internal/winupd"
 )
 
 const (
@@ -106,8 +103,6 @@ type windowHost struct {
 	desk           *deskapp.Desk         // the full app's page, on the server origin
 	maximized      bool
 	normal         rect32
-	reading        bool
-	readAt         time.Time
 	deskMode       deskapp.Mode
 	deskLine       string
 	deskUpdateText string
@@ -159,12 +154,6 @@ func (state *appState) vpnPageInFront() bool {
 	return h.inFront() && h.ctrl != nil && h.viewFor() != deskapp.ViewDesk && h.hostSection() != "pc"
 }
 
-// localPageAloneInFront: the local page fills the window, so it is what shows Windows updates.
-func (state *appState) localPageAloneInFront() bool {
-	h := state.win
-	return h.inFront() && h.ctrl != nil && h.viewFor() == deskapp.ViewFull
-}
-
 // fullAppInFront: the full app's side menu, with the version row, is being looked at.
 func (state *appState) fullAppInFront() bool {
 	h := state.win
@@ -174,7 +163,7 @@ func (state *appState) fullAppInFront() bool {
 // forgetFullApp signs the full app out and clears its server address. The browser's folder can
 // only be removed once its engine has let go, so the page starts again after that.
 func forgetFullApp(state *appState) {
-	state.deskBusy, state.earlyPlace, state.announced = false, "", nil
+	state.earlyPlace = ""
 	dir := deskLocalDir()
 	if dir == "" {
 		return
@@ -579,7 +568,7 @@ func (h *windowHost) rememberNormal() {
 	}
 }
 
-func registerUIWindowClass(scheme string) error {
+func registerUIWindowClass() error {
 	if uiClassOnce != 0 {
 		return nil
 	}
@@ -595,7 +584,7 @@ func registerUIWindowClass(scheme string) error {
 		Icon:      loadEmbeddedIcon("app"),
 		ClassName: class,
 		// Shown until WebView2 draws; lives as long as the class.
-		Background: call(gdi32, "CreateSolidBrush", uintptr(webwindow.Colours(scheme).Page)),
+		Background: call(gdi32, "CreateSolidBrush", uintptr(webwindow.Colours.Page)),
 	}
 	r, _, _ := registerClass.Call(uintptr(unsafe.Pointer(&c)))
 	runtime.KeepAlive(class)
@@ -649,7 +638,6 @@ func (h *windowHost) startDesk() error {
 		SettingsPath: deskSettingsPath(),
 		Logf:         logf,
 		RunLater:     func(f func()) { post(state, f) },
-		Scheme:       state.settings.Scheme,
 		OnBridge: func(m bridge.Message) {
 			post(state, func() {
 				if state.win != h {
@@ -727,13 +715,12 @@ func (h *windowHost) startDesk() error {
 	if err != nil {
 		return err
 	}
-	desk.SetScheme(state.settings.Scheme)
 	h.desk = desk
 	return nil
 }
 
 func newWindowHost(state *appState) (*windowHost, error) {
-	if err := registerUIWindowClass(state.settings.Scheme); err != nil {
+	if err := registerUIWindowClass(); err != nil {
 		return nil, err
 	}
 	p := loadPlacement()
@@ -755,7 +742,7 @@ func newWindowHost(state *appState) (*windowHost, error) {
 	}
 	host := &windowHost{state: state, hwnd: hwnd, deskMode: deskapp.ModeStarting,
 		normal: rect32{p.X, p.Y, p.X + p.W, p.Y + p.H}, maximized: p.Maximized}
-	paintTitle(hwnd, state.settings.Scheme)
+	paintTitle(hwnd)
 	hosts[hwnd] = host
 	growToMinimum(hwnd, p)
 
@@ -794,7 +781,7 @@ func newWindowHost(state *appState) (*windowHost, error) {
 					state.winNoVPN = true
 					host.layout()
 					pushWindow(state)
-					showBalloon(state, "VPN page unavailable", reason+" Use the tray menu for the VPN.", "")
+					showBalloon(state, "VPN page unavailable", reason+" Use the tray menu for the VPN.")
 					return
 				}
 				state.windowFailed(reason)
@@ -814,7 +801,7 @@ func newWindowHost(state *appState) (*windowHost, error) {
 					state.winNoVPN, host.vpnCrashed = true, true
 					host.layout()
 					pushWindow(state)
-					showBalloon(state, "VPN page unavailable", "Close this window and open it again. The VPN itself keeps running.", "")
+					showBalloon(state, "VPN page unavailable", "Close this window and open it again. The VPN itself keeps running.")
 					return
 				}
 				destroyWindowHost(state) // the next open starts a new engine
@@ -827,11 +814,9 @@ func newWindowHost(state *appState) (*windowHost, error) {
 				}
 				host.layout()
 				pushWindow(state)
-				ensureUpdateRead(state, host)
 				host.focusActive()
 			})
 		},
-		Scheme: state.settings.Scheme,
 	})
 	if err != nil {
 		if host.desk == nil {
@@ -841,7 +826,7 @@ func newWindowHost(state *appState) (*windowHost, error) {
 		}
 		state.logf("window: the VPN page could not start: %v", err)
 		state.winNoVPN = true
-		showBalloon(state, "VPN page unavailable", err.Error()+" Use the tray menu for the VPN.", "")
+		showBalloon(state, "VPN page unavailable", err.Error()+" Use the tray menu for the VPN.")
 		return host, nil
 	}
 	host.ctrl = ctrl
@@ -857,7 +842,7 @@ func showWindow(state *appState) {
 		return
 	}
 	visible := state.win != nil && call(user32, "IsWindowVisible", state.win.hwnd) != 0
-	if state.win != nil && state.win.vpnCrashed && !visible && !state.deskBusy {
+	if state.win != nil && state.win.vpnCrashed && !visible {
 		destroyWindowHost(state)
 	}
 	if state.win == nil {
@@ -883,7 +868,6 @@ func showWindow(state *appState) {
 	setForeground.Call(h.hwnd)
 	h.layout()
 	h.focusActive()
-	ensureUpdateRead(state, h)
 	pushWindow(state)
 }
 
@@ -931,8 +915,8 @@ func (state *appState) windowFailed(reason string) {
 	}
 	state.winFail = reason
 	state.winNoVPN = false
-	state.manage.agent.Log.Printf("[error] window unavailable: %s", reason)
-	showBalloon(state, "No window", reason+" Right-click the icon for the menu.", "")
+	appLog("[error] window unavailable: %s", reason)
+	showBalloon(state, "No window", reason+" Right-click the icon for the menu.")
 }
 
 func windowHostProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
@@ -1000,7 +984,7 @@ func windowHostProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 		}
 		return 0
 	case wmSettingChange:
-		paintTitle(hwnd, h.state.settings.Scheme)
+		paintTitle(hwnd)
 		pushWindow(h.state)
 		return 0
 	case wmDpiChanged:
@@ -1050,24 +1034,10 @@ func windowInput(state *appState) webwindow.Input {
 	}
 	in.ExitWhy = core.ExitWhy(state.status, state.update.Link == core.Live)
 	in.UpdaterOff = state.upd.with.Off()
-	if state.manage.shown.PowerAt > now && state.settings.Manage {
-		in.PowerAt = state.manage.shown.PowerAt
-	}
-	rec, have := state.manage.agent.UpdateSnapshot()
-	in.Updates, in.HaveUpdates = rec, have
-	if v.status != nil && v.status.Updates != nil {
-		in.Progress = v.status.Updates
-	} else if have && rec.Install != nil {
-		in.Progress = rec.Install
-	}
 	newer := ""
 	if state.status != nil && state.status.Tray != nil && state.status.Tray.Version != "" &&
 		state.upd.with.Newer(state.status.Tray.Version) && !state.upd.behind {
 		newer = state.status.Tray.Version
-	}
-	in.CheckingUpdates = state.checkingUpdates
-	if state.checkingUpdates && (in.Progress == nil || in.Progress.Finished != 0) {
-		in.Progress = &winupd.Progress{State: "searching"} // the page shows it and rests "Check now"
 	}
 	in.AppUpdate = webwindow.AppUpdate{
 		NewerVersion: newer,
@@ -1076,9 +1046,6 @@ func windowInput(state *appState) webwindow.Input {
 		Installing:   state.upd.installing,
 		Checking:     state.upd.checking,
 		Said:         cmp.Or(state.upd.waiting, state.upd.said),
-	}
-	for _, r := range state.recent {
-		in.Recent = append(in.Recent, webwindow.RecentInput{Title: r.Title, Path: r.Path, At: r.At})
 	}
 	if state.win != nil && state.win.deskMode != deskapp.ModeReady {
 		in.ServerLine = state.win.deskLine
@@ -1105,42 +1072,6 @@ func pushWindow(state *appState) {
 	state.win.layout()
 }
 
-// ensureUpdateRead reads Windows Update for the page when the record is old. Opening the window
-// is not "Check now", so the battery and metered-network guards stay.
-func ensureUpdateRead(state *appState, h *windowHost) {
-	if h == nil || h.reading {
-		return
-	}
-	if rec, ok := state.manage.agent.UpdateSnapshot(); ok && rec.OK && rec.Checked > 0 {
-		if time.Since(time.Unix(rec.Checked, 0)) < 10*time.Minute {
-			return
-		}
-	}
-	h.reading = true
-	h.readAt = time.Now()
-	send := state.settings.Manage
-	go func() {
-		defer safe.Catch(appLog, "read updates", afterFault(state, func(error) {
-			if state.win == h {
-				h.reading = false
-			}
-			pushWindow(state)
-		}))
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		_, err := state.manage.agent.ReadUpdates(ctx, false, send)
-		post(state, func() {
-			if state.win == h {
-				h.reading = false
-			}
-			if err != nil && !winupd.IsSkipped(err) {
-				state.manage.agent.Log.Printf("updates: window read failed: %s", err)
-			}
-			pushWindow(state)
-		})
-	}()
-}
-
 func dispatchWindowAction(state *appState, a webwindow.Action) {
 	switch a.Name {
 	case "ready":
@@ -1164,36 +1095,6 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 		checkLeaks(state)
 	case "choose_exit":
 		chooseExitWindow(state, a.Exit)
-	case "check_updates":
-		if state.checkingUpdates {
-			return
-		}
-		state.checkingUpdates = true
-		send := state.settings.Manage
-		go func() {
-			defer safe.Catch(appLog, "check updates", afterFault(state, func(err error) {
-				state.checkingUpdates = false
-				pushWindow(state)
-				messageBoxText(err.Error(), brand.This.Name+" updates", MB_OK|MB_ICONWARNING)
-			}))
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			defer cancel()
-			_, err := state.manage.agent.ReadUpdates(ctx, true, send)
-			post(state, func() {
-				state.checkingUpdates = false
-				pushWindow(state)
-				switch {
-				case winupd.IsSkipped(err):
-					messageBoxText(err.Error(), brand.This.Name+" updates", MB_OK)
-				case err != nil:
-					messageBoxText(winupd.PlainError(err), brand.This.Name+" updates", MB_OK|MB_ICONWARNING)
-				}
-			})
-		}()
-	case "install_updates":
-		installUpdatesWindow(state, a.IDs)
-	case "restart":
-		restartWindow(state)
 	case "check_app_updates":
 		lookForUpdate(state)
 	case "install_app_update":
@@ -1204,30 +1105,14 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 		if err := setStartup(state, a.On); err != nil {
 			messageBoxText(err.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
 		}
-	case "mute_hour":
-		mute(state, MuteUntil(time.Now(), false).Unix())
-	case "mute_tomorrow":
-		mute(state, MuteUntil(time.Now(), true).Unix())
-	case "unmute":
-		mute(state, 0)
-	case "manage":
-		if a.On {
-			if !state.settings.Manage {
-				toggleManage(state)
-			}
-		} else if state.settings.Manage {
-			manageOff(state)
-		}
-	case "open_page":
-		openInApp(state, a.Path)
+	case "open_app":
+		openInApp(state)
 	case "check_cert":
 		checkCertificate(state)
 	case "about":
 		showAbout(state)
 	case "disconnect_all":
 		disconnect(state)
-	case "cancel_power":
-		cancelPower(state)
 	case "uninstall", "remove_wireguard": // Windows removes both from its own list
 		openInstalledApps()
 	case "retry_server":
@@ -1260,38 +1145,22 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 	}
 }
 
-// openInApp shows a page of OpsDesk in this window when the full app is there, else in the browser.
-func openInApp(state *appState, path string) {
-	place := ""
-	if id, ok := strings.CutPrefix(path, "/app/devices/"); ok && id != "" && !strings.ContainsAny(id, "/?#") {
-		place = "#/m/" + id
-	} else if path == "/app" {
-		place = "#/"
-	}
+// openInApp shows OpsDesk in this window when the full app is there, else in the browser.
+func openInApp(state *appState) {
 	h := state.win
-	if place == "" || h == nil || h.desk == nil || h.deskMode != deskapp.ModeReady && h.deskMode != deskapp.ModeOffline {
-		openPage(state, path)
+	if h == nil || h.desk == nil || h.deskMode != deskapp.ModeReady && h.deskMode != deskapp.ModeOffline {
+		openPage(state, "/app")
 		return
 	}
 	h.vpnSelected = false
 	h.layout()
-	h.desk.GoPlace(place)
+	h.desk.GoPlace("#/")
 	h.focusActive()
 	sendDeskUpdate(state)
 }
 
 func handleDeskBridge(state *appState, host *windowHost, m bridge.Message) {
 	switch m.Action {
-	case "scheme":
-		setScheme(state, m.Scheme)
-	case "notifications":
-		openNotificationSettings()
-	case "finished":
-		if host.inFront() || Muted(state.settings.MutedUntil, time.Now()) || !state.deskLimiter.Allow(time.Now()) {
-			return
-		}
-		title, body := FinishedNote(m.Title, m.Failed)
-		notify(state, "finished", "finished:"+m.ID, title, body, m.Open)
 	case "vpn":
 		defer sendDeskUpdateForce(state, true) // the menu always hears what is shown now
 		if m.Open == "away" {
@@ -1302,7 +1171,7 @@ func handleDeskBridge(state *appState, host *windowHost, m bridge.Message) {
 		}
 		state.logf("window: the VPN page was asked for (mode %d, page there: %t)", host.deskMode, host.ctrl != nil)
 		if host.ctrl == nil {
-			showBalloon(state, "VPN page unavailable", "Use the tray menu for the VPN.", "")
+			showBalloon(state, "VPN page unavailable", "Use the tray menu for the VPN.")
 			return
 		}
 		host.vpnSelected = true
@@ -1314,12 +1183,6 @@ func handleDeskBridge(state *appState, host *windowHost, m bridge.Message) {
 		}
 		host.layout()
 		host.focusActive()
-	case "note":
-		state.deskNote(m)
-	case "unote":
-		state.deskUnnote(m.ID)
-	case "busy":
-		state.deskBusy = m.On
 	case "update":
 		switch m.Do {
 		case "state":
@@ -1353,74 +1216,6 @@ func chooseExitWindow(state *appState, exit string) {
 	setExit(state, exit)
 }
 
-func installUpdatesWindow(state *appState, ids []string) {
-	if len(ids) == 0 {
-		return
-	}
-	rec, ok := state.manage.agent.UpdateSnapshot()
-	if !ok {
-		return
-	}
-	chosen := map[string]bool{}
-	for _, id := range ids {
-		chosen[id] = true
-	}
-	var risky []string
-	for _, w := range rec.Waiting {
-		if chosen[w.ID] && (w.Kind == "driver" || w.Kind == "feature") {
-			title := w.Title
-			if title == "" {
-				title = w.KB
-			}
-			if title == "" {
-				title = "Windows update"
-			}
-			risky = append(risky, " - "+title)
-		}
-	}
-	if len(risky) > 0 {
-		text := "Install these driver or feature updates?\n\n" + strings.Join(risky, "\n") +
-			"\n\nWindows never restarts this PC by itself."
-		if messageBoxText(text, brand.This.Name+" updates", MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING) != IDYES {
-			return
-		}
-	}
-	go func() {
-		defer safe.Catch(appLog, "install updates", afterFault(state, func(err error) {
-			messageBoxText(err.Error(), brand.This.Name+" updates", MB_OK|MB_ICONWARNING)
-		}))
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		err := state.manage.agent.InstallUpdates(ctx, ids)
-		post(state, func() {
-			if err != nil {
-				messageBoxText(err.Error(), brand.This.Name+" updates", MB_OK|MB_ICONWARNING)
-			}
-			pushWindow(state)
-		})
-	}()
-}
-
-func restartWindow(state *appState) {
-	text := "Restart this PC to finish installing Windows updates?\n\nSave your work first. Restarting gives a 1-minute notice."
-	if messageBoxText(text, brand.This.Name+" updates", MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING) != IDYES {
-		return
-	}
-	go func() {
-		defer safe.Catch(appLog, "restart", afterFault(state, func(err error) {
-			messageBoxText(err.Error(), brand.This.Name+" updates", MB_OK|MB_ICONWARNING)
-		}))
-		err := state.manage.agent.Sys.Power(true, 60)
-		post(state, func() {
-			if err != nil {
-				messageBoxText(err.Error(), brand.This.Name+" updates", MB_OK|MB_ICONWARNING)
-				return
-			}
-			showBalloon(state, "Restart to finish", "Restarting in 1 minute. Save your work.", "")
-		})
-	}()
-}
-
 func setAutoUpdate(state *appState, on bool) {
 	noAuto := !on
 	if state.settings.NoAutoUpdate == noAuto {
@@ -1437,32 +1232,4 @@ func setAutoUpdate(state *appState, on bool) {
 		messageBoxText(err.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
 	}
 	pushWindow(state)
-}
-
-func setScheme(state *appState, scheme string) {
-	chosen := webwindow.NormalizeScheme(scheme)
-	if state.settings.Scheme == chosen {
-		return
-	}
-	settings := state.settings
-	settings.Scheme = chosen
-	if err := core.SaveSettings(settings); err != nil {
-		messageBoxText(err.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
-		return
-	}
-	state.settings = settings
-	if state.win != nil {
-		if state.win.hwnd != 0 {
-			paintTitle(state.win.hwnd, chosen)
-		}
-		if state.win.ctrl != nil {
-			state.win.ctrl.SetScheme(chosen)
-		}
-		if state.win.desk != nil {
-			state.win.desk.SetScheme(chosen)
-		}
-	}
-	if state.setup != nil && state.setup.win != nil {
-		state.setup.win.setScheme(chosen)
-	}
 }

@@ -16,7 +16,6 @@ from werkzeug.exceptions import HTTPException
 from opsdesk.brand import APP_NAME
 from opsdesk.errors import HelperError, plain_reason
 from opsdesk.logging_setup import mask_codes
-from opsdesk.schemes import DEFAULT_SCHEME, theme_color
 from opsdesk.services import canonical as canonicalmod
 from opsdesk.web.app_token_auth import extract_bearer_token
 from opsdesk.web.blueprints.files import upload_limit
@@ -27,7 +26,7 @@ log = logging.getLogger(__name__)
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data:; style-src 'self'; "
-        "script-src 'self' 'wasm-unsafe-eval'; "
+        "script-src 'self'; "
         "frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'"
     ),
     "Strict-Transport-Security": "max-age=31536000",
@@ -36,7 +35,7 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
-    "Permissions-Policy": "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
     "Cache-Control": "no-store",
 }
 
@@ -74,7 +73,7 @@ def http_error(e):
 # Static files are served under a version stamp (?v=<mtime>-<size>, added to every
 # url_for('static', ...)), so the browser may keep them for a year and still gets the
 # new file after an upgrade. Pages and data stay no-store.
-BUILT = ("/static/app/assets/", "/static/app/desk/assets/")  # file names that change with their content
+BUILT = "/static/app/assets/"  # file names that change with their content
 STATIC_CACHE = "public, max-age=31536000, immutable"
 
 
@@ -82,24 +81,8 @@ _GZIP_TYPES = ("text/css", "text/javascript", "application/javascript", "image/s
 _gzip_cache: dict[tuple[str, str], bytes] = {}  # (path, etag) -> compressed body
 
 
-# Sent many times a minute, and nothing the helper reads changes with them: keystrokes, a PC's
-# measurements and pieces of a file.
-CHANGES_NOTHING = (
-    "/api/agent/metrics",
-    "/api/agent/data/",
-    "/api/v1/ops/terminal.type",
-    "/api/v1/ops/terminal.resize",
-    "/api/v1/files/upload/",
-    "/api/v1/ops/client.report_error",
-    "/api/v1/ops/logs.send",
-    "/api/v1/ops/files.",
-    "/api/v1/ops/s3.",
-    "/api/v1/ops/sftp.",
-    "/api/v1/ops/transfers.",
-    "/api/v1/ops/vault.",
-    "/api/v1/ops/ask.",
-    "/api/v1/ops/ai.",
-)
+# Reports from the apps: nothing the helper reads changes with them.
+CHANGES_NOTHING = ("/api/v1/ops/client.report_error", "/api/v1/ops/logs.send")
 
 
 def gzip_static(resp):
@@ -157,7 +140,6 @@ def install(app):
         csrf_token=csrf_token,
         hostname=cfg.server_name,
         app_name=APP_NAME,
-        default_theme_color=theme_color(DEFAULT_SCHEME),
     )
 
     @app.before_request
@@ -179,11 +161,7 @@ def install(app):
             or request.path == "/api/stream"
             or request.path in ["/api/v1/ops/" + op for op in ("app.status", "app.set_exit", "logs.send")]
         )
-        if (
-            request.path == "/api/health"
-            or request.path.startswith(("/enrol/", "/join/", "/pc/"))
-            or app_device_path
-        ):
+        if request.path == "/api/health" or request.path.startswith("/pc/") or app_device_path:
             return  # devices onboarding fetch by VPN IP (the certificate key is pinned instead)
         target = canonicalmod.redirect_target(
             request.host,
@@ -196,7 +174,7 @@ def install(app):
 
     @app.before_request
     def allow_uploads():
-        """The only large request bodies: a backup to restore and files for S3. Registered before
+        """The only large request bodies: a backup to restore and a log report. Registered before
         the CSRF check, which is the first thing to parse the form."""
         limit = upload_limit(request.endpoint)
         if (
@@ -212,7 +190,7 @@ def install(app):
                 abort(413, "The log report is too large.")
             return
         if not limit and request.endpoint == "api_v1.run_any" and session.get("user"):
-            limit = 1024 * 1024  # "select all" sends every chosen file or DNS record in one call
+            limit = 1024 * 1024
         if limit:
             request.max_content_length = limit
 
@@ -233,10 +211,8 @@ def install(app):
                 return jsonify(
                     ok=False, error={"code": "forbidden", "message": "This app token cannot change anything."}
                 ), 403
-            if request.endpoint in ("enrol.enrol_report", "enrol.join_peer", "enrol.pc_join"):
-                return  # sent by the device itself: the single-use code (and its VPN IP) gate it
-            if request.endpoint == "actions.action_page":
-                return  # signed, expiring token in the URL is the capability
+            if request.endpoint == "enrol.pc_join":
+                return  # sent by the PC itself: the single-use code gates it
             sent = request.form.get("csrf") or request.headers.get("X-CSRF-Token", "")
             good = session.get("csrf", "")
             if not good or not hmac.compare_digest(sent.encode(), good.encode()):
@@ -277,12 +253,7 @@ def install(app):
             return resp
         ms = (time.perf_counter() - started) * 1000
         resp.headers["Server-Timing"] = "app;dur=%.1f" % ms
-        if (
-            ms > 1000
-            and request.path != "/api/stream"
-            and not request.path.startswith("/api/terminal/")
-            and not request.path.startswith("/static/")
-        ):
+        if ms > 1000 and request.path != "/api/stream" and not request.path.startswith("/static/"):
             log.warning(
                 "slow request: %s %s took %.0f ms (%s)",
                 request.method,

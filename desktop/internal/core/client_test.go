@@ -83,20 +83,9 @@ func sampleStatus() Status {
 	return Status{
 		Version:    "3.2.1",
 		ServerName: "homeserver",
-		Health:     Health{State: "ok", Label: "WireGuard up", Detail: "wg0: up"},
-		Alerts: []Alert{{
-			ID: "a1", Severity: "warning", Tone: "warn", Title: "Disk high",
-			Subject: "server", Since: 1700000000, URL: "/app/hosts/1/health",
-		}},
-		Devices: []Device{{
-			ID: "d1", Name: "alice", Online: true, State: "online",
-			Tone: "ok", Label: "Online", Managed: false,
-		}},
-		Exits: Exits{
-			Nodes:   []ExitNode{{Name: "uk", Exit: true, Lost: 0}},
-			Devices: map[string]string{"alice": "uk"},
-		},
-		Missing: []string{},
+		Health:     Health{State: "warn", Label: "WireGuard up", Detail: "wg0: up"},
+		Exits:      Exits{Nodes: []ExitNode{{Name: "uk", Exit: true, Lost: 0}}},
+		Missing:    []string{},
 	}
 }
 
@@ -135,7 +124,7 @@ func TestCheckPinRight(t *testing.T) {
 	}
 	if LevelOf(Update{Link: Live, Status: got}) != Warning {
 		// sample has a warning alert
-		t.Fatal("expected warning level for sample alert")
+		t.Fatal("expected warning level for the sample")
 	}
 }
 
@@ -816,95 +805,6 @@ func TestRunOversizedInputs(t *testing.T) {
 			}
 			assertNoToken(t, off.Why)
 		})
-	}
-}
-
-func TestNewsAcrossServerRestart(t *testing.T) {
-	oldMin, oldMax := minBackoff, maxBackoff
-	minBackoff, maxBackoff = 20*time.Millisecond, 80*time.Millisecond
-	t.Cleanup(func() { minBackoff, maxBackoff = oldMin, oldMax })
-
-	alertA := Alert{ID: "a", Severity: "warning", Title: "A", URL: "/app/a"}
-	alertB := Alert{ID: "b", Severity: "critical", Title: "B", URL: "/app/b"}
-	statusWith := func(alerts ...Alert) Status {
-		if alerts == nil {
-			alerts = []Alert{}
-		}
-		return Status{Version: "3.2.1", ServerName: "homeserver", Health: Health{State: "ok"}, Alerts: alerts}
-	}
-	payloads := []Status{
-		statusWith(alertA),
-		statusWith(alertA, alertB),
-		statusWith(alertB),
-		statusWith(),
-		statusWith(alertB),
-	}
-
-	var srv *httptest.Server
-	var streams atomic.Int32
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		if !requireBearer(t, w, r) {
-			return
-		}
-		n := int(streams.Add(1))
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		if n <= 0 || n > len(payloads) {
-			<-r.Context().Done()
-			return
-		}
-		writeSSEStatus(t, w, payloads[n-1])
-		if n == 2 {
-			// Cut the connection like a server restart/drop, not a clean end.
-			srv.CloseClientConnections()
-			return
-		}
-		if n == len(payloads) {
-			<-r.Context().Done()
-		}
-	}
-	srv = httptest.NewUnstartedServer(http.HandlerFunc(handler))
-	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
-	srv.StartTLS()
-	t.Cleanup(srv.Close)
-	pin := certFingerprint(srv.Certificate())
-
-	c, err := New(Settings{Address: srv.URL, PinSHA256: pin}, testToken)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, out, _ := startRun(t, c, 64)
-
-	var news News
-	var liveSeen int
-	var freshIDs []string
-	timeout := time.After(6 * time.Second)
-	for liveSeen < len(payloads) {
-		select {
-		case u := <-out:
-			if u.Link != Live {
-				continue
-			}
-			liveSeen++
-			fresh := news.Fresh(u)
-			for _, a := range fresh {
-				freshIDs = append(freshIDs, a.ID)
-			}
-			if liveSeen == 2 && len(news.Fresh(u)) != 0 {
-				t.Fatal("Fresh returned an alert twice for the same update")
-			}
-			if liveSeen == 2 && u.Status != nil && len(u.Status.Alerts) != 2 {
-				t.Fatalf("live 2 status alerts = %+v", u.Status.Alerts)
-			}
-		case <-timeout:
-			t.Fatalf("timed out after %d live updates; fresh=%v", liveSeen, freshIDs)
-		}
-	}
-	// A was open at start (no notification); B opened once; B stayed open through
-	// restarts without a second notification; then B closed and reopened -> notify again.
-	want := []string{"b", "b"}
-	if !reflect.DeepEqual(freshIDs, want) {
-		t.Fatalf("Fresh alerts over restart = %v, want %v", freshIDs, want)
 	}
 }
 

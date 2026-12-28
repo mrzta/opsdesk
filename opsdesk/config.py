@@ -65,18 +65,6 @@ class Config:
         return self.path("secret_key")
 
     @property
-    def alerts_file(self):
-        return self.path("alerts.json")
-
-    @property
-    def alerts_state_file(self):
-        return self.path("alerts-state.json")
-
-    @property
-    def insights_file(self):
-        return self.path("insights.json")
-
-    @property
     def meta_file(self):
         return self.path("clients.json")
 

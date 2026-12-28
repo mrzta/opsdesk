@@ -28,7 +28,7 @@ class UpdateJob : JobService() {
     }
 
     /** An update closes the app: not while someone looks at it, and not halfway a change of the exit node. */
-    private fun quiet() = !app.onScreen && !app.busy && !app.exits.ui.value.changing
+    private fun quiet() = !app.onScreen && !app.exits.ui.value.changing
 
     override fun onStopJob(params: JobParameters): Boolean {
         work?.cancel()

@@ -8,20 +8,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Tests the Android copy of the rules in desktop/internal/desk and frontend/desktop/bridge.ts. */
+/** Tests the Android copy of the rules in desktop/internal/desk and frontend/src/bridge.ts. */
 class DeskRulesTest {
     private val server = "https://opsdesk.example.com:8090"
 
     @Test
     fun `all page message kinds pass and unknown fields do not`() {
         mapOf(
-            """{"action":"note","id":"a:1","title":"Disk full","body":"Check /","open":"#/m/web-1","urgent":true}""" to
-                DeskMessage.Note("a:1", "Disk full", "Check /", "#/m/web-1", true),
-            """{"action":"unote","id":"a:1"}""" to DeskMessage.Unnote("a:1"),
-            """{"action":"busy","on":true}""" to DeskMessage.Busy(true),
             """{"action":"session","on":false}""" to DeskMessage.Session(false),
             """{"action":"offline","on":true}""" to DeskMessage.Offline(true),
-            """{"action":"scheme","id":"ocean"}""" to DeskMessage.Scheme("ocean"),
             """{"action":"update","do":"state"}""" to DeskMessage.Update("state"),
             """{"action":"update","do":"check"}""" to DeskMessage.Update("check"),
             """{"action":"update","do":"install"}""" to DeskMessage.Update("install"),
@@ -32,33 +27,12 @@ class DeskRulesTest {
 
         listOf(
             """{"action":"run"}""",
-            """{"action":"busy","on":true,"extra":1}""",
-            """{"action":"busy","on":true,"on":false}""",
-            """{"action":"busy","on":1}""",
+            """{"action":"session","on":true,"extra":1}""",
+            """{"action":"session","on":true,"on":false}""",
+            """{"action":"session","on":1}""",
             """{"action":"update","do":"install","version":"9.9.9"}""",
             """{"action":"vpn","open":true}""",
             """{"action":"vpn","open":"pc","extra":1}""",
-            """{"action":"scheme","id":"neon"}""",
-            """{"action":"scheme","id":"ocean","x":1}""",
-        ).forEach { assertNull(it, DeskBridge.parse(it)) }
-    }
-
-    @Test
-    fun `messages reject duplicate bad text and wrong limits`() {
-        fun note(id: String = "a", title: String = "t", body: String = "b", open: String = "#/", rest: String = "") =
-            """{"action":"note","id":"$id","title":"$title","body":"$body","open":"$open","urgent":false$rest}"""
-
-        assertTrue(DeskBridge.parse(note("i".repeat(200), "t".repeat(120), "b".repeat(300))) is DeskMessage.Note)
-        listOf(
-            "", "[]", """"text"""", """{"action":"vpn"} trailing""",
-            note(id = ""), note(id = "i".repeat(201)), note(title = "t".repeat(121)),
-            note(body = "b".repeat(301)), note(open = "#/updates"), note(open = "#/m/.."),
-            note(open = "#/m/a b"), note(open = "#/m/" + "p".repeat(129)),
-            note(title = "\\ud800"),
-            note(rest = ""","id":"b""""), note(rest = ""","urgent":true"""),
-            note(rest = ""","extra":1""""),
-            """{"action":"note","id":"a","title":null,"body":"b","open":"#/","urgent":false}""",
-            """{"action":"unote","id":""}""",
         ).forEach { assertNull(it, DeskBridge.parse(it)) }
     }
 
@@ -161,15 +135,9 @@ class DeskRulesTest {
     }
 
     @Test
-    fun `packed CSP schemes and file names match the desktop sources`() {
+    fun `packed CSP and file names match the desktop sources`() {
         val go = File("../../desktop/internal")
         assertTrue(go.resolve("desk/page/page.go").readText().contains("const CSP = \"${DeskFilesServed.CSP}\""))
-        val pages = go.resolve("window/schemes.go").readText().substringAfter("schemePages = ").substringBefore('\n')
-        assertEquals(
-            Regex(""""(\w+)": "([0-9A-F]{6})"""").findAll(pages).associate { it.groupValues[1] to it.groupValues[2].toInt(16) },
-            DeskBridge.SCHEMES,
-        )
-
         mapOf(
             "../../a.txt" to "a.txt",
             """C:\b.txt""" to "b.txt",
@@ -196,18 +164,5 @@ class DeskRulesTest {
         assertTrue(told.getJSONObject("host").getBoolean("up"))
         assertEquals("vpn", told.getJSONObject("host").getString("section"))
         assertEquals("1.2.0", told.getJSONObject("update").getString("version"))
-    }
-
-    @Test
-    fun `the note limiter and known places match the desktop rules`() {
-        val limiter = DeskBridge.Limiter()
-        repeat(10) { assertTrue(limiter.allow(1_000L * it)) }
-        assertFalse(limiter.allow(10_000))
-        assertTrue(limiter.allow(60_000))
-
-        assertTrue(DeskBridge.knownPlace("#/"))
-        assertTrue(DeskBridge.knownPlace("#/m/web-1"))
-        listOf("#/updates", "#/m/..", "#/m/a b", "#/m/" + "p".repeat(129))
-            .forEach { assertFalse(it, DeskBridge.knownPlace(it)) }
     }
 }

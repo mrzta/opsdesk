@@ -4,7 +4,6 @@ imported as a module and pointed at temporary files."""
 
 import importlib
 import json
-import os
 import re
 import sys
 import time
@@ -16,8 +15,6 @@ from typing import Any
 
 import argon2
 import pytest
-
-os.environ.setdefault("OPSDESK_VPN_NEWS", "0")  # the Overview never fetches feeds in tests
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -93,17 +90,6 @@ class FakeHelper:
             "reachable": True,
             "detail": "connected in 3 ms",
         }
-        self.service_check_result = {
-            "host": "nas.int.demo.example",
-            "port": 445,
-            "type": "tcp",
-            "expected": 0,
-            "reachable": True,
-            "ok": True,
-            "status": 0,
-            "ms": 12,
-            "detail": "connected in 12 ms",
-        }
         self.net_adopt_result = {
             "ok": True,
             "backup": "wg7.conf.bak-20261212-000000",
@@ -148,7 +134,6 @@ class FakeHelper:
             "skipped_split": [],
             "backup": "dns-rewrite-20261212-000000-abcdef.tar.gz",
         }
-        _now = int(time.time())
         self.dns_bypass = {
             "dns1": "10.8.0.1",
             "dns2": "",
@@ -197,139 +182,6 @@ class FakeHelper:
             "skipped_split": [],
             "backup": "dns-rewrite-20261212-000000-abcdef.tar.gz",
         }
-        _pnow = int(time.time())
-        _ppkgs = [
-            {
-                "name": "openssl",
-                "current": "3.5.1-1",
-                "new": "3.5.2-1+b1",
-                "security": True,
-                "origin": "Debian-Security:stable-security",
-                "changelog": "https://tracker.debian.org/pkg/openssl",
-            }
-        ]
-        self.patch_status = {
-            "schema": 1,
-            "host": {
-                "hostname": "vpnbox",
-                "os": "debian",
-                "os_version": "13 (trixie)",
-                "codename": "trixie",
-                "kernel_running": "6.12.38",
-                "kernel_installed_newest": "6.12.38",
-                "kernel_reboot_needed": False,
-            },
-            "collected_at": _pnow,
-            "supported": True,
-            "unsupported_reason": "",
-            "pending": {
-                "total": 1,
-                "security": 1,
-                "packages": _ppkgs,
-                "removals": [],
-            },
-            "holds": [{"name": "docker-ce", "permanent": True}],
-            "reboot": {"required": True, "since": _pnow - 86400, "packages": ["libc6"]},
-            "last_auto_run": {"finished_at": _pnow - 3600, "result": "ok", "packages_changed": 3},
-            "space": {
-                "root_free_mb": 8123,
-                "boot_free_mb": 412,
-                "root_total_mb": 30000,
-                "boot_total_mb": 960,
-            },
-            "next_scheduled": {},
-            "handmade": {"present": True, "files": ["/etc/apt/apt.conf.d/20auto-upgrades"]},
-            "stacks": [],
-        }
-        self.metrics = {
-            "schema": 1,
-            "ts": _pnow,
-            "host": {
-                "name": "vpnbox",
-                "os": "Debian 13 (trixie)",
-                "vcpus": 4,
-                "ram_total": 8_000_000_000,
-                "uptime": 432000,
-            },
-            "cpu": 18.0,
-            "mem": {"used": 3_360_000_000, "total": 8_000_000_000, "pct": 42.0},
-            "disk": {
-                "root": {
-                    "mount": "/",
-                    "device": "/dev/vda2",
-                    "total": 100_000_000_000,
-                    "used": 40_000_000_000,
-                    "free": 60_000_000_000,
-                    "pct": 40.0,
-                },
-                "worst": {"mount": "/", "pct": 40.0},
-                "mounts": [],
-            },
-            "load": {"one": 0.5, "five": 0.4, "fifteen": 0.3},
-            "processes": [
-                {"name": "reindex.php", "cpu": 72.0, "mem": 420_000_000},
-                {"name": "php-fpm", "cpu": 11.0, "mem": 180_000_000},
-                {"name": "nginx", "cpu": 3.0, "mem": 40_000_000},
-            ],
-            "services": [
-                {"name": "nginx", "state": "active"},
-                {"name": "docker", "state": "active"},
-                {"name": "ssh", "state": "active"},
-            ],
-        }
-        self.patch_dryrun = {
-            "mode": "security",
-            "packages": _ppkgs,
-            "removals": [],
-            "total": 1,
-            "security_count": 1,
-            "digest": "deadbeefcafe",
-            "restarts": {
-                "source": "needrestart",
-                "services_known": True,
-                "kernel": {"running": "6.12.38", "expected": "6.12.38", "status": "current"},
-                "services": ["ssh.service"],
-                "containers": [],
-                "sessions": 0,
-                "reboot_required": False,
-                "reboot_packages": [],
-            },
-            "free_root_mb": 8123,
-            "free_boot_mb": 412,
-            "checked_at": _pnow,
-        }
-        self.patch_run_result = {
-            "ok": True,
-            "mode": "security",
-            "changed": ["openssl"],
-            "removals": [],
-            "duration_secs": 12,
-            "excerpt": "Setting up openssl ...",
-        }
-        self.patch_detect = {
-            "files": {
-                "/etc/apt/apt.conf.d/20auto-upgrades": (
-                    "Unattended-Upgrade::Allowed-Origins {\n"
-                    '\t"${distro_id}:${distro_codename}-security";\n};\n'
-                ),
-                "/etc/apt/apt.conf.d/52upkeep": 'Unattended-Upgrade::AutocleanInterval "7";\n',
-                "/usr/local/sbin/docker-update.sh": ("#!/bin/sh\nfor d in /srv/stacks/*/; do true; done\n"),
-                "/etc/systemd/system/docker-update.timer": "[Timer]\nOnUnitActiveSec=4h\n",
-            },
-            "markers": ["/srv/stacks/media"],
-        }
-        self.patch_applied = []
-        self.ai_settings = {
-            "provider": "anthropic",
-            "base_url": "",
-            "audit_model": "claude-opus-5-5",
-            "nightly_model": "claude-opus-5-5",
-            "nightly": False,
-            "token_budget": 400000,
-            "key_set": False,
-            "key_last4": "",
-        }
-        self.ai_key = ""
         self.dns_server = {
             "installed": True,
             "configured": True,
@@ -439,32 +291,6 @@ class FakeHelper:
         if args[0] == "server-settings":
             values = {"host": "vpn.example.net", "port": "51820", "subnet": "10.8.0.0/24", "mtu": "1420"}
             return json.dumps({"configured": True, "settings": values, "interfaces": []})
-        if args[0] == "ai-settings-get":
-            return json.dumps(self.ai_settings)
-        if args[0] == "ai-api-key":
-            if not self.ai_key:
-                raise HelperError("AI API key not saved")
-            return json.dumps({"key": self.ai_key})
-        if args[0] == "ai-settings-save":
-            opts = {}
-            for a in args[1:]:
-                k, _, v = a.partition("=")
-                opts[k] = v
-            raw = (input or b"").decode("utf-8", "replace").strip()
-            if opts.get("clear_key") == "1":
-                self.ai_key = ""
-            elif raw:
-                self.ai_key = raw
-            for k in ("provider", "base_url", "audit_model", "nightly_model"):
-                if k in opts:
-                    self.ai_settings[k] = opts[k]
-            if "nightly" in opts:
-                self.ai_settings["nightly"] = opts["nightly"] == "on"
-            if "token_budget" in opts:
-                self.ai_settings["token_budget"] = int(opts["token_budget"])
-            self.ai_settings["key_set"] = bool(self.ai_key)
-            self.ai_settings["key_last4"] = self.ai_key[-4:] if len(self.ai_key) > 4 else ""
-            return json.dumps({"ok": True, **self.ai_settings})
         snap = {"clients": self.clients, "peers": self.peers, "interface": self.interface}
         if args[0] in ("client-settings", "client-key-prepare", "client-key-confirm"):
             if args[0] == "client-key-confirm" and args[3] != "10.8.0.9":
@@ -523,24 +349,6 @@ class FakeHelper:
             "net-status": json.dumps(self.net),
             "net-test-host": json.dumps(self.net_test_result),
             "net-adopt-c2c": json.dumps(self.net_adopt_result),
-            "service-check": json.dumps(self.service_check_result),
-            "dns-ask": json.dumps(
-                {
-                    "name": "example.com",
-                    "type": "A",
-                    "rows": [
-                        {
-                            "server": "1.1.1.1",
-                            "who": "",
-                            "ok": True,
-                            "ms": 2,
-                            "rcode": 0,
-                            "said": "NOERROR",
-                            "records": [{"type": "A", "value": "93.184.216.34", "ttl": 300}],
-                        }
-                    ],
-                }
-            ),  # fmt: skip
             "dns-status": json.dumps(self.dns),
             "dns-check": json.dumps(self.dns_check_result),
             "dns-save": json.dumps(self.dns_save_result),
@@ -549,60 +357,6 @@ class FakeHelper:
             "dns-fix-stale": json.dumps(self.dns_fix_result),
             "server-dns-status": json.dumps(self.server_dns),
             "server-dns-apply": json.dumps(self.server_dns_apply_result),
-            "metrics": json.dumps(self.metrics),
-            "patch-status": json.dumps(self.patch_status),
-            "patch-refresh": json.dumps({"ok": True}),
-            "patch-dryrun": json.dumps(self.patch_dryrun),
-            "patch-run": json.dumps(self.patch_run_result),
-            "patch-policy-apply": json.dumps(
-                {
-                    "ok": True,
-                    "written": ["/etc/apt/apt.conf.d/51opsdesk-patching"],
-                    "removed": [],
-                    "notes": [],
-                }
-            ),
-            "patch-detect": json.dumps(self.patch_detect),
-            "patch-adopt": json.dumps(
-                {
-                    "ok": True,
-                    "written": ["/etc/apt/apt.conf.d/51opsdesk-patching"],
-                    "removed": ["/etc/apt/apt.conf.d/20auto-upgrades"],
-                    "backup_dir": "/var/backups/opsdesk-patching/x",
-                }
-            ),
-            "stacks-status": json.dumps(
-                {
-                    "stacks": [
-                        {
-                            "path": "/srv/stacks/media",
-                            "protected": False,
-                            "protection_reason": "",
-                            "no_auto_update_marker": False,
-                            "mode": "auto",
-                            "images": [
-                                {
-                                    "name": "jellyfin/jellyfin:latest",
-                                    "local_digest": "sha256:eee555",
-                                    "registry_digest": "sha256:fff666",
-                                    "update_available": True,
-                                    "checked_at": 1700000000,
-                                }
-                            ],
-                            "last_run": {},
-                        }
-                    ]
-                }
-            ),
-            "stacks-update": json.dumps(
-                {
-                    "ok": True,
-                    "stacks": [{"path": "/srv/stacks/media", "result": "updated", "changed_images": []}],
-                }
-            ),
-            "patch-reboot": json.dumps({"ok": True, "scheduled": False}),
-            "patch-schedule-reboot": json.dumps({"ok": True, "scheduled": True, "at": 1794630000}),
-            "patch-cancel-reboot": json.dumps({"ok": True}),
             "cert-settings-save": json.dumps(
                 {"ok": True, "email": "ops@example.com", "token_configured": True}
             ),
@@ -787,7 +541,6 @@ def helper_mod(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "LOCK_FILE", str(tmp_path / "helper.lock"))
     monkeypatch.setattr(mod, "DEFAULTS_FILE", str(tmp_path / "defaults"))
     monkeypatch.setattr(mod, "SERVER_CONF", str(tmp_path / "server.conf"))
-    monkeypatch.setattr(mod, "PATCH_APT_STAMP", str(tmp_path / "apt-stamp"))
     monkeypatch.setattr(mod, "ZONE", "int.example.test")
     monkeypatch.setattr(mod, "ZONE_STATE_FILE", str(tmp_path / "dns-zone.json"))
     (tmp_path / "dns-zone.json").write_text('{"enabled": false, "records": [], "zone": "int.example.test"}')
@@ -859,7 +612,6 @@ def open_helper(base_tmp: Path, name: str):
         mp.setattr(mod, "DEFAULTS_FILE", str(sub / "defaults"))
         mp.setattr(mod, "STATE_DIR", str(sub / "state"))  # and the key for saved credentials
         mp.setattr(mod, "SERVER_CONF", str(sub / "server.conf"))
-        mp.setattr(mod, "PATCH_APT_STAMP", str(sub / "apt-stamp"))
         mp.setattr(mod, "ZONE", "int.example.test")
         mp.setattr(mod, "ZONE_STATE_FILE", str(sub / "dns-zone.json"))
         (sub / "dns-zone.json").write_text('{"enabled": false, "records": [], "zone": "int.example.test"}')

@@ -6,12 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"sort"
-	"strings"
 	"unicode"
-
-	"wintray/internal/winupd"
 )
 
 // MaxMessage is the largest message accepted from the page.
@@ -20,10 +16,8 @@ const MaxMessage = 4096
 // Action is one validated command from the page. Only the fixed list below exists.
 type Action struct {
 	Name string
-	Path string   // open_page
-	On   bool     // set_dns, set_kill, set_startup, set_auto_update, manage
-	Exit string   // choose_exit ("" is None)
-	IDs  []string // install_updates
+	On   bool   // set_dns, set_kill, set_startup, set_auto_update
+	Exit string // choose_exit ("" is None)
 }
 
 var actionFields = map[string][]string{
@@ -34,29 +28,21 @@ var actionFields = map[string][]string{
 	"connect":            {},
 	"disconnect":         {},
 	"check_leaks":        {},
-	"check_updates":      {},
-	"restart":            {},
 	"check_app_updates":  {},
 	"install_app_update": {},
-	"mute_hour":          {},
-	"mute_tomorrow":      {},
-	"unmute":             {},
 	"new_token":          {},
 	"check_cert":         {},
 	"about":              {},
 	"disconnect_all":     {},
 	"uninstall":          {},
 	"remove_wireguard":   {},
-	"cancel_power":       {},
 	"retry_server":       {},
-	"open_page":          {"path"},
+	"open_app":           {},
 	"choose_exit":        {"exit"},
 	"set_dns":            {"on"},
 	"set_kill":           {"on"},
 	"set_startup":        {"on"},
 	"set_auto_update":    {"on"},
-	"manage":             {"on"},
-	"install_updates":    {"ids"},
 }
 
 // ActionNames lists the fixed actions in sorted order.
@@ -67,19 +53,6 @@ func ActionNames() []string {
 	}
 	sort.Strings(names)
 	return names
-}
-
-func validServerPath(p string) bool {
-	if p == "" || len(p) > 300 || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
-		return false
-	}
-	for _, r := range p {
-		if r < 0x20 || r == 0x7f || r == '\\' || unicode.IsControl(r) {
-			return false
-		}
-	}
-	u, err := url.Parse(p)
-	return err == nil && u.Scheme == "" && u.Host == "" && u.User == nil
 }
 
 func validName(s string, max int) bool {
@@ -173,15 +146,6 @@ func ParseAction(message string) (Action, error) {
 	for _, field := range allowed {
 		value := raw[field]
 		switch field {
-		case "path":
-			var p string
-			if err := json.Unmarshal(value, &p); err != nil {
-				return Action{}, errors.New("path must be text")
-			}
-			if !validServerPath(p) {
-				return Action{}, errors.New("path must be a server page path")
-			}
-			a.Path = p
 		case "exit":
 			var exit string
 			if err := json.Unmarshal(value, &exit); err != nil {
@@ -197,16 +161,6 @@ func ParseAction(message string) (Action, error) {
 				return Action{}, errors.New("on must be true or false")
 			}
 			a.On = on
-		case "ids":
-			var ids []string
-			if err := json.Unmarshal(value, &ids); err != nil {
-				return Action{}, errors.New("ids must be a list of text")
-			}
-			clean, err := winupd.CleanIDs(ids)
-			if err != nil {
-				return Action{}, err
-			}
-			a.IDs = clean
 		}
 	}
 	return a, nil

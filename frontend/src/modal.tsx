@@ -100,18 +100,6 @@ function Modal({ m }: { m: Open }) {
   );
 }
 
-/** What a removal could not do, or switched off besides. A window, so it outlives the page that goes away.
- * The two class names each are the website's and the Windows app's. */
-export function sayWarnings(warnings: string[] | undefined) {
-  if (!warnings?.length) return;
-  void ask<void>("Removed. Please note", (close) => (
-    <>
-      {[...new Set(warnings)].map((w) => <p key={w}>{w}</p>)}
-      <div class="btn-row dk-actions"><button type="button" class="btn dk-btn" onClick={() => close()}>OK</button></div>
-    </>
-  ));
-}
-
 export function Modals() {
   const [, tick] = useState(0);
   useEffect(() => {

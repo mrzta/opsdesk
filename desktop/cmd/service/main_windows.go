@@ -1,5 +1,5 @@
-// Command service is the VPN service. It is started by Windows, by its own fixed children
-// (Windows Update, and running an update it has checked), and by the installer for its three
+// Command service is the VPN service. It is started by Windows, by itself to run an
+// update it has checked, and by the installer for its three
 // fixed steps. The only values it takes are an account number and a version, both checked.
 package main
 
@@ -8,17 +8,10 @@ import (
 	"slices"
 
 	"wintray/internal/vpn/win"
-	"wintray/internal/winupd"
 )
 
 func main() {
 	args := os.Args[1:]
-	if slices.Equal(args, []string{winupd.WorkerArg}) {
-		if winupd.RunServiceWorker() != nil {
-			os.Exit(1)
-		}
-		return
-	}
 	var err error
 	switch {
 	case len(args) == 0: // started by Windows; by hand it ends at once

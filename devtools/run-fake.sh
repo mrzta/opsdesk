@@ -25,8 +25,6 @@ mkdir -p "$OPSDESK_VPN_STATE"
 PY=${PYTHON:-$(command -v uv >/dev/null && echo "uv run python" || echo python3)}
 # shellcheck disable=SC2086
 $PY devtools/fakesys.py seed $SEED
-# shellcheck disable=SC2086
-$PY devtools/demo_places.py
 echo "OpsDesk VPN (fake backend): http://127.0.0.1:$OPSDESK_VPN_PORT/"
 # Stops by itself after OPSDESK_VPN_DEMO_IDLE seconds (default 3600) with no requests, so a
 # forgotten demo does not hold memory on a shared machine. 0 keeps it running.

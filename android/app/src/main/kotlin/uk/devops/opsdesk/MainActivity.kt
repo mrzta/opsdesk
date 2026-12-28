@@ -6,7 +6,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -30,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.core.view.isInvisible
@@ -86,7 +84,7 @@ class MainActivity : ComponentActivity(), DeskWindow {
         // Every page is dark, so the icons in the bars above and below it are light.
         val bars = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
-        window.setBackgroundDrawable(DeskBridge.colour(app.store.scheme).toDrawable()) // seen while the rest is hidden
+        window.setBackgroundDrawable(DeskBridge.PAGE.toDrawable()) // seen while the rest is hidden
         if (savedInstanceState == null) gate.fresh()
         hideFromRecents()
         if (savedInstanceState == null) follow(intent)
@@ -124,8 +122,6 @@ class MainActivity : ComponentActivity(), DeskWindow {
             }
             LaunchedEffect(message, ui.asked) { desk.tell(message) }
             LaunchedEffect(ui.allowUpdates, locked) { if (ui.allowUpdates && !locked) allowUpdates() }
-            LaunchedEffect(ui.link, locked) { if (ui.link == Link.OK && !locked) askForNotes() }
-
             LaunchedEffect(ui.link, ui.server) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     while (true) {
@@ -137,12 +133,12 @@ class MainActivity : ComponentActivity(), DeskWindow {
             val host = remember {
                 PhoneHost(
                     vpn = app.vpn, updater = app.updater, watch = app.watch, api = model::api, server = { model.ui.value.server },
-                    open = { model.open(it) }, signOut = { model.signOut() }, changeServer = { model.otherServer() }, forget = model::forgetServer,
+                    open = model::closePhone, signOut = { model.signOut() }, changeServer = { model.otherServer() }, forget = model::forgetServer,
                     unlock = UnlockHost(gate.on, ::toggleLock, ::addPasskey),
                     vpnFile = VpnFileHost({ vpnFile }, { vpnFile = null }, { vpnFilePicker.launch(arrayOf("*/*")) }),
                 )
             }
-            ParityTheme(ui.scheme, ui.server != null) {
+            ParityTheme {
                 if (opened || !locked) App(ui, desk, host, model, locked) { moveTaskToBack(true) }
                 if (locked) UnlockScreen(said, ::askToUnlock, ::usePassword)
                 ui.offer?.takeIf { !locked }?.let { offer -> UnlockOfferDialog(offer, { accept(offer) }, { model.closeOffer(offer) }) }
@@ -264,15 +260,11 @@ class MainActivity : ComponentActivity(), DeskWindow {
         follow(intent)
     }
 
-    /** From a notification or the menu of the app icon. Any app can send these, so they only ever open a page. */
+    /** From the menu of the app icon or the widget. Any app can send these, so they only ever open a page. */
     private fun follow(intent: Intent) {
-        val shared = DeskMoreFiles.readIncomingShares(intent, packageName)
-        if (shared.isNotEmpty()) return desk.offer(shared.map { it.uriString.toUri() })
         when (intent.getStringExtra(ShortcutLogic.EXTRA_PLACE)) {
             ShortcutLogic.PLACE_EXIT -> if (gate.locked.value) wantsExit = true else openExit()
             ShortcutLogic.PLACE_PHONE -> model.openPhone()
-            ShortcutLogic.PLACE_ALERTS -> model.open(ShortcutLogic.PLACE_ALERTS)
-            else -> model.open(intent.getStringExtra(Notes.PLACE))
         }
     }
 
@@ -302,7 +294,7 @@ class MainActivity : ComponentActivity(), DeskWindow {
         unlock.stopped()
         if (gate.on.value) hideAll()
         val waiting = app.updater.ui.value.release != null && app.updater.allowed() && app.watch.mayInstallAlone()
-        if (!isChangingConfigurations && waiting && !app.busy) UpdateJob.soon(this)
+        if (!isChangingConfigurations && waiting) UpdateJob.soon(this)
     }
 
     private fun allowUpdates() {
@@ -312,15 +304,6 @@ class MainActivity : ComponentActivity(), DeskWindow {
         } catch (_: ActivityNotFoundException) {
             model.say("Allow OpsDesk VPN to install apps in Android's settings.")
         }
-    }
-
-    /** Once, after the first sign-in: before that there is nothing to be told about. */
-    private fun askForNotes() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || app.store.askedNotes) return
-        if (PhonePrefs(this).notificationPermissionAsked) return // already asked on "This phone"
-        app.store.askedNotes = true
-        val notes = Manifest.permission.POST_NOTIFICATIONS
-        if (ContextCompat.checkSelfPermission(this, notes) != PackageManager.PERMISSION_GRANTED) permission.launch(notes)
     }
 
     private companion object {

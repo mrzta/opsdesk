@@ -7,7 +7,6 @@ import (
 
 const (
 	maxLaunch = 300
-	maxPlace  = 128
 	home      = "#/"
 )
 
@@ -30,19 +29,7 @@ func ParseLaunch(arg string, scheme string) (open string, ok bool) {
 	return place, true
 }
 
-func knownPlace(p string) bool {
-	if p == "#/pc" {
-		return true
-	}
-	if p == home {
-		return true
-	}
-	id, ok := strings.CutPrefix(p, "#/m/")
-	if !ok || id == "" || len(id) > maxPlace || strings.Trim(id, ".") == "" {
-		return false
-	}
-	return strings.IndexFunc(id, func(r rune) bool { return !idRune(r) }) < 0
-}
+func knownPlace(p string) bool { return p == home || p == "#/pc" }
 
 // address is what a click on a note or button calls. An unknown place opens the start page,
 // because a click that does nothing looks broken.

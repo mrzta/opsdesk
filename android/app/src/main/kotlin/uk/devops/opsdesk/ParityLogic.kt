@@ -1,40 +1,15 @@
 package uk.devops.opsdesk
 
-import java.net.URLDecoder
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
-import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 
 data class Fact(val value: String, val sub: String)
-
-/** [place] is where it opens in the screens. */
-data class OpenAlert(val id: String, val title: String, val subject: String, val sinceMs: Long, val place: String, val critical: Boolean)
-
-data class ServerDevice(
-    val id: String,
-    val name: String,
-    val online: Boolean,
-    val tone: Tone,
-    /** "Online", or with more: "Offline · Needs updates". */
-    val state: String,
-    /** The first open alert about it. */
-    val alert: String,
-    val alertCritical: Boolean = false,
-) {
-    val place: String get() = "#/m/$id".takeIf(DeskBridge::knownPlace) ?: "#/"
-}
 
 /** What `app.status` says: the same operation the Windows app reads. */
 data class ServerStatus(
     val version: String,
     val name: String,
     val down: Boolean,
-    val alerts: List<OpenAlert>,
-    val devices: List<ServerDevice>,
     /** Exit nodes that do not answer now. */
     val lostExits: Set<String>,
     /** Parts the server could not read: an empty list of those is not good news. */
@@ -44,17 +19,10 @@ data class ServerStatus(
 /** One line of the exit node list. [tone] is null when there is no state to show. */
 data class ExitRow(val option: ExitOption, val name: String, val address: String, val state: String, val tone: Tone?)
 
-data class RecentAlert(val title: String, val place: String, val atMs: Long)
-
-data class RecentRow(val title: String, val place: String, val atMs: Long, val count: Int)
-
 /** The words and rules of desktop/internal/window/state.go, for a phone. */
 object ParityLogic {
-    const val MAX_RECENT = 10
     private const val MAX_LIST = 100
     private const val MAX_TITLE = 100
-    private const val MAX_TEXT = 200
-    private const val HOUR_MS = 3600_000L
 
     private fun string(o: JSONObject, key: String): String =
         (o.opt(key) as? String) ?: ""
@@ -74,40 +42,12 @@ object ParityLogic {
         return shown.substring(0, shown.offsetByCodePoints(0, most - 1)) + "…"
     }
 
-    /** A page address from the server as a place in the screens; what has none opens Home. */
-    fun place(url: String): String {
-        val id = Regex("""/app/devices/([^/?#]+).*""").matchEntire(url)
-            ?: Regex("""/app/updates\?(?:[^#]*&)?server=([^&#]+).*""").matchEntire(url)
-            ?: return "#/"
-        val there = try {
-            "#/m/" + URLDecoder.decode(id.groupValues[1].replace("+", "%2B"), "UTF-8")
-        } catch (_: IllegalArgumentException) {
-            return "#/"
-        }
-        return if (DeskBridge.knownPlace(there)) there else "#/"
-    }
-
     fun status(o: JSONObject): ServerStatus {
-        val alerts = list(o, "alerts").map { a ->
-            val subject = clean(string(a, "subject"), MAX_TEXT)
-            val title = clean(string(a, "title"), MAX_TITLE).ifEmpty { clean(subject, MAX_TITLE) }.ifEmpty { "Alert" }
-            val since = (a.opt("since") as? Number)?.toLong()?.coerceAtLeast(0L)?.coerceAtMost(Long.MAX_VALUE / 1000L) ?: 0L
-            OpenAlert(
-                id = clean(string(a, "id"), MAX_TEXT),
-                title = title,
-                subject = if (subject == title) "" else subject,
-                sinceMs = since * 1000L,
-                place = place(string(a, "url")),
-                critical = string(a, "severity").equals("critical", ignoreCase = true),
-            )
-        }
         val exits = o.optJSONObject("exits")
         return ServerStatus(
             version = clean(string(o, "version"), 60),
             name = clean(string(o, "server_name"), MAX_TITLE),
             down = o.optJSONObject("health")?.let { ((it.opt("state") as? String) ?: "") }?.equals("down", ignoreCase = true) == true,
-            alerts = alerts,
-            devices = list(o, "devices").map { device(it, alerts) },
             lostExits = if (exits == null) emptySet() else list(exits, "nodes").filter { ((it.opt("lost") as? Number)?.toInt() ?: 0) > 0 }.map { clean(string(it, "name"), MAX_TITLE) }.filter { it.isNotEmpty() }.toSet(),
             missing = o.optJSONArray("missing")?.let { m -> (0 until m.length()).map { i -> (m.opt(i) as? String)?.let { clean(it, MAX_TITLE) }.orEmpty() }.filter { it.isNotEmpty() } }.orEmpty().toSet(),
         )
@@ -118,34 +58,10 @@ object ParityLogic {
         return (0 until minOf(all.length(), MAX_LIST)).mapNotNull { all.optJSONObject(it) }
     }
 
-    private fun device(d: JSONObject, alerts: List<OpenAlert>): ServerDevice {
-        val name = clean(string(d, "name"), MAX_TITLE).ifEmpty { "unknown" }
-        val id = clean(string(d, "id"), MAX_TEXT).ifEmpty { clean(string(d, "name"), MAX_TEXT) }
-        val online = d.opt("online") as? Boolean ?: false
-        val label = clean(string(d, "label"), 60)
-        val word = if (online) "Online" else "Offline"
-        val again = label.isEmpty() || label.equals("online", ignoreCase = true) || label.equals("offline", ignoreCase = true)
-        val alert = alerts.firstOrNull { it.place == "#/m/$id" }
-        return ServerDevice(
-            id = id,
-            name = name,
-            online = online,
-            tone = when (string(d, "tone")) {
-                "bad", "critical" -> Tone.BAD
-                "warn", "warning" -> if (online) Tone.WARN else Tone.IDLE
-                else -> if (online) Tone.OK else Tone.IDLE
-            },
-            state = if (again) word else "$word · $label",
-            alert = alert?.title.orEmpty(),
-            alertCritical = alert?.critical == true,
-        )
-    }
-
     /** The server's state in a few words; [status] is null until it has been read. */
     fun server(status: ServerStatus?, reachable: Boolean): Pair<Tone, String> = when {
         status == null || !reachable -> Tone.IDLE to "Not connected"
         status.down -> Tone.BAD to "Server health is down"
-        status.alerts.isNotEmpty() -> Tone.WARN to "${status.alerts.size} open alert${if (status.alerts.size == 1) "" else "s"}"
         status.missing.isNotEmpty() -> Tone.WARN to "Some parts could not be read"
         else -> Tone.OK to "Connected"
     }
@@ -304,61 +220,5 @@ object ParityLogic {
         val first = groups[0].toIntOrNull(16) ?: return false
         if (groups[0].length != 4 || first !in 0x2000..0x3FFF) return false
         return !(first == 0x2001 && groups[1].trimStart('0') == "db8")
-    }
-
-    // ------------------------------------------------------------ recent alerts
-
-    /** Alerts that were not open the time before. The first time everything is old: [known] is null. */
-    fun fresh(known: Set<String>?, now: List<OpenAlert>): List<OpenAlert> =
-        if (known == null) emptyList() else now.filter { it.id !in known }
-
-    /** The newest first, at most [MAX_RECENT]. */
-    fun remember(old: List<RecentAlert>, new: List<OpenAlert>, nowMs: Long): List<RecentAlert> =
-        (new.map { RecentAlert(it.title, it.place, nowMs) } + old).take(MAX_RECENT)
-
-    /** One row for the same alert that came back. */
-    fun rows(recent: List<RecentAlert>): List<RecentRow> = recent.groupBy { it.title to it.place }.map { (what, all) ->
-        RecentRow(what.first, what.second, all.first().atMs, all.size)
-    }
-
-    fun write(recent: List<RecentAlert>): String = JSONArray().apply {
-        recent.forEach { put(JSONObject().put("title", it.title).put("place", it.place).put("at", it.atMs)) }
-    }.toString()
-
-    fun read(saved: String?): List<RecentAlert> {
-        if (saved == null) return emptyList()
-        return try {
-            val all = JSONArray(saved)
-            (0 until minOf(all.length(), MAX_RECENT)).mapNotNull { all.optJSONObject(it) }.mapNotNull { o ->
-                val title = clean(string(o, "title"), MAX_TITLE)
-                val place = string(o, "place").takeIf(DeskBridge::knownPlace) ?: "#/"
-                val at = (o.opt("at") as? Number)?.toLong() ?: 0L
-                if (title.isNotEmpty()) RecentAlert(title, place, at) else null
-            }
-        } catch (_: JSONException) {
-            emptyList()
-        }
-    }
-
-    // ------------------------------------------------------------ muting
-
-    /** One hour from now, or tomorrow at 8:00. */
-    fun muteUntil(nowMs: Long, tomorrow: Boolean, zone: ZoneId): Long {
-        if (!tomorrow) return if (nowMs > Long.MAX_VALUE - HOUR_MS) Long.MAX_VALUE else nowMs + HOUR_MS
-        return try {
-            Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().plusDays(1).atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
-        } catch (_: RuntimeException) {
-            Long.MAX_VALUE
-        }
-    }
-
-    /** A time absurdly far ahead is ignored: then the phone's clock was wrong. */
-    fun muted(untilMs: Long, nowMs: Long): Boolean = untilMs > nowMs && untilMs - nowMs <= 48 * HOUR_MS
-
-    /** "14:05" */
-    fun clock(ms: Long, zone: ZoneId): String = try {
-        DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).format(Instant.ofEpochMilli(ms).atZone(zone))
-    } catch (_: RuntimeException) {
-        "Unknown"
     }
 }

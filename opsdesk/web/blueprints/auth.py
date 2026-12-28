@@ -29,24 +29,14 @@ PUBLIC_ENDPOINTS = (
     "auth.passkey_login",
     "static",
     "pwa.manifest",
-    "pwa.service_worker",
     "health.api_health",
-    # one-command onboarding: the device itself calls these, gated by a single-use code and its VPN IP
-    "enrol.enrol_script",
-    "enrol.enrol_report",
-    # join and enrol: a machine not on the VPN yet, gated by a single-use code
-    "enrol.join_script",
-    "enrol.join_peer",
-    "enrol.enrol_key",
-    "enrol.pc_join",
+    "enrol.pc_join",  # a PC not on the VPN yet, gated by a single-use code
     "auth.first_run",
     # one-time invite links: the device opens them without an account (token-gated, see invites.py)
     "invites.invite_page",
     "invites.invite_open",
     "invites.invite_qr",
     "invites.invite_download",
-    # signed, expiring one-tap alert actions (the fix, snooze, acknowledge)
-    "actions.action_page",
 )
 
 # All that the "Web interface" setting leaves out when it is off: the /app pages. Everything else stays.

@@ -340,17 +340,16 @@ func TestSetupWindow(t *testing.T) {
 		}
 	}
 
-	// It opens by itself only for a PC that may be managed and has its VPN elsewhere.
+	// It opens by itself only for a PC whose token may manage it and that has its VPN elsewhere.
 	s := core.Settings{Address: "https://10.8.0.1:8090"}
 	idle, active := &wire.Status{Phase: "idle"}, &wire.Status{Phase: "active"}
-	manage, no := s, s
-	manage.Manage, no.NoVPNSetup = true, true
+	no := s
+	no.NoVPNSetup = true
 	for i, c := range []struct {
 		got, want bool
 	}{
 		{opensItself(s, may, true, true, false, nil), true},
 		{opensItself(s, may, true, true, true, idle), true},
-		{opensItself(manage, nil, false, true, false, nil), true},
 		{opensItself(s, nil, false, true, false, nil), false},
 		{opensItself(s, may, true, true, true, active), false},
 		{opensItself(s, may, true, true, true, nil), false}, // the service does not answer yet
@@ -363,10 +362,10 @@ func TestSetupWindow(t *testing.T) {
 	}
 
 	// Every page: a way out, words on each button, no jargon.
-	for _, name := range []string{"ready", "offline", "working", "wider", "failed", "done", "replace", "connect"} {
+	for _, name := range []string{"ready", "offline", "working", "wider", "failed", "done", "replace", "connect", "file"} {
 		m, ok := exampleSetup(name)
 		v := m.View()
-		if !ok || v.Heading == "" || v.Text == "" || v.Main == "" && name != "working" || v.Second == "" && name != "done" || len(v.Steps) > 6 {
+		if !ok || v.Heading == "" || v.Text == "" || v.Main == "" && name != "working" || v.Second == "" && name != "done" && name != "file" || len(v.Steps) > 6 {
 			t.Errorf("%s: %+v", name, v)
 		}
 		all := v.Heading + v.Text + v.Route + v.Problem
@@ -378,5 +377,33 @@ func TestSetupWindow(t *testing.T) {
 	}
 	if _, ok := exampleSetup("x"); ok {
 		t.Error("an unknown state was drawn")
+	}
+}
+
+// A VPN file is enough: the window ends there, and signing in to a server is only offered.
+func TestAFileAloneIsDone(t *testing.T) {
+	m := setupModel{Kind: fromFile, Page: pageDone, FileKey: true, Alone: true}
+	v := m.View()
+	if v.Heading != "The VPN is on" || v.Main != "Done" || v.Fields || !strings.HasPrefix(v.Extra, "Connect to ") || len(v.Steps) != 2 {
+		t.Fatalf("the last page: %+v", v)
+	}
+	for _, s := range v.Steps {
+		if s.State != stepDone {
+			t.Errorf("%q is not done", s.Text)
+		}
+	}
+	if m.Press(btnExtra) != actNone || m.Page != pageInput || !m.View().Fields {
+		t.Fatalf("the offer does not open the two boxes: %+v", m)
+	}
+	if m.Press(btnSecond) != actNone || m.Page != pageDone {
+		t.Fatalf("Cancel does not go back to the VPN that is on: %+v", m)
+	}
+	if m.Press(btnMain) != actClose {
+		t.Fatal("Done does not close the window")
+	}
+	for _, c := range [][3]string{{"", "", "Fill in both"}, {"", "x", "server address"}, {"x", "", "code or app token"}} {
+		if got := missing(c[0], c[1]); !strings.Contains(got, c[2]) {
+			t.Errorf("missing(%q, %q) = %q", c[0], c[1], got)
+		}
 	}
 }

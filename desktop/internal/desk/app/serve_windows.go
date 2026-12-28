@@ -65,11 +65,6 @@ func (c *Controller) resourceRequested(_, args uintptr) uintptr {
 		res = page.Resolve(method, urlPath)
 	case nav.IsStartOrigin(uri):
 		res = start.Resolve(method, urlPath)
-		if res.Status == 200 && res.Body != nil && (urlPath == "/" || urlPath == "/index.html") {
-			html := strings.Replace(string(res.Body), `<html lang="en">`,
-				`<html lang="en" data-scheme="`+c.scheme+`">`, 1)
-			res.Body = []byte(html)
-		}
 	default:
 		c.logf("refused resource %s", nav.PathOnly(uri))
 		res = page.NotFound()

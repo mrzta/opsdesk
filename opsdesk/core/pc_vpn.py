@@ -15,9 +15,9 @@ from typing import Any
 from opsdesk.container import Container
 from opsdesk.core.context import OpContext
 from opsdesk.core.errors import CoreError
-from opsdesk.core.patching import vpn_base
 from opsdesk.core.registry import operation
 from opsdesk.core.security import _check_password, _check_second_factor_if_on
+from opsdesk.core.server import vpn_base
 from opsdesk.errors import HelperError
 
 log = logging.getLogger(__name__)
@@ -149,8 +149,7 @@ def pc_code(ctx: OpContext, inp: PcCodeInput) -> PcCodeResult:
     _check_second_factor_if_on(ctx, inp.code)
     made, until = c.pc_vpn.new_code(inp.name)
     ctx.log_action("pc_code", inp.name)
-    outside = str(c.public_address.load().get("url") or "")
-    return PcCodeResult(pc_code=made, expires=until, address=outside or vpn_base(c))
+    return PcCodeResult(pc_code=made, expires=until, address=vpn_base(c))
 
 
 @dataclasses.dataclass(frozen=True)

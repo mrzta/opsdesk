@@ -84,6 +84,4 @@ object FirstLogic {
             "If $exit stops answering, your internet is blocked until it is back. You can choose another one here."
         }
     }
-
-    fun attention(n: Int): String = if (n == 1) "1 thing needs attention" else "$n things need attention"
 }

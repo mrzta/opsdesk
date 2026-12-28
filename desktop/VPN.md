@@ -8,32 +8,17 @@ trademark of Jason A. Donenfeld; this app only *uses* it and is not named after 
 
 | Part | Runs as | May do | May not do |
 |---|---|---|---|
-| Tray app (Program Files) | the signed-in user | menu, terminal, files, talk to the server, ask the service for things | touch the driver, read the private key |
-| VPN service (own small .exe, Program Files) | Windows (LocalSystem) | tunnel up, down, status, apply settings, make a key; search and install only the Windows update ids the tray sends, in a worker child of its own file | run commands it is given, run anything but its own signed, newer installer, install a driver or feature update not named, restart the PC, talk to OpsDesk beyond one "are you there" connection |
+| Tray app (Program Files) | the signed-in user | menu, window, talk to the server, ask the service for things | touch the driver, read the private key |
+| VPN service (own small .exe, Program Files) | Windows (LocalSystem) | tunnel up, down, status, apply settings, make a key | run commands it is given, run anything but its own signed, newer installer, talk to OpsDesk beyond one "are you there" connection |
 | Installer (.msi, one admin question) | administrator, while it runs | put the files into Program Files, register or remove the service | stay running |
 | Server | the person's own server | hold the public key, offer settings as fields | see the private key, send commands or scripts, rename the app |
 
 - **Pipe** between tray and service: this PC only; the Windows user who installed it, and
   administrators. One request per connection, at most 64 KiB, a fixed list of operations, unknown
-  fields refused. There is no field for a web address, script or command. The Windows update message carries
-  update ids only: the service searches Windows Update itself, takes only ids that are really waiting and never
-  restarts the PC.
+  fields refused. There is no field for a web address, script or command.
 - **The app's own update** is one message: the path of a downloaded `.msi`, its version and signature. The
   service copies the file into its own administrators-only folder and checks signature and version on that
   copy, then a second copy of its program runs `msiexec /i /qn` on it, so that the service can be replaced.
-- **Windows Update never runs inside the VPN service or the tray app.** The service starts its own
-  program file again with the fixed argument `--updates-worker` (no shell, no window, below-normal
-  priority, in a job object that ends it with the service). Search, download and install happen in that
-  child; they talk in small JSON lines over stdin/stdout: the ids once in, then progress lines and one
-  result, at most 64 KiB per line, unknown fields refused, 4 hours for the whole run and 30 minutes
-  without a progress line while searching. If the child ends without a result the run is simply failed
-  in plain words; a COM fault cannot take the tunnel, the firewall rules or the tray icon with it. The
-  worker refuses to run unless it is LocalSystem with a pipe on stdin and does nothing else. The tray
-  reads Windows Update the same way, in a `--updates-read` child of itself. Each chosen update is
-  handled on its own: one failed update does not stop the rest, a partly failed run says "2 of 3
-  installed; KB... failed: ...", and Windows' "succeeded with errors" is a done run with a warning, not
-  a failure. EULA is accepted only for the chosen updates and only when it is not already accepted.
-  Every COM step is logged with its code, without personal data.
 - **Private key**: made by the service, kept in `Program Files\<folder>\data` (Windows and administrators
   only), never logged, never sent over the pipe or the network.
 - **Settings** are fields (addresses, DNS, MTU, server key, endpoint, ranges, keepalive), each checked

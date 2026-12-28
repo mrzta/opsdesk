@@ -16,7 +16,6 @@ import (
 	"golang.org/x/sys/windows"
 
 	"wintray/brand"
-	"wintray/internal/agent"
 	"wintray/internal/core"
 	"wintray/internal/payload"
 	"wintray/internal/safe"
@@ -37,12 +36,6 @@ type vpnState struct {
 	newsTill time.Time
 	checking bool // for leaks
 	outage   outage
-
-	updNotifiedStart int64 // last Windows update run whose start was shown
-	updNotifiedEnd   int64 // last Windows update run whose end was shown
-	rebootLater      int64 // finished run for which the person chose Later
-	updLoggedStart   int64 // last Windows update run whose start was logged
-	updLoggedEnd     int64 // last Windows update run whose end was logged
 
 	connectedAt int64 // unix time the VPN came up, 0 when not connected
 	logSet      bool
@@ -149,10 +142,8 @@ func runVPN(state *appState) {
 				updateFailed(state, st)
 				replaced(state, st)
 				noteVPNState(state, st)
-				state.manage.agent.VPN.Store(vpnMetrics(st))
 				exitReady(state)
 				seenVPN(state)
-				updateNotice(state, st)
 				if sync {
 					syncVPN(state)
 				}
@@ -210,7 +201,7 @@ func syncVPN(state *appState) {
 				state.vpn.declined = asked
 				if state.vpn.news != "" {
 					state.vpn.news = ""
-					showBalloon(state, "Exit node not used", "It is saved, but this PC does not send its internet through the VPN, because you did not allow that.", "")
+					showBalloon(state, "Exit node not used", "It is saved, but this PC does not send its internet through the VPN, because you did not allow that.")
 				}
 				return
 			}
@@ -355,7 +346,7 @@ func noteVPNLog(state *appState, st *wire.Status) {
 }
 
 // noteOutage tells when this PC's VPN drops and when it is back: always the same notification, so
-// each takes the place of the one before. Muting does not silence a PC the kill switch keeps offline.
+// each takes the place of the one before.
 func noteOutage(state *appState, st *wire.Status) {
 	if st == nil {
 		return // the service is restarting, for an update of the app for example
@@ -365,20 +356,18 @@ func noteOutage(state *appState, st *wire.Status) {
 	switch news {
 	case outageNothing:
 		return
-	case outageOver, outageBack, outageDropped:
-		if state.toastReady && (news == outageOver || Muted(state.settings.MutedUntil, time.Now())) {
+	case outageOver:
+		if state.toastReady {
 			_ = toast.Remove(state.toastApp, group, id)
 		}
-		if news == outageOver || Muted(state.settings.MutedUntil, time.Now()) {
-			return
-		}
+		return
 	}
 	note := OutageNote(news)
 	n := toast.Note{ID: id, Group: group, Title: note.Title, Body: note.Body, Urgent: news == outageBlocked, Silent: news == outageBack}
 	if news != outageBack {
-		n.Buttons = []toast.Button{{Text: "Open VPN", Open: note.Path}}
+		n.Buttons = []toast.Button{{Text: "Open VPN", Open: note.Place}}
 	}
-	show(state, note.Path, n)
+	show(state, note.Place, n)
 }
 
 // checkLeaks tries it out from here, an ordinary program, and shows one line.
@@ -391,7 +380,7 @@ func checkLeaks(state *appState) {
 	go func() {
 		defer safe.Catch(appLog, "check leaks", afterFault(state, func(err error) {
 			state.vpn.checking = false
-			showBalloon(state, "Check for leaks", err.Error(), "")
+			showBalloon(state, "Check for leaks", err.Error())
 			pushWindow(state)
 		}))
 		var st *wire.Status
@@ -415,19 +404,11 @@ func checkLeaks(state *appState) {
 			state.vpn.leakIPv6Unknown = found.IPv6Unknown
 			state.vpn.leakNameRules = found.NameRules
 			if !state.vpnPageInFront() { // else the line is on the page
-				showBalloon(state, "Check for leaks", line, "")
+				showBalloon(state, "Check for leaks", line)
 			}
 			pushWindow(state)
 		})
 	}()
-}
-
-// vpnMetrics is what the server's page of this PC shows about the protection. nil: nothing to say.
-func vpnMetrics(st *wire.Status) *agent.VPN {
-	if st == nil || st.Protection == nil || st.Phase != "active" {
-		return nil
-	}
-	return &agent.VPN{DNS: st.Protection.DNSHeld, Kill: st.Protection.KillHeld}
 }
 
 // exitReady tells of a new exit node once this PC really sends its internet there.
@@ -438,12 +419,12 @@ func exitReady(state *appState) {
 	}
 	if time.Now().After(v.newsTill) {
 		v.news = ""
-		showBalloon(state, "Exit node saved", "This PC does not use it yet. Look at the VPN in this menu.", "")
+		showBalloon(state, "Exit node saved", "This PC does not use it yet. Look at the VPN in this menu.")
 		return
 	}
 	if st := v.status; st != nil && st.Connected && (st.Protection == nil || !st.Protection.Partial) {
 		if !state.vpnPageInFront() {
-			showBalloon(state, "Exit node", v.news, "")
+			showBalloon(state, "Exit node", v.news)
 		}
 		v.news = ""
 	}
@@ -522,14 +503,6 @@ func vpnCommand(state *appState, command int) {
 // openInstalledApps opens Windows' own list. This app never uninstalls WireGuard itself.
 func openInstalledApps() {
 	op, target := ptr("open"), ptr("ms-settings:appsfeatures")
-	shellExecute.Call(0, uintptr(unsafe.Pointer(op)), uintptr(unsafe.Pointer(target)), 0, 0, 1)
-	runtime.KeepAlive(op)
-	runtime.KeepAlive(target)
-}
-
-// openNotificationSettings opens the notifications page of Windows Settings.
-func openNotificationSettings() {
-	op, target := ptr("open"), ptr("ms-settings:notifications")
 	shellExecute.Call(0, uintptr(unsafe.Pointer(op)), uintptr(unsafe.Pointer(target)), 0, 0, 1)
 	runtime.KeepAlive(op)
 	runtime.KeepAlive(target)

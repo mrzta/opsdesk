@@ -1,5 +1,0 @@
-port 22
-permitrootlogin yes
-passwordauthentication yes
-kbdinteractiveauthentication no
-pubkeyauthentication yes

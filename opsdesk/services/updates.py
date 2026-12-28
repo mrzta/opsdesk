@@ -16,8 +16,8 @@ from collections.abc import Callable
 from typing import Any
 
 from opsdesk import USER_AGENT, secretbox
-from opsdesk import alerts as alertmod
 from opsdesk.config import Config
+from opsdesk.jsonstate import read_json, write_json
 from opsdesk.logging_setup import degraded, important_info
 from opsdesk.ports import Clock
 
@@ -194,7 +194,7 @@ class UpdateService:
 
     # -- settings
     def load_settings(self):
-        data = alertmod._load_json(self._config().update_settings_file, {})
+        data = read_json(self._config().update_settings_file, {}, log, "update settings", dict)
         own = bool(data.get("own_source"))
         return {
             "server_url": str(data.get("server_url") or "").rstrip("/") if own else "",
@@ -210,7 +210,9 @@ class UpdateService:
 
     def save_settings(self, data):
         sealed = secretbox.seal(data.get("token") or "", "updates.token", self._config().state)
-        alertmod.save_json(self._config().update_settings_file, {**data, "token": sealed})
+        write_json(
+            self._config().update_settings_file, {**data, "token": sealed}, end="\n", indent=1, sort_keys=True
+        )
 
     # -- release feed
     def fetch_releases(self, cfg, include_desktop=False):
@@ -398,8 +400,3 @@ class UpdateService:
         ):
             return prev
         return self.check(cfg, force=True)
-
-    def mark_notified(self, version):
-        cfg = self.load_settings()
-        cfg["notified_version"] = version
-        self.save_settings(cfg)

@@ -37,7 +37,6 @@ type ControllerOptions struct {
 	OnPlaceChanged func()
 	RunLater       func(func())
 	DataDir        string
-	Scheme         string
 	OnZoom         func(factor float64)
 }
 
@@ -69,7 +68,6 @@ type Controller struct {
 	pendingPlace string
 	pendingInURL bool
 	onDesktop    bool
-	scheme       string
 	zoom         float64
 }
 
@@ -119,11 +117,10 @@ func NewController(parent uintptr, opts ControllerOptions) (*Controller, error) 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, errors.New("the browser data folder could not be created")
 	}
-	scheme := webwindow.NormalizeScheme(opts.Scheme)
-	if err := os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", webwindow.WindowBackground(scheme)); err != nil {
+	if err := os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", webwindow.Background); err != nil {
 		log.Printf("desk: the first background colour could not be set: %v", err)
 	}
-	c := &Controller{parent: parent, opts: opts, scheme: scheme}
+	c := &Controller{parent: parent, opts: opts}
 	err := webview.NewEnvironment(dir, func(code webviewloader.HRESULT, env *webviewloader.ICoreWebView2Environment) webviewloader.HRESULT {
 		defer safe.Catch(c.logf, "page engine start", func(error) {
 			c.fail("WebView2 could not start.")

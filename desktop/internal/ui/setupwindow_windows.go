@@ -15,7 +15,6 @@ type setupWindow struct {
 	hwnd    uintptr
 	press   func(button int) // on the UI thread
 	view    setupView
-	scheme  string
 	colours palette
 	fonts   [2]uintptr // normal, heading
 	dpi     int
@@ -70,8 +69,8 @@ type palette struct {
 	brush, fieldBrush                                           uintptr
 }
 
-func readPalette(scheme string) palette {
-	c := webwindow.Colours(scheme)
+func readPalette() palette {
+	c := webwindow.Colours
 	p := palette{back: c.Page, text: c.Text, muted: c.Soft, line: c.Line, field: c.Raised,
 		accent: c.Primary, onAccent: c.OnPrimary, good: c.Good, bad: c.Bad}
 	if highContrast() { // only the person's own colours
@@ -146,8 +145,7 @@ const (
 )
 
 // newSetupWindow makes the window, hidden until its first show.
-func newSetupWindow(press func(int), scheme string) *setupWindow {
-	scheme = webwindow.NormalizeScheme(scheme)
+func newSetupWindow(press func(int)) *setupWindow {
 	instance, _, _ := getModuleHandle.Call(0)
 	class := ptr(brand.This.Tray + "Setup")
 	icon := call(user32, "LoadIconW", instance, 1)
@@ -166,7 +164,7 @@ func newSetupWindow(press func(int), scheme string) *setupWindow {
 	if hwnd == 0 {
 		return nil
 	}
-	w := &setupWindow{hwnd: hwnd, press: press, scheme: scheme, item: map[int]uintptr{}, texts: map[int]string{}, first: true, colours: readPalette(scheme)}
+	w := &setupWindow{hwnd: hwnd, press: press, item: map[int]uintptr{}, texts: map[int]string{}, first: true, colours: readPalette()}
 	if w.dpi = int(call(user32, "GetDpiForWindow", hwnd)); w.dpi == 0 {
 		w.dpi = 96
 	}
@@ -211,21 +209,7 @@ func newSetupWindow(press func(int), scheme string) *setupWindow {
 }
 
 // dress gives the title bar the window's colours.
-func (w *setupWindow) dress() { paintTitle(w.hwnd, w.scheme) }
-
-// setScheme changes the colours while the window is open.
-func (w *setupWindow) setScheme(scheme string) {
-	chosen := webwindow.NormalizeScheme(scheme)
-	if chosen == w.scheme {
-		return
-	}
-	w.scheme = chosen
-	old := w.colours
-	w.colours = readPalette(chosen)
-	old.free()
-	w.dress()
-	call(user32, "InvalidateRect", w.hwnd, 0, 1)
-}
+func (w *setupWindow) dress() { paintTitle(w.hwnd) }
 
 func (w *setupWindow) close() {
 	delete(setupOf, w.hwnd)
@@ -649,7 +633,7 @@ func setupProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 		return 0
 	case settingChange:
 		old := w.colours
-		w.colours = readPalette(w.scheme)
+		w.colours = readPalette()
 		old.free()
 		w.dress()
 		w.layout()
@@ -674,7 +658,7 @@ func showSetup(state string) {
 		} else if button == btnSecond {
 			postQuit.Call(0)
 		}
-	}, "")
+	})
 	if w == nil {
 		return
 	}

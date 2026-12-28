@@ -87,7 +87,6 @@ def test_helper_wireguard_and_snapshot(tmp_path, capsys):
         for bad_args in (["../etc"], []):
             with pytest.raises(SystemExit):
                 h.need_name(bad_args)
-        assert h._patch_time_ok("03:30") is True and h._patch_time_ok("03:30\n") is False
         assert h.home_configs_dir({"PROFILE_HOME": "/tmp\n"}) == ""
 
         # Clients parsing, disabled markers & IPv6 derivation
@@ -510,32 +509,3 @@ def test_dns_self_check_is_local_and_fast(helper_mod, monkeypatch):
 
 
 # ---- carried over from main's tests/test_helper.py: coverage the consolidation had dropped
-
-
-def test_helper_patching_never_runs_apt_in_the_container(tmp_path, capsys):
-    """The image has no apt: refresh is a no-op and every other patch command says why, never ENOENT."""
-    with open_helper(tmp_path, "patch_container") as (h, _sub, mp):
-        mp.setattr(h, "PATCH_IN_CONTAINER", True)
-
-        def no_apt(cmd, **_kw):
-            if "apt" in os.path.basename(cmd[0]) or cmd[0] == h.APT_MARK:
-                raise AssertionError("apt must not run in the container: %r" % (cmd,))
-            return _R("", "", 1)
-
-        mp.setattr(h, "run", no_apt)
-        mp.setattr(h.subprocess, "run", no_apt)
-        mp.setattr(h, "stdin_read", lambda _n: b"{}")
-        h.cmd_patch_refresh([])
-        assert json.loads(capsys.readouterr().out) == {"ok": True}
-        h.cmd_patch_status([])
-        status = json.loads(capsys.readouterr().out)
-        assert status["supported"] is False and status["holds"] == []
-        calls: tuple[tuple[Any, list[str]], ...] = (
-            (h.cmd_patch_dryrun, ["all"]),
-            (h.cmd_patch_policy_apply, []),
-            (h.cmd_patch_adopt, []),
-        )
-        for cmd, args in calls:
-            with pytest.raises(SystemExit):
-                cmd(args)
-        assert "cannot update the server underneath" in capsys.readouterr().err

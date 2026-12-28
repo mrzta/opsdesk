@@ -1,8 +1,6 @@
 import json
 
-from flask import Blueprint, Response, current_app, url_for
-
-from opsdesk.schemes import DEFAULT_SCHEME, theme_color
+from flask import Blueprint, Response, url_for
 
 bp = Blueprint("pwa", __name__)
 
@@ -14,8 +12,8 @@ MANIFEST = {
     "start_url": "/",
     "scope": "/",
     "display": "standalone",
-    "background_color": theme_color(DEFAULT_SCHEME),
-    "theme_color": theme_color(DEFAULT_SCHEME),
+    "background_color": "#161412",
+    "theme_color": "#161412",
     "icons": [
         {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
         {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
@@ -32,11 +30,3 @@ def manifest():
     raw_icons: list[dict[str, str]] = MANIFEST["icons"]  # type: ignore[assignment]
     icons = [{**i, "src": url_for("static", filename=i["src"])} for i in raw_icons]
     return Response(json.dumps({**MANIFEST, "icons": icons}), mimetype="application/manifest+json")
-
-
-@bp.get("/sw.js")
-def service_worker():
-    """Shows notifications. At the root because a service worker only serves pages below its own path."""
-    resp = current_app.send_static_file("sw.js")
-    resp.headers["Cache-Control"] = "no-cache"
-    return resp

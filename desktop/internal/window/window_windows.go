@@ -46,7 +46,6 @@ type Options struct {
 	OnFailed  func(reason string) // the engine could not be set up: the menu is needed
 	OnCrashed func()              // it stopped later: only the window closes
 	OnReady   func()
-	Scheme    string // colour scheme id for the first paint and the index attribute
 }
 
 // Controller is one hosted WebView2 on the UI thread.
@@ -57,7 +56,6 @@ type Controller struct {
 	ctrl   uintptr
 	view   uintptr
 	state  []byte
-	scheme string
 	ready  bool
 	closed bool
 }
@@ -124,11 +122,9 @@ func New(parent uintptr, opts Options) (*Controller, error) {
 	}
 	// What shows before the page is drawn: app.css's --page, as AARRGGBB. The loader reads it
 	// when the controller is made.
-	scheme := NormalizeScheme(opts.Scheme)
-	background := WindowBackground(scheme)
-	c := &Controller{parent: parent, opts: opts, scheme: scheme}
-	if err := os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", background); err != nil {
-		c.logf("the first background colour could not be set: %v", err)
+	c := &Controller{parent: parent, opts: opts}
+	if err := os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", Background); err != nil {
+		c.logf("the first Background colour could not be set: %v", err)
 	}
 	h := &envHandler{c: c}
 	err := webview.NewEnvironment(dir, h.EnvironmentCompleted)
@@ -343,14 +339,6 @@ func (c *Controller) post() {
 	}
 }
 
-// SetScheme remembers the current colour scheme for the index attribute on the next load.
-func (c *Controller) SetScheme(id string) {
-	if c == nil {
-		return
-	}
-	c.scheme = NormalizeScheme(id)
-}
-
 // SetVisible shows or hides the WebView.
 func (c *Controller) SetVisible(visible bool) {
 	if c == nil || c.closed || c.ctrl == 0 {
@@ -530,9 +518,6 @@ func (c *Controller) resourceRequested(_, args uintptr) uintptr {
 		switch u.Path {
 		case "/", "/index.html":
 			contentType, body = "text/html; charset=utf-8", assetIndex
-			if c.scheme != "" {
-				body = bytes.Replace(body, []byte(`<html lang="en">`), []byte(`<html lang="en" data-scheme="`+c.scheme+`">`), 1)
-			}
 		case "/app.css":
 			contentType, body = "text/css; charset=utf-8", assetCSS
 		case "/app.js":

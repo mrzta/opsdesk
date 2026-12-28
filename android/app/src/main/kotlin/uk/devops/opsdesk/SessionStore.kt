@@ -42,16 +42,6 @@ class SessionStore(private val context: Context) {
             prefs.edit { putString("session", sealed) }
         }
 
-    /** The screens' colours, for the first moment before they are drawn. */
-    var scheme: String?
-        get() = prefs.getString("scheme", null)
-        set(value) = prefs.edit { putString("scheme", value) }
-
-    /** Android's question about notifications has been put once. */
-    var askedNotes: Boolean
-        get() = prefs.getBoolean("asked_notes", false)
-        set(value) = prefs.edit { putBoolean("asked_notes", value) }
-
     val vpnClient: String? get() = prefs.getString("vpn_client", null)
     val vpnSettings: String? get() = secret("vpn")
 

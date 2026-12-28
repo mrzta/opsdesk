@@ -1,4 +1,4 @@
-"""Encryption at rest for the credentials OpsDesk stores (mail password, API tokens, S3 keys...).
+"""Encryption at rest for the credentials OpsDesk stores (API tokens, provider passwords...).
 
 A sealed value is text, "enc:v1:<base64 of nonce + AES-256-GCM ciphertext>", so it fits in the JSON
 and key=value files the plain value used to sit in. The key is one root-only file kept apart from
@@ -7,7 +7,7 @@ bundle does not give the credentials away. It does not protect against root on t
 has to be able to use them.
 
 Values without the prefix are read as they are (saved before 3.1.63) and sealed by `opsdesk.core.
-sealing`, a step of the minute collector. The purpose ("alerts.smtp.password") is authenticated
+sealing`, a step of the minute collector. The purpose ("updates.token") is authenticated
 with the value: a sealed value copied to another field does not open.
 """
 

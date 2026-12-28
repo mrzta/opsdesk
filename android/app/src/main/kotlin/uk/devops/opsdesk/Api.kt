@@ -96,9 +96,7 @@ class Api(val base: String, private val pin: String?, cookie: String? = null) {
 
     // ------------------------------------------------------------ operations
 
-    fun vpn(): VpnStatus = Parse.vpn(read("network.summary"))
-
-    fun devices(): List<Device> = Parse.devices(read("devices.list"))
+    fun devices(): List<Device> = Parse.devices(read("clients.list?with_spark=false"))
 
     /** [expiry] is only for a device whose time ran out: "30d" or "never". */
     fun switch(client: String, on: Boolean, expiry: String? = null) {

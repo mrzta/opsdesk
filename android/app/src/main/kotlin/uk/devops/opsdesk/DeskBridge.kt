@@ -4,12 +4,8 @@ import org.json.JSONObject
 
 /** One accepted message from the page. */
 sealed interface DeskMessage {
-    data class Note(val id: String, val title: String, val body: String, val open: String, val urgent: Boolean) : DeskMessage
-    data class Unnote(val id: String) : DeskMessage
-    data class Busy(val on: Boolean) : DeskMessage
     data class Session(val on: Boolean) : DeskMessage
     data class Offline(val on: Boolean) : DeskMessage
-    data class Scheme(val id: String) : DeskMessage
 
     /** [act]: "state", "check" or "install". */
     data class Update(val act: String) : DeskMessage
@@ -24,36 +20,9 @@ sealed interface DeskMessage {
  */
 object DeskBridge {
     private const val MAX_MESSAGE = 4096
-    private const val MAX_TITLE = 120
-    private const val MAX_BODY = 300
-    private const val MAX_ID = 200
-    private const val DEFAULT_SCHEME = "warm"
 
-    /** The page colour of each scheme, as in desktop/internal/window/schemes.go (a test compares them). */
-    val SCHEMES = mapOf(
-        "slate" to 0x121925,
-        "warm" to 0x1C1814,
-        "soft" to 0x23201E,
-        "grey" to 0x222323,
-        "forest" to 0x13201A,
-        "ocean" to 0x0F1D29,
-        "plum" to 0x1F1627,
-        "sand" to 0x231F18,
-        "ink" to 0x0C0E0F,
-        "rose" to 0x23181C,
-    )
-
-    /** The page colour as an opaque Android colour. */
-    fun colour(scheme: String?): Int = (SCHEMES[scheme] ?: SCHEMES.getValue(DEFAULT_SCHEME)) or (0xFF shl 24)
-
-    private val PLACE = Regex("#/m/([A-Za-z0-9._:-]{1,128})")
-
-    /** Files, for what another app shares with this one. */
-    const val FILES = "#/files"
-
-    /** Home, Files or one machine: all a notification may open. */
-    fun knownPlace(place: String): Boolean =
-        place == "#/" || place == FILES || PLACE.matchEntire(place)?.let { m -> m.groupValues[1].any { it != '.' } } == true
+    /** The page's own dark colour, --page in frontend/src/style.css: seen before it is drawn (a test compares them). */
+    const val PAGE = 0xFF1C1814.toInt()
 
     /** Null when the message is refused. */
     fun parse(raw: String): DeskMessage? {
@@ -67,21 +36,8 @@ object DeskBridge {
         fun on() = if (exactly("on")) fields["on"] as? Boolean else null
 
         return when (fields["action"]) {
-            "note" -> {
-                if (!exactly("id", "title", "body", "open", "urgent")) return null
-                DeskMessage.Note(
-                    text("id", MAX_ID)?.ifEmpty { null } ?: return null,
-                    text("title", MAX_TITLE) ?: return null,
-                    text("body", MAX_BODY) ?: return null,
-                    text("open")?.takeIf(::knownPlace) ?: return null,
-                    fields["urgent"] as? Boolean ?: return null,
-                )
-            }
-            "unote" -> if (exactly("id")) text("id", MAX_ID)?.ifEmpty { null }?.let(DeskMessage::Unnote) else null
-            "busy" -> on()?.let(DeskMessage::Busy)
             "session" -> on()?.let(DeskMessage::Session)
             "offline" -> on()?.let(DeskMessage::Offline)
-            "scheme" -> if (exactly("id")) text("id")?.takeIf { it in SCHEMES }?.let(DeskMessage::Scheme) else null
             "update" ->
                 if (exactly("do")) {
                     text("do")?.takeIf { it == "state" || it == "check" || it == "install" }?.let(DeskMessage::Update)
@@ -97,7 +53,7 @@ object DeskBridge {
         }
     }
 
-    /** What the version row of frontend/desktop/version.tsx shows. */
+    /** What the version row of frontend/src/update.tsx shows. */
     data class Row(val state: String, val next: String = "", val text: String = "")
 
     /** [said] is what the last press of a button led to: "latest", or a sentence for the person. */
@@ -128,18 +84,6 @@ object DeskBridge {
             JSONObject().put("version", version).put("state", row.state).put("next", row.next).put("text", row.text),
         )
         .toString()
-
-    /** At most 10 notes in any minute. */
-    class Limiter {
-        private val times = ArrayDeque<Long>()
-
-        fun allow(now: Long): Boolean {
-            while (times.isNotEmpty() && now - times.first() >= 60_000) times.removeFirst()
-            if (times.size >= 10) return false
-            times.addLast(now)
-            return true
-        }
-    }
 
     /** One flat JSON object with only text and true or false in it. org.json would let far more through. */
     private class Flat(private val raw: String) {

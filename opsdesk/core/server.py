@@ -3,6 +3,7 @@
 import ipaddress
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -11,6 +12,7 @@ from opsdesk.core.context import OpContext
 from opsdesk.core.errors import CoreError
 from opsdesk.core.registry import operation
 from opsdesk.errors import HelperError
+from opsdesk.services import canonical as canonicalmod
 from opsdesk.services.cache import cached
 
 log = logging.getLogger(__name__)
@@ -75,14 +77,6 @@ def server_status(container: Container) -> dict[str, Any]:
     st.setdefault("unit", wg_unit(container))
     container.status.remember_status(st)
     return st
-
-
-def cert_status(container: Container) -> dict[str, Any]:
-    try:
-        res: dict[str, Any] = container.helper_client.json("cert-status")
-        return res
-    except (HelperError, ValueError) as e:
-        return {"present": False, "error": str(e)}
 
 
 def server_dns_status(container: Container) -> dict[str, Any]:
@@ -621,9 +615,28 @@ def server_settings_save(ctx: OpContext, inp: ServerSaveInput) -> ServerSaveResu
     ctx.log_action("server_settings", result="ok", host=inp.host, port=inp.port)
     c.helper_client.invalidate()
     c.status.drop()
-    from opsdesk.core.online import follow_public_address
+    return ServerSaveResult(profiles_changed=res["profiles_changed"], port_note=port_mismatch(c))
 
-    warnings = follow_public_address(ctx)
-    return ServerSaveResult(
-        profiles_changed=res["profiles_changed"], port_note=port_mismatch(c), warnings=warnings
+
+def vpn_base(container: Container) -> str:
+    """OpsDesk's address inside the VPN, on its own port: every device reaches it without DNS."""
+    cfg = container.config
+    subnet = str(container.helper_client.info().get("vpn_subnet") or "")
+    try:
+        host = str(next(ipaddress.ip_network(subnet, strict=False).hosts()))
+    except StopIteration, ValueError:
+        host = cfg.server_name or "localhost"
+    return "%s://%s:%d" % ("http" if cfg.backend == "fake" else "https", host, cfg.app_port)
+
+
+def effective_canonical(container: Container) -> str:
+    """The one canonical app address: the explicit setting when valid, else
+    https://<server>.<zone>:<port> when a zone certificate is installed and the
+    name resolves, else "" (no redirect). Cached for a minute."""
+    cfg = container.config
+    if cfg.canonical_url:
+        return canonicalmod.normalize_canonical(cfg.canonical_url)
+    cert = cached("cert-status", lambda: container.helper_client.json("cert-status"), ttl=60) or {}
+    return canonicalmod.default_canonical(
+        cfg.server_name, cfg.app_port, cert, int(time.time()), zone=cert.get("zone") or ""
     )

@@ -1,6 +1,6 @@
 """Where a file waits while it passes through this server (Flask-free).
 
-An upload, or a copy to S3, is held for a moment before it goes on. Small ones stay in memory; the rest
+An uploaded backup is held for a moment before it goes on. Small ones stay in memory; the rest
 go to a folder in the state volume, never /tmp, which the compose files keep small and in memory. The
 free space is checked first, and whatever is left there after a restart is cleared at start-up.
 """
@@ -25,9 +25,6 @@ def folder(container: Any) -> str:
     path = container.config.path("spool")
     os.makedirs(path, 0o700, exist_ok=True)
     return path
-
-
-CHECK_EVERY = 4 * 1024 * 1024  # while writing, check free space at most once per this many bytes
 
 
 def require_space(container: Any, remaining: int, total: int = 0) -> None:

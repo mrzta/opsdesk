@@ -1,6 +1,5 @@
 package uk.devops.opsdesk
 
-import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -58,7 +57,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -67,7 +65,7 @@ import kotlinx.coroutines.withContext
 /** What the page needs from the app. [api] is null while nobody is signed in: the VPN itself still works. */
 class PhoneHost(
     val vpn: Vpn, val updater: Updater, val watch: ServerWatch, val api: () -> Api?, val server: () -> Server?,
-    val open: (String) -> Unit, val signOut: () -> Unit, val changeServer: () -> Unit, val forget: () -> Unit,
+    val open: () -> Unit, val signOut: () -> Unit, val changeServer: () -> Unit, val forget: () -> Unit,
     val unlock: UnlockHost, val vpnFile: VpnFileHost,
 )
 
@@ -78,7 +76,6 @@ private const val MAX_CONF_BYTES = 64 * 1024
 private const val LOOK_INTERVAL_MS = 2_000L
 private const val CLOCK_INTERVAL_MS = 5_000L
 private const val EXITS_INTERVAL_MS = 30_000L
-private const val MAX_ADDRESSES = 10
 private const val NOT_ALLOWED =
     "Android did not allow the VPN. Tap the round button again and choose OK. If Android asks nothing, another VPN app is set as Always-on VPN."
 
@@ -90,8 +87,6 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val prefs = remember(context) { PhonePrefs(context) }
-    val notes = remember(context) { Notes(context) }
     val exitController = context.app.exits
 
     val phone by host.vpn.phone.collectAsStateWithLifecycle()
@@ -102,7 +97,6 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
     var mayInstall by remember { mutableStateOf(host.updater.allowed()) }
     var hasFinger by remember { mutableStateOf(UnlockPhone.hasFinger(context)) }
     val lockOn by host.unlock.on.collectAsStateWithLifecycle()
-    var hasNotifPermission by remember { mutableStateOf(notes.hasPermission()) }
 
     val seen by host.watch.ui.collectAsStateWithLifecycle()
     var showExits by remember(section) { mutableStateOf(false) }
@@ -141,10 +135,6 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
         if (result.resultCode == Activity.RESULT_OK) host.vpn.switch(true) else pageError = NOT_ALLOWED
     }
 
-    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasNotifPermission = granted && notes.hasPermission()
-    }
-
     val vpnFile = host.vpnFile.picked()
     LaunchedEffect(vpnFile) {
         if (vpnFile == null) return@LaunchedEffect
@@ -180,12 +170,8 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
 
     val nodes = exitState.snapshot?.exitNodes?.map { it.name }.orEmpty()
     LaunchedEffect(api, nodes) {
-        if (api == null) return@LaunchedEffect
-        for (node in nodes.take(MAX_ADDRESSES)) {
-            if (node in addresses) continue
-            val found = withContext(Dispatchers.IO) { ParityExit.address(api, node) }
-            if (found.isNotEmpty()) addresses = addresses + (node to found)
-        }
+        if (api == null || nodes.isEmpty()) return@LaunchedEffect
+        addresses = addresses + withContext(Dispatchers.IO) { ParityExit.addresses(api) }
     }
 
     // What Android's own settings may have changed meanwhile.
@@ -194,7 +180,6 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
             if (event == Lifecycle.Event.ON_RESUME) {
                 mayInstall = host.updater.allowed()
                 hasFinger = UnlockPhone.hasFinger(context)
-                hasNotifPermission = notes.hasPermission()
                 nowMs = System.currentTimeMillis()
             }
         }
@@ -240,7 +225,7 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
         }
     }
 
-    val signIn: () -> Unit = { if (host.server() == null) host.changeServer() else host.open("#/") }
+    val signIn: () -> Unit = { if (host.server() == null) host.changeServer() else host.open() }
 
     val pickFile: () -> Unit = {
         try {
@@ -287,11 +272,10 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                                 if (phone.on) FirstRow("Speed", FirstLogic.speedText(phone.rxSpeed, phone.txSpeed))
                                 FirstRow("Websites see", FirstLogic.seen(phone, exit, addresses, remember(client) { host.vpn.serverAddress() }))
                                 FirstRow("Protection and settings", "") { details = true }
-                                val open = if (api == null) 0 else seen.status?.alerts.orEmpty().size
-                                if (open > 0) FirstAttention(open) { host.open("#/") }
                                 HorizontalDivider()
                             }
                         }
+                        if (server != null) Press("Devices and exit nodes", host.open, Modifier.fillMaxWidth())
                     }
                 }
 
@@ -314,16 +298,6 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                         "The VPN keeps its last settings. Check the internet connection or the server address.",
                     )
                 }
-                if (ParityLogic.muted(seen.mutedUntilMs, nowMs)) {
-                    Notice(
-                        null,
-                        "Notifications muted",
-                        "Alert notifications stay quiet until ${ParityLogic.clock(seen.mutedUntilMs, ZoneId.systemDefault())}.",
-                        "Unmute",
-                        host.watch::unmute,
-                    )
-                }
-
                 if (section != "pc" && details) {
                     if (phone.client != null) {
                         val (exit, lost) = ParityLogic.exitNow(exitState, phone.client.orEmpty())
@@ -405,24 +379,6 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                         // In the app's own scope: the VPN may not stay off halfway.
                         context.app.scope.launch { host.vpn.putCarOutside(on)?.let { pageError = it } }
                     }
-                    ParityOptions(
-                        state = seen,
-                        nowMs = nowMs,
-                        watch = host.watch,
-                        onAllowNotes = if (hasNotifPermission) {
-                            null
-                        } else {
-                            {
-                                // Android shows its question only a few times; after that there are only its settings.
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !prefs.notificationPermissionAsked) {
-                                    prefs.notificationPermissionAsked = true
-                                    notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else if (!openSettings(context, notificationSettings(context))) {
-                                    pageError = "Android's notification settings could not be opened."
-                                }
-                            }
-                        },
-                    )
                     AppGroup(
                         update = update,
                         mayInstall = mayInstall,
@@ -451,7 +407,6 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                         alwaysOn = phone.alwaysOn,
                         lockdown = phone.lockdown,
                         updateAvailable = update.release?.version,
-                        notificationsGranted = hasNotifPermission,
                     )
                     PhoneMoreCard(
                         onCopy = {
@@ -473,9 +428,7 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                             }
                         },
                     )
-                    ParityServer(server?.address, server?.pin, seen, phone.client, host.open)
-                    ParityDevices(seen, phone.client, host.open)
-                    ParityAlerts(seen, nowMs, host.open)
+                    ParityServer(server?.address, server?.pin, seen)
                     RemoveGroup(
                         onForget = { showForget = true },
                         onUninstall = {

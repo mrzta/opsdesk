@@ -1,12 +1,10 @@
 package uk.devops.opsdesk
 
-import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -26,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -37,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -49,10 +45,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-
-/** The bar at the bottom of the screens and the widest page that has it: frontend/desktop/phone-frame.css. */
-private val BAR = 64.dp
-private val BAR_WIDEST = 600.dp
 
 /**
  * The VPN page, where the app opens, and the settings of this phone lie over whatever is open, so that stays as it was. While [locked] only the page itself is kept,
@@ -68,38 +60,13 @@ fun App(ui: Ui, desk: Desk, host: PhoneHost, model: MainViewModel, locked: Boole
     if (ui.section.isNotEmpty() && !locked) {
         val first = ui.section == "vpn"
         BackHandler { if (first) leave() else model.backFromPhone() }
-        val works = remember { desk.works() }
-        val reader = screenReader()
-        // Then the screens show their bar, and it can be pressed. A screen reader is kept out of the covered page.
-        val bar = ui.step == Step.DESK && ui.link == Link.OK && ui.failed == null && works && !reader
-        // Its place stays free while the screens are still loading, so that nothing on the first page jumps.
-        val soon = ui.step == Step.DESK && ui.link == Link.LOOKING && ui.failed == null && works && !reader
-        Box(Modifier.fillMaxSize().then(if (bar) Modifier else Modifier.background(MaterialTheme.colorScheme.background))) {
-            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-                val below = (bar || soon) && maxWidth <= BAR_WIDEST
-                Surface(Modifier.fillMaxSize().padding(bottom = if (below) BAR else 0.dp)) {
-                    Column {
-                        if (!first) BackRow("Back", model::backFromPhone) else if (!below) BackRow("Open OpsDesk", model::closePhone)
-                        PhonePage(host, ui.section, { model.openPhone(it) }, Modifier.weight(1f).fillMaxWidth())
-                    }
-                }
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding()) {
+                if (!first) BackRow("Back", model::backFromPhone)
+                PhonePage(host, ui.section, { model.openPhone(it) }, Modifier.weight(1f).fillMaxWidth())
             }
         }
     }
-}
-
-/** Whether TalkBack or another reader that explores by touch is on. */
-@Composable
-private fun screenReader(): Boolean {
-    val context = LocalContext.current
-    val manager = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
-    var on by remember(manager) { mutableStateOf(manager?.isTouchExplorationEnabled == true) }
-    DisposableEffect(manager) {
-        val listener = AccessibilityManager.TouchExplorationStateChangeListener { on = it }
-        manager?.addTouchExplorationStateChangeListener(listener)
-        onDispose { manager?.removeTouchExplorationStateChangeListener(listener) }
-    }
-    return on
 }
 
 @Composable
@@ -123,7 +90,7 @@ private fun DeskScreen(ui: Ui, desk: Desk, model: MainViewModel, locked: Boolean
     val covered = ui.section.isNotEmpty()
     BackHandler(enabled = ui.failed == null && !locked) { desk.back() }
     // The bars and the keyboard get the page's own colour around them.
-    Column(Modifier.fillMaxSize().background(Color(DeskBridge.colour(ui.scheme))).safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().background(Color(DeskBridge.PAGE)).safeDrawingPadding()) {
         val works = remember { desk.works() }
         when {
             locked && (!works || ui.failed != null) -> Unit
@@ -144,13 +111,6 @@ private fun DeskScreen(ui: Ui, desk: Desk, model: MainViewModel, locked: Boolean
                     )
                 }
                 LaunchedEffect(covered, locked, ui.page) { desk.cover(covered, locked) }
-                // A notification's place waits until the app is unlocked.
-                LaunchedEffect(ui.place, ui.page, locked) {
-                    ui.place?.takeIf { !locked }?.let {
-                        desk.go(it)
-                        model.opened()
-                    }
-                }
                 if (!locked) {
                     when (ui.link) {
                         Link.AWAY -> Strip(ui.why, model::tryAgain, model)

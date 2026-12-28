@@ -3,21 +3,6 @@
 (function () {
   "use strict";
 
-  /* schemes:start */
-var SCHEMES = [
-  { id: "slate", name: "Slate" },
-  { id: "warm", name: "Warm" },
-  { id: "soft", name: "Soft" },
-  { id: "grey", name: "Graphite" },
-  { id: "forest", name: "Forest" },
-  { id: "ocean", name: "Ocean" },
-  { id: "plum", name: "Plum" },
-  { id: "sand", name: "Sand" },
-  { id: "ink", name: "Ink" },
-  { id: "rose", name: "Rose" },
-];
-/* schemes:end */
-
   var app = document.getElementById("app");
   var live = document.getElementById("live");
   var view = null;
@@ -25,7 +10,6 @@ var SCHEMES = [
   var seen = ""; // the last view as text: the same one is not drawn twice
   var page = "vpn";
   var settingsTab = "general";
-  var chosen = {}; // update id -> ticked, kept while the page is open
   var wv = window.chrome && window.chrome.webview ? window.chrome.webview : null;
   var fault = ""; // a failure of this window itself, shown above the app's own notices
   var waited = 0; // times "ready" was sent again because no view came
@@ -101,7 +85,6 @@ var SCHEMES = [
     name = view.name || "";
     if (name) document.title = name + " VPN";
     if (busy && busy.was !== answerMark()) stopBusy();
-    applyScheme(view.settings ? view.settings.scheme : "warm");
     render();
   }
 
@@ -109,20 +92,6 @@ var SCHEMES = [
     wv.addEventListener("message", function (e) { receive(e.data); });
   }
   window.addEventListener("app-view", function (e) { receive(e.detail); });
-
-  function applyScheme(id) {
-    var known = false;
-    for (var i = 0; i < SCHEMES.length; i++) {
-      if (SCHEMES[i].id === id) known = true;
-    }
-    if (!known) id = "warm";
-    document.documentElement.setAttribute("data-scheme", id);
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
-      var colour = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
-      if (colour) meta.setAttribute("content", colour);
-    }
-  }
 
   // ---- tiny DOM builder (text only) ----
   function el(tag, attrs) {
@@ -190,8 +159,6 @@ var SCHEMES = [
     shield: function () { return svgIcon([["M12 3l7 3v5c0 4.4-2.9 8.4-7 10-4.1-1.6-7-5.6-7-10V6l7-3z"]]); },
     alert: function () { return svgIcon([["M12 3l7 3v5c0 4.4-2.9 8.4-7 10-4.1-1.6-7-5.6-7-10V6l7-3z"], ["M12 8v4.5"], ["M12 15.6h.01"]]); },
     protection: function () { return svgIcon([["M4 7h9"], ["M17 7h3"], ["circle", 15, 7, 2], ["M4 17h3"], ["M11 17h9"], ["circle", 9, 17, 2]]); },
-    servers: function () { return svgIcon([["rect", 4, 4, 16, 6, 2], ["rect", 4, 14, 16, 6, 2], ["M8 7h.01"], ["M8 17h.01"]]); },
-    updates: function () { return svgIcon([["M12 4v11"], ["M7.5 11.5L12 16l4.5-4.5"], ["M5 20h14"]]); },
     settings: function () { return svgIcon([["circle", 12, 12, 3], ["M19.1 14.4a1.6 1.6 0 0 0 .32 1.76l.06.06a2 2 0 1 1-2.82 2.82l-.06-.06a1.6 1.6 0 0 0-1.76-.32 1.6 1.6 0 0 0-.97 1.47V20a2 2 0 1 1-4 0v-.09a1.6 1.6 0 0 0-1.04-1.47 1.6 1.6 0 0 0-1.76.32l-.06.06a2 2 0 1 1-2.82-2.82l.06-.06a1.6 1.6 0 0 0 .32-1.76 1.6 1.6 0 0 0-1.47-.97H4a2 2 0 1 1 0-4h.09a1.6 1.6 0 0 0 1.47-1.04 1.6 1.6 0 0 0-.32-1.76l-.06-.06a2 2 0 1 1 2.82-2.82l.06.06a1.6 1.6 0 0 0 1.76.32h.01A1.6 1.6 0 0 0 10.8 4.1V4a2 2 0 1 1 4 0v.09a1.6 1.6 0 0 0 .97 1.47 1.6 1.6 0 0 0 1.76-.32l.06-.06a2 2 0 1 1 2.82 2.82l-.06.06a1.6 1.6 0 0 0-.32 1.76v.01c.26.61.86 1.03 1.52 1.03H22a2 2 0 1 1 0 4h-.09a1.6 1.6 0 0 0-1.47.97z"]]); },
     chevron: function () { return svgIcon([["M6 3.5l4.5 4.5L6 12.5"]], "0 0 16 16"); }
   };
@@ -259,8 +226,6 @@ var SCHEMES = [
     var nav = view.embedded ? null : el("nav", { class: "rail", "aria-label": "Sections" },
       navButton("vpn", "VPN", icons.vpn),
       navButton("protection", "Protection", icons.protection),
-      navButton("servers", "Servers", icons.servers),
-      navButton("updates", "Updates", icons.updates),
       navButton("settings", "Settings", icons.settings),
       el("div", { class: "rail-foot", text: view.pc || "This PC" })
     );
@@ -441,103 +406,6 @@ var SCHEMES = [
     return pageWrap([pageHead("Protection", "What keeps your traffic inside the VPN"), noticeList(), switches, leakCard]);
   }
 
-  function serversPage() {
-    var devices = view.devices || [];
-    var online = 0;
-    devices.forEach(function (d) { if (d.online) online += 1; });
-    var headAction = button("Open " + name, "btn-primary", "open_page", { path: "/app" }, { key: "open-server" });
-
-    var rows = el("div", { class: "server-rows" });
-    if (!devices.length) {
-      rows.appendChild(el("p", { class: "empty-note", text: "No devices have been read yet." }));
-    }
-    devices.forEach(function (d, i) {
-      var row = el("button", {
-        class: "server-row", type: "button", "data-key": "device-" + i,
-        on: { click: function () { post("open_page", { path: d.path }); } }
-      },
-        dot(d.tone),
-        el("span", { class: "srv-main" },
-          el("span", { class: "srv-name" }, d.name, d.this_pc ? el("span", { class: "tag", text: "This PC" }) : null),
-          el("span", { class: "srv-state", text: d.state })
-        ),
-        el("span", { class: "srv-alert " + (d.alert_tone === "bad" ? "bad-text" : d.alert ? "warn-text" : ""), text: d.alert || "No open alerts" }),
-        el("span", { class: "srv-open", "aria-hidden": "true" }, icons.chevron())
-      );
-      rows.appendChild(row);
-    });
-    var serverCard = el("section", { class: "card server-card", "aria-label": "Servers" },
-      rows
-    );
-
-    var parts = [pageHead("Servers", (view.pc || "This PC") + " · " + devices.length + " device" + (devices.length === 1 ? "" : "s") + ", " + online + " online", headAction), noticeList(), serverCard];
-
-    var alerts = view.alerts || [];
-    if (alerts.length) {
-      var list = el("div");
-      alerts.forEach(function (a, i) {
-        list.appendChild(el("button", {
-          class: "alert-row", type: "button", "data-key": "alert-" + i,
-          on: { click: function () { post("open_page", { path: a.path }); } }
-        },
-          el("strong", { text: a.title }),
-          el("span", { class: "alert-side", text: a.since_text }),
-          a.subject ? el("span", { class: "alert-sub", text: a.subject }) : null
-        ));
-      });
-      parts.push(el("section", { class: "card recent-card" },
-        el("div", { class: "card-head" }, el("h2", { class: "card-title", text: "Open alerts" }), el("span", { class: "card-sub", text: "Opens in " + name })),
-        list
-      ));
-    }
-    if (view.recent && view.recent.length) {
-      var recentList = el("div", { class: "recent-list" });
-      view.recent.forEach(function (r, i) {
-        recentList.appendChild(el("button", {
-          class: "recent-row", type: "button", "data-key": "recent-" + i,
-          on: { click: function () { post("open_page", { path: r.path }); } }
-        },
-          el("span", { class: "recent-time", text: r.time }),
-          el("span", { text: r.title }),
-          el("span", { class: "recent-server", text: r.count > 1 ? r.count + " times" : "" })
-        ));
-      });
-      parts.push(el("section", { class: "card recent-card" },
-        el("div", { class: "card-head" }, el("h2", { class: "card-title", text: "Recent alerts" }), el("span", { class: "card-sub", text: "Last 10" })),
-        recentList
-      ));
-    }
-    return pageWrap(parts);
-  }
-
-  function updateChecked(u) {
-    return Object.prototype.hasOwnProperty.call(chosen, u.id) ? !!chosen[u.id] : !!u.default_on;
-  }
-
-  function selectedUpdateIds() {
-    if (!view || !view.updates || !view.updates.waiting) return [];
-    var ids = [];
-    view.updates.waiting.forEach(function (u) { if (updateChecked(u)) ids.push(u.id); });
-    return ids;
-  }
-
-  function updateGroups(waiting) {
-    var groups = [
-      { id: "security", title: "Security updates", items: [] },
-      { id: "quality", title: "Quality and other updates", items: [] },
-      { id: "driver", title: "Driver updates", items: [] },
-      { id: "feature", title: "Feature updates", items: [] }
-    ];
-    waiting.forEach(function (u) {
-      var g = groups[1];
-      if (u.kind === "security" || u.kind === "defender") g = groups[0];
-      else if (u.kind === "driver") g = groups[2];
-      else if (u.kind === "feature") g = groups[3];
-      g.items.push(u);
-    });
-    return groups.filter(function (g) { return g.items.length > 0; });
-  }
-
   // This app's own version: one button to look, and one to install what was found.
   function appUpdateCard(a) {
     return el("section", { class: "card upd-card app-update" },
@@ -550,85 +418,6 @@ var SCHEMES = [
         a.off || a.busy ? null : actionButton(a.checking ? "Checking..." : "Check for updates", "btn-small", "check_app_updates", { key: "check-app-updates", disabled: a.checking })
       )
     );
-  }
-
-  function updatesPage() {
-    var u = view.updates;
-    var waiting = u.waiting || [];
-    var selected = selectedUpdateIds().length;
-    var headAction = el("button", {
-      class: "btn btn-primary", type: "button", disabled: !selected || !u.can_install, "data-key": "install-updates",
-      text: "Install", on: { click: function () { post("install_updates", { ids: selectedUpdateIds() }); } }
-    });
-
-    var parts = [pageHead("Updates", (view.pc || "This PC") + " · " + selected + " of " + waiting.length + " selected", headAction), noticeList(), appUpdateCard(u.app)];
-
-    if (!u.available) {
-      parts.push(el("section", { class: "card upd-card" },
-        el("p", { class: "set-desc", text: "Windows updates have not been read on this PC yet." }),
-        el("div", { class: "upd-actions" }, actionButton("Check now", "bt", "check_updates", { key: "check-updates" }))
-      ));
-      return pageWrap(parts);
-    }
-
-    if (u.restart) {
-      parts.push(el("div", { class: "notice", role: "status" },
-        dot("warn"), el("strong", { text: "Restart needed" }),
-        el("span", { class: "notice-text", text: "to finish installing an earlier Windows update." }),
-        actionButton("Restart now...", "", "restart", { key: "restart-now" })
-      ));
-    }
-
-    var summary = el("div", { class: "upd-summary" },
-      el("strong", { text: u.system || "Windows version unknown" }),
-      el("span", { text: "· " + (u.ok ? "Checked " : "Last check failed ") + u.checked_text }),
-      u.active_hours ? el("span", { text: "· Active hours " + u.active_hours }) : null
-    );
-
-    if (u.error) parts.push(el("p", { class: "set-desc", text: u.error, role: "alert" }));
-
-    var controls = el("div", { class: "upd-actions" },
-      actionButton("Check now", "bt", "check_updates", { key: "check-updates", disabled: u.progress && ["searching", "downloading", "installing"].indexOf(u.progress.state) >= 0 })
-    );
-    if (!u.can_install) {
-      controls.appendChild(el("span", { class: "set-desc", text: "Updates on this PC are installed in Windows' own settings; this app does not run the VPN service." }));
-    }
-    if (u.progress) {
-      controls.appendChild(el("div", { class: "upd-progress " + (u.progress.state === "failed" ? "failed" : ""), role: "status", text: u.progress.text }));
-    }
-
-    var card = el("section", { class: "card upd-card" }, summary, controls);
-    if (!waiting.length) {
-      card.appendChild(el("p", { class: "set-desc", text: "No Windows updates are waiting on this PC." }));
-    } else {
-      updateGroups(waiting).forEach(function (g) {
-        var group = el("div", { class: "upd-group" }, el("h2", { class: "upd-group-title", text: g.title }));
-        g.items.forEach(function (item) {
-          var box = el("input", {
-            type: "checkbox", checked: updateChecked(item), "aria-label": item.title, "data-key": "upd-" + item.id,
-            on: { change: function () { chosen[item.id] = box.checked; render(); } }
-          });
-          var metaBits = [];
-          if (item.kb) metaBits.push(el("span", { class: "upd-kb", text: item.kb }));
-          metaBits.push(el("span", { text: item.kind_word }));
-          if (item.restart) metaBits.push(el("span", { text: "Restart to finish" }));
-          if (item.downloaded) metaBits.push(el("span", { text: "Downloaded" }));
-          group.appendChild(el("label", { class: "upd-row" },
-            box,
-            el("span", { class: "cb", "aria-hidden": "true" }),
-            el("span", { class: "upd-copy" },
-              el("span", { class: "upd-name", text: item.title }),
-              el("span", { class: "upd-meta" }, metaBits)
-            ),
-            el("span", { class: "upd-size", text: item.size_text })
-          ));
-        });
-        card.appendChild(group);
-      });
-      card.appendChild(el("p", { class: "upd-foot", text: "Only ticked updates are installed. Drivers and feature updates start unticked. Windows never restarts this PC by itself." }));
-    }
-    parts.push(card);
-    return pageWrap(parts);
   }
 
   function settingsTabs() {
@@ -656,22 +445,6 @@ var SCHEMES = [
     return switchRow("startup", "Start with Windows", view.settings.startup, "set_startup", "Open quietly to the tray when you sign in.");
   }
 
-  function alertsRow() {
-    var s = view.settings;
-    return el("div", { class: "set-row" },
-      el("div", { class: "set-head" },
-        el("span", { class: "setting-label", text: "Alert notifications" })
-      ),
-      el("p", { class: "set-desc", text: s.muted ? "Muted. " + s.muted_text + "." : "Show " + name + " alerts on this PC." }),
-      el("div", { class: "mute-row" },
-        s.muted
-          ? actionButton("Unmute", "chip-btn", "unmute", { key: "unmute" })
-          : [actionButton("Mute for 1 hour", "chip-btn", "mute_hour", { key: "mute-hour" }),
-             actionButton("Until tomorrow (8:00)", "chip-btn", "mute_tomorrow", { key: "mute-tomorrow" })]
-      )
-    );
-  }
-
   function serverRow() {
     var s = view.settings;
     return el("div", { class: "set-row" },
@@ -684,19 +457,11 @@ var SCHEMES = [
         el("span", { class: "v", text: s.server_name ? s.server_name + (s.server_version ? " " + s.server_version : "") : (view.server.label || "Unknown") })
       ),
       el("div", { class: "link-lines" },
-        button("Open this PC in " + name, "link-btn", "open_page", { path: s.this_pc_path || "/app" }, { key: "open-this-pc" }),
+        button("Open " + name, "link-btn", "open_app", null, { key: "open-app" }),
         s.can_new_token ? actionButton("Enter a new token...", "link-btn muted-link", "new_token", { key: "new-token" }) : null,
         s.can_check_cert ? actionButton("Check the certificate...", "link-btn muted-link", "check_cert", { key: "check-cert" }) : null
       )
     );
-  }
-
-  function manageRow() {
-    var s = view.settings;
-    var blocked = !s.manage_allowed && !s.manage;
-    return switchRow("manage", "Allow " + name + " to manage this PC", s.manage, "manage",
-      blocked ? "Needs a manage token connected to " + name + " (" + (s.manage_why || "not connected") + ")." : s.manage ? name + " at " + (s.address || "your server") + " can control this PC while you are signed in." : "Whoever controls " + name + " can then read, change and delete files, run commands, restart, lock and shut down this PC while you are signed in.",
-      blocked);
   }
 
   // Beside the full app the version is at the foot of its menu, so it is not said again there.
@@ -704,7 +469,6 @@ var SCHEMES = [
     var s = view.settings;
     return el("div", { class: "set-row" },
       withVersion ? el("div", null,
-        el("div", { class: "setting-label", text: name + " VPN " + s.app_version }),
         el("p", { class: "set-desc", text: "Server version " + (s.server_version || "unknown") })
       ) : null,
       s.updater_off ? el("p", { class: "set-desc", text: "No self-update: " + s.updater_off }) : null,
@@ -730,9 +494,9 @@ var SCHEMES = [
   }
 
   function settingsPage() {
-    var rows = settingsTab === "general" ? [startupRow(), alertsRow()]
-      : settingsTab === "server" ? [serverRow(), manageRow()]
-      : [aboutRow(true), autoUpdateRow(), removeRow()];
+    var rows = settingsTab === "general" ? [startupRow()]
+      : settingsTab === "server" ? [serverRow()]
+      : [appUpdateCard(view.app), autoUpdateRow(), aboutRow(true), removeRow()];
     var panel = el("div", { class: "settings-panel", role: "tabpanel" }, el("section", { class: "card set-card" }, rows));
     return pageWrap([pageHead("Settings", (view.pc || "This PC") + " · Version " + view.settings.app_version, settingsTabs()), noticeList(), panel]);
   }
@@ -746,9 +510,9 @@ var SCHEMES = [
     return pageWrap([
       pageHead("This PC"),
       noticeList(),
-      group("Options", [startupRow(), alertsRow(), autoUpdateRow()]),
-      group(name + " server", [serverRow(), manageRow()]),
-      group("This app", [aboutRow(false), removeRow()])
+      group("Options", [startupRow(), autoUpdateRow()]),
+      group(name + " server", [serverRow()]),
+      group("This app", [appUpdateCard(view.app), aboutRow(false), removeRow()])
     ]);
   }
 
@@ -778,8 +542,6 @@ var SCHEMES = [
     var content;
     if (at === "pc") content = pcPage();
     else if (at === "protection") content = protectionPage();
-    else if (at === "servers") content = serversPage();
-    else if (at === "updates") content = updatesPage();
     else if (at === "settings") content = settingsPage();
     else content = vpnPage();
 

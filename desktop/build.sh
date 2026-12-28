@@ -9,8 +9,6 @@
 #   WIREGUARD_NT_ZIP  a driver zip that is already here; it must still have the pinned SHA-256
 #   SIGN_CMD          a program that signs the one file it is given, run on the service, the app and
 #                     the .msi
-#   SCREENS           SHA-256 of the built screens handed over by the check job (otherwise they must
-#                     already be in internal/desk/page/dist)
 set -eu
 
 cd "$(dirname "$0")"
@@ -49,12 +47,6 @@ clean() {
 }
 trap clean EXIT
 
-if [ -n "${SCREENS:-}" ]; then
-  "$PYTHON" -I ../packaging/parcel.py get desktop-screens "$SCREENS" .
-  mkdir -p internal/desk/page/dist
-  tar -xzf screens.tar.gz -C internal/desk/page/dist
-  rm screens.tar.gz
-fi
 if [ ! -f internal/desk/page/dist/index.html ]; then
   echo "the screens are missing: npm run build:desktop in frontend/ puts them in internal/desk/page/dist" >&2
   exit 1

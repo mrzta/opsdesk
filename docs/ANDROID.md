@@ -2,11 +2,11 @@
 
 The Android app has two parts:
 
-- **The screens** are the same `frontend/desktop/` screens as the Windows app, running in a WebView
+- **The page** is the same `frontend/desktop/` page (devices, exit nodes, settings) as in the Windows app, running in a WebView
   at `<server>/desktop/`. They talk only to `/api/v1` and are built into the APK as assets.
 - **Two native Compose pages** over the screens. **VPN** is the first page: the phone's WireGuard
   tunnel, the exit node choice, protection and the leak check. **This phone** (Settings, This phone)
-  has the account, app lock, passkey, Android Auto, notifications and the app update. Both work
+  has the account, app lock, passkey, Android Auto and the app update. Both work
   without the server and without a sign-in.
 
 The home-screen widget and Quick Settings tile use the same native VPN state. The app uses the same
@@ -31,7 +31,7 @@ before). `Desk.Client.shouldInterceptRequest` serves every `/desktop/...` reques
 backslashes are 404; every asset response has
 `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and the same strict CSP as the Windows app
 (`DeskFilesServed.CSP`, in `DeskNav.kt`). Only `GET` and `HEAD` are allowed. Requests to the same origin
-outside `/desktop/` (for example `/api/...`, `/api/stream` and `/api/terminal/...`) go to the server;
+outside `/desktop/` (for example `/api/...` and `/api/stream`) go to the server;
 requests to any other origin are answered 403. `blob:` and `data:` URLs are left to the page.
 
 Navigation is restricted by `DeskNav` (`DeskNav.kt`, the same rules as `desktop/internal/desk/nav/nav.go`):
@@ -73,15 +73,9 @@ overlong text are refused.
 
 Page to app messages:
 
-- `note` (`id`, `title`, `body`, `open`, `urgent`) and `unote` (`id`) for notifications. `open` is
-  `#/` or `#/m/<device id>` only (the same rule as `notify.ts`). At most 10 notes a minute
-  (`DeskBridge.Limiter`).
-- `busy` (`on`): the page has an open terminal or a transfer/upload running; automatic updates wait.
 - `session` (`on`): signed in or out in the screens; the app saves or clears the session cookie.
 - `offline` (`on`): the live stream has been down for 30 s; `off: true` makes the app check again.
-- `scheme` (`id`): one of the ten colour schemes; remembered for the first frame after a restart.
-- `update` (`do`: `state`, `check` or `install`): the version row at the foot of the menu asks the app
-  to check or install.
+- `update` (`state` or `install`): asks for the app's version, or installs the new one.
 - `vpn` (no field) or `vpn` with `open: "pc"`/`"away"`: open this phone's native page, or close it.
 
 App to page message is `{"host": {...}, "update": {...}}` every time the phone VPN state, native
@@ -90,13 +84,8 @@ section or update row changes (`DeskBridge.host`). The host object always has `v
 object has `version` (`BuildConfig.VERSION_NAME`) and `state`/`next`/`text` exactly as the Windows
 version row expects.
 
-`kind: "phone"` in `frontend/desktop/bridge.ts` and `shell.tsx` changes the words, the icons and the
-bottom bar, not the screens. The bar has **VPN**, **Devices**, **Docker**, **Updates** and **More**;
-More has **Overview** (the Home of the other apps), **VPN server** (the server's network page),
-**Proxmox**, **Security**, **Files**, **Passwords**, **Activity** and **Settings**. The host message's
-`section` says which native page to open: `"vpn"` is the first page, `"pc"` is Settings' **This phone**
-row, `""` is none. The page beneath stays
-loaded, with accessibility and focus covered (`Desk.cover`).
+The host message's `section` says which native page is open: `"vpn"` is the first page, `"pc"` is **This phone**, `""` is none. The
+page beneath stays loaded, with accessibility and focus covered (`Desk.cover`).
 
 ## Certificate and sign-in
 
@@ -143,17 +132,15 @@ All preferences are app-private and excluded from cloud backup and device transf
 
 `SessionStore` (`SessionStore.kt`), SharedPreferences file `server`:
 
-- Plain: `address`, `pin`, `scheme`, `asked_notes`, `vpn_client`, `vpn_on`, `update_checked`,
+- Plain: `address`, `pin`, `vpn_client`, `vpn_on`, `update_checked`,
   `update_found`.
 - Encrypted: `session` (the session cookie) and `vpn` (the complete WireGuard settings, including its
   private key). Both are sealed with AES-256-GCM (12-byte random IV prepended, Base64 NO_WRAP) using a
   256-bit key in AndroidKeyStore under alias `session`. If the key is gone or the value cannot be
   decrypted, the value reads as null (sign in or set up again). The password is never stored.
 
-`PhonePrefs` (`PhonePrefs.kt`), SharedPreferences file `phone`: `notif_asked`,
-`connected_since_ms`, and `exit_for_<client>` (the last known exit node per device name). Exit names
-are not secret; `vpn_client` and `vpn_on` are plain too. The WireGuard private key and the cookie are
-the encrypted values.
+`PhonePrefs` (`PhonePrefs.kt`), SharedPreferences file `phone`: `connected_since_ms`, `car_outside`, the app lock and passkey flags, and
+`exit_for_<client>` (the last known exit node per device name). None of these is secret.
 
 `MainViewModel` also remembers the current page address in memory for the next WebView and saves the
 cookie to `SessionStore.server` when the page reports a session; `WidgetExitActivity` saves a renewed
@@ -175,8 +162,6 @@ app. From top to bottom:
 5. **Protection and settings**: the connection facts, DNS, Always-on VPN and Block connections without
    VPN (read from WireGuard's `GoBackend` on Android 10+ while the tunnel runs), the check for leaks
    (`PhoneLogic.evaluateLeaks`, no external probe), start with Android, set up again, import and remove.
-6. **… need attention**, only when something does; it opens the Overview.
-
 Without a VPN on the phone the page offers **Set up from your server** and **Import a WireGuard file**.
 
 ### Android Auto
@@ -199,18 +184,13 @@ Settings, This phone, or the button at the top of the VPN page. It shows, from t
    address or hand-accepted certificate, **Open fingerprint settings** when no fingerprint or face is
    set up, **Sign in** when not signed in, or **Connect to OpsDesk** before a server is chosen.
 2. **Fingerprint or face**: the lock switch (or why it can't be used).
-3. **Notifications**: alert notifications, with **Allow notifications** when Android does not show
-   them, or **Mute for 1 hour**/**Until tomorrow (8:00)**/**Unmute**. On Android 13+ the request is
-   asked once; **Not now** is remembered in `PhonePrefs`.
-4. **This app**: version, update status, **Allow installing**/**Install <version>**/**Check for
+3. **This app**: version, update status, **Allow installing**/**Install <version>**/**Check for
    updates**, **Install updates by itself**, and **About** (version, what is stored and the WireGuard
    trademark note).
-5. **Diagnostics**: **Copy** and **Share** the state of the app and VPN as text, without keys or
+4. **Diagnostics**: **Copy** and **Share** the state of the app and VPN as text, without keys or
    passwords.
-6. **OpsDesk server**: server name and version, connection state, certificate (checked by Android or
-   its accepted fingerprint), and **Open this phone in OpsDesk** when it is a known device.
-7. **Devices**, **Open alerts** and **Recent alerts**, opening their places in the screens.
-8. **Remove**: **Forget OpsDesk…** and **Uninstall…**.
+5. **OpsDesk server**: server name and version, connection state, and certificate (checked by Android or its accepted fingerprint).
+6. **Remove**: **Forget OpsDesk…** and **Uninstall…**.
 
 Without sign-in the page still works: setup and remove, connect/disconnect, protection, leak check,
 updates, change server and about. The exit row explains that you must sign in to choose another exit
@@ -225,7 +205,7 @@ node.
   of **All traffic** (`full`) or **Only the home network** (`split`), then `clients.add` followed by
   `clients.get_config` and `Vpn.setUp`. Turning the VPN on for the first time asks Android's VPN
   permission (`VpnService.prepare`).
-- **Or take over an existing device**: loads `devices.list` and lists non-managed devices; choosing
+- **Or take over an existing device**: loads `clients.list` and lists the devices; choosing
   one asks **Use <name> on this phone?** ("One device works in one place at a time...") and then loads
   `clients.get_config` and calls `Vpn.setUp`. It does not call `clients.add`.
 - **Import a WireGuard file (.conf)**: reads at most 64 KiB through Android's document picker, parses
@@ -324,25 +304,6 @@ and shows active/inactive plus a subtitle on Android 10+ (**Not set up**, **One 
 or VPN permission is missing it opens the app; otherwise it toggles the tunnel. The app requests
 tile updates when the tunnel state changes (`TileService.requestListeningState`).
 
-## Notifications
-
-The screens' `notify.ts` watches attention items while connected to a host and sends `note`/`unote`
-messages through the bridge (up to three individual, one "N things need you" above three). `Notes`
-(`Notes.kt`) posts them as Android notifications:
-
-- Two channels: **Urgent alerts** (`IMPORTANCE_HIGH`) and **Other updates** (`IMPORTANCE_DEFAULT`),
-  both private on the lock screen.
-- Text is trimmed and clipped (title 120 characters, body 500); the public lock-screen version says
-  only "Urgent alert. Unlock to view." or "New update. Unlock to view."
-- Notification IDs are the first four bytes of SHA-256 of the message id (positive, never 0), so a
-  new message replaces the old one; `unote` cancels it.
-- Notification permission (`POST_NOTIFICATIONS`, Android 13+) is requested once after the first
-  successful sign-in (`SessionStore.askedNotes`); **This phone** also has its own notification card
-  using `PhonePrefs.notificationPermissionAsked`, and **Not now** remembers that answer.
-- Tapping a notification opens `MainActivity` with a validated place (`#/` or `#/m/<device id>`); the
-  app sets the WebView's hash or holds it until the page is ready. The intent extra is checked again
-  in `DeskBridge.knownPlace`.
-
 ## Updates
 
 `Updater` (`Updater.kt`) looks at `BuildConfig.RELEASE_SERVER` (`https://github.com`) and
@@ -364,9 +325,8 @@ messages through the bridge (up to three individual, one "N things need you" abo
   session is abandoned and the update is offered again when the app is opened. The Android package
   manager still accepts the file only when signed with the same key as the installed app.
 - `UpdateJob` (`Background.kt`) is a persisted JobScheduler job with network required, every 12 hours;
-  when it runs it checks with `now = true` and installs only if `allowed()` and not `onScreen` and not
-  `busy` (screens set `busy` for terminals/transfers). `MainActivity.onStop` schedules a one-off job
-  after 60 s if an update is known, allowed and not busy. Opening the app calls `check()` (cached for
+  when it runs it checks with `now = true` and installs only if `allowed()` and not `onScreen`. `MainActivity.onStop` schedules a one-off job
+  after 60 s if an update is known and allowed. Opening the app calls `check()` (cached for
   6 hours) and shows `Version` in the menu; checking from the **This app** card or the version row uses
   `now = true`.
 - An update keeps the app's SharedPreferences and WebView cookie; `RestoreReceiver` handles
@@ -377,7 +337,7 @@ messages through the bridge (up to three individual, one "N things need you" abo
 
 `AppLog` (`AppLog.kt`; rules and file in `LogRules.kt`, tested in `LogTest.kt`) keeps what the app did in
 `noBackupFilesDir/log/lines`, one JSON line each, at most 1 MB; the oldest lines go first. It sends them to the
-app's own server with `logs.send` (Activity, Logs), with the same session and certificate check as the rest.
+app's own server with `logs.send`, with the same session and certificate check as the rest.
 
 - What: app started, Android's own reasons for the last ends of the app (Android 11+, not those of the WebView's
   helpers), VPN on, off and why, no answer and back, tunnel errors, exit node chosen or failed, update available,
@@ -480,57 +440,41 @@ be stopped or is not answering, and set up the phone on the **VPN** page. The ex
     Switch between Wi-Fi and mobile data while connected: it reconnects and keeps the exit.
 17. Sign in with a wrong password, with a 2FA code and a recovery code, and with a passkey if set up;
     under Settings, **This phone**, **Account** check **Add a passkey** (or the sentence why
-    not and its button), then sign out and in again; confirm the screens load at `/desktop/` and the
-    bottom bar has VPN, Devices, Docker, Updates and More (Overview, VPN server, Proxmox, Security,
-    Files, Passwords, Activity, Settings, status, version).
-18. Back from a screen ends on the VPN page, and Back there leaves the app. Back from Settings,
-    **This phone** returns to Settings, or to the VPN page when it was opened there.
-19. Check Settings shows **This phone** and there is no "This PC" wording anywhere on the phone. In a real
-    car: Android Auto connects while the VPN is on, wired and wireless.
-20. At 360, 400 and 600 px width (and large font), open Dashboard, VPN/exits, Devices/detail, Docker,
-    Updates, Security, Files, Passwords, Activity and Settings: no sideways scroll, controls at least
-    44 px, inputs 16 px, long names readable, nothing only by hover/right-click/drag, sheets and
-    dialogs above the bottom bar/safe area.
-21. Files: choose and upload a file from Android's picker; download a file and see it in Downloads
-    with the Toast; download a page-made blob (zip); confirm a blob named `.apk` is refused; cancel a
-    picker and confirm nothing is saved.
-22. Open a terminal, type, paste/copy, rotate the phone and send the special keys; while it or an
-    upload is open check that an available update does not install; close it.
-23. Contact the server while signed out/offline: the strip offers **Try again**;
+    not and its button), then sign out and in again; confirm the page loads at `/desktop/`.
+18. Back from the page ends on the VPN page, and Back there leaves the app.
+19. In a real car: Android Auto connects while the VPN is on, wired and wireless.
+20. At 360, 400 and 600 px width (and large font), open the page, a device, **Add a device**, **Add an exit node** and Settings:
+    no sideways scroll, controls at least 44 px, inputs 16 px, long names readable.
+21. Download a device's WireGuard file and see it in Downloads with the Toast; add an exit node from a `.conf` with Android's picker.
+22. Contact the server while signed out/offline: the strip offers **Try again**;
     the **VPN** page still connects, disconnects, checks leaks and shows Protection without sign-in.
-24. Open Protection: DNS matches the saved settings; Always-on and Block connections without VPN
+23. Open Protection: DNS matches the saved settings; Always-on and Block connections without VPN
     show On/Off on Android 10+ while running (Not known otherwise); **Open VPN settings** opens the
     Android VPN screen.
-25. Run **Check for leaks** with the VPN on: DNS, IPv6 and Routes lines and a plain result appear;
+24. Run **Check for leaks** with the VPN on: DNS, IPv6 and Routes lines and a plain result appear;
     with the VPN off it says to turn it on; turn the VPN off after a check and note whether the old
     report stays on screen.
-26. On Android 13+, first sign-in asks for notifications once; deny it and check whether **This
-    phone** asks again with its own card; allow it and confirm the card is gone; check the app's
-    notification setting in Android.
-27. Trigger a test alert/item on the server: an urgent notification appears, lock-screen text stays
-    generic, tapping opens Home or the device page, resolving it removes it, and more than three new
-    items show one "N things need you" notification; confirm no more than 10 notes a minute.
-28. Publish a signed release with a higher version on the release page; the menu version row shows
+25. Publish a signed release with a higher version on the release page; the menu version row shows
     Update to <version> and the This app card **Update now**; press it, allow installing apps the first
     time, and confirm the new version installs (on Android 12+ also with the app closed) and keeps
     sign-in and VPN.
-29. With airplane mode on, **Check for updates** says it could not reach the release page; a release
+26. With airplane mode on, **Check for updates** says it could not reach the release page; a release
     with a bad checksum, an older version, a draft/pre-release or a different signing key is not
     offered/installed; on Android 11 or older confirm only **Update now** while open asks to install.
-30. On a self-signed server, check the fingerprint screen (Cancel returns, It matches loads); change
+27. On a self-signed server, check the fingerprint screen (Cancel returns, It matches loads); change
     the server certificate and confirm **The certificate has changed** and no data loads until
     accepted; on a publicly trusted certificate confirm no fingerprint screen appears.
-31. End the session elsewhere (sign out everywhere or let 12 hours pass unused): the screens ask to
+28. End the session elsewhere (sign out everywhere or let 12 hours pass unused): the screens ask to
     sign in, the strip says the VPN works without it, the VPN stays up, and the exit row asks to sign
     in again.
-32. Lock the phone, wait, unlock; rotate while on a long screen, terminal or upload; check the bars,
+29. Lock the phone, wait, unlock; rotate while on a long page; check the bars,
     keyboard and safe areas, and confirm the VPN stays connected throughout.
-33. Tap an external link in a screen: it opens in the phone's browser only after the tap; a
+30. Tap an external link in a screen: it opens in the phone's browser only after the tap; a
     non-tapped redirect to another origin is refused; a link to `/app/...` comes back to `/desktop/`.
-34. Force-stop the app while the VPN is on and reopen it: the VPN state appears, the last screen and
+31. Force-stop the app while the VPN is on and reopen it: the VPN state appears, the last screen and
     settings remain; check the Android VPN notification/key icon and disconnect from Android's VPN
     settings if needed.
-35. On a clean install (or after clearing data) check the signed release APK contains
+32. On a clean install (or after clearing data) check the signed release APK contains
     `assets/desktop/index.html`, reports the expected version, and that a release build without
     `npm run build:desktop` fails with the build message.
 
@@ -545,41 +489,19 @@ This is the Android counterpart of the Windows navigation rules.
 
 ## Phone-only platform bridges
 
-`DeskMore*.kt` supplies the WebView capabilities Android otherwise restricts:
+What the WebView may do beyond showing the page:
 
 - Downloads and page-created blobs go through `DeskFiles` to Downloads; Android file-picker results
   return as `content:` URIs only.
-- The native dialogs replace cancelled `window.alert`, `window.confirm`, and `window.prompt` calls.
-- Clipboard read/write, the sensitive-clipboard flag, wake lock, printing, Web Share, external
-  `mailto:`/`tel:`/`http:`/`https:` links after a tap, and WebAuthn policy are handled by Android
-  with strict validation.
-- `window.open` keeps same-origin terminal/file work inside the app where possible. Folder uploads,
-  passkeys on self-signed/IP servers, and unsupported Android features use the limits or plain
-  refusal described elsewhere in this document.
+- A tapped `http`/`https` link opens in the phone's browser. `window.alert`, `window.confirm`, `window.prompt` and `window.open` do nothing.
+- Passkeys are handled by the app itself (below).
 
 ## App-icon shortcuts
 
-The app icon's dynamic menu (`Shortcuts.kt`) has **Turn on/Turn off VPN**, **Exit node**, **Alerts**,
+The app icon's dynamic menu (`Shortcuts.kt`) has **Turn on/Turn off VPN**, **Exit node**
 and **VPN**. The VPN toggle opens
-permission or setup when needed; Exit node opens the native exit picker; Alerts opens the attention
-list; VPN opens the first page. Launchers that do not support Android dynamic shortcuts simply
+permission or setup when needed; Exit node opens the native exit picker; VPN opens the first page. Launchers that do not support Android dynamic shortcuts simply
 keep working without it.
-
-## Phone-layout check
-
-The normal check is `node check.mjs [base URL] [pictures]`; add `--phone` to run the real-phone layout
-check at 360, 411 and 600 px:
-
-```sh
-cd frontend
-node desktop/check.mjs --phone https://opsdesk.example.org:8090 phone-check
-```
-
-`check-phone.mjs` signs in when test credentials are supplied, visits the screen scenes in
-`check-phone-routes.mjs`, takes a screenshot per scene and width, and fails on sideways overflow,
-touch targets below 44 px, inputs below 16 px, unlabelled ellipsis, overlapping dialogs/tools, or
-bottom navigation not fixed in the safe area. It also checks page/console errors and opening More.
-The manual test plan above remains the required proof for actions and confirmations.
 
 ## Fingerprint, face and passkeys
 

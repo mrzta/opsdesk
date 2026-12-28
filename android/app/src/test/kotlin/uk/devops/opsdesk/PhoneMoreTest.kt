@@ -8,15 +8,6 @@ import org.junit.Test
 
 class PhoneMoreTest {
     @Test
-    fun notificationActionsAreAllowlisted() {
-        assertTrue(PhoneMoreLogic.isAllowedNotificationAction(PhoneMoreLogic.ACTION_MUTE_HOUR))
-        assertTrue(PhoneMoreLogic.isAllowedNotificationAction(PhoneMoreLogic.ACTION_MUTE_TOMORROW))
-        assertTrue(PhoneMoreLogic.isAllowedNotificationAction(PhoneMoreLogic.ACTION_UNMUTE))
-        assertFalse(PhoneMoreLogic.isAllowedNotificationAction("uk.devops.opsdesk.DELETE_ALL"))
-        assertFalse(PhoneMoreLogic.isAllowedNotificationAction(null))
-    }
-
-    @Test
     fun diagnosticsHideSecretsAndControlCharacters() {
         val text = PhoneMoreLogic.diagnostics(
             version = "1.2.3",
@@ -31,12 +22,11 @@ class PhoneMoreTest {
             alwaysOn = true,
             lockdown = false,
             updateAvailable = null,
-            notificationsGranted = true,
         )
         assertTrue(text.contains("OpsDesk VPN 1.2.3"))
         assertTrue(text.contains("Certificate: pinned"))
         assertTrue(text.contains("VPN server answered: true"))
-        assertEquals(13, text.lines().size)
+        assertEquals(12, text.lines().size)
         assertTrue(text.contains("Phone: Pixel 9"))
         assertFalse(text.contains("\u0000"))
         assertTrue(PhoneMoreLogic.safeDiagnosticText("Cookie=secret\r\nPrivateKey = TOPSECRET token=abc").contains("[hidden]"))

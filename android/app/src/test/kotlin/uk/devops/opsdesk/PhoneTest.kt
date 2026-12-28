@@ -3,7 +3,6 @@ package uk.devops.opsdesk
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -207,21 +206,5 @@ class PhoneTest {
         assertEquals("3 d 1 h", PhoneLogic.formatDuration(3 * 86_400 + 3600))
         assertEquals("Never", PhoneLogic.formatAgo(0, 10_000))
         assertEquals("2 min ago", PhoneLogic.formatAgo(0 + 1000, 121_000))
-    }
-
-    @Test
-    fun notificationIdsAndPlacesAreStableAndSafe() {
-        val id1 = PhoneLogic.notificationId("alert:disk-full")
-        val id2 = PhoneLogic.notificationId("alert:disk-full")
-        val id3 = PhoneLogic.notificationId("alert:cpu-high")
-        assertEquals(id1, id2)
-        assertTrue(id1 > 0)
-        assertNotEquals(id1, id3)
-
-        assertEquals("#/", PhoneLogic.safePlace("#/"))
-        assertEquals("#/m/abc-1", PhoneLogic.safePlace("#/m/abc-1"))
-        assertEquals("#/", PhoneLogic.safePlace("https://evil.example/"))
-        assertEquals("#/", PhoneLogic.safePlace("#/bad place"))
-        assertEquals("#/", PhoneLogic.safePlace(""))
     }
 }

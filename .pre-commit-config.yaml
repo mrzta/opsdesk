@@ -37,13 +37,11 @@ repos:
         entry: uv run --locked ruff check --fix
         language: system
         types: [python]
-        exclude: ^bin/opsdesk-remote$ # runs on remote hosts with older Pythons: keep except (A, B):
       - id: ruff-format
         name: ruff format
         entry: uv run --locked ruff format
         language: system
         types: [python]
-        exclude: ^bin/opsdesk-remote$
       - id: lock-in-sync
         name: requirements.lock matches uv.lock
         entry: sh -c 'uv lock --check && uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt | diff -q requirements.lock - >/dev/null'

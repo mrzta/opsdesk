@@ -1,7 +1,6 @@
 // Failures nobody caught: logged here in the browser, told to the server quietly (client.report_error),
 // and turned into plain words for people. Shared by the web interface and the Windows app's screens.
 import { ApiFailure, call, currentSession, IN_APP, SAY, signedIn } from "./api";
-import { startTask } from "./progress";
 
 const MOST = 5; // reports per page load
 const sent = new Set<string>();
@@ -26,7 +25,7 @@ export function reportProblem(where: string, error: unknown) {
   if (reporting || sent.has(key) || sent.size >= MOST || !signedIn()) return;
   sent.add(key);
   reporting = true;
-  call("client.report_error", { where: clean(where, 80), message, stack: clean(e.stack ?? "", 2000), version: currentSession()?.app_version ?? "", app: IN_APP ? "app" : "web" }, true)
+  call("client.report_error", { where: clean(where, 80), message, stack: clean(e.stack ?? "", 2000), version: currentSession()?.app_version ?? "", app: IN_APP ? "app" : "web" })
     .catch(() => {
       // A report that fails is never reported again: the console line above is what remains.
     })
@@ -67,19 +66,7 @@ export function reloadOnce(): boolean {
   return true;
 }
 
-let toldAt = 0;
-let toldWhat = "";
-/** A failure with no place of its own on the page: said in the tray, once for a burst of the same words. */
-export function tellFailed(e: unknown, title = "That did not work") {
-  if (e instanceof ApiFailure && (e.status === 401 || e.error.code === "stopped")) return;
-  const text = failText(e);
-  if (text === toldWhat && Date.now() - toldAt < 10_000) return;
-  toldWhat = text;
-  toldAt = Date.now();
-  startTask(title).fail(text);
-}
-
-/** Copy to the clipboard; when the browser refuses, say so instead of seeming to have copied. */
+/** Copy to the clipboard. False when the browser refuses. */
 export async function copyText(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard?.writeText) {
@@ -101,9 +88,8 @@ export async function copyText(text: string): Promise<boolean> {
     area.remove();
     if (ok) return true;
   } catch {
-    // Ignore fallback failure and inform the user below.
+    // The caller says so.
   }
-  tellFailed(new Error("The browser did not allow copying. Select the text and copy it by hand."), "Not copied");
   return false;
 }
 
@@ -123,22 +109,9 @@ export function startCrashReports() {
     const e = ev.reason;
     if (e instanceof ApiFailure) {
       console.warn("[opsdesk] not handled:", e.message);
-      if (e.write) tellFailed(e); // a change that was refused must not go unseen
       return;
     }
     if (missingPart(e) && reloadOnce()) return;
     reportProblem("promise", e);
   });
-}
-
-/** Read the page again after a change that worked. A re-read that fails must not make the change look
- * refused: it only adds a short note to what the change said. */
-export async function refreshAfter(...steps: (() => unknown)[]): Promise<string> {
-  try {
-    await Promise.all(steps.map((step) => step()));
-    return "";
-  } catch (e) {
-    console.warn("[opsdesk] re-read after a change failed:", failText(e));
-    return " The page could not be refreshed: reload it to see the change.";
-  }
 }

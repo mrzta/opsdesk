@@ -18,9 +18,6 @@ import (
 type Settings struct {
 	Address   string `json:"address"`
 	PinSHA256 string `json:"pin_sha256"`
-	// Manage is the person's own switch that lets the server control this PC. Off by default.
-	Manage     bool  `json:"manage,omitempty"`
-	MutedUntil int64 `json:"muted_until,omitempty"` // unix seconds
 	// NoAutoUpdate is the unticked "Install updates by itself"; updating is on by default.
 	NoAutoUpdate bool `json:"no_auto_update,omitempty"`
 	// FailedUpdate is a version that was rolled back; it is not installed by itself again.
@@ -32,8 +29,6 @@ type Settings struct {
 	NoVPNSetup bool `json:"no_vpn_setup,omitempty"`
 	// OpenAfterUpdate is set while an update installs with the window open: the new version opens it again.
 	OpenAfterUpdate bool `json:"open_after_update,omitempty"`
-	// Scheme is the colour scheme id chosen in Settings; missing or unknown means warm.
-	Scheme string `json:"scheme,omitempty"`
 }
 
 func configFile() (string, error) {
@@ -254,7 +249,7 @@ func effectivePort(u *url.URL) string {
 	return ""
 }
 
-// PageURL turns an alert's path into a URL on the same server. Anything that
+// PageURL turns a page's path into a URL on the same server. Anything that
 // could point at another host or another scheme is refused.
 func PageURL(address, path string) (string, error) {
 	base, _, _, err := normalizeAddress(address)

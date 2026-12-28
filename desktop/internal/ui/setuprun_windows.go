@@ -81,7 +81,7 @@ func (r *setupRun) show(state *appState) {
 			if state.setup == r {
 				r.do(state, r.m.Press(button))
 			}
-		}, state.settings.Scheme); r.win == nil {
+		}); r.win == nil {
 			r.close(state)
 			return
 		}
@@ -314,7 +314,7 @@ func (r *setupRun) submit(state *appState) {
 		return
 	}
 	if address == "" || secret == "" {
-		r.m.Problem = "Type both the server address and the one-time code or app token."
+		r.m.Problem = missing(address, secret)
 		return
 	}
 	if !sameAddress(address, r.typed.Address) {
@@ -322,6 +322,17 @@ func (r *setupRun) submit(state *appState) {
 	}
 	r.typed.Address, r.m.Address, r.secret = address, address, secret
 	r.connect(state)
+}
+
+// missing says which of the two boxes is still empty.
+func missing(address, secret string) string {
+	switch {
+	case address == "" && secret == "":
+		return "Fill in both boxes, or paste the link from your server in either one."
+	case address == "":
+		return "Type the server address too."
+	}
+	return "Type the one-time code or app token too."
 }
 
 // newServer takes the code that a new server's installer showed: a VPN file, the server's address and its
@@ -441,7 +452,7 @@ func (r *setupRun) connected(state *appState, st *core.Status) {
 		r.show(state)
 		return
 	}
-	r.secret = ""
+	r.secret, r.m.Alone, r.m.FileKey = "", false, false
 	r.win.forget()
 	ask := state.settings
 	ask.NoVPNSetup = ask.NoVPNSetup && !r.wanted
@@ -452,7 +463,7 @@ func (r *setupRun) connected(state *appState, st *core.Status) {
 		r.m.Kind, r.m.Auto = moveVPN, true
 		r.do(state, r.m.Look())
 	default:
-		showBalloon(state, "Connected to "+brand.This.Name, "This icon next to the clock shows how it is doing.", "")
+		showBalloon(state, "Connected to "+brand.This.Name, "This icon next to the clock shows how it is doing.")
 		r.close(state)
 	}
 }
@@ -554,7 +565,7 @@ func (r *setupRun) work(state *appState) {
 			}
 		},
 		// Connections made through the old tunnel are of no use after it.
-		replacing: func() { post(state, func() { stopClient(state); stopAgent(state); refreshTray(state) }) },
+		replacing: func() { post(state, func() { stopClient(state); refreshTray(state) }) },
 	}
 	settings, vault, typed, code := state.settings, state.vault, r.typed, core.JoinCode(r.secret)
 	saved := func() (*core.Client, error) {
@@ -565,7 +576,7 @@ func (r *setupRun) work(state *appState) {
 		return core.New(settings, token)
 	}
 	inside := func(reply *core.VPNReply) core.Settings {
-		return core.Settings{Address: reply.Base, PinSHA256: reply.Cert, Scheme: state.settings.Scheme}
+		return core.Settings{Address: reply.Base, PinSHA256: reply.Cert}
 	}
 	if r.m.Kind == newPC {
 		job.agreed = nil
@@ -666,10 +677,10 @@ func (r *setupRun) ended(state *appState, res vpnResult, inside func(*core.VPNRe
 		if res.err != nil {
 			title, text = "VPN key not replaced", res.err.Error()
 		}
-		showBalloon(state, title, text, "")
+		showBalloon(state, title, text)
 		act = actClose
 	} else if note != "" {
-		showBalloon(state, vpnTitle, note, "")
+		showBalloon(state, vpnTitle, note)
 	}
 	r.do(state, act)
 	switch {
@@ -699,7 +710,7 @@ func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func(
 		res.err, res.old = errors.New("The server has not answered yet."), oldTrying
 		for end := time.Now().Add(30 * time.Second); res.err != nil && time.Now().Before(end); time.Sleep(time.Second) {
 			if now, err := win.Ask(wire.Request{Op: wire.OpStatus}); err == nil && now.Status != nil && now.Status.Connected {
-				res.err = nil
+				res.err, res.status = nil, now.Status
 			}
 		}
 	}
@@ -728,7 +739,9 @@ func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func(
 			r.do(state, r.m.Look())
 			return
 		}
-		r.m.Page, r.m.At = pageInput, stepConnected
+		// The VPN works. Signing in to a server as well is a choice, not a step.
+		r.m.Page, r.m.FileKey, r.m.Alone = pageDone, true, true
+		r.m.Service, state.vpn.status = res.status, res.status
 		r.show(state)
 	})
 }
@@ -786,12 +799,11 @@ func restartClient(state *appState) {
 // replaced: the person agreed that the sign-in for the server before is deleted.
 func saveServer(state *appState, to core.Settings, replaced bool) error {
 	old, settings := state.settings, state.settings
-	settings.Address, settings.PinSHA256, settings.Manage = to.Address, to.PinSHA256, false
+	settings.Address, settings.PinSHA256 = to.Address, to.PinSHA256
 	if err := core.SaveSettings(settings); err != nil {
 		return err
 	}
 	stopClient(state) // it was for the server before
-	stopAgent(state)
 	state.settings, state.status = settings, nil
 	// Two servers can have the same address inside their VPN, so after a replacement the token always goes.
 	switch {
@@ -807,22 +819,17 @@ func saveServer(state *appState, to core.Settings, replaced bool) error {
 	return nil
 }
 
-// saveConnection keeps an address and token that work and connects with them. Managing needs a
-// new yes. st may be nil: it comes with the first status.
+// saveConnection keeps an address and token that work and connects with them. st may be nil: it comes with the first status.
 func saveConnection(state *appState, to core.Settings, token string, st *core.Status) error {
 	old := state.settings
-	settings := core.Settings{Address: to.Address, PinSHA256: to.PinSHA256, MutedUntil: old.MutedUntil,
-		NoAutoUpdate: old.NoAutoUpdate, FailedUpdate: old.FailedUpdate, NoStartup: old.NoStartup, NoVPNSetup: old.NoVPNSetup, Scheme: old.Scheme}
+	settings := core.Settings{Address: to.Address, PinSHA256: to.PinSHA256,
+		NoAutoUpdate: old.NoAutoUpdate, FailedUpdate: old.FailedUpdate, NoStartup: old.NoStartup, NoVPNSetup: old.NoVPNSetup}
 	if err := state.vault.Save(settings.Address, token); err != nil {
 		return errors.New("The token could not be saved. " + err.Error())
 	}
 	if err := core.SaveSettings(settings); err != nil {
 		return err
 	}
-	if old.Manage {
-		state.manage.agent.Log.Printf("switched off")
-	}
-	stopAgent(state)
 	state.settings = settings
 	syncDeskAddress(state, settings.Address)
 	if st != nil || old.Address != settings.Address {

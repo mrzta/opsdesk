@@ -99,17 +99,17 @@ func (c *Client) Reach(ctx context.Context) error {
 
 // VPNSettings asks for this PC's VPN settings.
 func (c *Client) VPNSettings(ctx context.Context) (*VPNReply, error) {
-	return c.vpnAnswer(c.AgentRequest(ctx, http.MethodGet, "/api/agent/vpn/settings", "", nil))
+	return c.vpnAnswer(c.agentRequest(ctx, http.MethodGet, "/api/agent/vpn/settings", "", nil))
 }
 
 // VPNPrepare hands in this PC's new public key. The old key keeps working.
 func (c *Client) VPNPrepare(ctx context.Context, key string) (*VPNReply, error) {
-	return c.vpnAnswer(c.AgentRequest(ctx, http.MethodPost, "/api/agent/vpn/prepare", "application/json", keyBody(key, "")))
+	return c.vpnAnswer(c.agentRequest(ctx, http.MethodPost, "/api/agent/vpn/prepare", "application/json", keyBody(key, "")))
 }
 
 // VPNConfirm says that the new key works. It only counts when it arrives through that tunnel.
 func (c *Client) VPNConfirm(ctx context.Context, key string) error {
-	_, err := c.vpnAnswer(c.AgentRequest(ctx, http.MethodPost, "/api/agent/vpn/confirm", "application/json", keyBody(key, "")))
+	_, err := c.vpnAnswer(c.agentRequest(ctx, http.MethodPost, "/api/agent/vpn/confirm", "application/json", keyBody(key, "")))
 	return err
 }
 
@@ -129,4 +129,32 @@ func (c *Client) VPNJoin(ctx context.Context, key, code string) (*VPNReply, erro
 		return nil, c.mapNetError(err)
 	}
 	return c.vpnAnswer(resp, nil)
+}
+
+// agentRequest sends one request under /api/agent/ to the configured server, with the same TLS
+// rules (and pin) as everything else. A redirect is never followed. The caller closes the body.
+func (c *Client) agentRequest(ctx context.Context, method, path, contentType string, body io.Reader) (*http.Response, error) {
+	if !strings.HasPrefix(path, "/api/agent/") || strings.Contains(path, "..") {
+		return nil, errors.New("Not an agent address.")
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	if err != nil {
+		return nil, c.safe(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	hc := &http.Client{
+		Transport:     c.http.Transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		return nil, c.mapNetError(err)
+	}
+	return resp, nil
 }

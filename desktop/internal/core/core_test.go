@@ -27,26 +27,11 @@ func TestLevelOf(t *testing.T) {
 		{"healthy needs only ok and nothing open", Update{Link: Live, Status: &ok}, Healthy},
 		{"health down is critical", Update{Link: Live, Status: &Status{Health: Health{State: "down"}}}, Critical},
 		{
-			"critical alert is critical",
-			Update{Link: Live, Status: &Status{Health: Health{State: "ok"}, Alerts: []Alert{{ID: "a", Severity: "critical"}}}},
-			Critical,
-		},
-		{
 			"health down wins over missing",
 			Update{Link: Live, Status: &Status{Health: Health{State: "down"}, Missing: []string{"alerts"}}},
 			Critical,
 		},
 		{"health warn is warning", Update{Link: Live, Status: &Status{Health: Health{State: "warn"}}}, Warning},
-		{
-			"warning alert is warning",
-			Update{Link: Live, Status: &Status{Health: Health{State: "ok"}, Alerts: []Alert{{ID: "a", Severity: "warning"}}}},
-			Warning,
-		},
-		{
-			"info alert is still an open alert",
-			Update{Link: Live, Status: &Status{Health: Health{State: "ok"}, Alerts: []Alert{{ID: "a", Severity: "info"}}}},
-			Warning,
-		},
 		{"anything missing is warning", Update{Link: Live, Status: &Status{Health: Health{State: "ok"}, Missing: []string{"exits"}}}, Warning},
 		{"unknown health is never healthy", Update{Link: Live, Status: &Status{Health: Health{State: "unknown"}}}, Warning},
 		{"empty health state is never healthy", Update{Link: Live, Status: &Status{}}, Warning},
@@ -57,42 +42,6 @@ func TestLevelOf(t *testing.T) {
 				t.Fatalf("LevelOf = %v, want %v", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestNews(t *testing.T) {
-	a := Alert{ID: "a", Severity: "warning", Title: "A"}
-	b := Alert{ID: "b", Severity: "critical", Title: "B"}
-	c := Alert{ID: "c", Severity: "info", Title: "C"}
-	live := func(alerts ...Alert) Update {
-		return Update{Link: Live, Status: &Status{Alerts: alerts}}
-	}
-	var n News
-	if got := n.Fresh(live(a)); len(got) != 0 {
-		t.Fatalf("already open alert at start notified: %+v", got)
-	}
-	if got := n.Fresh(live(a)); len(got) != 0 {
-		t.Fatalf("same alert notified again: %+v", got)
-	}
-	got := n.Fresh(live(a, b))
-	if len(got) != 1 || got[0].ID != "b" {
-		t.Fatalf("new alert not returned once: %+v", got)
-	}
-	if got := n.Fresh(live(a, b)); len(got) != 0 {
-		t.Fatalf("still-open alert notified again: %+v", got)
-	}
-	if got := n.Fresh(live(b)); len(got) != 0 {
-		t.Fatalf("closing an alert is not news: %+v", got)
-	}
-	// Offline updates carry the last status and must not change what News knows.
-	if got := n.Fresh(Update{Link: Offline, Status: &Status{Alerts: []Alert{a, c}}}); len(got) != 0 {
-		t.Fatalf("offline update notified: %+v", got)
-	}
-	if got := n.Fresh(live(b, c)); len(got) != 1 || got[0].ID != "c" {
-		t.Fatalf("alert opened during offline was lost: %+v", got)
-	}
-	if got := n.Fresh(live(b, c, a)); len(got) != 1 || got[0].ID != "a" {
-		t.Fatalf("alert reopened after closing was not news again: %+v", got)
 	}
 }
 
@@ -175,7 +124,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if err != nil || missing != (Settings{}) {
 		t.Fatalf("first-run load = %+v, %v", missing, err)
 	}
-	s := Settings{Address: "https://server.example:8443", PinSHA256: "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99", Scheme: "slate"}
+	s := Settings{Address: "https://server.example:8443", PinSHA256: "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99", NoStartup: true}
 	if err := SaveSettings(s); err != nil {
 		t.Fatal(err)
 	}

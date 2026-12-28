@@ -15,9 +15,9 @@ from typing import Any
 from opsdesk.container import Container
 from opsdesk.core.context import OpContext
 from opsdesk.core.errors import CoreError
-from opsdesk.core.insights import effective_canonical
 from opsdesk.core.registry import operation
-from opsdesk.formatting import guard, plural
+from opsdesk.core.server import effective_canonical
+from opsdesk.formatting import guard
 from opsdesk.logging_setup import degraded
 from opsdesk.services.auth import MIN_PASSWORD, totp_uri, wait_text
 from opsdesk.services.passkeys import relying_party
@@ -59,35 +59,6 @@ def describe_agent(ua):
         "",
     )  # fmt: skip
     return "%s on %s" % (browser, system) if system else browser
-
-
-def security_state(container: Container) -> dict[str, Any]:
-    """The Security part's state for the Settings index and the live `settings` record."""
-    enabled = guard(log, "security summary: two-factor state", container.accounts.totp_enabled, False)
-    recovery = guard(log, "security summary: recovery codes", container.accounts.recovery_left, 0)
-    sessions_store = container.auth.sessions
-    sessions = guard(
-        log,
-        "security summary: signed-in browsers",
-        lambda: len(sessions_store.listing()) if sessions_store is not None else 0,
-        0,
-    )
-    if enabled:
-        return {
-            "key": "security",
-            "label": "Two-factor on",
-            "tone": "ok",
-            "since": 0,
-            "detail": "%s left · %s"
-            % (plural(int(recovery or 0), "recovery code"), plural(sessions, "browser")),
-        }
-    return {
-        "key": "security",
-        "label": "Two-factor off",
-        "tone": "warn",
-        "since": 0,
-        "detail": "Add a second step when signing in · %s" % plural(sessions, "signed-in browser"),
-    }
 
 
 def _qr_data_uri(container, text):

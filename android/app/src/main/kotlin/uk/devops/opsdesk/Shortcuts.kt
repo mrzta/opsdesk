@@ -26,18 +26,13 @@ object Shortcuts {
             .setIcon(Icon.createWithResource(context, R.drawable.shortcut_exit))
             .setIntent(ShortcutLogic.mainIntent(context, ShortcutLogic.PLACE_EXIT))
             .build()
-        val alerts = ShortcutInfo.Builder(context, "alerts")
-            .setShortLabel("Alerts")
-            .setIcon(Icon.createWithResource(context, R.drawable.shortcut_alerts))
-            .setIntent(ShortcutLogic.mainIntent(context, ShortcutLogic.PLACE_ALERTS))
-            .build()
         val phoneShortcut = ShortcutInfo.Builder(context, "phone")
             .setShortLabel("VPN")
             .setIcon(Icon.createWithResource(context, R.drawable.shortcut_phone))
             .setIntent(ShortcutLogic.mainIntent(context, ShortcutLogic.PLACE_PHONE))
             .build()
         try {
-            manager.setDynamicShortcuts(listOf(toggle, exit, alerts, phoneShortcut))
+            manager.setDynamicShortcuts(listOf(toggle, exit, phoneShortcut))
         } catch (_: IllegalArgumentException) {
             // A launcher without shortcuts: the app works without them.
         } catch (_: SecurityException) {

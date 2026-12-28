@@ -1,17 +1,13 @@
-"""Minimal read-only snapshot for connected companion apps (Flask-free).
-
-Returns ONLY what a tray app needs: app version, server name, overall health, open alerts
-(no secrets/destinations), device names with online state (no IPs/keys/configs), and exit-node
-state (no remote configs). This is the ONLY core operation allowed to Bearer app tokens."""
+"""What the Windows and Android apps show (Flask-free): version, health, devices by name and exit nodes.
+No addresses, keys or configs. This is the only read operation allowed to Bearer app tokens."""
 
 import logging
 from dataclasses import dataclass
 from typing import Any
 
 from opsdesk.container import Container
-from opsdesk.core.attention import AttentionListInput
+from opsdesk.core.clients import client_list_rows
 from opsdesk.core.context import OpContext
-from opsdesk.core.devices import DevicesListInput
 from opsdesk.core.health import HealthInput
 from opsdesk.core.links import LinksInput
 from opsdesk.core.registry import execute, operation
@@ -96,47 +92,20 @@ def build_shared_app_status(container: Container) -> dict[str, Any]:
         health = {"state": "unknown", "label": "Status unknown", "detail": ""}
         missing.append("health")
 
-    # 2. Open alerts (non-dismissed only; strip anything unexpected)
-    alerts: list[dict[str, Any]] = []
-    try:
-        att = execute("attention.list", ctx, AttentionListInput())
-        for item in att.items:
-            if item.get("dismissed"):
-                continue
-            target = item.get("target") or {}
-            alerts.append(
-                {
-                    "id": str(item.get("id") or ""),
-                    "severity": str(item.get("severity") or "info"),
-                    "tone": str(item.get("tone") or "idle"),
-                    "title": str(item.get("title") or ""),
-                    "subject": str(item.get("subject") or ""),
-                    "since": int(item.get("since") or 0),
-                    "url": str(target.get("url") or "/app"),
-                }
-            )
-    except Exception as e:  # noqa: BLE001
-        degraded(log, "app.status alerts", e)
-        alerts = []
-        missing.append("alerts")
-
-    # 3. Devices: id, name, online state, tone, label, managed flag only (no IPs/OS/metrics/keys)
+    # 2. Devices: name and state only
     devices: list[dict[str, Any]] = []
     try:
-        devs = execute("devices.list", ctx, DevicesListInput())
-        for d in devs.devices:
-            st = d.get("state") or {}
-            key = str(st.get("key") or "")
-            online = key in ("online", "live", "warning")
+        for d in client_list_rows(container, with_spark=False):
+            on = bool(d["online"])
             devices.append(
                 {
-                    "id": str(d.get("id") or ""),
-                    "name": str(d.get("name") or ""),
-                    "online": online,
-                    "state": key,
-                    "tone": str(st.get("tone") or "idle"),
-                    "label": str(st.get("label") or ""),
-                    "managed": bool(d.get("managed")),
+                    "id": str(d["name"]),
+                    "name": str(d["display"] or d["name"]),
+                    "online": on,
+                    "state": str(d["state"]),
+                    "tone": "ok" if on else "idle",
+                    "label": str(d["state_text"]),
+                    "managed": False,
                 }
             )
     except Exception as e:  # noqa: BLE001
@@ -144,7 +113,7 @@ def build_shared_app_status(container: Container) -> dict[str, Any]:
         devices = []
         missing.append("devices")
 
-    # 4. Exit nodes: active mapping and node availability only (no subnets/IPs)
+    # 3. Exit nodes: active mapping and node availability only (no subnets/IPs)
     exits: dict[str, Any] = {"nodes": [], "devices": {}}
     try:
         lk = execute("links.list", ctx, LinksInput())
@@ -167,7 +136,7 @@ def build_shared_app_status(container: Container) -> dict[str, Any]:
         "version": str(container.config.version),
         "server_name": str(container.config.server_name),
         "health": health,
-        "alerts": alerts,
+        "alerts": [],  # apps before 4.0 expect it
         "devices": devices,
         "exits": exits,
         "missing": missing,
@@ -179,17 +148,6 @@ def build_shared_app_status(container: Container) -> dict[str, Any]:
             payload["tray"] = {"version": str(tray["version"]), "url": str(tray["url"])}
     except Exception as e:  # noqa: BLE001 - release metadata is best-effort and never blocks status
         degraded(log, "app.status tray", e)
-    return payload
-
-
-def build_app_status(
-    container: Container,
-    app_token: dict[str, Any] | None = None,
-    caller_ip: str = "-",
-) -> dict[str, Any]:
-    """Uncached full status view, for tests and one-off callers."""
-    payload = build_shared_app_status(container)
-    payload["me"] = build_me(container, app_token, caller_ip)
     return payload
 
 
@@ -215,7 +173,7 @@ class AppStatusResult:
 @operation(
     "app.status",
     mode="read",
-    summary="Read minimal health, alerts, device online state, and exit nodes for companion apps.",
+    summary="Read health, device online state and exit nodes for the Windows and Android apps.",
     input_type=AppStatusInput,
     output_type=AppStatusResult,
 )

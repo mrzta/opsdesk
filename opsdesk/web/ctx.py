@@ -9,7 +9,7 @@ import re
 from flask import current_app, g, request, session
 
 from opsdesk.container import Container
-from opsdesk.core import insights as core_insights
+from opsdesk.core import server as core_server
 from opsdesk.core.context import OpContext
 from opsdesk.errors import HelperError
 from opsdesk.formatting import abs_time, ago, human_bytes
@@ -58,8 +58,8 @@ def valid_name(name):
 
 
 def effective_canonical():
-    """The one canonical app address (see opsdesk.core.insights.effective_canonical)."""
-    return core_insights.effective_canonical(container())
+    """The one canonical app address (see opsdesk.core.server.effective_canonical)."""
+    return core_server.effective_canonical(container())
 
 
 def log_action(action, name="", result="ok", **extra):

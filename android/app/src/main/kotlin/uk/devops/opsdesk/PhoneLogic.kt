@@ -1,6 +1,5 @@
 package uk.devops.opsdesk
 
-import java.security.MessageDigest
 import java.util.Locale
 import org.json.JSONObject
 
@@ -505,23 +504,5 @@ object PhoneLogic {
         val sec = ((nowMs - epochMs) / 1000L).coerceAtLeast(0L)
         val d = formatDuration(sec)
         return if (d == "just now") d else "$d ago"
-    }
-
-    /** Deterministic non-negative notification id for a string key. */
-    fun notificationId(key: String): Int {
-        val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
-        val raw = ((digest[0].toInt() and 0xFF) shl 24) or
-            ((digest[1].toInt() and 0xFF) shl 16) or
-            ((digest[2].toInt() and 0xFF) shl 8) or
-            (digest[3].toInt() and 0xFF)
-        return (raw and 0x7FFF_FFFF).let { if (it == 0) 1 else it }
-    }
-
-    /** Accepts only in-app hash places such as "#/" or "#/m/<id>". */
-    fun safePlace(place: String): String {
-        val trimmed = place.trim()
-        if (trimmed.isEmpty() || trimmed.length > 200 || !trimmed.startsWith("#/")) return "#/"
-        if (trimmed.any { it.isISOControl() || it.isWhitespace() }) return "#/"
-        return trimmed
     }
 }

@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'self'"
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'self'"
 
 //go:embed all:dist
 var dist embed.FS
@@ -62,7 +62,6 @@ var types = map[string]string{
 	".woff2":       "font/woff2",
 	".woff":        "font/woff",
 	".ttf":         "font/ttf",
-	".wasm":        "application/wasm",
 	".txt":         "text/plain; charset=utf-8",
 }
 

@@ -104,7 +104,7 @@ class AppTest {
     fun `what goes wrong is told apart`() {
         val api = Api(base, pin, "old")
         answer("""{"error":"login required"}""", 401)
-        assertThrows(SignedOut::class.java) { api.vpn() }
+        assertThrows(SignedOut::class.java) { api.devices() }
         answer("""{"ok":true,"result":{"csrf":"c"}}""")
         answer("""{"ok":false,"error":{"code":"expired","message":"phone expired."}}""", 400)
         val expired = assertThrows(ApiError::class.java) { api.switch("phone", true) }
@@ -116,19 +116,9 @@ class AppTest {
     }
 
     @Test
-    fun `only VPN devices are listed, and off wins over a server's health`() {
-        val vpn = { on: Boolean -> """{"name":"k","ip":"10.0.0.2","enabled":$on}""" }
-        val state = """{"label":"Unreachable","tone":"bad"}"""
-        val list = Parse.devices(
-            JSONObject(
-                """{"devices":[
-                {"id":"b","name":"b","managed":true,"state":$state,"vpn":${vpn(false)}},
-                {"id":"host-1","name":"nas","managed":true,"state":$state,"vpn":null},
-                {"id":"a","name":"A","managed":false,"state":$state,"vpn":${vpn(true)}}]}""",
-            ),
-        )
-        assertEquals(listOf("A", "b"), list.map { it.name })
-        assertEquals(listOf("Unreachable" to Tone.BAD, "Turned off" to Tone.IDLE), list.map { it.label to it.tone })
+    fun `the devices of the server, by the name people see`() {
+        val list = Parse.devices(JSONObject("""{"clients":[{"name":"b","display":"","ip":"10.8.0.3"},{"name":"k","display":"Ann","ip":"10.8.0.2"}]}"""))
+        assertEquals(listOf(Device("Ann", "k", "10.8.0.2"), Device("b", "b", "10.8.0.3")), list)
     }
 
     @Test

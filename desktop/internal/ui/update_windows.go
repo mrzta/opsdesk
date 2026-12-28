@@ -107,7 +107,7 @@ func updateFailed(state *appState, st *wire.Status) {
 	state.upd.said = "Version " + st.UpdateVersion + " was not installed. " + st.UpdateError
 	pushWindow(state)
 	if !known {
-		showBalloon(state, "Update not installed", st.UpdateError, "")
+		showBalloon(state, "Update not installed", st.UpdateError)
 	}
 }
 
@@ -128,14 +128,13 @@ func replaced(state *appState, st *wire.Status) {
 		say(state, "Version "+st.Version+" is installed. Restart this PC to finish.")
 		return
 	}
-	if modal.Load() > 0 || state.setup != nil || state.exitBusy || state.vpn.changing.Load() || !state.manage.agent.Hold() {
+	if modal.Load() > 0 || state.setup != nil || state.exitBusy || state.vpn.changing.Load() {
 		return // looked at again in a few seconds
 	}
 	comeBack(state, state.win.onScreen())
 	cmd := exec.Command(state.exe, wordUpdated)
 	cmd.Dir = filepath.Dir(state.exe)
 	if err := cmd.Start(); err != nil {
-		state.manage.agent.Release()
 		u.behind = true
 		appLog("updates: the new version could not be started: %v", err)
 		say(state, "Version "+st.Version+" is installed. Close this app and open it again.")
@@ -253,7 +252,7 @@ func checkUpdates(state *appState, asked bool) {
 	} else if state.settings.NoAutoUpdate || state.settings.FailedUpdate == version {
 		u.handled = version
 		if !state.fullAppInFront() { // its version row already offers it
-			showBalloon(state, "Update available", "Version "+version+": open "+brand.This.Name+" and press Update at the bottom left.", "")
+			showBalloon(state, "Update available", "Version "+version+": open "+brand.This.Name+" and press Update at the bottom left.")
 		}
 		return
 	}
@@ -276,7 +275,7 @@ func checkUpdates(state *appState, asked bool) {
 				if asked {
 					say(state, err.Error())
 				} else {
-					showBalloon(state, "Update not installed", err.Error(), "")
+					showBalloon(state, "Update not installed", err.Error())
 				}
 				return
 			}
@@ -298,12 +297,7 @@ func installStaged(state *appState, asked bool) {
 	if InUse(u.pressed, state.win.onScreen(), untouched()) {
 		return // looked at again in a minute
 	}
-	st := state.vpn.status
-	why := InstallWait(modal.Load() > 0, state.exitBusy, state.vpn.changing.Load(), state.deskBusy,
-		st != nil && st.Updates != nil && st.Updates.Finished == 0)
-	if why == "" && !state.manage.agent.Hold() {
-		why = "the job or terminal from " + brand.This.Name + " has finished"
-	}
+	why := InstallWait(modal.Load() > 0, state.exitBusy, state.vpn.changing.Load())
 	if why != "" { // tried again in a minute
 		if !u.pressed {
 			return
@@ -321,10 +315,8 @@ func installStaged(state *appState, asked bool) {
 	comeBack(state, state.win.onScreen())
 	pushWindow(state)
 	go func() {
-		// Without this a fault would keep every job waiting for the update for ever.
 		defer safe.Catch(appLog, "install update", afterFault(state, func(err error) {
 			u.installing = false
-			state.manage.agent.Release()
 			say(state, err.Error())
 		}))
 		_, err := ask(wire.Request{Op: wire.OpInstall, Package: &wire.Package{
@@ -333,13 +325,12 @@ func installStaged(state *appState, asked bool) {
 			if err != nil {
 				u.installing = false
 				comeBack(state, false)
-				state.manage.agent.Release()
 				_ = os.Remove(staged.Path)
 				appLog("[error] updates: version %s was not installed: %v", staged.Version, err)
 				say(state, err.Error())
 				return
 			}
-			showBalloon(state, "Installing the update", "Version "+staged.Version+". The VPN and its protection pause for a few seconds.", "")
+			showBalloon(state, "Installing the update", "Version "+staged.Version+". The VPN and its protection pause for a few seconds.")
 			go func() { // long enough to be read
 				time.Sleep(2 * time.Second)
 				post(state, func() { postQuit.Call(0) })
@@ -389,13 +380,13 @@ func setExit(state *appState, exit string) {
 	token, err := state.vault.Load(state.settings.Address)
 	if err != nil || token == "" {
 		state.logf("[warn] exit: not changed: no saved sign-in")
-		showBalloon(state, "Exit node not changed", "Connect this app to "+brand.This.Name+" first.", "")
+		showBalloon(state, "Exit node not changed", "Connect this app to "+brand.This.Name+" first.")
 		return
 	}
 	client, err := core.New(state.settings, token)
 	if err != nil {
 		state.logf("[error] exit: not changed: %v", err)
-		showBalloon(state, "Exit node not changed", sentence(err.Error()), "")
+		showBalloon(state, "Exit node not changed", sentence(err.Error()))
 		return
 	}
 	state.exitBusy = true
@@ -403,7 +394,7 @@ func setExit(state *appState, exit string) {
 	go func() {
 		defer safe.Catch(appLog, "set exit node", afterFault(state, func(err error) {
 			state.exitBusy = false
-			showBalloon(state, "Exit node not changed", err.Error(), "")
+			showBalloon(state, "Exit node not changed", err.Error())
 		}))
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -415,7 +406,7 @@ func setExit(state *appState, exit string) {
 			}
 			if err != nil {
 				state.logf("[error] exit: not changed: %v", err)
-				showBalloon(state, "Exit node not changed", sentence(err.Error()), "")
+				showBalloon(state, "Exit node not changed", sentence(err.Error()))
 				return
 			}
 			chosen := exit
@@ -432,7 +423,7 @@ func setExit(state *appState, exit string) {
 				state.vpn.declined = ""
 				if p := state.vpn.status.Protection; exit == "" && p != nil && p.Partial {
 					if !state.vpnPageInFront() {
-						showBalloon(state, "Exit node", "No exit node. The internet of this PC does not go through the VPN.", "")
+						showBalloon(state, "Exit node", "No exit node. The internet of this PC does not go through the VPN.")
 					}
 					return
 				}
@@ -447,13 +438,11 @@ func setExit(state *appState, exit string) {
 				if state.vpnPageInFront() {
 					return // the page shows the exit node
 				}
-				showBalloon(state, "Exit node", ExitNews(exit, address), "")
+				showBalloon(state, "Exit node", ExitNews(exit, address))
 				return
 			}
 			if messageBoxText(ExitNewConfig, brand.This.Name, MB_YESNO|MB_ICONWARNING) == IDYES {
-				if path := ThisPC(state.status); path != "" {
-					openPage(state, path)
-				}
+				openPage(state, "/app")
 			}
 		})
 	}()

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"wintray/internal/vpn/wire"
-	"wintray/internal/winupd"
 )
 
 // Phases.
@@ -95,18 +94,11 @@ type Store interface {
 	Save(State) error
 }
 
-// Updates is the Windows update installer behind the service's one extra message.
-type Updates interface {
-	Start(ids []string) error
-	Status() *winupd.Progress
-}
-
 // Machine is the service's brain. All methods may be called at any time.
 type Machine struct {
 	Engine   Engine
 	Official Official
 	Store    Store
-	Updates  Updates // nil on a build without Windows Update
 	Now      func() time.Time
 	Log      func(string, ...any)
 
@@ -677,16 +669,6 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		if err := m.choice(r.On); err != nil {
 			return fail(err)
 		}
-	case wire.OpUpdates:
-		if r.Settings != nil || r.On || r.Widen || r.PrivateKey != "" {
-			return fail(errors.New("That message takes only update ids."))
-		}
-		if m.Updates == nil {
-			return fail(errors.New("Windows Update is not available in this service."))
-		}
-		if err := m.Updates.Start(r.UpdateIDs); err != nil {
-			return fail(err)
-		}
 	case wire.OpForget:
 		// Never restart the old tunnel once the server may have confirmed the new key
 		// (including PCs that switched over earlier and still hold Old in state.json).
@@ -740,9 +722,6 @@ func same(a, b wire.Settings) bool {
 func (m *Machine) status() *wire.Status {
 	st := &wire.Status{Phase: m.s.Phase, Connected: m.connected(), Want: m.s.Want, Block: m.s.Block,
 		Imported: m.s.Imported, Message: m.message, OldDone: m.s.OldDone, Protection: m.protection()}
-	if m.Updates != nil {
-		st.Updates = m.Updates.Status()
-	}
 	if m.s.Current != nil {
 		st.Server = m.s.Current.Settings.Server.Endpoint
 	}

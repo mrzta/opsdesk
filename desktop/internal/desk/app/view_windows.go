@@ -10,7 +10,6 @@ import (
 	"wintray/internal/desk/nav"
 	"wintray/internal/desk/start"
 	"wintray/internal/webview"
-	webwindow "wintray/internal/window"
 )
 
 // lockSettings turns off what the page must not have. Any refusal means no window.
@@ -214,29 +213,6 @@ func (c *Controller) runLater(f func()) {
 		return
 	}
 	f()
-}
-
-// SetScheme remembers the colour scheme for the start page and applies it when it is open.
-func (c *Controller) SetScheme(id string) {
-	if c == nil {
-		return
-	}
-	c.scheme = webwindow.NormalizeScheme(id)
-	c.applyStartScheme()
-}
-
-func (c *Controller) applyStartScheme() {
-	if c.closed || !c.ready || c.view == 0 || !c.onStart || c.scheme == "" {
-		return
-	}
-	script := `document.documentElement.setAttribute("data-scheme", "` + c.scheme + `");`
-	p := webview.UTF16(script)
-	hr := webview.Vcall(c.view, webview.ViewExecuteScript, uintptr(unsafe.Pointer(p)), 0)
-	runtime.KeepAlive(p)
-	runtime.KeepAlive(script)
-	if webview.HRFailed(hr) {
-		c.logf("could not apply the colour scheme to the start page (0x%08X)", uint32(hr))
-	}
 }
 
 func (c *Controller) postStartState() {

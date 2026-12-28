@@ -72,7 +72,7 @@ function ConfirmYouWindow({
   }
 
   return (
-    <form class="net-form" onSubmit={withPassword}>
+    <form class="form" onSubmit={withPassword}>
       {error && <p class="error" role="alert">{error}</p>}
       {publicKey && (
         <div class="btn-row">

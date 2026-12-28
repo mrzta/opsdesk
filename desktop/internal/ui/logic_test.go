@@ -62,27 +62,7 @@ func TestCopyUTF16(t *testing.T) {
 	}
 }
 
-func TestNotificationGrouping(t *testing.T) {
-	checkNotificationOnce(t)
-	if _, ok := NotificationFor(nil); ok {
-		t.Fatal("no alerts made a notification")
-	}
-	a := core.Alert{ID: "a", Title: "Disk\x00 & CPU", Subject: "Slow", URL: "/app/disk"}
-	n, ok := NotificationFor([]core.Alert{a})
-	if !ok || n.Path != "/app/disk" || n.Title != "Disk & CPU" || n.Body != "Slow" {
-		t.Fatalf("one alert = %+v", n)
-	}
-	two, _ := NotificationFor([]core.Alert{a, {ID: "b"}})
-	if two.Path != "/app" || two.Title != "2 things need you" || strings.Count(two.Body, "\n") != 1 {
-		t.Fatalf("two alerts = %+v", two)
-	}
-	four, _ := NotificationFor([]core.Alert{a, {ID: "b"}, {ID: "c"}, {ID: "d"}})
-	if four.Path != "/app" || four.Title != "4 things need you" || !strings.HasSuffix(four.Body, "\nand 1 more") {
-		t.Fatalf("four alerts = %+v", four)
-	}
-	if title, body := FinishedNote("immich updated", false); title != "Finished" || body != "immich updated" {
-		t.Fatalf("finished = %q %q", title, body)
-	}
+func TestNotifications(t *testing.T) {
 	checkOutage(t)
 }
 
@@ -114,56 +94,9 @@ func checkOutage(t *testing.T) {
 	}
 }
 
-// checkNotificationOnce: the tray and the full app's page tell of an alert once between them,
-// and a click names a place the app can open.
-func checkNotificationOnce(t *testing.T) {
-	now := time.Unix(1000, 0)
-	var told announced
-	a, b := core.Alert{ID: "a"}, core.Alert{ID: "b"}
-	if _, id, ids, ok := told.trayNote([]core.Alert{a}, now); !ok || id != "a" || len(ids) != 1 {
-		t.Fatalf("first note = %q %v %v", id, ids, ok)
-	}
-	told.mark(now, "a") // the page said it
-	if _, id, _, ok := told.trayNote([]core.Alert{a, b}, now); !ok || id != "b" || !told.told("a", now) {
-		t.Fatalf("only the new one = %q %v", id, ok)
-	}
-	told.prune(nil, now.Add(time.Second)) // the tray has not listed it yet
-	if !told.told("a", now) {
-		t.Fatal("forgotten before the tray saw it")
-	}
-	told.prune([]core.Alert{a}, now)
-	if over := told.prune(nil, now); len(over) != 1 || over[0] != "a" || told.told("a", now) {
-		t.Fatal("a closed alert that comes back must be news")
-	}
-	told.mark(now, manyAlerts)
-	if over := told.prune([]core.Alert{b}, now.Add(time.Hour)); len(over) != 0 {
-		t.Fatalf("the note about several went while one is open: %v", over)
-	}
-	four := []core.Alert{{ID: "c"}, {ID: "d"}, {ID: "e"}, {ID: "f"}}
-	if _, _, _, ok := told.trayNote(four, now); ok {
-		t.Fatal("several were just told")
-	}
-	if _, _, _, ok := told.trayNote(four, now.Add(manyWindow)); !ok {
-		t.Fatal("a later group was lost")
-	}
-	few := announced{}
-	_, id, ids, _ := few.trayNote(four[:2], now)
-	few.mark(now, ids...)
-	few.grouped(id)
-	larger := []core.Alert{{ID: "g"}, {ID: "h"}, {ID: "i"}, {ID: "j"}}
-	if _, _, _, ok := few.trayNote(larger, now); !ok || len(few.prune(nil, now.Add(unseenLimit))) != 3 {
-		t.Fatal("a note about two must go with them and not hold back a larger group")
-	}
-	for path, place := range map[string]string{
-		"/app": "#/", "/app/devices/web-1": "#/m/web-1", "/app/devices/host-3/health": "#/m/host-3",
-		"/app/updates?server=db": "#/m/db", "/app/security": "#/", "/app/devices/a%20b": "#/", "": "#/",
-	} {
-		if got := PlaceFor(path); got != place {
-			t.Fatalf("PlaceFor(%q) = %q, want %q", path, got, place)
-		}
-	}
-	if PathFor("#/m/web-1") != "/app/devices/web-1" || PathFor("#/") != "/app" {
-		t.Fatal("PathFor")
+func TestPlacesAndForgetting(t *testing.T) {
+	if PlaceFor("#/pc") != "#/pc" || PlaceFor("") != "#/" || PlaceFor("/app/devices/x") != "#/" {
+		t.Fatal("PlaceFor")
 	}
 	dir := t.TempDir()
 	for _, name := range []string{"settings.json", "browser"} {
@@ -202,64 +135,6 @@ func TestTrayStateFor(t *testing.T) {
 	}
 }
 
-func TestAlertMenu(t *testing.T) {
-	lines, shown, more, unknown := AlertMenu(nil, true, 8)
-	if !unknown || len(lines) != 1 || lines[0] != "Open alerts: unknown" || shown != nil || more != 0 {
-		t.Fatalf("unknown alerts = %v %v %d %v", lines, shown, more, unknown)
-	}
-	alerts := []core.Alert{{ID: "1", Title: "One & two"}, {ID: "2", Subject: "Two"}, {ID: "3"}}
-	lines, shown, more, unknown = AlertMenu(alerts, false, 2)
-	if unknown || len(lines) != 2 || len(shown) != 2 || more != 1 {
-		t.Fatalf("limited alerts = %v %v %d %v", lines, shown, more, unknown)
-	}
-	if lines[0] != "One && two" || lines[1] != "Two" {
-		t.Fatalf("alert lines = %v", lines)
-	}
-	lines, _, _, _ = AlertMenu(alerts, false, 8)
-	if len(lines) != 3 || lines[2] != "Alert" {
-		t.Fatalf("fallback alert line = %v", lines)
-	}
-}
-
-func TestDeviceMenuSortedOnline(t *testing.T) {
-	st := &core.Status{Devices: []core.Device{
-		{ID: "1", Name: "Zeta", Online: false},
-		{ID: "2", Name: "alpha", Online: true},
-		{ID: "3", Name: "Mid&", Online: false},
-		{ID: "4", Name: "", Online: true},
-	}}
-	summary, lines := DeviceMenu(st)
-	if summary != "Devices: 2 of 4 online" {
-		t.Fatalf("summary = %q", summary)
-	}
-	want := []string{"alpha — online", "Mid&& — offline", "unknown — online", "Zeta — offline"}
-	if strings.Join(lines, "|") != strings.Join(want, "|") {
-		t.Fatalf("device lines = %q, want %q", lines, want)
-	}
-	_, lines = DeviceMenu(&core.Status{Missing: []string{"devices"}})
-	if len(lines) != 1 || lines[0] != "unknown" {
-		t.Fatalf("missing devices = %v", lines)
-	}
-}
-
-func TestExitMenuKeyedByName(t *testing.T) {
-	st := &core.Status{
-		Devices: []core.Device{{ID: "id-1", Name: "Laptop"}},
-		Exits:   core.Exits{Devices: map[string]string{"Laptop": "Office", "id-1": "Ignored"}},
-	}
-	lines := ExitMenu(st)
-	if len(lines) != 2 {
-		t.Fatalf("exit lines = %v", lines)
-	}
-	// Sorted by device name; keys are names, not IDs.
-	if lines[0] != "Exit node: id-1 through Ignored" || lines[1] != "Exit node: Laptop through Office" {
-		t.Fatalf("exit lines = %v", lines)
-	}
-	if got := ExitMenu(&core.Status{Missing: []string{"exits"}}); len(got) != 1 || got[0] != "Exit node: unknown" {
-		t.Fatalf("missing exits = %v", got)
-	}
-}
-
 func TestMenuLabelsAndPrompt(t *testing.T) {
 	if StartupLabel(true) != "✓ Start with Windows" || StartupLabel(false) != "Start with Windows" {
 		t.Fatalf("startup labels: %q / %q", StartupLabel(true), StartupLabel(false))
@@ -290,7 +165,7 @@ func TestSelectIconImage(t *testing.T) {
 }
 
 func TestUpdateAnswer(t *testing.T) {
-	if InstallWait(false, false, false, false, false) != "" || InstallWait(false, false, false, true, true) == "" {
+	if InstallWait(false, false, false) != "" || InstallWait(false, false, true) == "" {
 		t.Fatal("InstallWait")
 	}
 	if InUse(true, true, 0) || !InUse(false, true, time.Hour) || !InUse(false, false, time.Minute) || InUse(false, false, time.Hour) {

@@ -7,7 +7,6 @@ import android.content.Intent
 object ShortcutLogic {
     const val ACTION_TOGGLE = "uk.devops.opsdesk.SHORTCUT_TOGGLE"
     const val EXTRA_PLACE = "opsdesk_shortcut_place"
-    const val PLACE_ALERTS = "#/"
     const val PLACE_PHONE = "phone"
     const val PLACE_EXIT = "exit"
 

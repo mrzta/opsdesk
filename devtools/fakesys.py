@@ -49,14 +49,9 @@ TOOLS = (
     "qrencode",
     "iptables",
     "wg-quick",
-    "apt-cache",
-    "needrestart",
-    "tar",
 )
 
-# Fake Gitea release feed for the Updates page (1.5). The sandbox starts on
-# 1.4.0; 1.5.0 installs cleanly, 1.6.0 is a pre-release whose health check
-# fails (so the demo can show a rollback when pre-releases are included).
+
 FAKE_RELEASES: list[dict[str, Any]] = [
     {
         "tag_name": "v1.4.0",
@@ -86,159 +81,6 @@ FAKE_RELEASES: list[dict[str, Any]] = [
         "assets": [],
     },
 ]
-
-
-def fake_host_metrics(name, now, local_name="this server", app=False):
-    """Believable `metrics` payload for the fake backend (demo and tests).
-
-    uk-vps has a CPU spike with a hot PHP process; nas has a nearly full root disk;
-    office-pc is a pretend Windows PC; other hosts are healthy. Unreachable hosts
-    (oldpi) are handled by the caller.
-    """
-    import math as _math
-
-    label = (name or "").lower()
-    seed = int.from_bytes(__import__("hashlib").sha256(label.encode()).digest()[:2], "big")
-    wave = 6 * _math.sin((int(now) + seed) / 70.0)
-    if app or "office-pc" in label:
-        cpu, mem_pct, load = round(14.0 + wave * 0.5, 1), 46.0, 1.2
-        procs = [
-            {"name": "Teams.exe", "cpu": 12.0, "mem": 610_000_000},
-            {"name": "OUTLOOK.EXE", "cpu": 5.0, "mem": 380_000_000},
-            {"name": "explorer", "cpu": 2.0, "mem": 120_000_000},
-        ]
-        mounts = [
-            {
-                "mount": "C:\\",
-                "device": "C:",
-                "total": 512_000_000_000,
-                "used": 214_000_000_000,
-                "free": 298_000_000_000,
-                "pct": 41.8,
-            },
-            {
-                "mount": "D:\\",
-                "device": "D:",
-                "total": 2_000_000_000_000,
-                "used": 1_200_000_000_000,
-                "free": 800_000_000_000,
-                "pct": 60.0,
-            },
-        ]
-        hostname, os_name, vcpus, ram = "OFFICE-PC", "Windows 11 Pro", 8, 16_000_000_000
-        services: list[dict[str, Any]] = []
-        return {
-            "schema": 1,
-            "ts": int(now),
-            "host": {"name": hostname, "os": os_name, "vcpus": vcpus, "ram_total": ram,
-                     "uptime": 3 * 86400},
-            "cpu": round(max(0.0, min(100.0, cpu)), 1),
-            "mem": {"used": int(ram * mem_pct / 100.0), "total": ram, "pct": round(mem_pct, 1)},
-            "disk": {
-                "root": mounts[0],
-                "worst": max(mounts, key=lambda m: float(str(m["pct"]))),
-                "mounts": mounts,
-            },
-            "load": {"one": round(load, 2), "five": round(load * 0.9, 2), "fifteen": round(load * 0.8, 2)},
-            "processes": procs,
-            "services": services,
-            "network": [{"name": "Ethernet", "rx": 1_200_000_000, "tx": 310_000_000, "up": True}],
-            "temperature": [{"name": "CPU", "celsius": 48.5}],
-        }  # fmt: skip
-    if "uk-vps" in label:
-        cpu, mem_pct, load = round(93.0 + wave * 0.2, 1), 61.0, 3.8
-        procs = [
-            {"name": "reindex.php", "cpu": 72.0, "mem": 420_000_000, "app": "nextcloud"},
-            {"name": "php-fpm", "cpu": 11.0, "mem": 180_000_000},
-            {"name": "nginx", "cpu": 3.0, "mem": 40_000_000},
-        ]
-        mounts = [
-            {
-                "mount": "/",
-                "device": "/dev/vda2",
-                "total": 200_000_000_000,
-                "used": 104_000_000_000,
-                "free": 96_000_000_000,
-                "pct": 52.0,
-            }
-        ]
-        hostname, os_name, vcpus, ram = "uk-vps", "Debian 13 (trixie)", 4, 8_000_000_000
-        services = [
-            {"name": "nginx", "state": "active"},
-            {"name": "docker", "state": "active"},
-            {"name": "ssh", "state": "active"},
-        ]
-    elif "nas" in label:
-        cpu, mem_pct, load = round(22.0 + wave, 1), 48.0, 0.9
-        procs = [
-            {"name": "smbd", "cpu": 12.0, "mem": 210_000_000},
-            {"name": "dockerd", "cpu": 5.0, "mem": 140_000_000},
-            {"name": "rsync", "cpu": 3.0, "mem": 30_000_000},
-        ]
-        mounts = [
-            {
-                "mount": "/",
-                "device": "/dev/sda2",
-                "total": 200_000_000_000,
-                "used": 186_000_000_000,
-                "free": 14_000_000_000,
-                "pct": 93.0,
-            },
-            {
-                "mount": "/srv/data",
-                "device": "/dev/sdb1",
-                "total": 8_000_000_000_000,
-                "used": 3_100_000_000_000,
-                "free": 4_900_000_000_000,
-                "pct": 39.0,
-            },
-        ]
-        hostname, os_name, vcpus, ram = "nas", "Debian 13 (trixie)", 4, 8_000_000_000
-        services = [
-            {"name": "nginx", "state": "active"},
-            {"name": "docker", "state": "active"},
-            {"name": "ssh", "state": "active"},
-        ]
-    else:
-        cpu, mem_pct, load = round(18.0 + wave, 1), 42.0, 0.7
-        procs = [
-            {"name": "python3", "cpu": 6.0, "mem": 90_000_000},
-            {"name": "nginx", "cpu": 4.0, "mem": 40_000_000},
-            {"name": "wg", "cpu": 1.0, "mem": 12_000_000},
-        ]
-        mounts = [
-            {
-                "mount": "/",
-                "device": "/dev/vda2",
-                "total": 152_000_000_000,
-                "used": 58_000_000_000,
-                "free": 94_000_000_000,
-                "pct": 38.0,
-            }
-        ]
-        hostname = local_name if name in ("", "local") else name
-        os_name, vcpus, ram = "Debian 13 (trixie)", 4, 8_000_000_000
-        services = [
-            {"name": "nginx", "state": "active"},
-            {"name": "docker", "state": "active"},
-            {"name": "ssh", "state": "active"},
-            {"name": "wg-quick@wg0", "state": "active"},
-        ]
-    return {
-        "schema": 1,
-        "ts": int(now),
-        "host": {"name": hostname, "os": os_name, "vcpus": vcpus, "ram_total": ram, "uptime": 5 * 86400},
-        "cpu": round(max(0.0, min(100.0, cpu)), 1),
-        "mem": {"used": int(ram * mem_pct / 100.0), "total": ram, "pct": round(mem_pct, 1)},
-        "disk": {
-            "root": mounts[0],
-            "worst": max(mounts, key=lambda m: float(str(m["pct"]))),
-            "mounts": mounts,
-        },
-        "load": {"one": round(load, 2), "five": round(load * 0.9, 2), "fifteen": round(load * 0.8, 2)},
-        "processes": procs,
-        "services": services,
-    }
 
 
 # Seven peers covering every state the UI has to show, both tunnel types and (by default)
@@ -753,36 +595,6 @@ def tool_wgquick(sb: Sandbox, args):
             print(ln)
 
 
-FAKE_APT_SOURCES = {"libc6": "glibc", "libssl3t64": "openssl", "openssh-server": "openssh", "openssl": ""}
-
-
-def tool_apt_cache(sb: Sandbox, args):
-    """`apt-cache show --no-all-versions NAME…`: Package/Source stanzas for the demo packages."""
-    if args[:1] != ["show"]:
-        raise SystemExit(f"fake apt-cache does not simulate: {' '.join(args)}")
-    for name in (a for a in args[1:] if not a.startswith("-")):
-        if name not in FAKE_APT_SOURCES:
-            sys.stderr.write("E: No packages found\n")
-            continue
-        src = FAKE_APT_SOURCES[name]
-        print(f"Package: {name}")
-        if src:
-            print(f"Source: {src} (1.0-1)")
-        print("Version: 1.0-1\n")
-
-
-def tool_needrestart(sb: Sandbox, args):
-    """`needrestart -b`: batch output with one outdated service and a current kernel."""
-    if "-b" not in args:
-        raise SystemExit(f"fake needrestart does not simulate: {' '.join(args)}")
-    print("NEEDRESTART-VER: 3.6\nNEEDRESTART-KCUR: 6.12.38\nNEEDRESTART-KEXP: 6.12.38\nNEEDRESTART-KSTA: 1")
-    print("NEEDRESTART-SVC: ssh.service")
-
-
-def tool_tar(sb: Sandbox, args):  # noqa: ARG001 - the demo never extracts into /
-    return
-
-
 def tool_qrencode(sb: Sandbox, args):
     """Used only where the real qrencode is missing: a labelled placeholder, not a scannable code."""
     sys.stdin.read()
@@ -826,9 +638,6 @@ def main(argv):
         "qrencode": tool_qrencode,
         "iptables": tool_iptables,
         "wg-quick": tool_wgquick,
-        "apt-cache": tool_apt_cache,
-        "needrestart": tool_needrestart,
-        "tar": tool_tar,
     }
     if tool not in handlers:
         raise SystemExit(f"unknown tool {tool}")

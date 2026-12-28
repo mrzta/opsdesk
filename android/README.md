@@ -7,7 +7,7 @@ the app lock, Android Auto, app updates and sign-out. It also has a home-screen 
 
 The app uses the same `/login` and `/api/v1` as the web interface, so the server needs nothing extra.
 WireGuard is the official `com.wireguard.android:tunnel` library. The detailed architecture (packed
-screens, bridge, certificate rule, storage, exit node, widget, tile, notifications, updates) and the
+page, bridge, certificate rule, storage, exit node, widget, tile, updates) and the
 real-phone test plan are in [`docs/ANDROID.md`](../docs/ANDROID.md).
 
 ## Install or update
@@ -30,15 +30,13 @@ It only takes a finished `android-v...` release with a higher version, whose APK
 `OpsDesk-VPN-<version>.apk` and matches `SHA256SUMS`, and Android only accepts it when it is signed
 with the same key.
 
-The installed app contains the same screens as the Windows app. They sign in and show all places
-(Home, Devices, Updates, Docker, Security, Files, Passwords, Activity, Settings); the menu calls the
-local place **This phone** instead of **This PC**.
+The installed app contains the same page as the Windows app: your devices, exit nodes and settings.
 
 ## What it keeps
 
-The server address, the accepted certificate fingerprint, the colour scheme, the session cookie,
+The server address, the accepted certificate fingerprint, the session cookie,
 this phone's VPN settings, whether the VPN should be on, the last known exit node, and small update
-and notification flags. Also a log of what the app did (at most 1 MB), until your server has it. The session cookie and the VPN settings (including its private key) are
+flags. Also a log of what the app did (at most 1 MB), until your server has it. The session cookie and the VPN settings (including its private key) are
 encrypted with a key in the phone's keystore; all of it is left out of backups. Never the password.
 The server ends a session after 12 hours without use. The exact keys are in `docs/ANDROID.md`.
 

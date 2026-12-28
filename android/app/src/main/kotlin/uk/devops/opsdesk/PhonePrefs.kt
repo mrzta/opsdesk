@@ -4,15 +4,11 @@ import android.content.Context
 import androidx.core.content.edit
 
 /**
- * Small non-secret preferences owned by "This phone" and notifications.
+ * Small non-secret preferences owned by "This phone".
  * Secrets, cookies and WireGuard settings never go here: those stay in [SessionStore].
  */
 class PhonePrefs(context: Context) {
     private val prefs = context.getSharedPreferences("phone", Context.MODE_PRIVATE)
-
-    var notificationPermissionAsked: Boolean
-        get() = prefs.getBoolean("notif_asked", false)
-        set(value) = prefs.edit { putBoolean("notif_asked", value) }
 
     var connectedSinceMs: Long
         get() = prefs.getLong("connected_since_ms", 0L)

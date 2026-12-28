@@ -53,7 +53,6 @@ def _init_bk(h, sub, mp):
         "LINK_KEYS": str(sub / "links"),
     }.items():
         mp.setattr(h, k, v)
-    mp.setattr(h.online, "SAVED", str(sub / "online"))
     h.reload_server()
     h.restart_ok = True
     h.restarts = 0
@@ -98,17 +97,16 @@ def test_backup_stage_restore_and_rollback(tmp_path, capsysbinary):
     with open_helper(tmp_path, "bk_rest") as (h, sub, mp):
         bk = _init_bk(h, sub, mp)
         link = bk.root / "links" / "1.key"
-        lists = (bk.root / "state" / "online.json", bk.root / "online" / "sites.json")
-        off = json.dumps({"enabled": False, "sites": []}, indent=1)
-        for path, text in ((link, _fake_key() + "\n"), (lists[0], off), (lists[1], off)):
-            path.parent.mkdir(exist_ok=True)
-            path.write_text(text)
-            path.chmod(0o600)
+        link.parent.mkdir(exist_ok=True)
+        link.write_text(_fake_key() + "\n")
+        link.chmod(0o600)
         before = _snapshot_tree(bk.root)
-        data = _make_backup(bk)
-        link.unlink()  # a lost exit node key comes back; public access is never switched on
-        for path in lists:
-            path.write_text(off.replace("false", "true"))
+        # A backup from before 4.0 can hold the list of sites put online: it is accepted, and left out.
+        old = {"data": b'{"enabled": true, "sites": []}', "mode": 0o600, "path": ""}
+        files = bk.collect_current(bk.home)
+        files.update({"online/sites.json": old, "state/online.json": old})
+        data = bk.build_archive(files, "vpnbox", "1.3.0")
+        link.unlink()  # a lost exit node key comes back
 
         (bk.root / "wireguard" / "configs" / "tv.conf").write_text(
             "[Interface]\nPrivateKey = %s\n" % _fake_key()

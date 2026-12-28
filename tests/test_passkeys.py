@@ -176,19 +176,15 @@ def test_passkeys_add_sign_in_confirm_and_remove(tmp_path):
         assert r.status_code == 302 and r.headers["Location"].endswith("/login/2fa")
         am.accounts.disable_totp()
 
-        # After 10 minutes backups and vaults ask again; a vault in use keeps the time going
-        vault, backup = "/api/v1/files/vault/nothing", "/api/v1/files/backup"
+        # After 10 minutes a backup asks again
+        backup = "/api/v1/files/backup"
         real = time.time
         now = [0]
         am.patch(time, "time", lambda: real() + now[0])
-        assert authed.get(vault).status_code == 404
-        for later in (500, 1000):
-            now[0] = later
-            assert authed.get(vault).status_code == 404
+        assert authed.get(backup).status_code == 200
         now[0] = 1700
-        for url in (vault, backup, vault + "/backups/20260101-000000"):
-            r = authed.get(url)
-            assert r.status_code == 403 and r.get_json()["error"]["code"] == "confirm_needed"
+        r = authed.get(backup)
+        assert r.status_code == 403 and r.get_json()["error"]["code"] == "confirm_needed"
         asked = op(authed, "security.confirm_begin")["publicKey"]
         assert len(asked["allowCredentials"]) == 3
         op(authed, "security.confirm", 403, credential=phone.get(asked, forge=True, count=70))
@@ -196,11 +192,11 @@ def test_passkeys_add_sign_in_confirm_and_remove(tmp_path):
         op(authed, "security.confirm", 403, password="nope")
         asked = op(authed, "security.confirm_begin")["publicKey"]
         op(authed, "security.confirm", credential=phone.get(asked, count=72))
-        assert authed.get(vault).status_code == 404
+        assert authed.get(backup).status_code == 200
         now[0] = 2400
-        assert authed.get(vault).status_code == 403
+        assert authed.get(backup).status_code == 403
         op(authed, "security.confirm", password=PASSWORD)
-        assert authed.get(vault).status_code == 404
+        assert authed.get(backup).status_code == 200
         # (the clock stays ahead: a cookie stamped in the future would be refused)
 
         # A removed passkey is gone, and removing signs out the other browsers
@@ -217,7 +213,7 @@ def test_passkeys_add_sign_in_confirm_and_remove(tmp_path):
         bearer = {"Authorization": "Bearer " + raw}
         for url in ("/login/passkey/options", "/login/passkey", "/api/v1/ops/security.confirm"):
             assert app_client.post(url, json={}, headers=bearer).status_code == 403
-        assert app_client.get(vault, headers=bearer).status_code == 403
+        assert app_client.get(backup, headers=bearer).status_code == 403
 
         # Refusals are limited, and the log never holds key material
         am.limiter.max_fails = 1

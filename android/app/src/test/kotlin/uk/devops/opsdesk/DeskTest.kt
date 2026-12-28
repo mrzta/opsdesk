@@ -17,38 +17,21 @@ class DeskTest {
     @Test
     fun `messages from the page`() {
         mapOf(
-            """{"action":"note","id":"a:1","title":"Disk full","body":"Check /","open":"#/m/web-1","urgent":true}""" to
-                DeskMessage.Note("a:1", "Disk full", "Check /", "#/m/web-1", true),
-            """ { "action" : "note","id":"b","title":"","body":"\u00e9\n\"","open":"#\/","urgent":false } """ to
-                DeskMessage.Note("b", "", "é\n\"", "#/", false),
-            """{"action":"unote","id":"a:1"}""" to DeskMessage.Unnote("a:1"),
-            """{"action":"busy","on":true}""" to DeskMessage.Busy(true),
             """{"action":"update","do":"install"}""" to DeskMessage.Update("install"),
             """{"action":"vpn"}""" to DeskMessage.Vpn(""),
             """{"action":"vpn","open":"pc"}""" to DeskMessage.Vpn("pc"),
             """{"action":"vpn","open":"away"}""" to DeskMessage.Vpn("away"),
             """{"action":"session","on":false}""" to DeskMessage.Session(false),
             """{"on":true,"action":"offline"}""" to DeskMessage.Offline(true),
-            """{"action":"scheme","id":"ocean"}""" to DeskMessage.Scheme("ocean"),
         ).forEach { (raw, want) -> assertEquals(raw, want, DeskBridge.parse(raw)) }
 
-        fun note(id: String = "a", title: String = "t", body: String = "b", open: String = "#/", rest: String = "") =
-            """{"action":"note","id":"$id","title":"$title","body":"$body","open":"$open","urgent":false$rest}"""
-        assertTrue(DeskBridge.parse(note("i".repeat(200), "t".repeat(120), "b".repeat(300))) is DeskMessage.Note)
         listOf(
-            "", "not json", "[]", "\"text\"", """{"action":"note"""", """{"action":5}""", """{"id":"a"}""",
+            "", "not json", "[]", "\"text\"", """{"action":"vpn"""", """{"action":5}""", """{"id":"a"}""",
             """{action:"vpn"}""", """{'action':'vpn'}""", """{"action":"vpn",}""", """{"action":"vpn"} x""", """{"action":"run"}""",
-            note(rest = ""","extra":1"""), note(rest = ""","urgent":true"""), note(rest = ""","id":"b""""), note(id = ""),
-            note(id = "i".repeat(201)), note(title = "t".repeat(121)), note(body = "b".repeat(301)), note(open = "#/updates"),
-            note(open = "#/m/.."), note(open = "#/m/a b"), note(open = "#/m/" + "p".repeat(129)), note(title = "\\ud800"),
-            note(title = "a\nb"), note(rest = " ".repeat(4096)),
-            """{"action":"note","id":"a","title":"t","body":"b","open":"#/"}""",
-            """{"action":"note","id":"a","title":null,"body":"b","open":"#/","urgent":false}""",
-            """{"action":"note","id":"a","title":"t","body":"b","open":"#/","urgent":"true"}""",
-            """{"action":"unote","id":""}""", """{"action":"busy"}""", """{"action":"busy","on":1}""", """{"action":"busy","on":null}""",
-            """{"action":"busy","on":true,"on":false}""", """{"action":"update","do":"run"}""",
+            """{"action":"session"}""", """{"action":"session","on":1}""", """{"action":"session","on":null}""", """{"action":"session","on":"true"}""",
+            """{"action":"session","on":true,"on":false}""", """{"action":"session","on":true,"extra":1}""", """{"action":"update","do":"run"}""",
             """{"action":"update","do":"install","version":"9.9.9"}""", """{"action":"vpn","open":"vpn"}""", """{"action":"vpn","open":true}""",
-            """{"action":"session","on":"true"}""", """{"action":"scheme","id":"Ocean"}""", """{"action":"scheme","id":"ocean","x":1}""",
+            """{"action":"vpn","open":"\ud800"}""", " ".repeat(4096) + """{"action":"vpn"}""",
         ).forEach { assertNull(it, DeskBridge.parse(it)) }
     }
 
@@ -108,11 +91,8 @@ class DeskTest {
         // What the Windows app has, word for word.
         val go = File("../../desktop/internal")
         assertTrue(go.resolve("desk/page/page.go").readText().contains("const CSP = \"${DeskFilesServed.CSP}\""))
-        val pages = go.resolve("window/schemes.go").readText().substringAfter("schemePages = ").substringBefore('\n')
-        assertEquals(
-            Regex(""""(\w+)": "([0-9A-F]{6})"""").findAll(pages).associate { it.groupValues[1] to it.groupValues[2].toInt(16) },
-            DeskBridge.SCHEMES,
-        )
+        val css = File("../../frontend/src/style.css").readText().substringAfter(":root.in-app {").substringBefore('}')
+        assertEquals(DeskBridge.PAGE, css.substringAfter("--page: #").substringBefore(';').toInt(16) or (0xFF shl 24))
     }
 
     @Test
@@ -145,11 +125,6 @@ class DeskTest {
         assertEquals("phone", told.getJSONObject("host").getString("kind"))
         assertTrue(told.getJSONObject("host").getBoolean("up"))
         assertEquals("1.2.0", told.getJSONObject("update").getString("version"))
-
-        val limiter = DeskBridge.Limiter()
-        repeat(10) { assertTrue(limiter.allow(1_000L * it)) }
-        assertFalse(limiter.allow(10_000))
-        assertTrue(limiter.allow(60_000))
 
         assertEquals("é b.zip", Api.fileName("attachment; filename*=UTF-8''%C3%A9%20b.zip"))
         assertEquals("a.txt", Api.fileName("attachment; filename=\"a.txt\""))

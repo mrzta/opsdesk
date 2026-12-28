@@ -5,7 +5,6 @@ package ui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,7 +16,6 @@ import (
 	"unsafe"
 
 	"wintray/brand"
-	"wintray/internal/agent"
 	"wintray/internal/core"
 	"wintray/internal/desk/bridge"
 	"wintray/internal/logfile"
@@ -52,23 +50,18 @@ func (s *session) take() []core.Update {
 }
 
 type appState struct {
-	settings        core.Settings
-	vault           core.Vault
-	status          *core.Status
-	update          core.Update
-	icons           map[string]uintptr
-	hwnd            uintptr
-	tray            notifyIcon
-	balloonPath     string    // what a click on the last balloon opens
-	announced       announced // alerts already notified
-	checkingUpdates bool      // "Check now" for Windows updates is running
-	session         *session
-	gen             uintptr
-	news            core.News
+	settings     core.Settings
+	vault        core.Vault
+	status       *core.Status
+	update       core.Update
+	icons        map[string]uintptr
+	hwnd         uintptr
+	tray         notifyIcon
+	balloonPlace string // what a click on the last balloon opens
+	session      *session
+	gen          uintptr
 
-	recent []RecentAlert
-	manage manager
-	upd    updates
+	upd updates
 
 	vpn      vpnState
 	exitBusy bool
@@ -87,11 +80,8 @@ type appState struct {
 	winFail  string
 	winNoVPN bool // the window has the full app, but the VPN page could not start
 
-	appLog      *logfile.Logger
-	deskLimiter bridge.Limiter
-	deskHeld    bool
-	deskBusy    bool
-	earlyPlace  string
+	appLog     *logfile.Logger
+	earlyPlace string
 
 	logAuth atomic.Pointer[logAuth]
 	shipper *logship.Shipper
@@ -101,162 +91,6 @@ type appState struct {
 type logAuth struct {
 	scope  string
 	device string
-}
-
-// manager is the agent's side of the tray. Everything but queue belongs to the UI thread.
-type manager struct {
-	agent  agent.Agent // one for the whole run, so a job id is never run twice
-	cancel context.CancelFunc
-	done   chan struct{} // closed when the latest Run has returned
-	shown  agent.State
-	mu     sync.Mutex
-	queue  []agent.State
-}
-
-// menuSnap is what the open menu pointed at, in case an update arrives while it is open.
-type menuSnap struct {
-	alerts  []core.Alert
-	devices []DeviceItem
-	recent  []RecentAlert
-	exits   []ExitChoice
-}
-
-func recentFile() string {
-	if dir := dataDir(); dir != "" {
-		return filepath.Join(dir, "alerts.json")
-	}
-	return ""
-}
-
-func startAgent(state *appState) {
-	m := &state.manage
-	if m.cancel != nil {
-		return
-	}
-	token, err := state.vault.Load(state.settings.Address)
-	if err != nil || token == "" {
-		return
-	}
-	client, err := core.New(state.settings, token)
-	if err != nil {
-		m.agent.Log.Printf("managing not started: %s", err)
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	prev, done := m.done, make(chan struct{})
-	m.cancel, m.done, m.shown = cancel, done, agent.State{}
-	go func() {
-		defer close(done)
-		if prev != nil {
-			<-prev
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		m.agent.Client = client
-		// Run logs why it stopped; after a fault it starts again, a little later each time.
-		safe.Loop(m.agent.Log.Printf, "managing", ctx.Done(), func() { _ = m.agent.Run(ctx) })
-	}()
-}
-
-// stopAgent cuts everything at once: the stream, the jobs and the terminals.
-func stopAgent(state *appState) {
-	m := &state.manage
-	if m.cancel != nil {
-		m.cancel()
-		m.cancel = nil
-	}
-	m.shown = agent.State{}
-}
-
-// syncAgent starts or stops managing after a status update.
-func syncAgent(state *appState, u core.Update) {
-	switch {
-	case !state.settings.Manage || u.Link == core.Refused || u.Link == core.BadCert:
-		stopAgent(state)
-	case u.Link == core.Live && u.Status != nil:
-		if u.Status.Me.Scope == "manage" {
-			startAgent(state)
-		} else {
-			stopAgent(state)
-		}
-	}
-}
-
-// manageOff switches managing off and remembers it.
-func manageOff(state *appState) {
-	stopAgent(state)
-	if !state.settings.Manage {
-		return
-	}
-	state.settings.Manage = false
-	if err := core.SaveSettings(state.settings); err != nil {
-		messageBoxText(err.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
-	}
-	state.manage.agent.Log.Printf("switched off")
-}
-
-func toggleManage(state *appState) {
-	if state.settings.Manage {
-		manageOff(state)
-		return
-	}
-	if _, ok := ManageItem(false, state.status); !ok {
-		return
-	}
-	address := state.settings.Address
-	if messageBoxText(ManagePrompt(address, agent.IsElevated()), brand.This.Name, MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING) != IDYES {
-		return
-	}
-	if state.settings.Address != address {
-		return
-	}
-	settings := state.settings
-	settings.Manage = true
-	if err := core.SaveSettings(settings); err != nil {
-		messageBoxText(err.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
-		return
-	}
-	state.settings = settings
-	state.manage.agent.Log.Printf("switched on")
-	syncAgent(state, state.update)
-}
-
-func applyAgentStates(state *appState) {
-	m := &state.manage
-	m.mu.Lock()
-	queue := m.queue
-	m.queue = nil
-	m.mu.Unlock()
-	if m.cancel == nil {
-		return
-	}
-	for _, s := range queue {
-		// Never muted: the person at the PC must know.
-		if s.Terminals > m.shown.Terminals {
-			showBalloon(state, "Terminal opened", "A terminal on this PC was opened from "+brand.This.Name+".", "")
-		}
-		if s.PowerAt > 0 && s.PowerAt != m.shown.PowerAt {
-			mins := int(time.Until(time.Unix(s.PowerAt, 0)) / time.Minute)
-			if mins < 1 {
-				mins = 1
-			}
-			title, does := "Restart asked from ", "restarts"
-			if s.PowerOff {
-				title, does = "Shutdown asked from ", "shuts down"
-			}
-			showBalloon(state, title+brand.This.Name, fmt.Sprintf("This PC %s in about %d min%s. To cancel it, open %s, This PC's VPN.", does, mins, map[bool]string{true: "", false: "utes"}[mins == 1], brand.This.Name), "")
-		}
-		m.shown = s
-	}
-	refreshTray(state)
-}
-
-func mute(state *appState, until int64) {
-	state.settings.MutedUntil = until
-	if err := core.SaveSettings(state.settings); err != nil {
-		messageBoxText(err.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
-	}
 }
 
 var (
@@ -377,20 +211,14 @@ func Run() {
 	syncDeskAddress(state, state.settings.Address)
 	state.toastApp = notificationApp(exe)
 	if iconErr := toast.WriteIcon(state.toastApp.IconPath); iconErr != nil {
-		if log := updateLogger(); log != nil {
-			log.Printf("notifications: the icon could not be saved: %v", iconErr)
-		}
+		appLog("notifications: the icon could not be saved: %v", iconErr)
 		state.toastApp.IconPath = ""
 	}
 	if registerErr := toast.Register(state.toastApp); registerErr != nil {
-		if log := updateLogger(); log != nil {
-			log.Printf("notifications: could not set up the notification: %v", registerErr)
-		}
+		appLog("notifications: could not set up the notification: %v", registerErr)
 	} else if allowed, why := toast.Allowed(state.toastApp); !allowed {
 		state.notificationReason = why
-		if log := updateLogger(); log != nil {
-			log.Printf("[warn] notifications: %s", why)
-		}
+		appLog("[warn] notifications: %s", why)
 	} else {
 		state.toastReady = true
 	}
@@ -442,18 +270,6 @@ func Run() {
 	state.hwnd = hwnd
 	stateStore[hwnd] = state
 
-	state.recent = LoadRecent(recentFile())
-	state.manage.agent.Sys = agent.NewSystem()
-	if dir := dataDir(); dir != "" {
-		state.manage.agent.Log = &agent.Log{Path: filepath.Join(dir, "agent.log")}
-	}
-	state.manage.agent.OnChange = func(s agent.State) {
-		state.manage.mu.Lock()
-		state.manage.queue = append(state.manage.queue, s)
-		state.manage.mu.Unlock()
-		postMessage.Call(hwnd, WM_APP_AGENT, 0, 0)
-	}
-
 	state.icons["healthy"] = loadEmbeddedIcon("healthy")
 	state.icons["warning"] = loadEmbeddedIcon("warning")
 	state.icons["critical"] = loadEmbeddedIcon("critical")
@@ -504,13 +320,6 @@ func Run() {
 	destroyWindowHost(state)
 	shellNotify.Call(NIM_DELETE, uintptr(unsafe.Pointer(&state.tray)))
 	stopClient(state)
-	stopAgent(state)
-	if state.manage.done != nil {
-		select {
-		case <-state.manage.done:
-		case <-time.After(3 * time.Second): // the job object still kills terminals on exit
-		}
-	}
 }
 
 func confirmCert(address, sha string) bool {
@@ -542,7 +351,6 @@ func startLogShip(state *appState) {
 	}
 	if dir := dataDir(); dir != "" {
 		sources = append(sources,
-			logship.FileSource{Name: "agent", Path: filepath.Join(dir, "agent.log"), Prefix: "g", Part: "agent"},
 			logship.FileSource{Name: "update", Path: filepath.Join(dir, "update.log"), Prefix: "u", Part: "app"},
 		)
 	}
@@ -662,7 +470,7 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 		return 0
 	}
 	if openWndMsg != 0 && msg == openWndMsg {
-		if wparam == 1 && state.balloonPath != "" { // a click on a notification
+		if wparam == 1 && state.balloonPlace != "" { // a click on a notification
 			clickedBalloon(state)
 			return 0
 		}
@@ -689,9 +497,6 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 			safe.Do(appLog, "task", f) // one fault does not drop the others
 		}
 		pushWindow(state)
-		return 0
-	case WM_APP_AGENT:
-		applyAgentStates(state)
 		return 0
 	case WM_USER:
 		switch lparam {
@@ -724,7 +529,7 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 			showWindow(state)
 		}
 	case WM_COMMAND:
-		handleMenuCommand(state, int(uint16(wparam&0xffff)), menuSnap{})
+		handleMenuCommand(state, int(uint16(wparam&0xffff)), nil)
 		return 0
 	case wmCopyData:
 		return receivePlace(state, lparam)
@@ -752,24 +557,8 @@ func applyUpdate(state *appState, u core.Update) {
 		state.logAuth.Store(&logAuth{scope: u.Status.Me.Scope, device: u.Status.Me.Device})
 	}
 	refreshTray(state)
-	syncAgent(state, u)
 	if u.Link == core.Live && !state.upd.looked {
 		checkUpdates(state, false)
-	}
-	if u.Link == core.Live && u.Status != nil && !containsMissing(u.Status.Missing, "alerts") {
-		for _, id := range state.announced.prune(u.Status.Alerts, time.Now()) {
-			if state.toastReady {
-				_ = toast.Remove(state.toastApp, "alerts", id) // it may be gone already
-			}
-		}
-	}
-	fresh := state.news.Fresh(u)
-	if len(fresh) > 0 {
-		state.recent = AddRecent(state.recent, fresh, time.Now())
-		SaveRecent(recentFile(), state.recent)
-		if !Muted(state.settings.MutedUntil, time.Now()) {
-			showNotification(state, fresh)
-		}
 	}
 }
 
@@ -778,9 +567,6 @@ func refreshTray(state *appState) {
 	state.tray.Flags = NIF_MESSAGE | NIF_ICON | NIF_TIP
 	if icon := state.icons[ts.Icon]; icon != 0 {
 		state.tray.Icon = icon
-	}
-	if a := state.manage.shown; state.manage.cancel != nil && (a.Terminals > 0 || a.Changing > 0) {
-		ts.Tip = Activity(a)
 	}
 	CopyUTF16(state.tray.Tip[:], ts.Tip)
 	shellNotify.Call(NIM_MODIFY, uintptr(unsafe.Pointer(&state.tray)))
@@ -819,12 +605,12 @@ func showSimpleMenu(state *appState) {
 	destroyMenu.Call(menu)
 	postMessage.Call(state.hwnd, WM_NULL, 0, 0)
 	if command != 0 {
-		handleMenuCommand(state, int(command), menuSnap{})
+		handleMenuCommand(state, int(command), nil)
 		pushWindow(state)
 	}
 }
 
-// showFullMenu is today's menu, used only when the window is missing or failed.
+// showFullMenu has everything the window has, for when the window is missing or failed.
 func showFullMenu(state *appState, why string) {
 	menu, _, _ := createPopup.Call()
 	if menu == 0 {
@@ -835,59 +621,12 @@ func showFullMenu(state *appState, why string) {
 		appendMenuItem(menu, MF_STRING|MF_DISABLED|MF_GRAYED, 0, MenuText("No window: "+why))
 	}
 
-	var alertsRaw []core.Alert
-	missingAlerts := false
-	if state.status != nil {
-		alertsRaw = state.status.Alerts
-		missingAlerts = containsMissing(state.status.Missing, "alerts")
-	}
-	alertLines, alertSnap, more, unknown := AlertMenu(alertsRaw, missingAlerts, 8)
-	if unknown {
-		if len(alertLines) > 0 {
-			appendMenuItem(menu, MF_STRING|MF_DISABLED|MF_GRAYED, 0, alertLines[0])
-		}
-	} else {
-		for i, line := range alertLines {
-			appendMenuItem(menu, MF_STRING, uintptr(9100+i), line)
-		}
-		if more > 0 {
-			appendMenuItem(menu, MF_STRING|MF_DISABLED|MF_GRAYED, 0, fmt.Sprintf("%d more", more))
-		}
-	}
-
-	snap := menuSnap{alerts: alertSnap, devices: DeviceItems(state.status), recent: state.recent}
-	deviceSummary, deviceLines := DeviceMenu(state.status)
-	deviceMenu, _, _ := createPopup.Call()
-	if deviceMenu != 0 {
-		if len(snap.devices) == 0 {
-			for _, line := range deviceLines {
-				appendMenuItem(deviceMenu, MF_STRING|MF_DISABLED|MF_GRAYED, 0, line)
-			}
-		}
-		for i, d := range snap.devices {
-			appendMenuItem(deviceMenu, MF_STRING, uintptr(9200+i), d.Text)
-		}
-		appendMenuItem(menu, MF_POPUP, deviceMenu, deviceSummary)
-	}
-	for _, line := range ExitMenu(state.status) {
-		appendMenuItem(menu, MF_STRING|MF_DISABLED|MF_GRAYED, 0, line)
-	}
-	if len(snap.recent) > 0 {
-		if sub, _, _ := createPopup.Call(); sub != 0 {
-			for i, r := range snap.recent {
-				appendMenuItem(sub, MF_STRING, uintptr(9400+i), MenuText(time.Unix(r.At, 0).Format("2 Jan 15:04")+"  "+r.Title))
-			}
-			appendMenuItem(menu, MF_POPUP, sub, "Recent alerts")
-		}
-	}
-
 	appendMenuItem(menu, MF_SEPARATOR, 0, "")
 	vpnMenu(state, menu)
 	if line := ExitLine(state.status, state.vpn.status); line != "" {
 		appendMenuItem(menu, MF_STRING|MF_DISABLED|MF_GRAYED, 0, line)
 	}
-	choices, why := ExitChoices(state.status, state.update.Link == core.Live)
-	snap.exits = choices
+	exits, why := ExitChoices(state.status, state.update.Link == core.Live)
 	if sub, _, _ := createPopup.Call(); sub != 0 {
 		grey := uintptr(0)
 		if why == "" && state.exitBusy {
@@ -898,29 +637,10 @@ func showFullMenu(state *appState, why string) {
 			appendMenuItem(sub, MF_STRING|grey, 0, why)
 			appendMenuItem(sub, MF_SEPARATOR, 0, "")
 		}
-		for i, c := range choices {
+		for i, c := range exits {
 			appendMenuItem(sub, MF_STRING|grey, uintptr(9600+i), c.Text)
 		}
 		appendMenuItem(menu, MF_POPUP, sub, "Exit node")
-	}
-
-	appendMenuItem(menu, MF_SEPARATOR, 0, "")
-	label, enabled := ManageItem(state.settings.Manage, state.status)
-	flags := uintptr(MF_STRING)
-	if !enabled {
-		flags |= MF_DISABLED | MF_GRAYED
-	}
-	appendMenuItem(menu, flags, 9007, label)
-	if state.settings.Manage {
-		activity := "Managing: waiting for " + brand.This.Name
-		if state.manage.cancel != nil {
-			activity = Activity(state.manage.shown)
-		}
-		appendMenuItem(menu, MF_STRING|MF_DISABLED|MF_GRAYED, 0, activity)
-		if state.manage.shown.PowerAt > time.Now().Unix() {
-			appendMenuItem(menu, MF_STRING, 9014, "Cancel restart or shutdown")
-		}
-		appendMenuItem(menu, MF_STRING, 9008, "Stop managing")
 	}
 
 	appendMenuItem(menu, MF_SEPARATOR, 0, "")
@@ -928,16 +648,6 @@ func showFullMenu(state *appState, why string) {
 		appendMenuItem(menu, MF_STRING, 9005, connectTitle+"...")
 	} else {
 		appendMenuItem(menu, MF_STRING, 9001, "Open "+brand.This.Name)
-	}
-	if ThisPC(state.status) != "" {
-		appendMenuItem(menu, MF_STRING, 9009, "Open this PC in "+brand.This.Name)
-	}
-	if Muted(state.settings.MutedUntil, time.Now()) {
-		appendMenuItem(menu, MF_STRING, 9013, "Unmute notifications (muted until "+time.Unix(state.settings.MutedUntil, 0).Format("15:04")+")")
-	} else if sub, _, _ := createPopup.Call(); sub != 0 {
-		appendMenuItem(sub, MF_STRING, 9011, "For 1 hour")
-		appendMenuItem(sub, MF_STRING, 9012, "Until tomorrow (8:00)")
-		appendMenuItem(menu, MF_POPUP, sub, "Mute notifications")
 	}
 	appendMenuItem(menu, MF_STRING, 9004, StartupLabel(startupEnabled(state.settings)))
 	if state.update.Link == core.Refused {
@@ -960,64 +670,17 @@ func showFullMenu(state *appState, why string) {
 	destroyMenu.Call(menu)
 	postMessage.Call(state.hwnd, WM_NULL, 0, 0)
 	if command != 0 {
-		handleMenuCommand(state, int(command), snap)
+		handleMenuCommand(state, int(command), exits)
 		pushWindow(state)
 	}
 }
 
-// cancelPower stops a restart or shutdown that the server asked for.
-func cancelPower(state *appState) {
-	go func() {
-		defer safe.Catch(appLog, "cancel restart", afterFault(state, func(err error) {
-			showBalloon(state, "Restart not cancelled", err.Error(), "")
-		}))
-		err := state.manage.agent.CancelPower()
-		post(state, func() {
-			if err != nil {
-				showBalloon(state, "Restart not cancelled", err.Error(), "")
-			} else {
-				showBalloon(state, "Cancelled", "What "+brand.This.Name+" asked for was cancelled: this PC stays on.", "")
-			}
-		})
-	}()
-}
-
-func handleMenuCommand(state *appState, command int, snap menuSnap) {
+func handleMenuCommand(state *appState, command int, exits []ExitChoice) {
 	defer pushWindow(state)
-	alerts := snap.alerts
-	if i := command - 9600; i >= 0 && i < len(snap.exits) {
-		if !snap.exits[i].Current {
-			setExit(state, snap.exits[i].Name)
+	if i := command - 9600; i >= 0 && i < len(exits) {
+		if !exits[i].Current {
+			setExit(state, exits[i].Name)
 		}
-		return
-	}
-	if i := command - 9200; i >= 0 && i < len(snap.devices) {
-		openPage(state, snap.devices[i].Path)
-		return
-	}
-	if i := command - 9400; i >= 0 && i < len(snap.recent) {
-		openPage(state, snap.recent[i].Path)
-		return
-	}
-	if command >= 9100 && command < 9200 {
-		index := command - 9100
-		var alert core.Alert
-		if alerts != nil {
-			if index < 0 || index >= len(alerts) {
-				return
-			}
-			alert = alerts[index]
-		} else {
-			if state.status == nil || index < 0 || index >= len(state.status.Alerts) {
-				return
-			}
-			alert = state.status.Alerts[index]
-		}
-		path := alert.URL
-		if path == "" {
-			path = "/app"
-		}
-		openPage(state, path)
 		return
 	}
 	switch command {
@@ -1041,22 +704,8 @@ func handleMenuCommand(state *appState, command int, snap menuSnap) {
 		connectPC(state)
 	case 9006:
 		checkCertificate(state)
-	case 9007:
-		toggleManage(state)
-	case 9008:
-		manageOff(state)
-	case 9009:
-		if path := ThisPC(state.status); path != "" {
-			openPage(state, path)
-		}
 	case 9010:
 		showAbout(state)
-	case 9011, 9012:
-		mute(state, MuteUntil(time.Now(), command == 9012).Unix())
-	case 9013:
-		mute(state, 0)
-	case 9014:
-		cancelPower(state)
 	default:
 		vpnCommand(state, command)
 	}
@@ -1091,39 +740,21 @@ func openPage(state *appState, path string) {
 	runtime.KeepAlive(target)
 }
 
-func showNotification(state *appState, alerts []core.Alert) {
-	note, id, ids, ok := state.announced.trayNote(alerts, time.Now())
-	if !ok {
-		return
-	}
-	notify(state, "alerts", id, note.Title, note.Body, note.Path)
-	state.announced.mark(time.Now(), ids...)
-	state.announced.grouped(id)
+func showBalloon(state *appState, title, body string) {
+	show(state, "", toast.Note{ID: "tray:" + title, Group: "tray", Title: title, Body: body})
 }
 
-func showBalloon(state *appState, title, body, path string) {
-	notify(state, "tray", "tray:"+title, title, body, path)
-}
-
-// notify shows a toast, or a balloon when toasts do not work. path is the server page a click
-// opens; "" opens Home.
-func notify(state *appState, group, id, title, body, path string) {
-	show(state, path, toast.Note{ID: id, Group: group, Title: title, Body: body})
-}
-
-// show is notify for a note with more to it; its Open is made from path.
-func show(state *appState, path string, note toast.Note) {
-	note.Open = PlaceFor(path)
+// show shows a toast, or a balloon when toasts do not work. place is what a click opens; "" opens Home.
+func show(state *appState, place string, note toast.Note) {
+	note.Open = PlaceFor(place)
 	if state.toastReady {
 		err := toast.Show(state.toastApp, note)
 		if err == nil {
 			return
 		}
-		if log := updateLogger(); log != nil {
-			log.Printf("notifications: a notification could not be shown: %v", err)
-		}
+		appLog("notifications: a notification could not be shown: %v", err)
 	}
-	state.balloonPath = path
+	state.balloonPlace = place
 	state.tray.Flags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_INFO
 	CopyUTF16(state.tray.InfoTitle[:], note.Title)
 	CopyUTF16(state.tray.Info[:], note.Body)
@@ -1149,10 +780,8 @@ func checkCertificate(state *appState) {
 
 // trustCertificate pins a certificate the person has said yes to, and connects with it.
 func trustCertificate(state *appState, sha string) error {
-	stopAgent(state)
 	settings := state.settings
 	settings.PinSHA256 = sha
-	settings.Manage = false // a different certificate needs a new yes
 	if err := core.SaveSettings(settings); err != nil {
 		return err
 	}
@@ -1181,25 +810,18 @@ func disconnect(state *appState) {
 		}
 	}
 	stopClient(state)
-	stopAgent(state)
 	if state.shipper != nil {
 		state.shipper.Forget()
 	}
 	_ = logship.RemoveState(logshipStatePath())
-	state.recent = nil
-	if path := recentFile(); path != "" {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			appLog("disconnect: the list of recent alerts was not removed: %v", err)
-		}
-	}
-	state.settings = core.Settings{NoAutoUpdate: state.settings.NoAutoUpdate, FailedUpdate: state.settings.FailedUpdate, NoStartup: state.settings.NoStartup, NoVPNSetup: state.settings.NoVPNSetup, Scheme: state.settings.Scheme}
+	_ = os.Remove(filepath.Join(dataDir(), "alerts.json")) // a list that versions before 4.0 kept
+	state.settings = core.Settings{NoAutoUpdate: state.settings.NoAutoUpdate, FailedUpdate: state.settings.FailedUpdate, NoStartup: state.settings.NoStartup, NoVPNSetup: state.settings.NoVPNSetup}
 	if err := core.SaveSettings(state.settings); err != nil {
 		messageBoxText(err.Error(), "Disconnect", MB_OK|MB_ICONWARNING)
 	}
 	state.status = nil
 	state.update = core.Update{Link: core.Connecting}
-	state.news = core.News{}
-	state.balloonPath = ""
+	state.balloonPlace = ""
 	refreshTray(state)
 	forgetFullApp(state)
 	if state.setup != nil {

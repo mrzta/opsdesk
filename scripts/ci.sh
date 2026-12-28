@@ -11,11 +11,7 @@ uv sync --locked --quiet
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy
-step "the script for managed servers (bin/opsdesk-remote) matches the helper"
-uv run python packaging/make-remote.py --check
-step "the colour scheme CSS and data match frontend/src/schemes.json"
-uv run python packaging/make-schemes.py --check
-step "new interface (frontend/): types and build"
+step "website (frontend/): types and build"
 sh frontend/build.sh
 step "tests"
 # Two workers, not one per CPU: several agents and the CI runner share uk (5.9 GB); -n auto
@@ -27,7 +23,7 @@ uv export --locked --no-dev --no-emit-project --no-header --format requirements-
 diff -u requirements.lock "$tmp"
 rm -f "$tmp"
 step "shellcheck"
-shellcheck opsdesk-vpn-passwd bin/opsdesk-join frontend/build.sh devtools/run-fake.sh devtools/screenshot.sh scripts/ci.sh \
+shellcheck opsdesk-vpn-passwd frontend/build.sh devtools/run-fake.sh devtools/screenshot.sh scripts/ci.sh \
   docker/entrypoint.sh docker/jobs.sh docker/install.sh docker/systemctl docker/as-web docker/iptables-auto \
-  packaging/fetch-python.sh packaging/fetch-lego.sh packaging/build-caddy.sh docker/online.sh packaging/scan-image.sh packaging/trivy-scan.sh
+  packaging/fetch-python.sh packaging/fetch-lego.sh packaging/scan-image.sh packaging/trivy-scan.sh
 printf '\nall checks passed\n'

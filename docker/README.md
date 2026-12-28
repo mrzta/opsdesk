@@ -3,12 +3,10 @@
 Your own **WireGuard VPN server**, run entirely from the browser. One container, no command line
 after the first start.
 
-- **Add a device in seconds:** scan a QR code, download a profile, or send an invite link.
-- **See what is going on:** who is online, how much they use, and what changed.
-- **Block ads** on every connected device, and give your machines names instead of addresses.
-- **Reach your home or office network** from anywhere, or send all traffic through the VPN.
-- **Look after your servers:** updates, disk space and health of your other Linux machines.
-- **Get alerts** by email, ntfy or webhook.
+- **Add a device in seconds:** scan a QR code, download a profile, or send a one-time link.
+- **Choose where each device goes out:** this server, Private Internet Access, or any other WireGuard provider or server.
+- **Block ads** on every connected device.
+- **See what is going on:** who is connected and how much they use.
 
 ## Quick start
 
@@ -93,10 +91,9 @@ In `.env`. Run `docker compose up -d` after a change.
 |---|---|---|
 | `HOST_IP` | (needed) | This server's address on your network. |
 | `HOST_NET_PREFIX` | `24` | The size of that network, if it is not a /24. |
-| `VPN_PORT` | `51820` | WireGuard's UDP port. Keep it the same as in the web interface (Network, *VPN server*). |
+| `VPN_PORT` | `51820` | WireGuard's UDP port. Keep it the same as in the page's Settings. |
 | `WEB_IP` | `HOST_IP` | The one address the web interface (port 8090) opens on, besides the VPN's. |
 | `OPSDESK_VPN_PORT` | `8090` | HTTPS port of the web interface. |
-| `OPSDESK_VPN_FILES` | `<state>/files` | The folder the **Files → Local** branch browses (everything stays inside it). Mount a host folder there to expose it. |
 | `OPSDESK_VPN_AUTH` | `password` | `password` or `none` (not recommended). |
 | `OPSDESK_VPN_SERVER_NAME` | host name | Name shown in the title. |
 | `OPSDESK_VPN_CANONICAL_URL` | worked out | This server's own address, such as `https://opsdesk.example.org:8090`. Passkeys belong to it, so choose a name that stays. |
@@ -111,7 +108,7 @@ In `.env`. Run `docker compose up -d` after a change.
 |---|---|
 | `/etc/wireguard` | keys and device profiles |
 | `/etc/opsdesk-vpn` | VPN server settings |
-| volume `opsdesk-state` | admin account, history, apps and every other setting |
+| volume `opsdesk-state` | admin account, history and every other setting |
 
 That is all there is: back these up with the rest of the server, together with `master.key` next to `.env` when
 there is one. To move, put them on the new machine before the first start.
@@ -122,7 +119,7 @@ there is one. To move, put them on the new machine before the first start.
   interface runs as an unprivileged user with no capabilities and asks a small root helper for each
   privileged step. The container drops every capability but the few WireGuard, the firewall and DNS need,
   cannot gain more (`no-new-privileges`), has a read-only filesystem and a process limit, and is not
-  privileged. Settings, Security shows the current state.
+  privileged.
 - **Key for saved credentials:** a new install keeps it as a Docker secret (`master.key` next to `.env`, set
   by the installer through `compose.secrets.yaml`) instead of the data volume, so volume copies do not
   carry it. Keep that file; a backup still restores everything on another server.
@@ -144,14 +141,6 @@ Two different private ranges are involved, and they must not overlap:
 
 "Let VPN devices reach my LAN" connects the two; "Let VPN devices reach each other" (off by default)
 lets devices talk to one another.
-
-### Mounting a folder from one server onto another
-
-Mounts are made on the real servers, not in the container. Add both servers as managed servers
-(Add device, "Server by hand"; for the one OpsDesk's container runs on, use its normal address), then
-use the server's **Shares**. To show `/mnt/data` of `storage` as `/mnt/data` on `web`, create an
-empty `/mnt/data` on `web`, then choose source `storage:/mnt/data` and destination
-`/mnt/data`.
 
 ### Using the host's network instead
 

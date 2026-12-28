@@ -157,6 +157,7 @@ type setupModel struct {
 	Late    bool         // the old connection may still start with Windows
 	SawOld  bool         // there is a WireGuard connection that was replaced
 	FileKey bool         // finished, but still with the key from the file
+	Alone   bool         // the file is all there is: this app is not signed in to a server
 	Code    bool         // the settings came as the code of a new server, not as a file
 	Account bool         // and the app is signed in to that server already
 	Service *wire.Status // what the service said last
@@ -172,7 +173,7 @@ func (m *setupModel) steps() []setupStep {
 		}
 	case fromFile:
 		ids = []stepID{stepInstalled, stepFile, stepConnected, stepKey, stepTested}
-		if m.Code {
+		if m.Code || m.Alone && m.Page != pageInput {
 			ids = ids[:2]
 		}
 	}
@@ -221,7 +222,7 @@ func (m *setupModel) View() setupView {
 			v.Text += "\n\nNew server? Paste the link its installer showed, in either box."
 		}
 		if m.Kind == fromFile {
-			v.Text = "The VPN runs with your file. Now type the server's address inside the VPN and an app token. This PC then makes its own key, and you can delete the file."
+			v.Text = "The VPN works already, so this is only if you want it. With the server's address inside the VPN and an app token, this PC makes its own key and you can delete the file."
 		} else {
 			v.Extra = "Use a WireGuard file..."
 			v.Steps = nil // they depend on what is typed
@@ -300,6 +301,9 @@ func (m *setupModel) View() setupView {
 			if m.Account {
 				v.Heading, v.Main, v.Text = "The VPN is on", "Done", "It connects by itself when Windows starts. Exit nodes and the other choices are in the app, under VPN."
 			}
+		case m.Alone:
+			v.Heading, v.Text = "The VPN is on", "It connects by itself when Windows starts. It uses the key from your file, so keep that file private."
+			v.Extra = "Connect to " + server + "..."
 		case m.FileKey:
 			v.Text = "It uses the key from your file, so keep that file private. With a token that may manage this PC, it gets a key of its own."
 		default:
@@ -409,6 +413,8 @@ func (m *setupModel) Press(button int) setupAction {
 		case v.Extra == "":
 		case m.Page == pageInput:
 			return actFile
+		case m.Alone:
+			m.Page, m.At, m.Problem = pageInput, stepConnected, ""
 		default:
 			return actApps
 		}
@@ -456,6 +462,15 @@ func (m *setupModel) Press(button int) setupAction {
 			}
 			return actClose
 		case pageFailed, pageDone:
+			return actClose
+		case pageInput:
+			if m.Alone { // back to the page that says the VPN is on
+				m.Page, m.Problem = pageDone, ""
+				return actNone
+			}
+			if m.Auto {
+				return actNotNow
+			}
 			return actClose
 		default:
 			if m.Auto {
@@ -631,13 +646,10 @@ func shorten(list []string) []string {
 	return out
 }
 
-// opensItself says whether the window opens after an install or update: the PC has a token that
-// may manage it, and the VPN does not run in this app yet.
+// opensItself says whether the window opens after an install or update: the PC has a token with
+// "manage" rights, and the VPN does not run in this app yet.
 func opensItself(s core.Settings, st *core.Status, live, complete, installed bool, vpn *wire.Status) bool {
-	may := s.Manage // known from before: it also counts while there is no connection
-	if live && st != nil {
-		may = st.Me.Scope == "manage"
-	}
+	may := live && st != nil && st.Me.Scope == "manage"
 	there := installed && (vpn == nil || vpn.Phase != "idle")
 	return may && complete && !there && !s.NoVPNSetup && s.Address != ""
 }
@@ -667,6 +679,8 @@ func exampleSetup(state string) (setupModel, bool) {
 		m.Page, m.Kind, m.Code, m.Account, m.Back, m.At = pageReady, fromFile, true, true, true, stepInstalled
 	case "newdone":
 		m.Page, m.Kind, m.Code, m.Account = pageDone, fromFile, true, true
+	case "file": // only the person's own file
+		m.Page, m.Kind, m.FileKey, m.Alone = pageDone, fromFile, true, true
 	case "connect": // a new PC
 		m.Page, m.Kind, m.Route, m.Agreed = pageInput, newPC, nil, nil
 	default:

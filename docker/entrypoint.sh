@@ -130,17 +130,17 @@ chmod 1770 "$STATE"
 for f in "$STATE"/* "$STATE"/.[!.]*; do
   [ -e "$f" ] || [ -L "$f" ] || continue
   case ${f##*/} in
-    network.json | dns-zone.json | dns | dns-settings.json | acme | cert-renew.json | backups | backup-verifications.json | .moving) ;;
+    network.json | dns-zone.json | dns | dns-settings.json | acme | cert-renew.json | backups | .moving) ;;
     *) chown -R -h "$WEB:$WEB" "$f" ;;
   esac
 done
 LOGDIR=$(dirname "$LOGFILE")
-install -d -m 1771 -o root -g "$WEB" "$LOGDIR" # Caddy passes through to its own folder in it
+install -d -m 1770 -o root -g "$WEB" "$LOGDIR"
 touch "$LOGFILE"
 chown "root:$WEB" "$LOGFILE"
 chmod 0660 "$LOGFILE"
 SYSTEMLOG=${OPSDESK_VPN_SYSTEM_LOG:-/var/log/opsdesk-vpn/system.log}
-install -d -m 1771 -o root -g "$WEB" "$(dirname "$SYSTEMLOG")"
+install -d -m 1770 -o root -g "$WEB" "$(dirname "$SYSTEMLOG")"
 touch "$SYSTEMLOG"
 chown "root:$WEB" "$SYSTEMLOG"
 chmod 0640 "$SYSTEMLOG"
@@ -158,12 +158,6 @@ helper_sup=$!
 for _ in $(seq 50); do [ -S /run/opsdesk/helper.sock ] && break; sleep 0.2; done
 [ -S /run/opsdesk/helper.sock ] || echo "warning: the helper daemon did not start; the web interface will report it" >&2
 
-# The sign-in page for sites put online: a socket only the web interface (owner) and Caddy (group) reach.
-install -d -m 0750 -o "$WEB" -g opsdesk-online /run/opsdesk-gate
-export OPSDESK_VPN_GATE=/run/opsdesk-gate/gate.sock
-online_out=$("$HELPER" online-start 2>&1) || echo "warning: the sites online were not started: $online_out" >&2
-opsdesk-online &
-online_pid=$!
 opsdesk-jobs &
 jobs_pid=$!
 # No capabilities, no new privileges, no root: a flaw in the web interface gives an attacker this user, not the container.
@@ -188,5 +182,5 @@ while [ "$n" -lt 20 ]; do
   n=$((n + 1))
   sleep 1
 done
-kill -TERM "$online_pid" "$jobs_pid" "$helper_sup" 2>/dev/null || true
+kill -TERM "$jobs_pid" "$helper_sup" 2>/dev/null || true
 exit "$code"

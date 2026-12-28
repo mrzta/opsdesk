@@ -2,8 +2,6 @@ package window
 
 import (
 	"fmt"
-	"net/url"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -11,15 +9,12 @@ import (
 	"wintray/brand"
 	"wintray/internal/core"
 	"wintray/internal/vpn/wire"
-	"wintray/internal/winupd"
 )
 
 // Limits keep one view small and keep hostile server text from crowding the page.
 const (
-	maxText   = 300
-	maxTitle  = 160
-	maxList   = 100
-	maxRecent = 10
+	maxText  = 300
+	maxTitle = 160
 )
 
 // LeakInfo is the last "Check for leaks" answer, already worked out by the app.
@@ -44,42 +39,29 @@ type AppUpdate struct {
 	Said         string // what the last check by hand found
 }
 
-// RecentInput is one saved recent alert row.
-type RecentInput struct {
-	Title string
-	Path  string
-	At    int64
-}
-
 // Input is everything the window is allowed to know. There is no token, key or VPN configuration.
 type Input struct {
-	Settings        core.Settings
-	PCName          string // os.Hostname; never the server or VPN device name
-	Update          core.Update
-	Status          *core.Status
-	VPN             *wire.Status
-	VPNInstalled    bool
-	WireGuard       bool // the WireGuard program is still on this PC
-	Payload         bool // this build carries the VPN parts
-	HasToken        bool
-	ConnectedSince  int64 // unix seconds the VPN has been connected, 0 when not known
-	Leaks           LeakInfo
-	CheckingLeaks   bool
-	CheckingUpdates bool // "Check now" for Windows updates is running
-	Updates         winupd.Record
-	HaveUpdates     bool
-	Progress        *winupd.Progress
-	AppUpdate       AppUpdate
-	StartupEnabled  bool
-	Recent          []RecentInput
-	Now             int64
-	ExitWhy         string // core.ExitWhy, the same words as the menu's
-	UpdaterOff      string // why the app does not update itself, "" when it does
-	PowerAt         int64  // a restart or shutdown the server asked for, still to come
-	ServerLine      string // plain line when OpsDesk itself cannot be used
-	ServerButton    string // the line's button: "Try again" or "Sign in"
-	Embedded        bool   // shown beside the full app's own menu
-	Section         string // "vpn" or "pc" when embedded
+	Settings       core.Settings
+	PCName         string // os.Hostname; never the server or VPN device name
+	Update         core.Update
+	Status         *core.Status
+	VPN            *wire.Status
+	VPNInstalled   bool
+	WireGuard      bool // the WireGuard program is still on this PC
+	Payload        bool // this build carries the VPN parts
+	HasToken       bool
+	ConnectedSince int64 // unix seconds the VPN has been connected, 0 when not known
+	Leaks          LeakInfo
+	CheckingLeaks  bool
+	AppUpdate      AppUpdate
+	StartupEnabled bool
+	Now            int64
+	ExitWhy        string // core.ExitWhy, the same words as the menu's
+	UpdaterOff     string // why the app does not update itself, "" when it does
+	ServerLine     string // plain line when OpsDesk itself cannot be used
+	ServerButton   string // the line's button: "Try again" or "Sign in"
+	Embedded       bool   // shown beside the full app's own menu
+	Section        string // "vpn" or "pc" when embedded
 }
 
 // product is the brand's name; no other place spells it.
@@ -96,10 +78,7 @@ type View struct {
 	Prot         ProtView     `json:"protection"`
 	Leaks        LeaksView    `json:"leaks"`
 	Exits        ExitListView `json:"exits"`
-	Devices      []DeviceView `json:"devices"`
-	Alerts       []AlertView  `json:"alerts"`
-	Recent       []RecentRow  `json:"recent"`
-	Updates      UpdatesView  `json:"updates"`
+	App          AppView      `json:"app"`
 	Setting      SettingsView `json:"settings"`
 	Notices      []NoticeView `json:"notices"`
 	Once         *OnceView    `json:"once"`
@@ -187,50 +166,7 @@ type ExitView struct {
 	Current bool   `json:"current"`
 }
 
-type DeviceView struct {
-	Name      string `json:"name"`
-	Path      string `json:"path"`
-	Online    bool   `json:"online"`
-	State     string `json:"state"`
-	Tone      string `json:"tone"`
-	ThisPC    bool   `json:"this_pc"`
-	Alert     string `json:"alert"`
-	AlertTone string `json:"alert_tone"`
-}
-
-type AlertView struct {
-	Title     string `json:"title"`
-	Subject   string `json:"subject"`
-	Sev       string `json:"severity"`
-	Path      string `json:"path"`
-	Since     int64  `json:"since"`
-	SinceText string `json:"since_text"`
-}
-
-type RecentRow struct {
-	Title string `json:"title"`
-	Path  string `json:"path"`
-	At    int64  `json:"at"`
-	Time  string `json:"time"`
-	Count int    `json:"count"` // how often it came; At is the latest
-}
-
-type UpdatesView struct {
-	Available   bool          `json:"available"`
-	Checked     int64         `json:"checked"`
-	CheckedText string        `json:"checked_text"`
-	OK          bool          `json:"ok"`
-	Error       string        `json:"error"`
-	System      string        `json:"system"`
-	Restart     bool          `json:"restart"`
-	ActiveHours string        `json:"active_hours"`
-	Waiting     []UpdateView  `json:"waiting"`
-	CanInstall  bool          `json:"can_install"`
-	Progress    *ProgressView `json:"progress"`
-	App         AppView       `json:"app"`
-}
-
-// AppView is this app's own version on the Updates page.
+// AppView is this app's own version.
 type AppView struct {
 	Version  string `json:"version"`
 	Newer    string `json:"newer"` // the version that can be installed
@@ -240,49 +176,17 @@ type AppView struct {
 	Busy     bool   `json:"busy"` // the new version is on its way
 }
 
-type UpdateView struct {
-	ID         string `json:"id"`
-	Title      string `json:"title"`
-	KB         string `json:"kb"`
-	Kind       string `json:"kind"`
-	KindWord   string `json:"kind_word"`
-	Size       int64  `json:"size"`
-	SizeText   string `json:"size_text"`
-	Restart    bool   `json:"restart"`
-	Downloaded bool   `json:"downloaded"`
-	Since      int64  `json:"since"`
-	SinceText  string `json:"since_text"`
-	DefaultOn  bool   `json:"default_on"`
-}
-
-type ProgressView struct {
-	State string `json:"state"`
-	Text  string `json:"text"`
-	Done  int    `json:"done"`
-	Total int    `json:"total"`
-	Error string `json:"error"`
-}
-
 type SettingsView struct {
 	Startup       bool   `json:"startup"`
-	Muted         bool   `json:"muted"`
-	MutedText     string `json:"muted_text"`
-	MutedUntil    int64  `json:"muted_until"`
 	Address       string `json:"address"`
 	ServerName    string `json:"server_name"`
 	ServerVersion string `json:"server_version"`
-	Manage        bool   `json:"manage"`
-	ManageAllowed bool   `json:"manage_allowed"`
-	ManageLabel   string `json:"manage_label"`
-	ManageWhy     string `json:"manage_why"`
 	AutoUpdate    bool   `json:"auto_update"`
 	AppVersion    string `json:"app_version"`
-	ThisPCPath    string `json:"this_pc_path"`
 	CanNewToken   bool   `json:"can_new_token"`
 	CanCheckCert  bool   `json:"can_check_cert"`
 	UpdaterOff    string `json:"updater_off"`
 	Payload       bool   `json:"payload"`
-	Scheme        string `json:"scheme"`
 }
 
 type NoticeView struct {
@@ -319,17 +223,6 @@ func Clean(s string, max int) string {
 	return string(out)
 }
 
-func cleanPath(p string) string {
-	p = Clean(p, 300)
-	if p == "" || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "\\\r\n") {
-		return "/app"
-	}
-	if u, err := url.Parse(p); err != nil || u.Scheme != "" || u.Host != "" {
-		return "/app"
-	}
-	return p
-}
-
 func durationShort(sec int64) string {
 	if sec < 0 {
 		sec = 0
@@ -364,118 +257,11 @@ func bytesText(n uint64) string {
 	return fmt.Sprintf("%d B", n)
 }
 
-func sinceText(ts, now int64) string {
-	if ts <= 0 {
-		return "unknown"
-	}
-	d := now - ts
-	if d < 0 {
-		d = 0
-	}
-	return durationShort(d) + " ago"
-}
-
-func clockText(ts int64) string {
-	if ts <= 0 {
-		return ""
-	}
-	return time.Unix(ts, 0).Format("15:04")
-}
-
-func kindWord(kind string) string {
-	switch kind {
-	case "security":
-		return "Security update"
-	case "quality":
-		return "Quality update"
-	case "feature":
-		return "Feature update"
-	case "driver":
-		return "Driver update"
-	case "defender":
-		return "Defender update"
-	}
-	return "Update"
-}
-
-func statusDevices(s *core.Status) []DeviceView {
-	if s == nil {
-		return nil
-	}
-	me := s.Me.Device
-	out := make([]DeviceView, 0, min(len(s.Devices), maxList))
-	for _, d := range s.Devices[:min(len(s.Devices), maxList)] {
-		id := d.ID
-		if id == "" {
-			id = d.Name
-		}
-		path := "/app/devices"
-		if id != "" {
-			path = "/app/devices/" + url.PathEscape(id)
-		}
-		name := Clean(d.Name, maxTitle)
-		if name == "" {
-			name = "unknown"
-		}
-		state := "Offline"
-		tone := "idle"
-		if d.Online {
-			state = "Online"
-			tone = "ok"
-		}
-		if d.Tone == "warn" || d.Tone == "warning" {
-			if d.Online {
-				tone = "warn"
-			}
-			if d.Label != "" {
-				state += " · " + Clean(d.Label, 60)
-			}
-		} else if d.Tone == "bad" || d.Tone == "critical" {
-			tone = "bad"
-			if d.Label != "" {
-				state += " · " + Clean(d.Label, 60)
-			}
-		} else if d.Label != "" {
-			state += " · " + Clean(d.Label, 60)
-		}
-		if strings.EqualFold(d.Label, "online") || strings.EqualFold(d.Label, "offline") {
-			state, _, _ = strings.Cut(state, " · ") // the label only says it again
-		}
-		dv := DeviceView{Name: name, Path: cleanPath(path), Online: d.Online, State: state, Tone: tone,
-			ThisPC: me != "" && (d.Name == me || (d.ID != "" && d.ID == me))}
-		// An alert belongs to this row only when its page path names this device.
-		for _, a := range s.Alerts {
-			ap := cleanPath(a.URL)
-			if strings.Contains(ap, "/devices/") && (id != "" && (strings.HasSuffix(ap, "/"+url.PathEscape(id)) ||
-				strings.HasSuffix(ap, "/"+url.PathEscape(d.Name)))) {
-				title := a.Title
-				if title == "" {
-					title = a.Subject
-				}
-				if title == "" {
-					title = "Alert"
-				}
-				dv.Alert = Clean(title, maxTitle)
-				dv.AlertTone = "warn"
-				if strings.EqualFold(a.Severity, "critical") {
-					dv.AlertTone = "bad"
-				}
-				break
-			}
-		}
-		out = append(out, dv)
-	}
-	return out
-}
-
 func buildNotices(in Input, now int64) []NoticeView {
 	var out []NoticeView
 	add := func(kind, title, text, action, button string) {
 		out = append(out, NoticeView{Kind: kind, Title: Clean(title, maxTitle), Text: Clean(text, maxText),
 			Action: action, Button: button})
-	}
-	if in.CheckingUpdates {
-		add("info", "Windows updates", "Searching Windows Update. This can take a few minutes.", "", "")
 	}
 	if !in.HasToken || strings.TrimSpace(in.Settings.Address) == "" {
 		if in.VPN != nil && in.VPN.Phase == "active" {
@@ -494,17 +280,11 @@ func buildNotices(in Input, now int64) []NoticeView {
 	case core.BadCert:
 		add("bad", "Certificate changed", "The server's certificate is not trusted. Compare it with your server before you accept it.", "check_cert", "Check the certificate")
 	}
-	if in.Settings.MutedUntil > now && in.Settings.MutedUntil-now <= 48*3600 {
-		add("info", "Notifications muted", "Alert notifications stay quiet until "+time.Unix(in.Settings.MutedUntil, 0).Format("15:04")+".", "unmute", "Unmute")
-	}
 	if in.VPN != nil && in.VPN.Phase == "active" && in.VPN.Protection != nil && in.VPN.Protection.Problem != "" {
 		add("bad", "Windows refused the rules", "The app tries again every second. The reason: "+in.VPN.Protection.Problem, "", "")
 	}
 	if in.VPN != nil && in.VPN.Phase == "active" && in.VPN.Want && in.VPN.Protection != nil && in.VPN.Protection.Kill && in.VPN.Protection.Blocking {
 		add("bad", "Internet blocked", "The VPN is down and the kill switch is blocking this PC until it is back.", "", "")
-	}
-	if in.PowerAt > now {
-		add("warn", "Restart planned", product+" asked this PC to restart or shut down at "+time.Unix(in.PowerAt, 0).Format("15:04")+".", "cancel_power", "Cancel it")
 	}
 	if !in.Embedded && in.AppUpdate.Installing {
 		add("info", "Installing the "+product+" app", "The new version starts by itself. The VPN pauses for a few seconds.", "", "")
@@ -836,182 +616,42 @@ func buildExits(in Input) ExitListView {
 	return out
 }
 
-func buildAlerts(in Input, now int64) ([]AlertView, []RecentRow) {
-	var alerts []AlertView
-	if in.Status != nil {
-		for _, a := range in.Status.Alerts[:min(len(in.Status.Alerts), maxList)] {
-			title := Clean(a.Title, maxTitle)
-			if title == "" {
-				title = Clean(a.Subject, maxTitle)
-			}
-			if title == "" {
-				title = "Alert"
-			}
-			sub := Clean(a.Subject, maxText)
-			if sub == title {
-				sub = ""
-			}
-			path := cleanPath(a.URL)
-			alerts = append(alerts, AlertView{Title: title, Subject: sub, Sev: Clean(a.Severity, 20),
-				Path: path, Since: a.Since, SinceText: sinceText(a.Since, now)})
-		}
-	}
-	rows := make([]RecentRow, 0, min(len(in.Recent), maxRecent))
-	for _, r := range in.Recent[:min(len(in.Recent), maxRecent)] {
-		title := Clean(r.Title, maxTitle)
-		if title == "" {
-			title = "Alert"
-		}
-		path := cleanPath(r.Path)
-		if i := slices.IndexFunc(rows, func(o RecentRow) bool { return o.Title == title && o.Path == path }); i >= 0 {
-			rows[i].Count++
-			continue
-		}
-		rows = append(rows, RecentRow{Title: title, Path: path, At: r.At, Time: clockText(r.At), Count: 1})
-	}
-	return alerts, rows
-}
-
-func buildUpdates(in Input, now int64) UpdatesView {
-	v := UpdatesView{Available: in.HaveUpdates, Checked: in.Updates.Checked, OK: in.Updates.OK,
-		Error: Clean(in.Updates.Error, maxText), Restart: in.Updates.Restart,
-		CanInstall: in.VPNInstalled}
+func buildApp(in Input) AppView {
 	a := in.AppUpdate
-	v.App = AppView{Version: core.Version, Newer: Clean(a.NewerVersion, 40), Off: Clean(in.UpdaterOff, maxText),
+	v := AppView{Version: core.Version, Newer: Clean(a.NewerVersion, 40), Off: Clean(in.UpdaterOff, maxText),
 		Checking: a.Checking, Busy: a.Downloading || a.Downloaded || a.Installing}
 	switch {
-	case v.App.Off != "":
-		v.App.Text = "No self-update: " + v.App.Off
+	case v.Off != "":
+		v.Text = "No self-update: " + v.Off
 	case a.Checking:
-		v.App.Text = "Checking for a new version..."
+		v.Text = "Checking for a new version..."
 	case a.Installing:
-		v.App.Text = "Installing the new version. The app starts again by itself."
+		v.Text = "Installing the new version. The app starts again by itself."
 	case a.Downloading:
-		v.App.Text = "Downloading version " + v.App.Newer + "..."
+		v.Text = "Downloading version " + v.Newer + "..."
 	case a.Said != "":
-		v.App.Text = Clean(a.Said, maxText)
+		v.Text = Clean(a.Said, maxText)
 	case a.Downloaded:
-		v.App.Text = "The new version installs when this PC is idle."
-	case v.App.Newer != "":
-		v.App.Text = "Version " + v.App.Newer + " is available."
+		v.Text = "The new version installs when this PC is idle."
+	case v.Newer != "":
+		v.Text = "Version " + v.Newer + " is available."
 	default:
-		v.App.Text = "New versions are looked for once a day."
-	}
-	v.CheckedText = sinceText(in.Updates.Checked, now)
-	if v.Checked == 0 {
-		v.CheckedText = "Not checked yet"
-	}
-	if in.HaveUpdates {
-		ed := Clean(in.Updates.Edition, 100)
-		build := Clean(in.Updates.Build, 60)
-		switch {
-		case ed != "" && build != "":
-			v.System = ed + " (build " + build + ")"
-		case ed != "":
-			v.System = ed
-		case build != "":
-			v.System = "Windows build " + build
-		default:
-			v.System = "Windows version unknown"
-		}
-		if h := in.Updates.ActiveHours; len(h) == 2 {
-			v.ActiveHours = fmt.Sprintf("%d:00 to %d:00", h[0], h[1])
-		}
-		for _, w := range in.Updates.Waiting[:min(len(in.Updates.Waiting), maxList)] {
-			title := Clean(w.Title, maxTitle)
-			kb := Clean(w.KB, 40)
-			if title == "" {
-				title = kb
-			}
-			if title == "" {
-				title = "Windows update"
-			}
-			kind := Clean(w.Kind, 20)
-			if kind == "" {
-				kind = "other"
-			}
-			sizeText := "unknown size"
-			if w.Size > 0 {
-				sizeText = bytesText(uint64(w.Size))
-			}
-			uw := UpdateView{ID: Clean(w.ID, winupd.TextMax), Title: title, KB: kb, Kind: kind,
-				KindWord: kindWord(kind), Size: max(0, w.Size), SizeText: sizeText, Restart: w.Restart,
-				Downloaded: w.Downloaded, Since: w.Since, SinceText: sinceText(w.Since, now),
-				DefaultOn: kind != "driver" && kind != "feature"}
-			if uw.ID == "" {
-				uw.ID = "kb:" + kb + ":" + title
-			}
-			v.Waiting = append(v.Waiting, uw)
-		}
-	}
-	if pr := in.Progress; pr != nil {
-		pv := ProgressView{State: Clean(pr.State, 20), Done: pr.Done, Total: pr.Total, Error: Clean(pr.Error, maxText)}
-		warn := Clean(pr.Warning, maxText)
-		switch pr.State {
-		case "searching":
-			pv.Text = "Searching Windows Update..."
-		case "downloading":
-			pv.Text = fmt.Sprintf("Downloading %d of %d Windows updates...", max(1, pr.Done), max(1, pr.Total))
-		case "installing":
-			pv.Text = fmt.Sprintf("Installing %d of %d Windows updates...", max(1, pr.Done), max(1, pr.Total))
-		case "done":
-			n := pr.Total
-			if n == 0 {
-				n = pr.Done
-			}
-			pv.Text = fmt.Sprintf("Installed %d Windows update%s", n, pluralS(n))
-			if pr.Reboot {
-				pv.Text += ". Restart to finish"
-			}
-			pv.Text += "."
-			if warn != "" {
-				pv.Text += " " + warn
-			}
-		case "failed":
-			if pv.Error != "" {
-				pv.Text = pv.Error
-			} else {
-				pv.Text = "The Windows update failed."
-			}
-		}
-		if pv.State != "" && pv.State != "idle" {
-			v.Progress = &pv
-		}
+		v.Text = "New versions are looked for once a day."
 	}
 	return v
 }
 
-func pluralS(n int) string {
-	if n == 1 {
-		return ""
-	}
-	return "s"
-}
-
-func buildSettings(in Input, now int64) SettingsView {
+func buildSettings(in Input) SettingsView {
 	v := SettingsView{
 		Startup:    in.StartupEnabled,
-		Muted:      in.Settings.MutedUntil > now && in.Settings.MutedUntil-now <= 48*3600,
-		MutedUntil: in.Settings.MutedUntil,
 		Address:    Clean(in.Settings.Address, 200),
-		Manage:     in.Settings.Manage,
 		AutoUpdate: !in.Settings.NoAutoUpdate,
 		AppVersion: core.Version,
 		Payload:    in.Payload,
-		Scheme:     NormalizeScheme(in.Settings.Scheme),
-	}
-	if v.Muted {
-		v.MutedText = "Muted until " + time.Unix(in.Settings.MutedUntil, 0).Format("15:04")
 	}
 	if in.Status != nil {
 		v.ServerName = Clean(in.Status.ServerName, maxTitle)
 		v.ServerVersion = Clean(in.Status.Version, 60)
-		v.ThisPCPath = "/app"
-		if in.Status.Me.Device != "" {
-			if p := devicePathFor(in.Status, in.Status.Me.Device); p != "" {
-				v.ThisPCPath = cleanPath(p)
-			}
-		}
 	}
 	if in.Update.Link == core.Refused {
 		v.CanNewToken = true
@@ -1019,36 +659,8 @@ func buildSettings(in Input, now int64) SettingsView {
 	if in.Update.Link == core.BadCert {
 		v.CanCheckCert = true
 	}
-	v.ManageAllowed = true
-	switch {
-	case in.Status == nil || in.Update.Link != core.Live:
-		v.ManageAllowed = false
-		v.ManageWhy = "not connected"
-	case in.Status.Me.Scope != "manage":
-		v.ManageAllowed = false
-		v.ManageWhy = `needs a "manage" token`
-	}
-	if !v.ManageAllowed && v.ThisPCPath == "" {
-		v.ThisPCPath = "/app"
-	}
 	v.UpdaterOff = Clean(in.UpdaterOff, maxText)
 	return v
-}
-
-func devicePathFor(s *core.Status, name string) string {
-	for _, d := range s.Devices {
-		if d.Name == name {
-			id := d.ID
-			if id == "" {
-				id = d.Name
-			}
-			return "/app/devices/" + url.PathEscape(id)
-		}
-	}
-	if name == "" {
-		return ""
-	}
-	return "/app/devices/" + url.PathEscape(name)
 }
 
 // BuildView turns all app state into the one JSON view the page draws. It never takes a token,
@@ -1083,23 +695,17 @@ func BuildView(in Input) View {
 		if in.Status != nil && strings.EqualFold(in.Status.Health.State, "down") {
 			v.Server.Tone = "bad"
 			v.Server.Label = "Server health is down"
-		} else if in.Status != nil && (len(in.Status.Alerts) > 0 || len(in.Status.Missing) > 0) {
+		} else if in.Status != nil && len(in.Status.Missing) > 0 {
 			v.Server.Tone = "warn"
-			if len(in.Status.Alerts) > 0 {
-				v.Server.Label = fmt.Sprintf("%d open alert%s", len(in.Status.Alerts), pluralS(len(in.Status.Alerts)))
-			} else {
-				v.Server.Label = "Some parts could not be read"
-			}
+			v.Server.Label = "Some parts could not be read"
 		}
 	}
 	v.VPN, v.State = vpnState(in, now)
 	v.Prot = buildProtection(in)
 	v.Leaks = buildLeaks(in, now)
 	v.Exits = buildExits(in)
-	v.Devices = statusDevices(in.Status)
-	v.Alerts, v.Recent = buildAlerts(in, now)
-	v.Updates = buildUpdates(in, now)
-	v.Setting = buildSettings(in, now)
+	v.App = buildApp(in)
+	v.Setting = buildSettings(in)
 	v.Notices = buildNotices(in, now)
 	v.Once = onceAction(in)
 	v.ServerLine = Clean(in.ServerLine, maxText)

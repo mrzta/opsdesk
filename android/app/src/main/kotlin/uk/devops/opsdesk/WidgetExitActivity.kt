@@ -84,7 +84,7 @@ class WidgetExitActivity : ComponentActivity() {
             val pendingConfirm = exitState.pendingConfirm
             val resultText = exitState.result
 
-            ParityTheme(store.scheme, server = true) {
+            ParityTheme {
                 when {
                     locked -> WidgetMessageDialog(
                         title = "OpsDesk VPN is locked",

@@ -265,7 +265,7 @@ class ProviderRemoveInput:
 @operation(
     "links.provider_remove",
     mode="write",
-    summary="Remove a public VPN provider; its devices go out through this server again.",
+    summary="Remove an exit node; its devices go out through this server again.",
     input_type=ProviderRemoveInput,
     output_type=ProviderResult,
     errors=("helper_failed",),
@@ -274,7 +274,11 @@ def provider_remove(ctx: OpContext, inp: ProviderRemoveInput) -> ProviderResult:
     c = ctx.container
     with _lock:
         try:
-            c.helper_client.json("provider-remove", inp.name)
+            nodes = c.helper_client.json("links-status")["nodes"]
+            if any(n["name"] == inp.name and not n.get("provider") for n in nodes):  # linked before 4.0
+                c.helper_client.json("link-set", inp.name, json.dumps({"exit": False, "lans": []}))
+            else:
+                c.helper_client.json("provider-remove", inp.name)
         except (HelperError, ValueError) as e:
             ctx.log_action("vpn_provider", inp.name, result="error: %s" % e, what="remove")
             raise CoreError("helper_failed", str(e), status=400) from e

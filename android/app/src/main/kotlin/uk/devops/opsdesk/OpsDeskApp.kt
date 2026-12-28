@@ -13,14 +13,10 @@ class OpsDeskApp : Application() {
     val store by lazy { SessionStore(this) }
     val vpn by lazy { Vpn(this, store, scope) }
     val updater by lazy { Updater(this, store) }
-    val notes by lazy { Notes(this) }
     val watch by lazy { ServerWatch(this) }
 
     /** One for the whole app: leaving a page must not stop a change halfway. */
     val exits by lazy { ExitController(PhonePrefs(this), log) }
-
-    /** The screens are in the middle of something, an upload or an open terminal: not the time for an update. */
-    @Volatile var busy = false
 
     /** An update closes the app, so by itself it only installs while nobody is looking at it. */
     @Volatile var onScreen = false

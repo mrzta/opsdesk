@@ -6,9 +6,8 @@ from pathlib import Path
 import pytest
 from conftest import open_app, open_helper
 
-from opsdesk import alerts as alertmod
-from opsdesk import remote_hosts, secretbox
-from opsdesk.core import backups, sealing
+from opsdesk import secretbox
+from opsdesk.core import sealing
 
 
 def test_seal_unseal_and_failures(tmp_path):
@@ -33,15 +32,7 @@ def test_collector_seals_old_plain_credentials(tmp_path):
     with open_app(tmp_path, "seal") as (am, *_):
         c = am.container
         state = Path(c.config.state)
-        settings = alertmod.default_settings()
-        settings["smtp"].update(user="OpsDesk VPN", password="mail-pw", from_addr="post@example.com")
-        alertmod.save_json(c.config.alerts_file, settings)
-        (state / "s3-connections.json").write_text(json.dumps({"s": {"name": "x", "secret_key": "s3-sk"}}))
-        (state / "registry-connections.json").write_text(
-            json.dumps({"r": {"kind": "hub", "token": "reg-tok"}})
-        )
         c.updates.save_settings({**c.updates.load_settings(), "token": "upd-tok"})
-        (state / "patch-ssh-key").write_text("-----BEGIN KEY-----\nssh-secret\n")
         admin = json.loads((state / "admin.json").read_text())
         admin["totp"] = {"secret": "JBSWY3DPEHPK3PXP", "last_step": 0, "recovery": []}
         (state / "admin.json").write_text(json.dumps(admin))
@@ -49,37 +40,22 @@ def test_collector_seals_old_plain_credentials(tmp_path):
         sealing.seal_all(c)
         assert sealing.seal_all(c) == []
         on_disk = "".join(p.read_text(errors="replace") for p in state.glob("*") if p.is_file())
-        for plain in ("mail-pw", "s3-sk", "reg-tok", "upd-tok", "ssh-secret", "JBSWY3DPEHPK3PXP"):
+        for plain in ("upd-tok", "JBSWY3DPEHPK3PXP"):
             assert plain not in on_disk, plain
 
-        smtp = alertmod.load_settings(c.config.alerts_file)["smtp"]
-        assert smtp["password"] == "mail-pw"
-        # A display name saved as the sign-in name is the sender name instead
-        assert smtp["user"] == "post@example.com" and smtp["from_name"] == "OpsDesk VPN"
-        assert backups.load_s3_connections(c)["s"]["secret_key"] == "s3-sk"
         assert c.updates.load_settings()["token"] == "upd-tok"
         assert c.accounts.load()["totp"]["secret"] == "JBSWY3DPEHPK3PXP"
-        usable = Path(remote_hosts.usable_key(str(state)))
-        try:
-            assert "ssh-secret" in usable.read_text() and usable.stat().st_mode & 0o777 == 0o600
-            assert str(usable).startswith(("/run/", "/dev/shm/"))
-        finally:
-            usable.unlink()
 
 
 def test_helper_seals_its_tokens_and_backups_stay_portable(tmp_path):
     with open_helper(tmp_path, "h") as (h, sub, mp):
-        ai, cf = sub / "ai.conf", sub / "cloudflare.token"
-        ai.write_text("provider=anthropic\napi_key=sk-ant-plain-1234\n")
+        cf = sub / "cloudflare.token"
         cf.write_text("# note\nCLOUDFLARE_DNS_API_TOKEN=cf-plain-token-0123456789\n")
-        for p in (ai, cf):
-            p.chmod(0o600)
-        mp.setattr(h, "AI_CONF_FILE", str(ai))
+        cf.chmod(0o600)
         mp.setattr(h, "CLOUDFLARE_TOKEN_FILE", str(cf))
-        assert json.loads(h.call(["secrets-seal"]))["sealed"] == ["ai.conf", "cloudflare.token"]
+        assert json.loads(h.call(["secrets-seal"]))["sealed"] == ["cloudflare.token"]
         assert json.loads(h.call(["secrets-seal"]))["sealed"] == []
-        assert "plain" not in ai.read_text() + cf.read_text()
-        assert json.loads(h.call(["ai-api-key"]))["key"] == "sk-ant-plain-1234"
+        assert "plain" not in cf.read_text()
         assert h._read_cloudflare_token() == "cf-plain-token-0123456789"
 
         sealed = secretbox.seal("TOTPSECRET", "admin.totp", h.STATE_DIR)
