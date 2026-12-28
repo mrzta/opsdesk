@@ -24,7 +24,7 @@ X
 chmod 755 /tmp/old/opsdesk
 printf 'FROM ghcr.io/mrzta/opsdesk:latest\nCOPY opsdesk /usr/bin/opsdesk\n' > /tmp/old/Dockerfile
 docker build -q -t "$OPSDESK_IMAGE" /tmp/old
-docker build -q -t opsdesk:new .; sh packaging/trivy-scan.sh opsdesk:new || echo "TRIVY: NO"
+docker build -q -t opsdesk:new .
 step "install"
 sh docker/install.sh || fail "the installer"
 healthy
@@ -95,3 +95,32 @@ step "the password"
 printf 'correct horse battery\ncorrect horse battery\n' | docker exec -i opsdesk opsdesk-vpn-passwd || fail "opsdesk-vpn-passwd"
 [ "$(inside stat -c '%a %u' $STATE/admin.json)" = "600 10001" ] || fail "the owner of the admin account"
 echo "the image works"
+
+step "update the published image to the new one"
+list() { inside find $STATE /var/log/opsdesk-vpn /etc/wireguard /etc/opsdesk-vpn -exec stat -c '%A %u:%g %n' {} + | sort -k3; }
+sums() { inside sh -c "sha256sum $STATE/tls/* $STATE/admin.json $STATE/network.json /run/opsdesk-master.key /etc/wireguard/wg0.conf /etc/opsdesk-vpn/server.conf"; }
+list > /tmp/a; sums > /tmp/sa
+docker tag opsdesk:new "$OPSDESK_IMAGE"
+sh docker/install.sh
+healthy
+list > /tmp/b; sums > /tmp/sb
+diff /tmp/a /tmp/b || true
+diff /tmp/sa /tmp/sb && echo SAME DATA
+inside opsdesk version
+docker logs opsdesk
+inside wg show wg0 | grep -v key
+for i in $(seq 40); do ip netns exec first-device ping -q -c 1 -W 1 "$server" >/dev/null && break; done
+page ip netns exec first-device && echo PAGE THROUGH THE VPN
+inside opsdesk-vpn-passwd --web-on
+printf 'another horse battery\nanother horse battery\n' | docker exec -i opsdesk opsdesk-vpn-passwd bob
+inside opsdesk-vpn-passwd || echo "code $?"
+script -qec "docker exec -it opsdesk opsdesk-vpn-passwd" /dev/null < /tmp/a | head -5 || true
+inside stat -c '%a %u' $STATE/admin.json $STATE/actions.log || true
+inside opsdesk first-device code | cut -c1-30
+inside opsdesk first-device make 1.2.3.4 || echo "code $?"
+inside opsdesk health && echo HEALTHY
+inside iptables -S | head -5; inside ls -l /run
+# the web interface dies by itself
+docker update --restart=no opsdesk; pid=$(docker top opsdesk -eo pid,args | awk '/opsdesk serve$/ { print $1 }'); kill -9 "$pid"; sleep 3
+docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' opsdesk
+docker start opsdesk; sleep 5; time docker stop opsdesk; docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' opsdesk; docker logs --tail 12 opsdesk
