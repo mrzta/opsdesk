@@ -6,7 +6,7 @@ secret_key
 *.pem
 *.key
 *.crt
-!opsdesk/services/pia-ca.crt
+!internal/pia/ca.crt
 *_priv
 *_pub
 *_psk
@@ -19,33 +19,21 @@ wireguard/
 *.tgz
 *.bak*
 *.log
-logs/
+/logs/
 var/
-# Python / editors
-__pycache__/
-*.pyc
 .venv/
-venv/
-.pytest_cache/
 .vscode/
 .idea/
 dist/
-
-# fake backend sandbox (devtools/fakesys.py)
-.fake/
 
 *.db
 *.db-wal
 *.db-shm
 
-# vendored libraries ship their dist/ builds
-!static/vendor/**/dist/
-!static/vendor/**/dist/**
 # the built screens of the Windows app are generated, except the placeholder
 !desktop/internal/desk/page/dist/
 desktop/internal/desk/page/dist/*
 !desktop/internal/desk/page/dist/.keep
-.coverage*
 
 # new interface (frontend/build.sh)
 frontend/node_modules/

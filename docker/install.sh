@@ -21,8 +21,18 @@ is_public() { # an address on the internet, not one of a home, office or provide
   esac
 }
 [ "$(id -u)" -eq 0 ] || die "run as root: ... | sudo sh"
+case $(uname -m) in x86_64 | amd64) ;; *) die "OpsDesk needs a server with an Intel or AMD processor; this one is $(uname -m)." ;; esac
 command -v curl >/dev/null || die "curl is missing: apt install curl"
-docker compose version >/dev/null 2>&1 || die "Docker with Compose is missing. Install it first: https://docs.docker.com/engine/install/"
+if ! docker compose version >/dev/null 2>&1; then
+  get="curl -fsSL https://get.docker.com | sudo sh"
+  answer=n
+  if (: < /dev/tty) 2>/dev/null; then
+    printf 'Docker is missing. Install it now, with the installer from Docker itself (get.docker.com)? [Y/n] ' > /dev/tty
+    read -r answer < /dev/tty || answer=n
+  fi
+  case $answer in "" | [Yy]*) curl -fsSL https://get.docker.com | sh ;; esac
+  docker compose version >/dev/null 2>&1 || die "Docker is missing. Install it with:  $get  and then run this command again."
+fi
 
 mkdir -p "$DIR"
 cd "$DIR"
@@ -128,7 +138,7 @@ if [ -z "$(docker ps -aq -f name='^opsdesk$')" ]; then
 fi
 
 echo "Starting ..."
-docker compose --progress quiet up -d || go_back "The container did not start"
+docker compose --progress quiet up -d || go_back "The container did not start. Is a port taken? Then choose another in $DIR/.env (OPSDESK_VPN_PORT for the page, VPN_PORT for the VPN) and run this again"
 wait_healthy() {
   for _ in $(seq 60); do
     status=$(docker inspect -f '{{.State.Status}}' opsdesk 2>/dev/null || true)
@@ -161,12 +171,12 @@ STATE=/var/lib/opsdesk-vpn
 if ! docker exec opsdesk test -f $STATE/admin.json; then
   if [ -z "$moving" ] && [ "$file" = compose.yaml ] && is_public "$host"; then
     if ! docker exec opsdesk test -f $STATE/first-device && ! docker exec opsdesk test -f /etc/opsdesk-vpn/server.conf; then
-      docker exec opsdesk opsdesk-first-device make "$host" || true
+      docker exec opsdesk opsdesk first-device make "$host" || true
       docker restart opsdesk >/dev/null # with the new network, and a certificate for its addresses
       wait_healthy
       [ "$state" = healthy ] || { docker compose logs --tail 30 opsdesk >&2; go_back "The container did not restart cleanly"; }
     fi
-    ! docker exec opsdesk test -f $STATE/first-device || code=$(docker exec opsdesk opsdesk-first-device code) || code=""
+    ! docker exec opsdesk test -f $STATE/first-device || code=$(docker exec opsdesk opsdesk first-device code) || code=""
   fi
   token=$(docker exec opsdesk cat $STATE/setup-token 2>/dev/null) || token=""
   cert=$(docker exec opsdesk cat $STATE/tls/cert.pem | sed -n '/BEGIN CERT/,/END CERT/p;/END CERT/q' | grep -v -e '-----' | base64 -d | sha256sum | cut -c1-64) || cert=""
@@ -197,9 +207,15 @@ else
   echo "On a Windows PC: install OpsDesk VPN (https://github.com/mrzta/opsdesk/releases/latest), open it and paste the whole link."
   echo "Without the app: open the link in a browser. It warns once, because the server made its own certificate."
   echo "Then create your account. Until you do, keep the link to yourself: whoever has it can create it."
+  echo
   if is_public "$web"; then
-    echo
     echo "Does it not open? Let TCP port $port and UDP port $udp in, in the firewall on your provider's website."
+  elif outside=$(curl -4 -fsS -m 5 https://checkip.amazonaws.com 2>/dev/null) && is_public "$outside"; then
+    # Amazon, Google, Oracle and Azure give a server a private address and pass its public one on.
+    echo "Is this a rented server? Then use this link instead, and let TCP port $port and UDP port $udp in, in the"
+    echo "firewall on your provider's website:"
+    echo
+    echo "https://$outside:$port/setup?token=$token#${code:-cert=$cert}"
   fi
   echo
 fi

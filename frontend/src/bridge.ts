@@ -139,10 +139,3 @@ export function openHostSettings() {
   refresh();
   sendToHost({ action: "vpn", open: "pc" });
 }
-
-/** The person went on in the full app: the program takes the local page away. */
-export function clearHostSection() {
-  if (info.section !== "") sendToHost({ action: "vpn", open: "away" });
-  pressed = "";
-  refresh();
-}

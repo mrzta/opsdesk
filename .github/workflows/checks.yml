@@ -8,14 +8,37 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  checks:
+  part:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [lint, go, image]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends wireguard-tools dnsmasq-base shellcheck
-      - run: python3 -m pip install -q --break-system-packages uv==0.14.0
-      # As root, as on our own runner: the tests try the root helper for real, in a sandbox.
-      - run: sudo -H env "PATH=$PATH" sh scripts/ci.sh
+      # As root: the tests of the root helper run dnsmasq in networks of their own.
+      - run: sudo -H env "PATH=$PATH" "GITHUB_STEP_SUMMARY=${GITHUB_STEP_SUMMARY:-}" sh scripts/ci.sh "$PART"
+        env:
+          PART: ${{ matrix.part }}
+      # What was tested, to try on a server before it is released.
+      - if: matrix.part == 'image'
+        run: sudo docker save opsdesk:test | gzip > image.tgz
+      - if: matrix.part == 'image'
+        uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: image.tgz
+          retention-days: 3
+          compression-level: 0
+  checks:
+    needs: part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.part.result }}
