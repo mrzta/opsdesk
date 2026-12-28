@@ -763,9 +763,7 @@ def _run_round3a_auth_parity(
         pr_ac_err, gr_ac_err = post_op(
             "app_tokens.create", {"name": "App1", "password": "wrong", "expires_days": 90}
         )
-        pr_ac, gr_ac = post_op(
-            "app_tokens.create", {"name": "App1", "password": py_pw, "expires_days": 90}
-        )
+        pr_ac, gr_ac = post_op("app_tokens.create", {"name": "App1", "password": py_pw, "expires_days": 90})
         py_tok = json.loads(pr_ac["body"])["result"]["token"] if pr_ac["status"] == 200 else ""
         go_tok = json.loads(gr_ac["body"])["result"]["token"] if gr_ac["status"] == 200 else ""
         secrets_to_scan.extend([t for t in (py_tok, go_tok) if t])
@@ -846,9 +844,7 @@ def _run_round3a_auth_parity(
             and len(go_codes) == 8
         )
 
-        pr_rc_err, gr_rc_err = post_op(
-            "security.new_recovery_codes", {"password": py_pw, "code": "bad-code"}
-        )
+        pr_rc_err, gr_rc_err = post_op("security.new_recovery_codes", {"password": py_pw, "code": "bad-code"})
         pr_rc = _req(
             pair["py_port"],
             "POST",
