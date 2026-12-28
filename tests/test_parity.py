@@ -414,7 +414,7 @@ def _compare_pair(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Unix sockets and Linux Go parity run on CI")
-def test_python_go_parity(tmp_path: Path) -> None:
+def test_python_go_parity(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     go_bin = tmp_path / "opsdesk"
     subprocess.run(
         ["go", "build", "-o", str(go_bin), "./cmd/opsdesk"],
@@ -517,17 +517,18 @@ def test_python_go_parity(tmp_path: Path) -> None:
         _stop_pair(pw_pair)
 
     score_line = f"{len(matching_ops)} of {TOTAL_OPS} operations match"
-    print("\n" + score_line)
-    if matching_ops:
-        print("Matching operations:", ", ".join(matching_ops))
-    if diffs:
-        print(f"\nDifferences ({len(diffs)}):")
-        for d in diffs:
-            print("  -", d)
-    if unported_routes:
-        print(f"\nNot ported / differing routes ({len(unported_routes)}):")
-        for u in unported_routes:
-            print("  -", u)
+    with capsys.disabled():
+        print("\n" + score_line, flush=True)
+        if matching_ops:
+            print("Matching operations:", ", ".join(matching_ops), flush=True)
+        if diffs:
+            print(f"\nDifferences ({len(diffs)}):", flush=True)
+            for d in diffs:
+                print("  -", d, flush=True)
+        if unported_routes:
+            print(f"\nNot ported / differing routes ({len(unported_routes)}):", flush=True)
+            for u in unported_routes:
+                print("  -", u, flush=True)
 
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
