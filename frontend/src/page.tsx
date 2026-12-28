@@ -2,7 +2,6 @@
 import { Laptop, LogOut, Plus, Settings as Gear, Smartphone } from "lucide-preact";
 import { useEffect } from "preact/hooks";
 import { type Session, signOut } from "./api";
-import { APP_NAME } from "./brand";
 import { openVpnSection, useHost } from "./bridge";
 import { readDevices, readLinks, usePoll } from "./data";
 import { DeviceRow, openAdd } from "./devices";
@@ -35,7 +34,7 @@ export function Page({ me, onReach }: { me: Session; onReach: (error: string) =>
       <header class="top">
         <h1>
           <Mark />
-          {APP_NAME}
+          OpsDesk VPN
         </h1>
         {host.vpn && (
           <button type="button" class="btn secondary" onClick={openVpnSection}>

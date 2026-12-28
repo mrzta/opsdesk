@@ -39,50 +39,10 @@ flags. Also a small log of what the app did, which only leaves the phone when yo
 encrypted with a key in the phone's keystore; all of it is left out of backups. Never the password.
 The server ends a session after 12 hours without use.
 
-## Build
+## Build and release
 
-Needs JDK 21 or newer (Android Studio brings one), the Android SDK (`ANDROID_HOME`) and Node/npm for
-the screens.
+GitHub builds, tests and signs the app (`.github/workflows/release.yml`) and publishes it with the server. To build it
+yourself you need JDK 21, the Android SDK (`ANDROID_HOME`) and Node: `npm run build:desktop` in `frontend/` makes the
+screens that go into the APK, then `./gradlew :app:testDebugUnitTest :app:assembleDebug` here.
 
-Run one release command from either shell:
-
-```sh
-cd android
-sh build-release.sh
-```
-
-PowerShell:
-
-```powershell
-cd android
-.\build-release.ps1
-```
-
-`npm run build:desktop` writes `desktop/internal/desk/page/dist/`, which the Gradle `PackScreens`
-task packs into the APK as `assets/desktop/`. The app uses compile SDK 37, target SDK 36 and min SDK 26.
-The release version comes from the commit (see Release); its three parts become the version
-code. `opsdesk.releaseServer` and `opsdesk.releaseRepo` set where the updater looks for releases.
-
-The release command checks that version against the newest local `android-v...` tag, builds the
-screens, runs unit tests and release lint, builds the signed APK, checks `assets/desktop/index.html`,
-verifies the APK signature, renames the APK and writes `SHA256SUMS`. It never uploads, tags or commits.
-
-The signing key must be outside the repository. The command uses
-`~/.opsdesk-android/signing.properties`, or the file named by `OPSDESK_ANDROID_SIGNING`, with
-`storeFile`, `keyAlias` and `storePassword` (`storePassword` is also used for the key). The `storeFile`
-path is relative to the properties file. **Keep a backup of that folder**: Android only installs an
-update signed with the same key.
-
-## Release
-
-There is no Android release workflow; release by hand:
-
-1. Check out the newest `main`. The version is that of the server and the Windows app for that commit; the
-   release command works it out, so there is nothing to raise.
-2. Build the signed release APK.
-3. On GitHub (`opsdesk.releaseServer` / `opsdesk.releaseRepo`), add a release (not draft, not
-   pre-release) with the tag `android-v<version>` and titled "OpsDesk VPN for Android <version>".
-4. Upload the APK as `OpsDesk-VPN-<version>.apk` and its `SHA256SUMS`
-   (`sha256sum OpsDesk-VPN-<version>.apk > SHA256SUMS`).
-5. Try it first. Phones install it by themselves within a day; on Android 11 or older the install
-   prompt needs the app open.
+Android only installs an update that is signed with the same key: `scripts/release-keys.ps1` says how GitHub gets it.

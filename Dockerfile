@@ -6,7 +6,6 @@ FROM cgr.dev/chainguard/node:latest-dev AS ui
 USER root
 WORKDIR /src/frontend
 COPY frontend/ ./
-COPY desktop/brand/brand.json /src/desktop/brand/brand.json
 RUN sh build.sh
 
 # The program, and all that goes with it, in /out.

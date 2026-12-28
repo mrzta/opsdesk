@@ -4,7 +4,6 @@ import { useEffect, useState } from "preact/hooks";
 import { call, IN_APP, read, uploadBackup } from "./api";
 import { subnetsOverlap } from "./cidr";
 import { failText } from "./crash";
-import { APP_NAME } from "./brand";
 
 type Proposal = {
   configured: boolean;
@@ -26,7 +25,7 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
   const [moved, setMoved] = useState<string[] | null>(null);
   const [backup, setBackup] = useState<{ id: string; clients: number; server: string } | null>(null);
   useEffect(() => {
-    document.title = `Set up the VPN · ${APP_NAME}`;
+    document.title = `Set up the VPN · OpsDesk VPN`;
     read<Proposal>("server.settings").then(
       (r) => (r.configured ? location.reload() : (setP(r), setF(r.settings))),
       (e) => setErr(msg(e)),
@@ -63,7 +62,7 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
   );
   return (
     <main class="main setup">
-      <p class="brand">{APP_NAME}</p>
+      <p class="brand">OpsDesk VPN</p>
       {moved ? (
         <section class="card pad flow" aria-live="polite">
           <h1>Your VPN has moved here</h1>

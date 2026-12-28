@@ -95,8 +95,7 @@ func TestMessages(t *testing.T) {
 	}
 }
 
-// testdata/code.txt is also what tests/test_server_setup.py expects docker/first-device to make, and what the Android app
-// takes the certificate from (AppTest.kt).
+// testdata/code.txt is also what the Android app takes the certificate from (AppTest.kt).
 func TestParseCode(t *testing.T) {
 	data, err := os.ReadFile("testdata/code.txt")
 	if err != nil {

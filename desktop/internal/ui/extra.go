@@ -101,9 +101,6 @@ func AboutText(s *core.Status) string {
 		server = cut(s.Version, 40)
 	}
 	text := brand.This.Full + " " + core.Version + "\n" + brand.This.Name + " server " + server
-	if brand.This.Support != "" {
-		text += "\n" + brand.This.Support
-	}
 	return text + "\n\n" + payload.Copyright() + "\nThe VPN uses WireGuard.\n\nShow the licence and those of the parts it uses?"
 }
 

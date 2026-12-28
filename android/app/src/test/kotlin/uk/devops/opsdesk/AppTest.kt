@@ -170,7 +170,7 @@ class AppTest {
 
     @Test
     fun `a new phone gets a name the server takes`() {
-        val rule = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,14}$") // NAME_RE in opsdesk/core/clients.py
+        val rule = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,14}$") // the server's rule, internal/core/clients.go
         mapOf("SM-S938B" to "sm-s938b", "Galaxy S25 Ultra 5G" to "galaxy-s25-ultr", "123" to "phone", "—" to "phone", "server" to "phone")
             .forEach { (model, name) ->
                 assertEquals(name, Vpn.clientName(model))

@@ -3,7 +3,6 @@
 !.github/version
 !LICENSE
 !cmd
-!desktop/brand/brand.json
 !frontend
 !go.mod
 !go.sum

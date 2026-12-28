@@ -34,11 +34,26 @@ jobs:
           path: image.tgz
           retention-days: 3
           compression-level: 0
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      # What must never leak is tested here: the firewall's rules, the service and the way to an exit node.
+      - run: cd desktop && go vet ./... && go test ./...
+        shell: bash
   checks:
-    needs: part
+    needs: [part, windows]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "$RESULT" = success
+      - run: test "$RESULT" = "success success"
         env:
-          RESULT: ${{ needs.part.result }}
+          RESULT: ${{ needs.part.result }} ${{ needs.windows.result }}

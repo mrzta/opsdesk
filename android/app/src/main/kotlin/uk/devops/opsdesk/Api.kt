@@ -260,7 +260,7 @@ open class Api(val base: String, private val pin: String?, cookie: String? = nul
         const val COOKIE = "opsdeskvpn"
         const val UNREACHABLE = "The server can't be reached. Check that this phone is on its network or VPN."
 
-        /** The name in a Content-Disposition header, as opsdesk/web/blueprints/files.py writes it, or null. */
+        /** The name in a Content-Disposition header, or null. */
         fun fileName(header: String?): String? {
             if (header == null) return null
             val coded = Regex("""filename\*=UTF-8''([^;]+)""", RegexOption.IGNORE_CASE).find(header)?.groupValues?.get(1)

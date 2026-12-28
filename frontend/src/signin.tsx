@@ -5,7 +5,6 @@ import { Fingerprint, KeyRound, ShieldCheck, UserPlus } from "lucide-preact";
 import { getPasskey, noPasskeys, passkeyError } from "./passkey";
 import { ask, OldServer, Stale, passkeyOptions, passkeySignIn, said, setupToken, type Answer } from "./signin-data";
 import { failText } from "./crash";
-import { APP_NAME } from "./brand";
 
 type Step = "loading" | "password" | "code" | "setup";
 
@@ -113,7 +112,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
       setError(said(a) || "That passkey did not work.");
     });
 
-  const title = step === "code" ? "Two-factor code" : APP_NAME;
+  const title = step === "code" ? "Two-factor code" : "OpsDesk VPN";
   const Icon = step === "setup" ? UserPlus : step === "code" ? ShieldCheck : KeyRound;
   return (
     <main class="si-screen">

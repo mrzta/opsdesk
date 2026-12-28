@@ -3,7 +3,6 @@ import { type ComponentChildren, render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { IN_APP, session, SIGNED_OUT, type Session } from "./api";
 import { Boundary } from "./boundary";
-import { APP_NAME } from "./brand";
 import { hasHost, openVpnSection, sendToHost } from "./bridge";
 import { failText, startCrashReports } from "./crash";
 import { Modals } from "./modal";
@@ -25,7 +24,7 @@ function App() {
       (e) => setError(failText(e)),
     );
   useEffect(() => {
-    document.title = APP_NAME;
+    document.title = "OpsDesk VPN";
     const signedOut = () => (setOut(true), sendToHost({ action: "session", on: false }));
     addEventListener(SIGNED_OUT, signedOut);
     void load();
