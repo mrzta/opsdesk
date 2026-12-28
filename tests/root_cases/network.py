@@ -810,8 +810,10 @@ def provider(both: Both) -> None:
 
 def provider_and_nodes(both: Both) -> None:
     exits(both)
-    listed = "phone %s 1700000000 168296450\n" % key(1)
-    both.write("etc/wireguard/configs/clients.txt", listed, 0o644)
+    listed = ["phone %s 1700000000 168296450\n" % key(1), "router %s 1700000000 168296452\n" % key(2)]
+    for left in (2, 1):  # the nodes go one at a time: the old one takes several links away in any order
+        both.write("etc/wireguard/configs/clients.txt", "".join(listed[:left]), 0o644)
+        both.ask("net-apply")
     put(both, "nas")  # a server that is no device any more
     both.ask("provider-remove", "nas")
     put(both, "PIA-UK")
