@@ -1,0 +1,104 @@
+// Package core implements the transport-free operation registry matching
+// opsdesk/core/registry.py.
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"sync"
+
+	"github.com/mrzta/opsdesk/internal/config"
+	"github.com/mrzta/opsdesk/internal/helper"
+)
+
+// Mode distinguishes read-only operations from state-changing ones.
+type Mode string
+
+const (
+	ModeRead  Mode = "read"
+	ModeWrite Mode = "write"
+)
+
+// OpContext carries dependencies passed to every core operation.
+type OpContext struct {
+	Config config.Config
+	Helper helper.Client
+}
+
+// OpError carries a structured error code and HTTP status matching CoreError.
+type OpError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Status  int    `json:"-"`
+}
+
+func (e *OpError) Error() string {
+	return e.Message
+}
+
+// Spec describes a registered operation exposed through /api/v1.
+type Spec struct {
+	ID      string `json:"id"`
+	Mode    Mode   `json:"mode"`
+	Summary string `json:"summary"`
+	Handler func(ctx context.Context, op OpContext, input json.RawMessage) (any, error) `json:"-"`
+}
+
+// Registry stores registered core operations.
+type Registry struct {
+	mu  sync.RWMutex
+	ops map[string]Spec
+}
+
+// NewRegistry returns an empty Registry.
+func NewRegistry() *Registry {
+	return &Registry{ops: make(map[string]Spec)}
+}
+
+// Register adds an operation to the registry, panicking on duplicate IDs.
+func (r *Registry) Register(spec Spec) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.ops[spec.ID]; exists {
+		panic(fmt.Sprintf("duplicate operation: %s", spec.ID))
+	}
+	r.ops[spec.ID] = spec
+}
+
+// Get returns an operation spec by ID.
+func (r *Registry) Get(id string) (Spec, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	spec, ok := r.ops[id]
+	return spec, ok
+}
+
+// List returns all registered operations sorted by ID.
+func (r *Registry) List() []Spec {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]Spec, 0, len(r.ops))
+	for _, spec := range r.ops {
+		out = append(out, spec)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// Execute runs an operation by ID.
+func (r *Registry) Execute(ctx context.Context, id string, op OpContext, input json.RawMessage) (any, error) {
+	spec, ok := r.Get(id)
+	if !ok {
+		return nil, &OpError{
+			Code:    "not_found",
+			Message: fmt.Sprintf("unknown operation: %s", id),
+			Status:  404,
+		}
+	}
+	if len(input) == 0 {
+		input = json.RawMessage(`{}`)
+	}
+	return spec.Handler(ctx, op, input)
+}
