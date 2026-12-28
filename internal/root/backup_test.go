@@ -136,7 +136,7 @@ func TestArchiveRefused(t *testing.T) {
 }
 
 // everything is what the folders hold, without the backups.
-func everything(t *testing.T, c *Call) map[string]string {
+func allOfIt(t *testing.T, c *Call) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, dir := range []string{c.Etc, c.WG, c.State} {
@@ -178,7 +178,7 @@ func TestBackupThereAndBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	then := everything(t, c)
+	then := allOfIt(t, c)
 	_ = os.Remove(link)
 	for _, path := range []string{c.profile("tv"), c.profile("phone"), c.netFile(), c.serverConf()} {
 		if err := writeNew(path, "INTERFACE=wg5\n", 0o640); err != nil {
@@ -188,7 +188,7 @@ func TestBackupThereAndBack(t *testing.T) {
 	if err := c.putFiles(a.files, "", a.keeps); err != nil {
 		t.Fatal(err)
 	}
-	if got := everything(t, c); !maps.Equal(got, then) {
+	if got := allOfIt(t, c); !maps.Equal(got, then) {
 		t.Errorf("got %v\nwant %v", got, then)
 	}
 
@@ -214,7 +214,7 @@ func TestBackupThereAndBack(t *testing.T) {
 	if err := c.putFiles(before, "", func(string) bool { return false }); err != nil {
 		t.Fatal(err)
 	}
-	if got := everything(t, c); !maps.Equal(got, then) {
+	if got := allOfIt(t, c); !maps.Equal(got, then) {
 		t.Errorf("after the way back: got %v\nwant %v", got, then)
 	}
 }
