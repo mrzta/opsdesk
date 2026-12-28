@@ -35,6 +35,11 @@ const (
 
 var newName = "new-*.msi"
 
+// Releases is where this app's releases are published. The server says it too; this is for when it cannot.
+var Releases = "https://github.com/mrzta/opsdesk"
+
+const maxFeed = 2 << 20
+
 // Source is the release the server last saw, as app.status "tray" says it.
 type Source struct {
 	Version string
@@ -250,6 +255,25 @@ func (u Updater) text(ctx context.Context, address string) (string, error) {
 	var b strings.Builder
 	err := u.get(ctx, address, maxText, &b)
 	return b.String(), err
+}
+
+// Published is the newest release of this app on GitHub's public list, read without an account or a token.
+func (u Updater) Published(ctx context.Context) (Source, error) {
+	var b strings.Builder
+	if err := u.get(ctx, Releases+"/releases.atom", maxFeed, &b); err != nil {
+		return Source{}, errors.New("The list of releases on GitHub could not be read.")
+	}
+	best := Updater{Current: "0.0.0"}
+	for _, part := range strings.Split(b.String(), "/releases/tag/desktop-v")[1:] {
+		version, _, _ := strings.Cut(part, `"`)
+		if best.Newer(version) {
+			best.Current = version
+		}
+	}
+	if best.Current == "0.0.0" {
+		return Source{}, errors.New("GitHub lists no release of this app.")
+	}
+	return Source{Version: best.Current, URL: Releases + "/releases/download/desktop-v" + best.Current + "/"}, nil
 }
 
 // Fetch downloads the release into a new file in dir and verifies it.

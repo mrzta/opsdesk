@@ -12,6 +12,8 @@
 - **Check for leaks** on Windows now also tries to get out over your normal network card.
 - **The Windows app opens on its own VPN screen:** one round on/off button, the exit node and protection. The admin pages are behind **Manage
   the server**, with a bar on top that takes you back.
+- **The Windows app finds updates by itself again.** It looks every hour instead of once a day, and asks GitHub when your server cannot be
+  reached, so a broken connection no longer keeps the fix away.
 - **No sign-in to choose an exit node.** A device on the VPN chooses its own, and only its own, in both apps.
 - What still goes through your server, and says so in the app: **Your server** as the exit, an exit node from a WireGuard file, and any
   device that uses the plain WireGuard app.

@@ -79,9 +79,8 @@ func sendDeskUpdateForce(state *appState, force bool) {
 	u := &state.upd
 	row := VersionRow{Off: u.with.Off(), Said: u.said, Waiting: u.waiting,
 		Checking: u.checking, Installing: u.installing, Busy: u.busy}
-	if state.status != nil && state.status.Tray != nil && state.status.Tray.Version != "" &&
-		u.with.Newer(state.status.Tray.Version) && !u.behind {
-		row.Next = state.status.Tray.Version
+	if rel := u.newest(state.status); rel != nil && u.with.Newer(rel.Version) && !u.behind {
+		row.Next = rel.Version
 	}
 	if u.staged != nil {
 		row.Staged = u.staged.Version

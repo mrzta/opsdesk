@@ -1017,9 +1017,8 @@ func windowInput(state *appState) webwindow.Input {
 	in.ExitWhy = core.ExitWhy(state.status, state.update.Link == core.Live)
 	in.UpdaterOff = state.upd.with.Off()
 	newer := ""
-	if state.status != nil && state.status.Tray != nil && state.status.Tray.Version != "" &&
-		state.upd.with.Newer(state.status.Tray.Version) && !state.upd.behind {
-		newer = state.status.Tray.Version
+	if rel := state.upd.newest(state.status); rel != nil && state.upd.with.Newer(rel.Version) && !state.upd.behind {
+		newer = rel.Version
 	}
 	in.AppUpdate = webwindow.AppUpdate{
 		NewerVersion: newer,
