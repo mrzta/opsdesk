@@ -41,7 +41,7 @@ RUN apk add --no-cache wireguard-tools bash iptables iproute2 conntrack-tools dn
  && ln -s opsdesk /usr/bin/opsdesk-vpn-passwd \
  && addgroup -S -g 10001 opsdesk-vpn \
  && adduser -S -D -H -u 10001 -G opsdesk-vpn -h /nonexistent -s /sbin/nologin opsdesk-vpn \
- && rm -f /usr/bin/apk /sbin/apk
+ && rm -rf /usr/bin/apk /sbin/apk /usr/share/doc
 COPY --from=build /out /
 WORKDIR /usr/lib/opsdesk-vpn
 # Where the releases of the Windows app are: https://server/owner/name. Without it PCs are not offered new versions.

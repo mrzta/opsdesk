@@ -1,6 +1,6 @@
 #!/bin/sh
 # Trivy gate for the release: refuse to publish an image with a fixable HIGH or CRITICAL vulnerability
-# (operating system packages, the bundled Python, its libraries, the lego binary), or a Dockerfile
+# (operating system packages, the program and its libraries, lego), or a Dockerfile
 # misconfiguration. Trivy runs as a container on the runner host's Docker, so nothing is installed.
 # Usage: packaging/trivy-scan.sh IMAGE   (exit 1 and a list of findings on failure)
 # Accepted risks go in .trivyignore with a reason; a CVE with no fix yet is not a reason to stop a release.
