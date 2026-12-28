@@ -29,6 +29,8 @@ The existing `desktop/` module (`module wintray`) remains its own Go module. The
 - [x] `internal/formatting`: `Plural`, `HumanBytes`, `Ago`, `DurationWords`, `RateUnits`, `AbsTime`
 - [x] `internal/connectfrom`: endpoint host extraction and deterministic friendly labels (`Home`, `Office`, `Local network`, `Mobile network`)
 - [x] `internal/clientmeta`: `GuessType`, `CleanText`, `ExpiryStatus`, `RoutingLines`
+- [x] `internal/dnsbypass`: `ClassifyDNS`, `ByName`
+- [x] `internal/invites`: SHA-256-hashed one-time invite `Store`, `State`, `RequestLimiter`
 - [x] `internal/core/rates.go`: `RateTracker` and `RateH` live peer throughput calculation
 - [x] `internal/core/clients.go`: `ValidClientName`, `clients.list` (merges `clients.json` metadata)
 - [x] `internal/core/alerts.go`: `alerts.get` (redacts `secret`/`token`/`password` with `*_set` flags)
