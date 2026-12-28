@@ -1,0 +1,10 @@
+# Trivy findings accepted on purpose, one ID per line with the reason. Reviewed when the image changes.
+
+# AVD-DS-0002: "no USER in the Dockerfile". The container starts as root only to bring up WireGuard,
+# the firewall and DNS, then runs the web interface as opsdesk-vpn with no capabilities
+# (internal/container/start.go). Only the root helper stays root.
+AVD-DS-0002
+
+# DS-0017: the build stage runs "apt-get update" then "apt-get download" (not install) to fetch
+# Debian's wg-quick script; the stage is discarded and nothing from it is a package install.
+DS-0017

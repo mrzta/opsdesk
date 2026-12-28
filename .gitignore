@@ -1,0 +1,40 @@
+# Never commit secrets or live data from the server.
+.env
+*.env
+admin.json
+secret_key
+*.pem
+*.key
+*.crt
+!internal/pia/ca.crt
+*_priv
+*_pub
+*_psk
+*.conf
+!site/nginx.conf
+clients.txt
+etc/
+wireguard/
+*.tar.gz
+*.tgz
+*.bak*
+*.log
+/logs/
+var/
+.venv/
+.vscode/
+.idea/
+dist/
+
+*.db
+*.db-wal
+*.db-shm
+
+# the built screens of the Windows app are generated, except the placeholder
+!desktop/internal/desk/page/dist/
+desktop/internal/desk/page/dist/*
+!desktop/internal/desk/page/dist/.keep
+
+# new interface (frontend/build.sh)
+frontend/node_modules/
+static/app/

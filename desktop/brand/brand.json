@@ -1,0 +1,23 @@
+{
+  "name": "OpsDesk",
+  "full_name": "OpsDesk VPN",
+  "publisher": "OpsDesk",
+  "support": "",
+  "accent": "#5b8def",
+  "id": "opsdesk",
+  "env": "OPSDESK",
+  "update_id": "opsdesk-tray",
+  "upgrade_code": "5E6B1C9A-7D34-4F0B-9C55-2B8E1A4D6F31",
+  "tray": "OpsDeskTray",
+  "exe": "OpsDeskTray.exe",
+  "vault": "OpsDesk Tray",
+  "folder": "OpsDesk",
+  "registry": "OpsDesk",
+  "run_value": "OpsDeskTray",
+  "shortcut": "OpsDesk",
+  "service": "OpsDeskVPN",
+  "service_exe": "OpsDeskVPN.exe",
+  "service_folder": "OpsDesk VPN",
+  "adapter": "OpsDesk VPN",
+  "pipe": "OpsDeskVPN"
+}

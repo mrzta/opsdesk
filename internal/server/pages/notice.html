@@ -1,0 +1,13 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "body"}}
+<h1>{{.Title}}</h1>
+<p>{{.Message}}</p>
+{{if .Submit}}
+<form method="post">
+  {{if .CSRF}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+  <button>{{.Submit}}</button>
+</form>
+{{end}}
+{{if .Note}}<p class="muted">{{.Note}}</p>{{end}}
+{{if .Home}}<p><a href="/">Open OpsDesk</a></p>{{end}}
+{{end}}

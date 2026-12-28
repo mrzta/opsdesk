@@ -1,0 +1,25 @@
+name: Something does not work
+description: Tell what happened, and what you expected
+body:
+  - type: markdown
+    attributes:
+      value: "This is public. Leave out passwords, keys, your own addresses and QR codes. For a security problem use the Security tab instead."
+  - type: dropdown
+    attributes:
+      label: Where
+      options: [Server or its website, Windows app, Android app, Installing or updating]
+    validations: { required: true }
+  - type: input
+    attributes:
+      label: Version
+      description: At the bottom of the menu
+    validations: { required: true }
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    attributes:
+      label: Lines from Activity, Logs
+      description: Read them before you paste them
+      render: text

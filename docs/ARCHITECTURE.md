@@ -1,0 +1,92 @@
+# How OpsDesk VPN fits together
+
+What the code itself does not say: the rules, the reasons, and where things are kept.
+
+## The parts
+
+```
+Windows app, Android app, browser ──HTTPS──▶ opsdesk serve     the page and /api/v1; a user without any rights
+                                                  │ /run/opsdesk/helper.sock
+                                                  ▼
+                                             opsdesk start      root, process 1: the root helper and the timed jobs
+                                                  │
+                             wg, ip, iptables, dnsmasq, lego; /etc/wireguard, /etc/opsdesk-vpn
+```
+
+| Folder | What |
+|---|---|
+| `cmd/opsdesk`, `internal/container` | the one program of the server; start, stop, timed jobs, health check, first device |
+| `internal/root` | the root helper: the only code with rights. Fixed commands, every argument checked again, no shell, one lock for all changes |
+| `internal/server`, `internal/core` | HTTPS, sign-in and `/api/v1`; the operations behind it |
+| `frontend` | the page (Preact), also built into both apps |
+| `desktop` | the Windows app (Go, WebView2, WireGuardNT) and its service, which makes the connection |
+| `android` | the Android app (Kotlin, WireGuard's own library) |
+
+Docker is the only way to run the server: `compose.yaml` gives it a network of its own, `compose.host.yaml` uses the host's, where WireGuard
+outlives the container and no device drops during an update. A web interface that ends takes the container with it, and Docker starts it again.
+
+## Nothing leaks
+
+These rules are the point of the product. Every change to routes, firewall or DNS needs a test that tries to leak.
+
+- **An exit that is down means no internet**, never this server's by surprise. `ip rule` 5180 lets networks this server knows win; 5181 sends a
+  device to the table of its exit, which ends in `unreachable`; the firewall drops the device's traffic to this server's own card whatever the
+  routes say. Only a device in `exit_home` may go out here meanwhile, because its owner chose that.
+- **Order of a change** (`applyNetwork`): the filter closes the exit a device leaves; then the links; then the exits' DNS servers; then the DNS
+  rules; the routes last. Each step is done even when one before it failed. Then the device's old connections are ended.
+- **After a start** nothing from the VPN is passed on until all rules are there.
+- **DNS follows the same way.** dnsmasq cannot choose whom to ask by who asks, so each exit in use has one more of it, on port 10530 + slot, whose
+  questions are bound to that exit's link. A link that is down means no answer. Port 53 of every device is sent to these, whichever public DNS
+  server it asks.
+- **Straight from the device:** with a Private Internet Access exit the apps make their own key, the server makes it known there with the account
+  (which never leaves the server), and the traffic never touches the server. Who controls the server could still hand out another endpoint: it is
+  trusted for the set-up, not for the traffic. A provider's WireGuard file holds one key for one connection, so those exits go through the server.
+- **On Windows** the service closes everything but the VPN and the home network while it is on, also for connections that were open before and for
+  programs that pick another network card. DNS goes to the VPN only.
+- **Android Auto** is the one app outside the VPN, because the car cannot be reached through it; there is a switch for it.
+
+## Links to exit nodes
+
+Each exit is one more WireGuard interface, `opsx<slot>`: a customer connection to a provider, or, from versions before 4, a link inside the VPN to a
+server of your own, which can offer its LAN too. Keepalives alone do not show that a link works, so `links-check` sends each a packet every 30
+seconds and WireGuard answers. After 75 silent seconds it counts as lost, and after 60 good ones as back. New connections from a provider are dropped.
+A provider that forgot the key gets a new one by itself.
+
+## Keys and sign-in
+
+- A PC makes its own key. The new one first works beside the old on a spare address, and only a request from that address makes it the device's
+  key; then the server has no private key for that PC any more. A new PC starts with a code: hashed here, 15 minutes, one use.
+- One admin account (Argon2id), optional two-factor codes and passkeys; five wrong passwords lock an address out, each time for longer. A new
+  password signs everybody out. With a passkey on the account, a download of a backup asks for it again.
+- App tokens may look, choose this device's exit, or manage this PC; nothing else. A device on the VPN may choose its own exit without any
+  sign-in: WireGuard ties its address to its key.
+- Saved passwords are sealed with `master.key` (AES-256-GCM), which is in no backup of OpsDesk's own.
+- Masked before anything is written to the log: keys, tokens, passwords, one-time links and everything after `?` in an address.
+- Updates of the Windows app are signed with a key of their own (`desktop/cmd/sign`), checked by the app and again by its service. Android only takes
+  an update with the same signing key.
+
+## Where things are kept
+
+| Path | What |
+|---|---|
+| `/etc/wireguard` | `wg0.conf` with one marked block for each device, `configs/`, `keys/` |
+| `/etc/opsdesk-vpn` | `server.conf`, `links/` (keys of the exits), `dnsmasq.conf`, Cloudflare's keys |
+| `/var/lib/opsdesk-vpn` (volume `opsdesk-state`) | below; the web interface's files are its own, the root helper's are root's |
+| `admin.json`, `sessions.json`, `app-tokens.json`, `invites.json` | sign-in; of tokens, sessions and links only the hash |
+| `clients.json` | what is known of each device: kind, tunnel, notes, when it ends |
+| `network.json` | LAN access, exits and who uses which. A damaged one is refused, not read as "no exits" |
+| `vpn-providers.json` | the provider account (sealed) and which device goes straight |
+| `dns-settings.json`, `dns-zone.json`, `dns/` | DNS, internal names, blocklists |
+| `history.db`, `logs.db` | traffic and connections for each device (minutes 7 days, hours 90 days, days 2 years); the log, 30 days |
+| `tls/`, `acme/` | certificates |
+| `backups/` | uploads for an hour, and the last five made before a change |
+| `/var/log/opsdesk-vpn` (volume `opsdesk-logs`) | `actions.log`: what an admin did; `system.log`: the root helper |
+
+A backup holds the VPN with **all its private keys**, the settings and the admin account. Restoring checks every name, size and checksum first, makes
+a backup of what is there, and puts that back when anything fails.
+
+## Checks and releases
+
+`sh scripts/ci.sh` runs what GitHub runs: the screens' types and build, and the tests of the server. `scripts/test-image.sh` builds the image and really
+uses it: first device, page, DNS, an exit, two attempts to leak, a restart, the host's network. A push to `main` with a new number in `.github/version`
+publishes the image and both apps.

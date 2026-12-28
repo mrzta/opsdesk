@@ -1,0 +1,76 @@
+# Changelog
+
+## 4.3.0 (2026-12-28)
+
+- **The server is one Go program now.** It does the same with much less: the download is 42 MB instead of 73, it uses about 100 MB of memory, and a
+  restart takes 5 seconds. Update as always; your devices, keys, exits and settings stay, and you can go back to 4.2.0.
+- **A renewed certificate no longer restarts the server.**
+- **A damaged list of exit nodes lets nobody out.** The server now says so instead of taking it as "no exits".
+- **"This server uses its own DNS" works in Docker.** It never could before.
+- **Setting up:** the installer offers to install Docker, says what to do when a port is taken or the processor does not fit, and gives a server at
+  Amazon, Google, Oracle or Azure a link that opens. The first PC sends everything through the VPN.
+- **Settings shows where and when each browser signed in.**
+
+## 4.2.0 (2026-12-28)
+
+**Update the server first, then the apps.**
+
+- **Your server no longer sees where your traffic goes.** When you choose a Private Internet Access exit node in the Windows or Android app,
+  that device connects straight to it. Your server only makes the device's key known there; internet traffic and names never pass it.
+- **A device with an exit node never goes out through your server by accident.** Just after the server started, and for as long as an exit
+  node's connection could not be made, such a device used your server's internet instead. Now it gets none until its exit is there.
+- **While that exit node does not answer, nothing goes out** and the app connects again by itself. Disconnect gives the normal internet back.
+- **On Windows, nothing gets past the VPN while it is on,** with or without the kill switch. Before, a connection that was already open, or a
+  program that picks your normal network card, could go around it. The kill switch now also closes the network at home (printers and so on).
+- **Check for leaks** on Windows now also tries to get out over your normal network card.
+- **The Windows app opens on its own VPN screen:** one round on/off button, the exit node and protection. The admin pages are behind **Manage
+  the server**, with a bar on top that takes you back.
+- **The Windows app finds updates by itself again.** It looks every hour instead of once a day, and asks GitHub when your server cannot be
+  reached, so a broken connection no longer keeps the fix away.
+- **No sign-in to choose an exit node.** A device on the VPN chooses its own, and only its own, in both apps.
+- What still goes through your server, and says so in the app: **Your server** as the exit, an exit node from a WireGuard file, and any
+  device that uses the plain WireGuard app.
+- On Android, other apps cannot reach your home network while the phone is connected straight to an exit node. On Windows they can.
+
+## 4.1.1 (2026-12-28)
+
+- **A device can no longer turn itself off on the server.** The switch in the device list cut off the PC it was used on: no VPN, no names, and no
+  page left to turn it on again. It now points to Disconnect instead. For any other device it asks first and says what it does.
+- **Removing the device you are using, and changing the server's address or port,** warn that the VPN can stop.
+- **The Windows app says when your server does not answer,** and that Disconnect gives the normal internet back. The page has a button to the VPN
+  page while it loads or cannot be reached.
+- **The VPN service's log** has every Connect and Disconnect.
+
+## 4.1.0 (2026-12-28)
+
+- **You can turn the web interface off,** in Settings. Browsers then get no page and no sign-in form. The Windows and Android apps need
+  none of it: they sign in and do everything by themselves. **Update the Windows app first:** older ones look for the sign-in page.
+- **The Windows app no longer sends you to a browser.** Everything opens in its own window, or its sign-in does.
+- **Signing out works inside the apps.** It used to open a page of the server.
+
+## 4.0.1 (2026-12-28)
+
+- **The Windows app finds your server by itself.** When the VPN is on, it opens the server at the other end. It no longer asks for an
+  address that the connection already knows.
+- **A new first screen** for a PC with no VPN yet: the way your traffic goes, one box, and buttons for a WireGuard file or a one-time code.
+
+## 4.0.0 (2026-12-28)
+
+This version is only the VPN. **Before you update a server, export the passwords you keep in OpsDesk and arrange your backups somewhere
+else:** both features are gone, and so are the others in the list below. What they saved stays on the server's disk, but nothing opens it.
+
+- **One simple page.** Your devices with their live traffic, your exit nodes, and a Settings window. The Windows and Android apps show the same page.
+- **Exit nodes stay:** Private Internet Access with your own account, or the WireGuard file of any other provider or server. Servers you linked
+  as an exit node keep working; new ones are added with a WireGuard file.
+- **Gone from the server:** looking after servers, Docker and Proxmox, updates of other machines, the terminal, files, shared folders, backups,
+  passwords, the security check-up, sites online, service checks, alerts, Activity and Ask. A site you put online is no longer reachable.
+- **Gone from the Windows app:** letting OpsDesk manage the PC, Windows updates, alert notices and colour schemes. It is now the VPN, the exit node,
+  protection and the page.
+- **Gone from the Android app:** alert notifications and the screens for all of the above. The VPN page, exit nodes, widget and tile stay.
+- **A WireGuard file is enough.** The Windows app says the VPN is on as soon as your file connects. It no longer stops at two empty boxes for a
+  server address and a token; signing in to a server is a button for later.
+- Internal names, own domains and their certificates keep working. They have no button any more, only the API.
+- **Install this version by hand once** if your app does not update itself: the apps may be signed with new keys. On Android, remove the old
+  app first if the phone refuses the new one.
+
+Older versions: see this file's history on GitHub.
