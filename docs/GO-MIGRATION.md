@@ -34,10 +34,11 @@ The existing `desktop/` module (`module wintray`) remains its own Go module. The
 - [ ] Remaining core read/write ops (`activity.*`, `backups.*`, `patching.*`, `mounts.*`, `ai.*`, etc.)
 - [ ] Background CLI jobs matching `app.py`: `collect-history`, `collect-patching`, `backups`, `heal`, `home-look`, `alert-causes`, `morning`, `cves-refresh`
 
-## Phase 4 — Privileged Helper & Remote Agent
+## Phase 4 — Privileged Helper & Remote Agent (in progress)
 
 - [ ] Port `opsdesk/helper.py` (~21k lines) -> Go binary replacing `bin/opsdesk-vpn-helper`
-- [ ] Port `opsdesk-remote` (~12.5k lines) -> static Go binary (eliminates `python3` on managed Linux hosts)
+- [x] `cmd/opsdesk-remote`: static Go replacement skeleton with exact stdin/stdout JSON protocol, SHA-256 self-hash, `/etc/os-release`, `boot_id`, and `hello` op
+- [ ] Remaining `opsdesk-remote` ops (`metrics`, `patch-*`, `containers`, `stacks-*`, `pve-*`, `mount-*`, `vpn-*`, etc.)
 - [ ] Port `docker/fetch.py` and remaining packaging/build scripts
 
 ## Phase 5 — Decommission Python
@@ -52,4 +53,5 @@ go vet ./...
 go test ./...
 go build -o build/opsdesk ./cmd/opsdesk
 go build -o build/opsdesk-healthcheck ./cmd/opsdesk-healthcheck
+go build -o build/opsdesk-remote ./cmd/opsdesk-remote
 ```
