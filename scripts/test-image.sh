@@ -47,15 +47,6 @@ docker stop -t 30 opsdesk >/dev/null
 healthy
 [ "$(inside sha256sum $STATE/tls/cert.pem $STATE/setup-token /run/opsdesk-master.key)" = "$before" ] || fail "the data changed"
 
-commands=$(inside opsdesk helper help 2>&1) || true
-for cmd in server-init server-settle net-apply dns-setup add conf provider-set exit-set links-check; do
-  echo "$commands" | grep -q "[{,]${cmd}[,}]" || missing="${missing:-} $cmd"
-done
-if [ -n "${missing:-}" ]; then
-  echo "::warning::the VPN was not tried: the root helper has no command$missing yet"
-  exit 0
-fi
-
 step "the first device, as the installer makes it"
 modprobe wireguard
 inside opsdesk first-device make "$ip" || fail "first-device make"

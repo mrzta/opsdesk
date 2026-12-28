@@ -10,7 +10,6 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from root_stubs import others
 from root_tools import Both, key
 
 WG0, CLIENTS = "etc/wireguard/wg0.conf", "etc/wireguard/configs/clients.txt"
@@ -35,7 +34,6 @@ UNREAD = {
 
 
 def old(h, root):
-    others(h, "devices")
     say = h.print
 
     def without_unread(text):

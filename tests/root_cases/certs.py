@@ -19,7 +19,6 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.x509.oid import NameOID
-from root_stubs import others
 from root_tools import Both
 
 from root_cases import dns as dns_part
@@ -46,7 +45,6 @@ echo '{}' > "$to/$name.json" && cp "$made.crt" "$to/$name.issuer.crt"
 
 
 def old(h: Any, root: str) -> None:
-    others(h, "certs")
     real, api = urllib.request.Request, os.environ.get("SANDBOX_HTTP", NOBODY) + "/cloudflare"
     vars(urllib.request)["Request"] = lambda url, *a, **k: real(url.replace(API, api), *a, **k)
     run, write = subprocess.run, h.atomic_write_new

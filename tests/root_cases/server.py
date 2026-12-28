@@ -9,7 +9,6 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from root_stubs import others
 from root_tools import Both, key, same
 
 from opsdesk import secretbox
@@ -40,10 +39,6 @@ CARDS = """1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever pre
 """
 ROUTE = "1.1.1.1 via 192.168.1.1 dev eth0 src 192.168.1.10 uid 0 \n    cache \n"
 INIT = ("server-init", "host=vpn.example.net", "lan=eth0")
-
-
-def old(h: Any, root: str) -> None:
-    others(h, "server")
 
 
 def machine(both: Both, cards: str = CARDS, route: str = ROUTE) -> None:

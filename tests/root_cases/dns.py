@@ -14,7 +14,6 @@ import time
 import types
 
 import pytest
-from root_stubs import others
 from root_tools import Both
 
 from root_cases.dnsserver import unread
@@ -60,7 +59,6 @@ UNREAD = {
 
 
 def old(h, root):
-    others(h, "dns")
     unread(h)
     dispatch, query, names, save, system = (
         h.dispatch, h.dns_query, h.desired_zone_records, h.save_zone_state, vars(os)

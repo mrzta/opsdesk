@@ -20,7 +20,6 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any
 
-from root_stubs import others
 from root_tools import Both, Side, key
 
 HAGEZI = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/"
@@ -69,7 +68,6 @@ def unread(h):
 
 
 def old(h, root):
-    others(h, "dnsserver")
     unread(h)
     h.DNS_START_WAIT = 2.0
 

@@ -12,7 +12,6 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from root_stubs import others
 from root_tools import Both, Side, key, same
 
 from opsdesk import secretbox
@@ -32,7 +31,6 @@ exec "@PYTHON@" -I "@FAKESYS@" --root "@ROOT@" wg-quick "$@"
 
 
 def old(h: Any, root: str) -> None:
-    others(h, "backup")
     h.DEFAULTS_FILE = root + "/etc/default/opsdesk-vpn"
 
 
