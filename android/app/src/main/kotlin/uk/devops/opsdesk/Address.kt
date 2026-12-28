@@ -20,7 +20,7 @@ object Address {
         val hex = if (after.startsWith("cert=")) after.removePrefix("cert=") else base32(after.removePrefix("OPSDESK1"))?.let { code ->
             val body = code.dropLast(SUM)
             val sum = MessageDigest.getInstance("SHA-256").digest(body.toByteArray()).take(SUM)
-            body.takeIf { it.size > KEYS + CERT && sum.size == SUM }?.subList(KEYS, KEYS + CERT)?.joinToString("") { "%02x".format(it) }
+            body.takeIf { it.size > KEYS + CERT && sum == code.takeLast(SUM) }?.subList(KEYS, KEYS + CERT)?.joinToString("") { "%02x".format(it) }
         }.orEmpty()
         return hex.uppercase().takeIf { Regex("[0-9A-F]{64}").matches(it) }?.chunked(2)?.joinToString(":")
     }

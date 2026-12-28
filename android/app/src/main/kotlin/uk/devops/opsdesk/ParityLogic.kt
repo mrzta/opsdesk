@@ -89,7 +89,7 @@ object ParityLogic {
             !phone.on -> Fact("Not protected", "Your internet traffic goes directly, not through the VPN.")
             phone.answered && (phone.connectedSinceMs <= 0L || seconds < 60L) -> Fact("Protected", "Connected just now")
             phone.answered -> Fact("Protected", "Connected for ${PhoneLogic.formatDuration(seconds)}")
-            phone.onHold && phone.busy -> hold(phone, nowMs)
+            phone.onHold -> hold(phone, nowMs)
             phone.lockdown == true -> Fact("Internet blocked until the VPN is back", "Your server does not answer, and Android blocks connections without VPN.")
             phone.lastHandshakeMs > 0L -> Fact("Reconnecting…", "The VPN connection dropped. Trying to bring it back.")
             else -> Fact("Connecting…", "Contacting your server. This can take a few seconds.")
