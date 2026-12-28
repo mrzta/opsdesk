@@ -105,8 +105,8 @@ func removeFile(path string) error {
 // regular is an ordinary file and no link, which somebody else may have put there.
 func regular(path string) bool { st, err := os.Lstat(path); return err == nil && st.Mode().IsRegular() }
 
-// allOrNothing puts every file back as it was (or away) when the change fails, and WireGuard with them.
-func (c *Call) allOrNothing(paths []string, change func() error) error {
+// putBack puts every file back as it was (or away) when the change fails.
+func putBack(paths []string, change func() error) error {
 	type old struct {
 		text string
 		st   fs.FileInfo
@@ -134,6 +134,15 @@ func (c *Call) allOrNothing(paths []string, change func() error) error {
 		} else {
 			_ = removeFile(p)
 		}
+	}
+	return err
+}
+
+// allOrNothing is putBack for the files that WireGuard reads too: it gets them again as they were.
+func (c *Call) allOrNothing(paths []string, change func() error) error {
+	err := putBack(paths, change)
+	if err == nil {
+		return nil
 	}
 	_ = c.load() // server.conf may be one of them
 	_ = c.syncWireGuard()

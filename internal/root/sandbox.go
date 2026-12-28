@@ -1,6 +1,8 @@
 package root
 
 import (
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,7 +15,7 @@ func Sandbox(dir string) *Helper {
 	h.Etc, h.WG = filepath.Join(dir, "etc", "opsdesk-vpn"), filepath.Join(dir, "etc", "wireguard")
 	h.State, h.Run, h.Log = filepath.Join(dir, "state"), filepath.Join(dir, "run"), filepath.Join(dir, "log")
 	h.Resolv, h.Tools = filepath.Join(dir, "etc", "resolv.conf"), []string{filepath.Join(dir, "bin")}
-	h.Verify = time.Second
+	h.Verify, h.Web = time.Second, testWeb(os.Getenv("SANDBOX_HTTP"))
 	// Where a test answers instead of the internet and of dnsmasq.
 	if url := os.Getenv("SANDBOX_HTTP"); url != "" {
 		h.Cloudflare, h.CheckIP = url+"/cloudflare", url+"/ip"
@@ -22,4 +24,18 @@ func Sandbox(dir string) *Helper {
 		h.DNSPort = port
 	}
 	return h
+}
+
+// testWeb lets one test server answer for the whole internet: https://host/path is its /host/path. Without a server
+// nothing answers.
+type testWeb string
+
+func (w testWeb) RoundTrip(r *http.Request) (*http.Response, error) {
+	to, err := url.Parse(string(w) + "/" + r.URL.Host + r.URL.RequestURI())
+	if err != nil {
+		return nil, err
+	}
+	r = r.Clone(r.Context())
+	r.URL, r.Host = to, to.Host
+	return http.DefaultTransport.RoundTrip(r)
 }

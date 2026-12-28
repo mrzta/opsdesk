@@ -22,12 +22,14 @@ from cryptography.x509.oid import NameOID
 from root_stubs import others
 from root_tools import Both
 
+from root_cases import dns as dns_part
+
 API = "https://api.cloudflare.com/client/v4"
 NOBODY = "http://127.0.0.1:9"  # nothing answers there
 GOOD, OTHER, LOOKS, WRONG = "g" * 40, "o" * 40, "r" * 40, "x" * 40
 KEYS = {GOOD: {"example.org": True}, OTHER: {"example.net": True}, LOOKS: {"example.net": False}}
 
-TOOLS = {
+TOOLS = dns_part.TOOLS | {
     # It copies the certificate in "made", after what the scenario adds in a script beside it.
     "lego": r"""#!/bin/sh
 PATH=/usr/bin:/bin; export PATH
@@ -118,13 +120,13 @@ class Cloudflare(http.server.BaseHTTPRequestHandler):
 class World:
     """Both sides, with a Cloudflare to ask."""
 
-    def __init__(self, both: Both, server: Any):
-        self.both, self.server = both, server
+    def __init__(self, both: Both, server: Any, env: dict[str, str]):
+        self.both, self.server, self.env = both, server, env
         self.url = "http://127.0.0.1:%d" % server.server_port
 
     def ask(self, *argv: str, stdin: str = "", at: str = "") -> Any:
         self.server.asked.clear()
-        out = self.both.ask(*argv, stdin=stdin, SANDBOX_HTTP=at or self.url)
+        out = self.both.ask(*argv, stdin=stdin, SANDBOX_HTTP=at or self.url, **self.env)
         asked = self.server.asked
         half = len(asked) // 2
         if asked[:half] != asked[half:]:
@@ -220,7 +222,8 @@ def scenario(play: Callable[[World], None]) -> Callable[[Both], None]:
         server.asked, server.left, server.say = [], [], {}
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            play(World(both, server))
+            with dns_part.dns(both) as env:
+                play(World(both, server, env))
             if server.left:
                 both.diffs.append(f"test records stay behind at Cloudflare: {server.left}")
         finally:

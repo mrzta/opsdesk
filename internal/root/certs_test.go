@@ -78,6 +78,7 @@ func certCall(t *testing.T) (c *Call, left map[string]bool) {
 	if err := errors.Join(c.saveZone(st), os.MkdirAll(c.Run, 0o700)); err != nil {
 		t.Fatal(err)
 	}
+	dnsRuns(t, c)
 	return c, left
 }
 
@@ -99,6 +100,9 @@ func expect(t *testing.T, c *Call, refused, stdin string, argv ...string) (out m
 }
 
 func TestDomainsEachWithAKeyThatWorks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("runs a program")
+	}
 	c, left := certCall(t)
 	const lab = "zone=lab.example.net"
 	for _, x := range []struct {
@@ -176,7 +180,7 @@ func TestDomainsEachWithAKeyThatWorks(t *testing.T) {
 	st.Enabled = false
 	_ = c.saveZone(st)
 	expect(t, c, "internal names are off", "", "domain-add", "zone=b.example")
-	_ = os.Remove(c.dnsConf())
+	_ = os.Remove(filepath.Join(c.Run, "opsdesk-vpn-dnsmasq.pid"))
 	st.Enabled = true
 	_ = c.saveZone(st)
 	expect(t, c, "is not running; run: docker compose up -d", "", "domain-add", "zone=b.example")
@@ -198,6 +202,9 @@ func TestDomainsStayWhenDNSRefuses(t *testing.T) {
 }
 
 func TestFirstDomain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("runs a program")
+	}
 	c, _ := certCall(t)
 	_ = os.Remove(c.zoneFile())
 	c.refreshZone()
