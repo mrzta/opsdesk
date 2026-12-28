@@ -515,7 +515,7 @@ def _compare_state_files(pair: dict[str, Any], diffs: list[str], label: str) -> 
             raw = p.read_bytes()
             try:
                 out[rel] = json.dumps(json.loads(raw.decode("utf-8")), sort_keys=True)
-            except (UnicodeDecodeError, ValueError):
+            except UnicodeDecodeError, ValueError:
                 out[rel] = hashlib.sha256(raw).hexdigest()
         return out
 
