@@ -18,6 +18,10 @@ uv run mypy
 step "website (frontend/): types and build"
 sh frontend/build.sh
 fi
+if [ "$part" = python ]; then
+step "website (frontend/): the pages the tests open"
+sh frontend/build.sh
+fi
 if want python || want parity; then
 step "tests"
 # Two workers, not one per CPU: several agents and the CI runner share uk (5.9 GB); -n auto

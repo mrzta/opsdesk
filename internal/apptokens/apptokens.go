@@ -395,3 +395,17 @@ func (s *Store) List() []map[string]any {
 	})
 	return out
 }
+
+// RevokeDevice ends the tokens of a device (only those called name, if given), but not keep.
+func (s *Store) RevokeDevice(device, name, keep string) error {
+	return s.lock.With(func() error {
+		rows := s.readLocked()
+		kept := slices.DeleteFunc(slices.Clone(rows), func(r Token) bool {
+			return r.Device == device && (name == "" || r.Name == name) && r.ID != keep
+		})
+		if len(kept) == len(rows) {
+			return nil
+		}
+		return s.writeLocked(kept)
+	})
+}

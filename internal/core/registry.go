@@ -14,9 +14,11 @@ import (
 	"github.com/mrzta/opsdesk/internal/actionlog"
 	"github.com/mrzta/opsdesk/internal/apptokens"
 	"github.com/mrzta/opsdesk/internal/auth"
+	"github.com/mrzta/opsdesk/internal/clientmeta"
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/history"
+	"github.com/mrzta/opsdesk/internal/invites"
 )
 
 // Mode distinguishes read-only operations from state-changing ones.
@@ -41,6 +43,10 @@ type OpContext struct {
 	Sessions       *auth.SessionStore
 	AppTokens      *apptokens.Store
 	ActionLog      *actionlog.Logger
+	Meta           *clientmeta.Store
+	Invites        *invites.Store
+	Cache          *Cache
+	DropState      func()
 	CallerIP       string
 	CallerUser     string
 	SessionID      string
@@ -179,5 +185,9 @@ func (r *Registry) Execute(ctx context.Context, id string, op OpContext, input j
 	if len(input) == 0 {
 		input = json.RawMessage(`{}`)
 	}
-	return spec.Handler(ctx, op, input)
+	out, err := spec.Handler(ctx, op, input)
+	if err != nil {
+		return nil, helperFailed(err)
+	}
+	return out, nil
 }

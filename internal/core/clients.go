@@ -143,8 +143,8 @@ func eventQuality(events []history.EventRow, online bool, nowF float64) (int, in
 	return reconnects, longest
 }
 
-// ListClients ports opsdesk/core/clients.py:list_clients + client_list_rows + build_client_rows.
-func ListClients(ctx context.Context, op OpContext, withSpark bool, nowOverride *float64) (map[string]any, error) {
+// clientRows is every device with its live status, traffic and details.
+func clientRows(ctx context.Context, op OpContext, withSpark bool, nowF float64) ([]map[string]any, error) {
 	var snap map[string]any
 	if op.Snapshot != nil {
 		var err error
@@ -158,15 +158,6 @@ func ListClients(ctx context.Context, op OpContext, withSpark bool, nowOverride 
 		}
 	} else {
 		return nil, &OpError{Code: "helper_failed", Message: "helper not configured", Status: 502}
-	}
-
-	var nowF float64
-	if nowOverride != nil {
-		nowF = *nowOverride
-	} else if op.Now != nil {
-		nowF = op.Now()
-	} else {
-		nowF = float64(time.Now().Unix())
 	}
 
 	hist := op.History
@@ -230,16 +221,14 @@ func ListClients(ctx context.Context, op OpContext, withSpark bool, nowOverride 
 				refs = append(refs, clientmeta.ClientRef{Name: n, PubKey: pk})
 			}
 		}
-		cmStore := clientmeta.NewStore(filepath.Join(op.Config.State, "clients.json"), op.Helper)
-		cmStore.Now = func() int64 { return int64(nowF) }
+		cmStore := op.Meta
+		if cmStore == nil {
+			cmStore = clientmeta.NewStore(filepath.Join(op.Config.State, "clients.json"), op.Helper)
+		}
 		entries, places = cmStore.TunnelsFor(ctx, refs, len(refs) <= 50)
 	}
 
-	var bypass map[string]any
-	if op.Helper != nil {
-		_ = op.Helper.JSON(ctx, &bypass, "dns-bypass-status")
-	}
-	dnsByName := dnsbypass.ByName(bypass)
+	dnsByName := dnsbypass.ByName(op.dnsBypass(ctx))
 
 	// Peers map keyed by pubkey.
 	rawPeers, _ := snap["peers"].([]any)
@@ -553,6 +542,19 @@ func ListClients(ctx context.Context, op OpContext, withSpark bool, nowOverride 
 		out = append(out, row)
 	}
 
+	return out, nil
+}
+
+// ListClients is clients.list.
+func ListClients(ctx context.Context, op OpContext, withSpark bool, nowOverride *float64) (map[string]any, error) {
+	nowF := op.nowSecs()
+	if nowOverride != nil {
+		nowF = *nowOverride
+	}
+	out, err := clientRows(ctx, op, withSpark, nowF)
+	if err != nil {
+		return nil, err
+	}
 	var since int64
 	if op.InterfaceSince != nil {
 		since = op.InterfaceSince(ctx)

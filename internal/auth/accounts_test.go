@@ -235,6 +235,8 @@ func TestCookieCodecAndLegacyFlaskCookie(t *testing.T) {
 		t.Fatalf("not signed in yet: until the browser closes: %+v", ck)
 	}
 	sd.Permanent = true
+	rr = httptest.NewRecorder()
+	codec.WriteCookie(rr, sd)
 	codec.WriteCookie(rr, sd)
 	ck = rr.Result().Cookies()
 	if len(ck) != 1 || ck[0].Expires.Unix() != now.Unix()+DefaultLifeSec {

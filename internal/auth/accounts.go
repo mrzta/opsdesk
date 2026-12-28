@@ -169,7 +169,7 @@ func TOTPUri(secret, account, issuer string) string {
 		url.PathEscape(issuer),
 		url.PathEscape(account),
 		secret,
-		url.QueryEscape(issuer),
+		url.PathEscape(issuer),
 		TOTPStep,
 	)
 }

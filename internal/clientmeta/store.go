@@ -3,6 +3,7 @@ package clientmeta
 import (
 	"context"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mrzta/opsdesk/internal/helper"
@@ -33,6 +34,9 @@ type Store struct {
 	Helper helper.Client
 	Now    func() int64
 	lock   jsonstate.SharedLock
+
+	mu         sync.Mutex
+	unreadable map[string]bool // profiles that are not tried again at every poll
 }
 
 // NewStore returns a Store backed by path.
@@ -124,7 +128,10 @@ func (s *Store) TunnelsFor(ctx context.Context, clients []ClientRef, backfillTun
 		entry, exists := meta[c.Name]
 		tunnel, _ := entry["tunnel"].(string)
 		pk, _ := entry["pubkey"].(string)
-		if !exists || tunnel == "" || (pk != "" && pk != c.PubKey) {
+		s.mu.Lock()
+		skip := s.unreadable[c.Name]
+		s.mu.Unlock()
+		if !skip && (!exists || tunnel == "" || (pk != "" && pk != c.PubKey)) {
 			missing = append(missing, c.Name)
 		}
 	}
@@ -136,6 +143,12 @@ func (s *Store) TunnelsFor(ctx context.Context, clients []ClientRef, backfillTun
 			for _, name := range missing {
 				rawConf, err := s.Helper.Call(ctx, []string{"conf", name}, nil)
 				if err != nil {
+					s.mu.Lock()
+					if s.unreadable == nil {
+						s.unreadable = map[string]bool{}
+					}
+					s.unreadable[name] = true
+					s.mu.Unlock()
 					continue
 				}
 				guesses[name] = GuessTunnel(RoutingLines(string(rawConf)), info)

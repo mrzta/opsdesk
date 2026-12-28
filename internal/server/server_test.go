@@ -172,7 +172,7 @@ func TestA5_V1DescribeShape(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if !resp.OK || resp.Result.Version != 1 || len(resp.Result.Operations) != 16 {
+	if !resp.OK || resp.Result.Version != 1 || len(resp.Result.Operations) != len(srv.Registry.List()) {
 		t.Fatalf("unexpected /api/v1 response: %+v", resp)
 	}
 	for _, op := range resp.Result.Operations {

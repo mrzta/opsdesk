@@ -25,17 +25,18 @@ import subprocess
 import sys
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
+from parity_cases import AREAS
 from parity_tools import QRENCODE, Both, Side
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = Path(__file__).resolve().parent / "parity_baseline.json"
 APP_VERSION = (ROOT / ".github" / "version").read_text(encoding="utf-8").strip()
 TOTAL_OPS = 92
-PORTED_OPS = ("clients.list", "health.status")
 
 # Single explicit ignore list: header/key -> reason it must differ between runs.
 IGNORED_HEADERS: dict[str, str] = {
@@ -357,6 +358,7 @@ def _start_pair(
     with_2fa: bool = False,
     legacy_clients_meta: bool = False,
     web_off: bool = False,
+    proxy: str = "",
 ) -> dict[str, Any]:
     tag = f"{auth}-{'off' if web_off else 'on'}{tag_suffix}"
     seed = tmp / f"seed-{tag}"
@@ -384,7 +386,12 @@ def _start_pair(
     tools.mkdir(exist_ok=True)
     (tools / "qrencode").write_text(QRENCODE, encoding="utf-8")
     (tools / "qrencode").chmod(0o755)
-    env_base = {**os.environ, "TZ": "UTC", "PATH": f"{tools}{os.pathsep}{os.environ.get('PATH', '')}"}
+    env_base = {
+        **os.environ,
+        "OPSDESK_TRUSTED_PROXY": proxy,
+        "TZ": "UTC",
+        "PATH": f"{tools}{os.pathsep}{os.environ.get('PATH', '')}",
+    }
 
     log_paths = {
         "py-helper": tmp / f"py-helper-{tag}.log",
@@ -566,16 +573,12 @@ def _compare_v1_ported_entries(pair: dict[str, Any], diffs: list[str]) -> bool:
         only_py = {k: v for k, v in pr["headers"].items() if gr["headers"].get(k) != v}
         only_go = {k: v for k, v in gr["headers"].items() if pr["headers"].get(k) != v}
         issues.append(f"headers py={only_py} go={only_go}")
-    py_ops = {
-        op["id"]: op
-        for op in ((pr["json"] or {}).get("result") or {}).get("operations") or []
-        if isinstance(op, dict) and op.get("id") in PORTED_OPS
-    }
-    go_ops = {
-        op["id"]: op
-        for op in ((gr["json"] or {}).get("result") or {}).get("operations") or []
-        if isinstance(op, dict) and op.get("id") in PORTED_OPS
-    }
+
+    def described(answer: dict[str, Any]) -> dict[str, Any]:
+        return {op["id"]: op for op in ((answer["json"] or {}).get("result") or {}).get("operations") or []}
+
+    go_ops = described(gr)
+    py_ops = {k: v for k, v in described(pr).items() if k in go_ops}
     if py_ops != go_ops:
         jdiffs = _diff_json(py_ops, go_ops)
         issues.append("ported ops mismatch: " + "; ".join(jdiffs))
@@ -980,6 +983,32 @@ def test_python_go_parity(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
 
     # 8. Sign-in, two-factor codes, connected apps and the web interface switch, compared in full
     _run_security_parity(go_bin, tmp_path, diffs, matching_ops)
+
+    # 9. Every other area, each on two servers of its own, a few at the same time
+    def area(name: str) -> tuple[list[str], list[str]]:
+        cases, refused = AREAS[name]
+        found: list[str] = []
+        pair = _start_pair(
+            go_bin, tmp_path / name, auth="password", with_admin=True, fail_map=refused, proxy="127.0.0.1"
+        )
+        try:
+            both = Both(pair, _req, found)
+            learn = {"csrf": ("csrf", "csrf")}
+            both.ask("sign-in form", "GET", "/login", None, FORM, learn=learn, status=200)
+            _sign_in(both, PASSWORD)
+            cases(both)
+            if found:
+                found.append(_dump_logs(pair["log_paths"])[-3000:])
+        finally:
+            _stop_pair(pair)
+        return found, both.matching()
+
+    with ThreadPoolExecutor(2) as pool:
+        areas = list(pool.map(area, AREAS))
+    differing = {d.split(" (")[0] for found, _ in areas for d in found}
+    for found, same in areas:
+        diffs += found
+        matching_ops += [op for op in same if op not in differing and op not in matching_ops]
 
     score_line = f"{len(matching_ops)} of {TOTAL_OPS} operations match"
     report = [score_line]

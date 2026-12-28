@@ -22,10 +22,12 @@ import (
 	"github.com/mrzta/opsdesk/internal/actionlog"
 	"github.com/mrzta/opsdesk/internal/apptokens"
 	"github.com/mrzta/opsdesk/internal/auth"
+	"github.com/mrzta/opsdesk/internal/clientmeta"
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/core"
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/history"
+	"github.com/mrzta/opsdesk/internal/invites"
 	"github.com/mrzta/opsdesk/internal/proxy"
 	"github.com/mrzta/opsdesk/internal/status"
 )
@@ -96,6 +98,10 @@ type Server struct {
 	StreamCheckInterval time.Duration
 	FailDelay           time.Duration
 
+	Meta    *clientmeta.Store
+	Invites *invites.Store
+	cache   core.Cache
+
 	certMu    sync.Mutex
 	cert      map[string]any
 	certUntil time.Time
@@ -111,6 +117,8 @@ func New(cfg config.Config, hc helper.Client) *Server {
 	core.RegisterClients(reg)
 	core.RegisterWebInterface(reg)
 	core.RegisterSecurity(reg)
+	core.RegisterDevices(reg)
+	core.RegisterInvites(reg)
 
 	if hc != nil {
 		if _, alreadyCached := hc.(*helper.CachedClient); !alreadyCached {
@@ -143,6 +151,8 @@ func New(cfg config.Config, hc helper.Client) *Server {
 		authSvc = auth.NewAuthService(accounts, limiter, cfg.Auth != "none", authSessions)
 	}
 	return &Server{
+		Meta:                clientmeta.NewStore(cfg.MetaFile(), hc),
+		Invites:             &invites.Store{Path: cfg.InvitesFile()},
 		Config:              cfg,
 		Helper:              hc,
 		Status:              status.New(hc),
@@ -684,6 +694,10 @@ func (s *Server) opCtx(r *http.Request) core.OpContext {
 		Sessions:       s.AuthSessions,
 		AppTokens:      s.AppTokens,
 		ActionLog:      s.ActionLog,
+		Meta:           s.Meta,
+		Invites:        s.Invites,
+		Cache:          &s.cache,
+		DropState:      s.dropCaches,
 		CallerIP:       ip,
 		CallerUser:     callerUser,
 		SessionID:      sid,

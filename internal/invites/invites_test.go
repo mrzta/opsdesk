@@ -13,7 +13,7 @@ func TestStateAndCreateLookup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "invites.json")
 	store := &Store{Path: path, Now: func() time.Time { return now }}
 
-	tok, rec, err := store.Create("laptop", "24h")
+	rec, tok, err := store.Create("laptop", "24h", "admin")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}

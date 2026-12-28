@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import time
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -21,10 +22,26 @@ SHAPES = {
     "csrf": r"[A-Za-z0-9_-]{43}",
     "token": r"odk_[A-Za-z0-9_-]{43}",
     "token id": r"tok-[0-9a-f]{8}",
+    "invite": r"[A-Za-z0-9_-]{43}",
+    "invite id": r"inv-[0-9a-f]{16}",
     "2fa key": r"[A-Z2-7]{4}( [A-Z2-7]{4}){7}",
     "recovery code": r"[a-hjkmnp-z2-9]{4}(-[a-hjkmnp-z2-9]{4}){3}",
 }
-TIME_KEYS = {"created", "seen", "confirmed", "last_used", "expires", "at", "time"}
+TIME_KEYS = {
+    *(
+        "created",
+        "seen",
+        "confirmed",
+        "last_used",
+        "expires",
+        "at",
+        "time",
+        "updated",
+        "used_at",
+        "revoked_at",
+    ),
+    *("invite_created", "invite_expires", "expires_at", "expired_at", "granted_at"),
+}
 TIME_SLACK = 20  # seconds between the two requests, with the one-second wait after a wrong password
 # Says what the code would hold, instead of drawing it.
 QRENCODE = "#!/bin/sh\nprintf '<svg>%s: ' \"$*\"; cat; printf '</svg>'\n"
@@ -68,6 +85,10 @@ def diff(py: Any, go: Any, path: str = "$") -> list[str]:
         if key == "last_step" and abs(py - go) <= 1:
             return []
     if isinstance(py, str):
+        if ".log" in path and re.sub(r"\b\d{10}\b", "", py) == re.sub(r"\b\d{10}\b", "", go):
+            times = zip(re.findall(r"\b\d{10}\b", py), re.findall(r"\b\d{10}\b", go), strict=True)
+            if all(abs(int(a) - int(b)) <= TIME_SLACK for a, b in times):
+                return []
         p, g = ARGON2.fullmatch(py), ARGON2.fullmatch(go)
         if p and g and p[1] == g[1] and len(p[2]) == len(g[2]) and len(p[3]) == len(g[3]):
             return []
@@ -78,6 +99,7 @@ class Side:
     """One of the two servers: what it called, what it saved and which random values it made."""
 
     def __init__(self, name: str, port: int, calls: Path, state: Path):
+        self.last_time = 0  # when it was asked last
         self.name, self.port, self.calls, self.state = name, port, calls, state
         self.cookie = ""
         self.csrf = ""
@@ -223,6 +245,7 @@ class Both:
                 hdrs.setdefault("Cookie", side.cookie)
             if method == "POST" and side.csrf:
                 hdrs.setdefault("X-CSRF-Token", side.csrf)
+            side.last_time = int(time.time())
             sent = body(side) if callable(body) else body
             if isinstance(sent, (dict, list)):
                 sent = json.dumps(sent)
