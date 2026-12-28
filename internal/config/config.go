@@ -51,6 +51,7 @@ func (c Config) Path(name string) string {
 }
 
 func (c Config) AdminFile() string           { return c.Path("admin.json") }
+func (c Config) SessionsFile() string        { return c.Path("sessions.json") }
 func (c Config) SecretFile() string          { return c.Path("secret_key") }
 func (c Config) MetaFile() string            { return c.Path("clients.json") }
 func (c Config) InvitesFile() string         { return c.Path("invites.json") }

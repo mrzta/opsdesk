@@ -79,6 +79,10 @@ type Server struct {
 	Registry       *core.Registry
 	AppTokens      *apptokens.Store
 	ActionLog      *actionlog.Logger
+	Accounts       *auth.AccountStore
+	Auth           *auth.AuthService
+	AuthSessions   *auth.SessionStore
+	CookieCodec    *auth.CookieCodec
 	Sessions       SessionChecker
 	Limiter        *auth.RateLimiter
 	AdminExists    func() bool
@@ -90,6 +94,7 @@ type Server struct {
 
 	// Overridable timings for tests.
 	StreamCheckInterval time.Duration
+	FailDelay           time.Duration
 
 	streamMu sync.Mutex
 	streams  []*streamSlot
@@ -108,8 +113,17 @@ func New(cfg config.Config, hc helper.Client) *Server {
 	}
 	var tokStore *apptokens.Store
 	var actLog *actionlog.Logger
+	var accounts *auth.AccountStore
+	var authSessions *auth.SessionStore
+	var cookieCodec *auth.CookieCodec
+	limiter := auth.NewRateLimiter(5, 300)
 	if cfg.State != "" {
 		tokStore = apptokens.NewStore(cfg.AppTokensFile())
+		accounts = auth.NewAccountStore(cfg.AdminFile())
+		authSessions = auth.NewSessionStore(cfg.SessionsFile)
+		if key, err := auth.LoadOrCreateSecretKey(cfg.State); err == nil {
+			cookieCodec = auth.NewCookieCodec(key)
+		}
 	}
 	if cfg.ActionLog != "" {
 		actLog = &actionlog.Logger{Path: cfg.ActionLog}
@@ -117,6 +131,10 @@ func New(cfg config.Config, hc helper.Client) *Server {
 	var histStore *history.Store
 	if cfg.HistoryDB != "" {
 		histStore = history.New(cfg.HistoryDB)
+	}
+	var authSvc *auth.AuthService
+	if accounts != nil {
+		authSvc = auth.NewAuthService(accounts, limiter, cfg.Auth != "none", authSessions)
 	}
 	return &Server{
 		Config:              cfg,
@@ -127,7 +145,11 @@ func New(cfg config.Config, hc helper.Client) *Server {
 		Registry:            reg,
 		AppTokens:           tokStore,
 		ActionLog:           actLog,
-		Limiter:             auth.NewRateLimiter(5, 300),
+		Accounts:            accounts,
+		Auth:                authSvc,
+		AuthSessions:        authSessions,
+		CookieCodec:         cookieCodec,
+		Limiter:             limiter,
 		Now:                 time.Now,
 		StreamCheckInterval: streamCheck,
 	}
@@ -144,9 +166,17 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/v1", s.handleV1Index)
+	mux.HandleFunc("GET /api/v1/session", s.handleV1Session)
 	mux.HandleFunc("GET /api/stream", s.handleStream)
 	mux.HandleFunc("GET /api/v1/ops/{opID}", s.handleV1GetOp(rp))
 	mux.HandleFunc("POST /api/v1/ops/{opID}", s.handleV1PostOp(rp))
+	mux.HandleFunc("GET /setup", s.handleFirstRun)
+	mux.HandleFunc("POST /setup", s.handleFirstRun)
+	mux.HandleFunc("GET /login", s.handleLogin)
+	mux.HandleFunc("POST /login", s.handleLogin)
+	mux.HandleFunc("GET /login/2fa", s.handleLogin2FA)
+	mux.HandleFunc("POST /login/2fa", s.handleLogin2FA)
+	mux.HandleFunc("POST /logout", s.handleLogout)
 	if rp != nil {
 		mux.Handle("/", rp)
 	}
@@ -313,17 +343,31 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 		// 2. CSRF is checked FIRST on mutating non-Bearer requests (even when auth=none),
 		// except /pc/join which is gated by a single-use code.
 		var sess *Session
+		var cookieSD auth.SessionData
 		if s.Sessions != nil {
 			sess = s.Sessions.SessionFromRequest(r)
+		} else {
+			cookieSD = s.readCookieSession(r)
+			if s.Auth != nil && s.Auth.IsLoggedIn(cookieSD.User, cookieSD.FP, cookieSD.SID, ip) {
+				sess = &Session{User: cookieSD.User, CSRFToken: cookieSD.CSRF}
+			}
 		}
 		if isMutatingMethod(r.Method) && path != "/pc/join" {
 			sent := csrfFromRequest(w, r)
 			expected := ""
-			if sess != nil {
+			if sess != nil && sess.CSRFToken != "" {
 				expected = sess.CSRFToken
+			} else if cookieSD.CSRF != "" {
+				expected = cookieSD.CSRF
 			}
 			if !auth.VerifyCSRF(expected, sent) {
 				w.Header().Add("Vary", "Cookie")
+				if path == "/login" && r.Method == http.MethodPost {
+					cookieSD.CSRF = ""
+					s.renderLoginPage(w, r, http.StatusBadRequest, &cookieSD,
+						"This page was open for too long. Enter your password again.", true)
+					return
+				}
 				writeAPIError(w, path, http.StatusBadRequest, "bad_request", "CSRF token missing or invalid")
 				return
 			}
@@ -346,7 +390,8 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 		// 3. Public paths (including /static/*).
 		if isPublicPath(path) {
 			if !s.Config.WebInterfaceOn() && isWebInterfaceBlocked(r) {
-				http.Error(w, "The web interface is turned off on this server. To turn it back on, run: "+webOffCommand, http.StatusForbidden)
+				w.Header().Add("Vary", "Cookie")
+				s.renderWebOff(w)
 				return
 			}
 			w.Header().Add("Vary", "Cookie")
@@ -373,6 +418,17 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 					writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "login required"})
 					return
 				}
+				if r.Method == http.MethodGet && strings.HasPrefix(path, "/app/") {
+					target := r.URL.RequestURI()
+					if len(target) > 500 {
+						target = target[:500]
+					}
+					if s.CookieCodec != nil {
+						sd := s.readCookieSession(r)
+						sd.TwoFANext = target
+						s.CookieCodec.WriteCookie(w, sd, s.isCookieSecure(r))
+					}
+				}
 				http.Redirect(w, r, "/login", http.StatusFound)
 				return
 			}
@@ -385,7 +441,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 		// 6. 4.1.0 web interface switch: blocks browser HTML pages, /static/app/*,
 		// /static/login.js, and /manifest.webmanifest for authenticated or auth=none visitors.
 		if !s.Config.WebInterfaceOn() && isWebInterfaceBlocked(r) {
-			http.Error(w, "The web interface is turned off on this server. To turn it back on, run: "+webOffCommand, http.StatusForbidden)
+			s.renderWebOff(w)
 			return
 		}
 
@@ -467,10 +523,13 @@ func (s *Server) adminExists() bool {
 }
 
 func (s *Server) totpEnabled() bool {
-	if s.TOTPEnabled == nil {
-		return false
+	if s.TOTPEnabled != nil {
+		return s.TOTPEnabled()
 	}
-	return s.TOTPEnabled()
+	if s.Accounts != nil {
+		return s.Accounts.TOTPEnabled()
+	}
+	return false
 }
 
 func (s *Server) fromTokenDevice(ctx context.Context, tok *apptokens.Token, ip string) bool {
