@@ -51,12 +51,11 @@ func main() {
 		runServe(cfg)
 	case "version":
 		fmt.Println(cfg.Version)
-	case "set-password", "collect-history", "collect-patching", "cves-refresh",
-		"backups", "heal", "home-look", "alert-causes", "morning":
+	case "set-password", "collect-history":
 		fmt.Fprintf(os.Stderr, "subcommand %q is not yet migrated to Go; use python3 app.py %s\n", cmd, cmd)
 		os.Exit(1)
 	default:
-		fmt.Fprintf(os.Stderr, "usage: opsdesk serve | version | set-password | collect-history | collect-patching | cves-refresh | backups | heal | home-look | alert-causes | morning\n")
+		fmt.Fprintf(os.Stderr, "usage: opsdesk serve | version | set-password | collect-history\n")
 		os.Exit(2)
 	}
 }

@@ -73,8 +73,8 @@ func TestHealthAndV1Endpoints(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &idx); err != nil {
 		t.Fatal(err)
 	}
-	if !idx.OK || len(idx.Ops) < 11 {
-		t.Fatalf("expected >= 11 migrated ops, got %d", len(idx.Ops))
+	if !idx.OK || len(idx.Ops) < 10 {
+		t.Fatalf("expected >= 10 migrated ops, got %d", len(idx.Ops))
 	}
 
 	// GET /api/v1/stream?once=1 emits ready SSE event

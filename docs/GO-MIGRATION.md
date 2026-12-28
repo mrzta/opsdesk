@@ -1,69 +1,60 @@
 # Python to Go Migration (`go` branch)
 
-Incremental migration of the OpsDesk VPN Python backend (~100k lines in `opsdesk/`, `app.py`, `bin/opsdesk-remote`, `bin/opsdesk-vpn-helper`) to Go, using the Go standard library wherever practical.
+Incremental migration of the OpsDesk VPN **4.0.1** Python backend (rebased onto `origin/main` `016f858`, where `OpsDesk is only the VPN` cut the Python footprint by ~80%) to Go **1.27.5**, using the Go standard library wherever practical.
+
+Remaining Python footprint in 4.0.1:
+- `opsdesk/`: 83 files (~20,942 lines; `opsdesk/helper.py` is 6,666 lines)
+- `app.py`: 43 lines (`set-password` and `collect-history` CLI jobs only)
+- `docker/`: `healthcheck.py` and `fetch.py` (100 lines total — both ported to Go)
 
 The existing `desktop/` module (`module wintray`) remains its own Go module. The server module lives at the repo root (`github.com/mrzta/opsdesk`, Go 1.27.5).
 
-## Phase 1 — Foundation & First Vertical Slice (done, `b1ee91d`)
+## Completed (all zero external deps, stdlib only)
 
-- [x] Root Go module (`go.mod`, Go 1.27.5 — latest stable, zero external dependencies)
-- [x] `internal/config`: parses `OPSDESK_VPN_*` environment variables and reads `[project].version` from `pyproject.toml`
-- [x] `internal/helper`: length-prefixed JSON-over-Unix-socket RPC client matching `opsdesk/helper_rpc.py`
-- [x] `internal/core`: operation registry (`Registry`, `Spec`, `OpContext`, `OpError`) and `health.status`
-- [x] `internal/server`: HTTP handlers for `GET /api/health`, `GET /api/v1`, `GET/POST /api/v1/ops/{opID}`
-- [x] `cmd/opsdesk`: server entrypoint matching `app.py` CLI subcommand names
+### Binaries (`cmd/`)
+- [x] `cmd/opsdesk`: HTTP/TLS server, graceful shutdown, `version` subcommand, strangler-fig proxy fallback (`OPSDESK_VPN_PYTHON_UPSTREAM`), CLI stub names matching 4.0.1 (`set-password`, `collect-history`)
 - [x] `cmd/opsdesk-healthcheck`: certificate-pinned HTTPS healthcheck matching `docker/healthcheck.py`
+- [x] `cmd/opsdesk-fetch`: backup downloader matching `docker/fetch.py` (scheme checks, no https→http downgrade, 64 MiB cap, SHA-256 pin)
 
-## Phase 2 — State, Auth Primitives, Server Ops & Strangler Proxy (done, `0d81d08`)
-
-- [x] `internal/jsonstate`: atomic JSON read/write (`WriteJSON`, `ReadJSON`) with damaged-file backup copies (`.damaged-<sha256>`)
+### Core & Support Packages (`internal/`)
+- [x] `internal/config`: `OPSDESK_VPN_*` env parsing + `[project].version` reader
+- [x] `internal/helper`: Unix-socket length-prefixed JSON RPC client (`opsdesk/helper_rpc.py`) + `CachedClient` stale-while-revalidate cache (`READ_TTL = 20s`, `READ_MAX_STALE = 300s`)
+- [x] `internal/jsonstate`: atomic JSON read/write with `.damaged-<sha256>` backup preservation
+- [x] `internal/secretbox`: AES-256-GCM encryption at rest (`enc:v1:...`), byte-for-byte compatible with `opsdesk/secretbox.py`
 - [x] `internal/auth`: `RateLimiter` (exponential backoff), `WaitText`, RFC 6238 TOTP (constant-time compare + replay protection), CSRF helpers
-- [x] `internal/core/server.go`: `server.status`, `server.net_status`, `server.cert_status`, `server.dns_status`, `dns.status`
-- [x] Strangler-fig reverse proxy fallback in `internal/server` (`OPSDESK_VPN_PYTHON_UPSTREAM`)
-- [x] TLS serving (`OPSDESK_VPN_TLS_CERT` / `OPSDESK_VPN_TLS_KEY`), graceful shutdown (`SIGINT`/`SIGTERM`), and `version` subcommand
-
-## Phase 3 — Read Cache, Clients/Alerts/DNS Ops & SSE (in progress)
-
-- [x] `internal/helper/cache.go`: `CachedClient` stale-while-revalidate caching (`READ_TTL = 20s`, `READ_MAX_STALE = 300s`, `Invalidate`)
-- [x] `internal/secretbox`: AES-256-GCM encryption at rest (`enc:v1:...`), wire-compatible with `opsdesk/secretbox.py`
+- [x] `internal/actionlog`: newline-sanitized append-only action logger
+- [x] `internal/brand`: reads `desktop/brand/brand.json`
 - [x] `internal/formatting`: `Plural`, `HumanBytes`, `Ago`, `DurationWords`, `RateUnits`, `AbsTime`
-- [x] `internal/connectfrom`: endpoint host extraction and deterministic friendly labels (`Home`, `Office`, `Local network`, `Mobile network`)
+- [x] `internal/connectfrom`: endpoint host parsing and deterministic friendly labels
 - [x] `internal/clientmeta`: `GuessType`, `CleanText`, `ExpiryStatus`, `RoutingLines`
 - [x] `internal/dnsbypass`: `ClassifyDNS`, `ByName`
 - [x] `internal/invites`: SHA-256-hashed one-time invite `Store`, `State`, `RequestLimiter`
-- [x] `internal/brand`: reads product name from `desktop/brand/brand.json`
-- [x] `internal/actionlog`: newline-sanitized append-only action logger
-- [x] `internal/geo`: compact `OCG1` binary IPv4/IPv6 country lookup (`countries.bin`)
-- [x] `internal/core/clients.go`: enriches `clients.list` with `clientmeta`, `connectfrom`, and `dnsbypass`
-- [x] `internal/core/rates.go`: `RateTracker` and `RateH` live peer throughput calculation
-- [x] `internal/core/clients.go`: `ValidClientName`, `clients.list` (merges `clients.json` metadata)
-- [x] `internal/core/alerts.go`: `alerts.get` (redacts `secret`/`token`/`password` with `*_set` flags)
-- [x] `internal/core/dns.go`: `dns.server_status`, `dns.zone_status`, `dns.bypass_status`
-- [x] `GET /api/v1/stream`: SSE live event endpoint (15 s heartbeat, clean disconnect)
-- [ ] SQLite access (`history.db`, `logs.db`) and remaining JSON state stores
-- [ ] Argon2id password verification, session cookies, `/api/v1/session`, and CSRF enforcement middleware
-- [ ] Remaining core read/write ops (`activity.*`, `backups.*`, `patching.*`, `mounts.*`, `ai.*`, etc.)
-- [ ] Background CLI jobs matching `app.py`: `collect-history`, `collect-patching`, `backups`, `heal`, `home-look`, `alert-causes`, `morning`, `cves-refresh`
+- [x] `internal/core`: operation `Registry`, `RateTracker`/`RateH`, and 10 native operations:
+  - `health.status`
+  - `server.status`, `server.net_status`, `server.cert_status`, `server.dns_status`
+  - `clients.list` (enriched with `clientmeta`, `connectfrom`, `dnsbypass`)
+  - `dns.status`, `dns.server_status`, `dns.zone_status`, `dns.bypass_status`
+- [x] `internal/server`: `GET /api/health`, `GET /api/v1`, `GET/POST /api/v1/ops/{opID}`, `GET /api/v1/stream` (SSE heartbeat), and strangler-fig proxy fallback
 
-## Phase 4 — Privileged Helper & Remote Agent (in progress)
+*(Removed in alignment with 4.0.1 `main`: `cmd/opsdesk-remote`, `internal/geo`, and `internal/core/alerts.go`.)*
 
-- [ ] Port `opsdesk/helper.py` (~21k lines) -> Go binary replacing `bin/opsdesk-vpn-helper`
-- [x] `cmd/opsdesk-remote`: static Go replacement skeleton with exact stdin/stdout JSON protocol, SHA-256 self-hash, `/etc/os-release`, `boot_id`, and `hello` op
-- [ ] Remaining `opsdesk-remote` ops (`metrics`, `patch-*`, `containers`, `stacks-*`, `pve-*`, `mount-*`, `vpn-*`, etc.)
-- [x] `cmd/opsdesk-fetch`: Go replacement for `docker/fetch.py` (scheme checks, no https→http downgrade, 64 MiB cap, SHA-256 pin)
-- [ ] Remaining packaging/build scripts
+## Remaining Work
 
-## Phase 5 — Decommission Python
+### Auth, State & Remaining Core Ops (`opsdesk/core/` — 28 files total)
+- [ ] SQLite access (`history.db`, `logs.db`) and `collect-history` / `set-password` CLI jobs
+- [ ] Argon2id password verification, session cookies, `/api/v1/session`, CSRF middleware
+- [ ] Remaining core read/write ops (`app_status`, `backups`, `client_log`, `domains`, `invites`, `links`, `logs`, `network_view`, `passkeys`, `pc_vpn`, `sealing`, `security`, `spool`, `stores`, `updates`, `vpn_providers`, `web_interface`)
 
-- [ ] Switch `Dockerfile` to a pure Go image (drop `fetch-python.sh`, `requirements.lock`, `uv.lock`, `pyproject.toml`)
-- [ ] Remove `opsdesk/`, `app.py`, `gunicorn.conf.py`, `tests/` once Go parity tests cover them
+### Privileged Helper & Cutover
+- [ ] Port `opsdesk/helper.py` (6,666 lines) → Go binary replacing `bin/opsdesk-vpn-helper`
+- [ ] Switch `Dockerfile` to pure Go image and remove Python (`opsdesk/`, `app.py`, `gunicorn.conf.py`, `requirements.lock`, `uv.lock`)
 
 ## Build & Verify
 
 ```sh
 go vet ./...
-go test ./...
+go test -count=1 ./...
 go build -o build/opsdesk ./cmd/opsdesk
 go build -o build/opsdesk-healthcheck ./cmd/opsdesk-healthcheck
-go build -o build/opsdesk-remote ./cmd/opsdesk-remote
+go build -o build/opsdesk-fetch ./cmd/opsdesk-fetch
 ```

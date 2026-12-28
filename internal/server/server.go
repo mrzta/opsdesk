@@ -34,7 +34,6 @@ func New(cfg config.Config, hc helper.Client) *Server {
 	core.RegisterHealth(reg)
 	core.RegisterServer(reg)
 	core.RegisterClients(reg)
-	core.RegisterAlerts(reg)
 	core.RegisterDNS(reg)
 
 	if hc != nil {
