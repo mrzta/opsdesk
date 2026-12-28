@@ -68,7 +68,6 @@ else
 fi
 fi
 [ "$part" != image ] || sh scripts/test-image.sh
-[ "$part" != imageold ] || sh -x scripts/test-old.sh
 if want lint; then
 step "requirements.lock matches uv.lock (the image installs from it)"
 tmp=$(mktemp)
