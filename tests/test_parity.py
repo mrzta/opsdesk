@@ -208,8 +208,16 @@ def _req(
         parsed = json.loads(raw)
     except ValueError:
         parsed = None
-    norm_hdrs = {k.lower(): v for k, v in resp.getheaders() if k.lower() not in IGNORED_HEADERS}
-    return {"status": resp.status, "headers": norm_hdrs, "raw": raw, "json": parsed}
+    all_hdrs = resp.getheaders()
+    set_cookie = ", ".join(v for k, v in all_hdrs if k.lower() == "set-cookie")
+    norm_hdrs = {k.lower(): v for k, v in all_hdrs if k.lower() not in IGNORED_HEADERS}
+    return {
+        "status": resp.status,
+        "headers": norm_hdrs,
+        "set_cookie": set_cookie,
+        "raw": raw,
+        "json": parsed,
+    }
 
 
 def _strip_ignored_for_path(path: str, obj: Any) -> Any:
@@ -649,8 +657,8 @@ def _emit_report(lines: list[str]) -> None:
             sf.write(text)
 
 
-def _extract_cookie(headers: dict[str, str], name: str = "opsdeskvpn") -> str:
-    raw = headers.get("set-cookie", "")
+def _extract_cookie(resp: dict[str, Any], name: str = "opsdeskvpn") -> str:
+    raw = str(resp.get("set_cookie") or "")
     for part in raw.split(","):
         if part.strip().startswith(name + "="):
             return part.strip().split(";", 1)[0]
@@ -688,15 +696,15 @@ def _run_round3a_auth_parity(
     try:
         pr = _req(pair["py_port"], "GET", "/login", None, {"Accept": "application/json"})
         gr = _req(pair["go_port"], "GET", "/login", None, {"Accept": "application/json"})
-        py_j = json.loads(pr["body"]) if pr["status"] == 200 else {}
-        go_j = json.loads(gr["body"]) if gr["status"] == 200 else {}
+        py_j = pr["json"] if pr["status"] == 200 and isinstance(pr["json"], dict) else {}
+        go_j = gr["json"] if gr["status"] == 200 and isinstance(gr["json"], dict) else {}
         if pr["status"] != gr["status"]:
             diffs.append(f"GET /login status: py={pr['status']} go={gr['status']}")
         for side, j in (("py", py_j), ("go", go_j)):
             if not _check_random_shape("csrf", j.get("csrf")):
                 diffs.append(f"GET /login {side} csrf invalid shape: len={len(str(j.get('csrf') or ''))}")
-        py_ck = _extract_cookie(pr["headers"])
-        go_ck = _extract_cookie(gr["headers"])
+        py_ck = _extract_cookie(pr)
+        go_ck = _extract_cookie(gr)
         py_csrf = str(py_j.get("csrf") or "")
         go_csrf = str(go_j.get("csrf") or "")
 
@@ -715,14 +723,14 @@ def _run_round3a_auth_parity(
         if pr_ok["status"] != gr_ok["status"]:
             diffs.append(f"POST /login ok status: py={pr_ok['status']} go={gr_ok['status']}")
             return
-        py_ck = _extract_cookie(pr_ok["headers"]) or py_ck
-        go_ck = _extract_cookie(gr_ok["headers"]) or go_ck
+        py_ck = _extract_cookie(pr_ok) or py_ck
+        go_ck = _extract_cookie(gr_ok) or go_ck
 
         pr_s = _req(pair["py_port"], "GET", "/api/v1/session", None, {"Cookie": py_ck})
         gr_s = _req(pair["go_port"], "GET", "/api/v1/session", None, {"Cookie": go_ck})
         if pr_s["status"] == 200 and gr_s["status"] == 200:
-            py_sess = json.loads(pr_s["body"])["result"]
-            go_sess = json.loads(gr_s["body"])["result"]
+            py_sess = pr_s["json"]["result"]
+            go_sess = gr_s["json"]["result"]
             py_csrf = py_sess["csrf"]
             go_csrf = go_sess["csrf"]
             if py_sess.get("user") != go_sess.get("user"):
@@ -764,11 +772,11 @@ def _run_round3a_auth_parity(
             "app_tokens.create", {"name": "App1", "password": "wrong", "expires_days": 90}
         )
         pr_ac, gr_ac = post_op("app_tokens.create", {"name": "App1", "password": py_pw, "expires_days": 90})
-        py_tok = json.loads(pr_ac["body"])["result"]["token"] if pr_ac["status"] == 200 else ""
-        go_tok = json.loads(gr_ac["body"])["result"]["token"] if gr_ac["status"] == 200 else ""
+        py_tok = pr_ac["json"]["result"]["token"] if pr_ac["status"] == 200 else ""
+        go_tok = gr_ac["json"]["result"]["token"] if gr_ac["status"] == 200 else ""
         secrets_to_scan.extend([t for t in (py_tok, go_tok) if t])
-        py_id = json.loads(pr_ac["body"])["result"]["app"]["id"] if pr_ac["status"] == 200 else ""
-        go_id = json.loads(gr_ac["body"])["result"]["app"]["id"] if gr_ac["status"] == 200 else ""
+        py_id = pr_ac["json"]["result"]["app"]["id"] if pr_ac["status"] == 200 else ""
+        go_id = gr_ac["json"]["result"]["app"]["id"] if gr_ac["status"] == 200 else ""
         op_ok["app_tokens.create"] = (
             pr_ac_err["status"] == gr_ac_err["status"] == 403
             and pr_ac["status"] == gr_ac["status"] == 200
@@ -802,8 +810,8 @@ def _run_round3a_auth_parity(
         op_ok["security.view"] = pr_sv["status"] == gr_sv["status"] == 200
         pr_s2_err, gr_s2_err = post_op("security.start_2fa", {"password": "wrong"})
         pr_s2, gr_s2 = post_op("security.start_2fa", {"password": py_pw})
-        py_key = json.loads(pr_s2["body"])["result"]["key"] if pr_s2["status"] == 200 else ""
-        go_key = json.loads(gr_s2["body"])["result"]["key"] if gr_s2["status"] == 200 else ""
+        py_key = pr_s2["json"]["result"]["key"] if pr_s2["status"] == 200 else ""
+        go_key = gr_s2["json"]["result"]["key"] if gr_s2["status"] == 200 else ""
         op_ok["security.start_2fa"] = (
             pr_s2_err["status"] == gr_s2_err["status"] == 403
             and pr_s2["status"] == gr_s2["status"] == 200
@@ -834,8 +842,8 @@ def _run_round3a_auth_parity(
             json.dumps({"code": go_c0}),
             {"Content-Type": "application/json", "Cookie": go_ck, "X-CSRF-Token": go_csrf},
         )
-        py_codes = json.loads(pr_cf["body"])["result"]["codes"] if pr_cf["status"] == 200 else []
-        go_codes = json.loads(gr_cf["body"])["result"]["codes"] if gr_cf["status"] == 200 else []
+        py_codes = pr_cf["json"]["result"]["codes"] if pr_cf["status"] == 200 else []
+        go_codes = gr_cf["json"]["result"]["codes"] if gr_cf["status"] == 200 else []
         secrets_to_scan.extend(py_codes + go_codes)
         op_ok["security.confirm_2fa"] = (
             pr_cf_err["status"] == gr_cf_err["status"] == 400
@@ -859,8 +867,8 @@ def _run_round3a_auth_parity(
             json.dumps({"password": py_pw, "code": go_codes[0] if go_codes else ""}),
             {"Content-Type": "application/json", "Cookie": go_ck, "X-CSRF-Token": go_csrf},
         )
-        py_codes2 = json.loads(pr_rc["body"])["result"]["codes"] if pr_rc["status"] == 200 else []
-        go_codes2 = json.loads(gr_rc["body"])["result"]["codes"] if gr_rc["status"] == 200 else []
+        py_codes2 = pr_rc["json"]["result"]["codes"] if pr_rc["status"] == 200 else []
+        go_codes2 = gr_rc["json"]["result"]["codes"] if gr_rc["status"] == 200 else []
         op_ok["security.new_recovery_codes"] = (
             pr_rc_err["status"] == gr_rc_err["status"] == 403
             and pr_rc["status"] == gr_rc["status"] == 200
@@ -890,10 +898,10 @@ def _run_round3a_auth_parity(
         # Sign in again to test change_password
         pr_g2 = _req(pair["py_port"], "GET", "/login", None, {"Accept": "application/json"})
         gr_g2 = _req(pair["go_port"], "GET", "/login", None, {"Accept": "application/json"})
-        py_ck = _extract_cookie(pr_g2["headers"])
-        go_ck = _extract_cookie(gr_g2["headers"])
-        py_csrf = str(json.loads(pr_g2["body"]).get("csrf") or "")
-        go_csrf = str(json.loads(gr_g2["body"]).get("csrf") or "")
+        py_ck = _extract_cookie(pr_g2)
+        go_ck = _extract_cookie(gr_g2)
+        py_csrf = str(pr_g2["json"].get("csrf") or "")
+        go_csrf = str(gr_g2["json"].get("csrf") or "")
         pr_ok2 = _req(
             pair["py_port"],
             "POST",
@@ -908,12 +916,12 @@ def _run_round3a_auth_parity(
             urllib.parse.urlencode({"csrf": go_csrf, "username": "admin", "password": py_pw}),
             {**hdr_form, "Cookie": go_ck},
         )
-        py_ck = _extract_cookie(pr_ok2["headers"]) or py_ck
-        go_ck = _extract_cookie(gr_ok2["headers"]) or go_ck
+        py_ck = _extract_cookie(pr_ok2) or py_ck
+        go_ck = _extract_cookie(gr_ok2) or go_ck
         py_s2 = _req(pair["py_port"], "GET", "/api/v1/session", None, {"Cookie": py_ck})
         go_s2 = _req(pair["go_port"], "GET", "/api/v1/session", None, {"Cookie": go_ck})
-        py_csrf = json.loads(py_s2["body"])["result"]["csrf"]
-        go_csrf = json.loads(go_s2["body"])["result"]["csrf"]
+        py_csrf = py_s2["json"]["result"]["csrf"]
+        go_csrf = go_s2["json"]["result"]["csrf"]
 
         pr_cp_err, gr_cp_err = post_op(
             "security.change_password",

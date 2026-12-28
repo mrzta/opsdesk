@@ -65,16 +65,14 @@ func (s *Store) readDocLocked() docFile {
 		Clients: map[string]map[string]any{},
 		Places:  map[string]any{},
 	}
-	src := raw
 	if v, ok := raw["clients"].(map[string]any); ok {
-		src = v
+		for k, val := range v {
+			if m, ok := val.(map[string]any); ok {
+				doc.Clients[k] = m
+			}
+		}
 		if pm, ok := raw["places"].(map[string]any); ok {
 			doc.Places = pm
-		}
-	}
-	for k, v := range src {
-		if m, ok := v.(map[string]any); ok {
-			doc.Clients[k] = m
 		}
 	}
 	return doc
