@@ -33,6 +33,7 @@ type SessionData struct {
 	TwoFAAt   float64 `json:"twofa_at,omitempty"`
 	TwoFANext string  `json:"twofa_next,omitempty"`
 	SetupAt   float64 `json:"setup_at,omitempty"`
+	Passkey   string  `json:"passkey,omitempty"`   // the challenge of a sign-in that is under way
 	Permanent bool    `json:"permanent,omitempty"` // signed in: twelve hours, also after the browser closes
 	Exp       int64   `json:"exp,omitempty"`
 }
@@ -40,7 +41,7 @@ type SessionData struct {
 // IsEmpty reports whether the session has no fields worth persisting.
 func (s SessionData) IsEmpty() bool {
 	return s.SID == "" && s.User == "" && s.FP == "" && s.CSRF == "" &&
-		s.TwoFAUser == "" && s.TwoFAFP == "" && s.TwoFAAt == 0 && s.TwoFANext == "" && s.SetupAt == 0
+		s.TwoFAUser == "" && s.TwoFAFP == "" && s.TwoFAAt == 0 && s.TwoFANext == "" && s.SetupAt == 0 && s.Passkey == ""
 }
 
 // Clear removes all fields from the session.

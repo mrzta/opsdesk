@@ -206,8 +206,8 @@ func RegisterSecurity(r *Registry) {
 			{Name: "totp_enabled", Type: "bool"},
 			{Name: "recovery_left", Type: "int"},
 			{Name: "setup_pending", Type: "bool"},
-			{Name: "sessions", Type: "list[object]"},
-			{Name: "passkeys", Type: "list[object]"},
+			{Name: "sessions", Type: "list[dict[str, Any]]"},
+			{Name: "passkeys", Type: "list[dict[str, Any]]"},
 			{Name: "passkeys_why", Type: "str"},
 			{Name: "passkeys_at", Type: "str"},
 		},
@@ -303,7 +303,7 @@ func RegisterSecurity(r *Registry) {
 		Summary: "List connected app tokens (metadata only, never hashes or tokens).",
 		Inputs:  []FieldDesc{},
 		Outputs: []OutputDesc{
-			{Name: "tokens", Type: "list[object]"},
+			{Name: "tokens", Type: "list[dict[str, Any]]"},
 			{Name: "totp_enabled", Type: "bool"},
 			{Name: "max_tokens", Type: "int"},
 		},
@@ -323,7 +323,7 @@ func RegisterSecurity(r *Registry) {
 			{Name: "scope", Type: "str", Required: false, Default: "look"},
 			{Name: "device", Type: "str", Required: false, Default: ""},
 		},
-		Outputs: []OutputDesc{{Name: "token", Type: "str"}, {Name: "app", Type: "object"}},
+		Outputs: []OutputDesc{{Name: "token", Type: "str"}, {Name: "app", Type: "dict[str, Any]"}},
 		Errors:  []string{"invalid_input", "rate_limited", "invalid_password", "invalid_code", "limit_reached"},
 		Handler: handleAppTokensCreate,
 	})
@@ -349,7 +349,7 @@ func RegisterSecurity(r *Registry) {
 	})
 }
 
-func handleSecurityView(_ context.Context, op OpContext, raw json.RawMessage) (any, error) {
+func handleSecurityView(ctx context.Context, op OpContext, raw json.RawMessage) (any, error) {
 	if _, err := parseEmptyInput(raw); err != nil {
 		return nil, err
 	}
@@ -357,26 +357,18 @@ func handleSecurityView(_ context.Context, op OpContext, raw json.RawMessage) (a
 	recLeft := 0
 	pending := false
 	passkeys := []map[string]any{}
+	party, at := op.PasskeyParty(ctx), ""
 	if op.Accounts != nil {
 		recLeft = op.Accounts.RecoveryLeft()
 		pending = op.Accounts.PendingTOTP(op.nowSecs()) != ""
-		if admin, err := op.Accounts.Load(false); err == nil && admin != nil {
-			if rows, ok := admin["passkeys"].([]any); ok {
-				for _, item := range rows {
-					if m, ok := item.(map[string]any); ok {
-						id, _ := m["id"].(string)
-						name, _ := m["name"].(string)
-						created, _ := m["created"].(float64)
-						lastUsed, _ := m["last_used"].(float64)
-						passkeys = append(passkeys, map[string]any{
-							"id":        id,
-							"name":      name,
-							"created":   int64(created),
-							"last_used": int64(lastUsed),
-						})
-					}
-				}
-			}
+		id := "" // with no address to use them at, what is saved is still listed, so it can be removed
+		if party != nil {
+			id, at = party.ID, party.Origin
+		}
+		for _, p := range op.Accounts.Passkeys(id) {
+			passkeys = append(passkeys, map[string]any{
+				"id": str(p["id"]), "name": str(p["name"]), "created": asInt64(p["created"]), "last_used": asInt64(p["last_used"]),
+			})
 		}
 	}
 	sessRows := []map[string]any{}
@@ -396,20 +388,14 @@ func handleSecurityView(_ context.Context, op OpContext, raw json.RawMessage) (a
 			})
 		}
 	}
-	why := ""
-	if op.Auth != nil && !op.Auth.Enabled {
-		why = "Passkeys need password sign-in, which is off on this server."
-	} else {
-		why = "Passkeys need this server to have an https address with a name, not just an IP."
-	}
 	return map[string]any{
 		"totp_enabled":  enabled,
 		"recovery_left": recLeft,
 		"setup_pending": pending,
 		"sessions":      sessRows,
 		"passkeys":      passkeys,
-		"passkeys_why":  why,
-		"passkeys_at":   "",
+		"passkeys_why":  op.passkeysWhy(ctx),
+		"passkeys_at":   at,
 	}, nil
 }
 

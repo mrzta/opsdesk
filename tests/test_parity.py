@@ -146,7 +146,7 @@ cfg = Config(
     auth=auth,
     backend="system",
     server_name="parity-test",
-    canonical_url="",
+    canonical_url=os.environ.get("OPSDESK_VPN_CANONICAL_URL", ""),
     qrencode="qrencode",
     app_port=port,
     helper_socket=sock_path,
@@ -359,6 +359,7 @@ def _start_pair(
     legacy_clients_meta: bool = False,
     web_off: bool = False,
     proxy: str = "",
+    canonical: str = "",
 ) -> dict[str, Any]:
     tag = f"{auth}-{'off' if web_off else 'on'}{tag_suffix}"
     seed = tmp / f"seed-{tag}"
@@ -986,13 +987,14 @@ def test_python_go_parity(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
 
     # 9. Every other area, each on two servers of its own, a few at the same time
     def area(name: str) -> tuple[list[str], list[str]]:
-        cases, refused = AREAS[name]
+        cases, more = AREAS[name]
         found: list[str] = []
-        pair = _start_pair(
-            go_bin, tmp_path / name, auth="password", with_admin=True, fail_map=refused, proxy="127.0.0.1"
-        )
+        settings: Any = {"auth": "password", "with_admin": True, "proxy": "127.0.0.1", **more}
+        pair = _start_pair(go_bin, tmp_path / name, **settings)
         try:
             both = Both(pair, _req, found)
+            if canonical := more.get("canonical"):
+                both.headers["Host"] = canonical.split("//")[1]
             learn = {"csrf": ("csrf", "csrf")}
             both.ask("sign-in form", "GET", "/login", None, FORM, learn=learn, status=200)
             _sign_in(both, PASSWORD)

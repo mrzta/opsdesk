@@ -3,9 +3,14 @@ package server
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
+	"github.com/mrzta/opsdesk/internal/core"
+	"github.com/mrzta/opsdesk/internal/passkey"
+	"github.com/mrzta/opsdesk/internal/proxy"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -163,11 +168,17 @@ func (s *Server) renderLoginPage(w http.ResponseWriter, r *http.Request, status 
 	noAdmin := !s.adminExists()
 	ip, _ := r.Context().Value(ctxClientIP).(string)
 	setupReady := noAdmin && s.fromFirstDevice(ip)
+	at := core.PasskeySignInAt(r.Context(), s.opCtx(r))
+	// A browser only uses a passkey at the address it was made for; elsewhere the page links there.
+	here := at != "" && strings.TrimPrefix(at, "https://") == strings.ToLower(proxy.ClientHost(r, s.Config.TrustedProxies))
+	if here {
+		at = ""
+	}
 	extras := map[string]any{
 		"no_admin":    noAdmin,
 		"setup_ready": setupReady,
-		"passkeys":    false,
-		"passkeys_at": "",
+		"passkeys":    here,
+		"passkeys_at": at,
 	}
 	if errMsg != "" {
 		extras["error"] = errMsg
@@ -180,8 +191,8 @@ func (s *Server) renderLoginPage(w http.ResponseWriter, r *http.Request, status 
 		SetupReady: setupReady,
 		Error:      errMsg,
 		Stale:      stale,
-		Passkeys:   false,
-		PasskeysAt: "",
+		Passkeys:   here,
+		PasskeysAt: at,
 	}, extras)
 }
 
@@ -475,4 +486,66 @@ func (s *Server) vpnReady(ctx context.Context) bool {
 		return true
 	}
 	return *got.Configured
+}
+
+func (s *Server) passkeyLimit(w http.ResponseWriter, r *http.Request) (key string, wait int) {
+	ip, _ := r.Context().Value(ctxClientIP).(string)
+	if ip == "" {
+		ip = "-"
+	}
+	key = "passkey:" + ip
+	if wait = s.Limiter.RetryAfter(key); wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(wait))
+		writeV1Error(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Try again in "+auth.WaitText(wait)+".")
+	}
+	return key, wait
+}
+
+func (s *Server) handlePasskeyOptions(w http.ResponseWriter, r *http.Request) {
+	if _, wait := s.passkeyLimit(w, r); wait > 0 {
+		return
+	}
+	key, options := core.PasskeyLoginOptions(r.Context(), s.opCtx(r))
+	if options == nil {
+		writeV1Error(w, http.StatusNotFound, "unavailable", "Passkey sign-in is not available here.")
+		return
+	}
+	sd := s.readCookieSession(r)
+	sd.Passkey = key
+	s.CookieCodec.WriteCookie(w, sd)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "publicKey": options})
+}
+
+func (s *Server) handlePasskeyLogin(w http.ResponseWriter, r *http.Request) {
+	ip, _ := r.Context().Value(ctxClientIP).(string)
+	sd := s.readCookieSession(r)
+	key, wait := s.passkeyLimit(w, r)
+	if wait > 0 {
+		s.logAction("login", sd.User, ip, "passkey rate-limited")
+		return
+	}
+	var body struct {
+		Credential map[string]any `json:"credential"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, defaultFormLimit)).Decode(&body)
+	challenge := sd.Passkey
+	sd.Passkey = ""
+	if err := core.UsePasskey(r.Context(), s.opCtx(r), passkey.Login, challenge, body.Credential); err != nil {
+		s.Limiter.RecordFail(key)
+		s.sleepFailDelay()
+		s.logAction("login", sd.User, ip, "passkey failed", actionlog.Field{Key: "why", Value: err.Error()})
+		if challenge != "" {
+			s.CookieCodec.WriteCookie(w, sd)
+		}
+		writeV1Error(w, http.StatusUnauthorized, "passkey_failed", "That passkey did not work. Try again or use your password.")
+		return
+	}
+	s.Limiter.Reset(key)
+	admin, _ := s.Accounts.Load(true)
+	target := s.startAuthSession(w, r, admin, sd)
+	s.logAction("login", signedInAs(admin), ip, "ok (passkey)")
+	if !strings.HasPrefix(target, "/app/") {
+		target = "/app/"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "next": target})
 }

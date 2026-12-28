@@ -23,6 +23,8 @@ SHAPES = {
     "token": r"odk_[A-Za-z0-9_-]{43}",
     "token id": r"tok-[0-9a-f]{8}",
     "invite": r"[A-Za-z0-9_-]{43}",
+    "challenge": r"[A-Za-z0-9_-]{43}",
+    "passkey user": r"[A-Za-z0-9_-]{22}",
     "invite id": r"inv-[0-9a-f]{16}",
     "2fa key": r"[A-Z2-7]{4}( [A-Z2-7]{4}){7}",
     "recovery code": r"[a-hjkmnp-z2-9]{4}(-[a-hjkmnp-z2-9]{4}){3}",
@@ -116,6 +118,8 @@ class Side:
                 return f"{self.name}: {name} does not look like a {shape}"
             tag = f"{name} {i}" if isinstance(value, list) else name
             self.known[v] = f"<{tag}>"
+            if shape == "passkey user":  # as it is saved
+                self.known[base64.urlsafe_b64decode(v + "==").hex()] = f"<{tag}>"
             if shape == "2fa key":
                 self.known[v.replace(" ", "")] = f"<{tag}>"  # as it is in the address of the QR code
             plain = re.sub(r"[\s-]", "", v).lower() if shape == "recovery code" else v
@@ -223,6 +227,7 @@ class Both:
         self.go = Side("go", pair["go_port"], pair["go_calls"], pair["go_state"])
         self.request, self.diffs = request, diffs
         self.seen: dict[str, dict[str, bool]] = {}
+        self.headers: dict[str, str] = {}  # sent with everything
 
     def ask(
         self,
@@ -240,7 +245,7 @@ class Both:
         calls = {}
         for side in (self.py, self.go):
             before = len(side.helper_calls())
-            hdrs = dict(headers or {})
+            hdrs = {**self.headers, **(headers or {})}
             if side.cookie:
                 hdrs.setdefault("Cookie", side.cookie)
             if method == "POST" and side.csrf:

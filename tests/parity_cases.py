@@ -3,6 +3,7 @@
 from typing import Any
 
 from parity_tools import Both
+from test_passkeys import ORIGIN, Authenticator
 
 INVITE = {
     "result.token": ("invite", "invite"),
@@ -125,9 +126,7 @@ def invites(both: Both) -> None:
     op("invites.lookup", of("invite"), case="made")
     op("invites.create", {"name": "phone", "ttl": "1h"}, learn=INVITE)
     op("invites.get_config", of("invite"), case="not opened", status=403)
-    op("invites.open", of("invite", user_agent="Test\n1"))
-    op("invites.open", of("invite"), case="twice")
-    op("invites.lookup", of("invite"), case="used")
+    both.ask("invites.open is private", "POST", "/api/v1/ops/invites.open", {"token": "x"}, status=404)
     op("invites.lookup", {"token": "x" * 43}, case="unknown", status=404)
     op("invites.get_config", of("invite", granted_at=1), case="too late", status=403)
     op(
@@ -136,7 +135,6 @@ def invites(both: Both) -> None:
     )
     op("invites.revoke", {"name": "phone"})
     op("invites.lookup", of("invite"), case="revoked")
-    op("invites.open", of("invite"), case="revoked")
     op("invites.create", {"name": "nas", "ttl": "7d"}, case="another", learn=INVITE)
     op("clients.disable", {"name": "nas"}, case="ends the link")
     op("invites.lookup", of("invite"), case="device off")
@@ -156,11 +154,92 @@ def devices_refused(both: Both) -> None:
         op("clients.bulk", {"action": action, "names": ["phone", "nas"]}, case=f"{action} refused")
 
 
+def passkeys(both: Both) -> None:
+    op, right = both.op, {"password": "correct horse battery staple"}
+    new = {
+        "result.publicKey.challenge": ("challenge", "challenge"),
+        "result.publicKey.user.id": ("passkey user", "passkey user"),
+    }
+    asked = {"result.publicKey.challenge": ("challenge", "challenge")}
+    phone, laptop, stick = Authenticator(), Authenticator(-257), Authenticator(-8)
+
+    def made(key: Authenticator, name: str = "Phone", **how: Any) -> Any:
+        return lambda side: {"name": name, "credential": key.create(side.values, **how)}
+
+    def used(key: Authenticator, count: int, **how: Any) -> Any:
+        return lambda side: {"credential": key.get(side.values, count=count, **how)}
+
+    op("security.view", case="no passkeys")
+    op("security.confirm_begin", {}, case="none here")
+    op("security.passkey_begin", {"password": "wrong"}, case="wrong password", status=403)
+    op("security.passkey_add", {"name": "x", "credential": {}}, case="not asked for", status=400)
+    op("security.passkey_add", {"name": "x", "credential": "x"}, case="wrong type", status=400)
+    bad: dict[str, dict[str, Any]] = {
+        "other address": {"origin": "https://evil.example"},
+        "other party": {"rp": "example.org"},
+        "person not checked": {"flags": 0x41},
+        "no key in it": {"flags": 0x05},
+    }
+    for case, how in bad.items():
+        op("security.passkey_begin", right, case=f"for {case}", learn=new)
+        op("security.passkey_add", made(phone, **how), case=case, status=400)
+    op("security.passkey_add", made(phone), case="request spent", status=400)
+    op("security.passkey_begin", right, case="for a bad name", learn=new)
+    op("security.passkey_add", made(phone, "bad\nname"), case="bad name", status=400)
+    for key, name in ((phone, "Phone"), (laptop, "Laptop"), (stick, "Key")):
+        op("security.passkey_begin", right, learn=new)
+        op("security.passkey_add", made(key, name))
+    op("security.passkey_begin", right, case="twice", learn=new)
+    op("security.passkey_add", made(phone), case="twice", status=400)
+    op("security.view", case="three passkeys")
+
+    op("security.confirm_begin", {}, learn=asked)
+    op("security.confirm", used(phone, 1, forge=True), case="forged", status=403)
+    op("security.confirm", used(phone, 1), case="request spent", status=403)
+    op("security.confirm", {}, case="nothing", status=403)
+    op("security.confirm_begin", {}, case="again", learn=asked)
+    op("security.confirm", used(phone, 2))
+    op("security.confirm_begin", {}, case="for a copy", learn=asked)
+    op("security.confirm", used(phone, 2), case="counter stayed", status=403)
+    op("security.confirm", right, case="password")
+
+    page = {"csrf": ("csrf", "csrf")}
+    form = {"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"}
+    session = {"result.csrf": ("csrf", "csrf")}
+    both.ask("sign out", "POST", "/logout", "", form)
+    for case, key, how, status in (
+        ("laptop", laptop, {}, 200),
+        ("key", stick, {}, 200),
+        ("forged", phone, {"forge": True}, 401),
+        ("unknown", Authenticator(), {}, 401),
+    ):
+        both.ask("sign-in form", "GET", "/login", None, form, learn=page, status=200)
+        options = {"publicKey.challenge": ("challenge", "challenge")}
+        both.ask(f"passkey options, {case}", "POST", "/login/passkey/options", {}, learn=options, status=200)
+        both.ask(f"passkey sign-in, {case}", "POST", "/login/passkey", used(key, 5, **how), status=status)
+        if status == 200:
+            both.ask("session", "GET", "/api/v1/session", learn=session, status=200)
+            if key is laptop:
+                both.ask("sign out", "POST", "/logout", "", form)
+            else:
+                op("security.passkey_remove", {"id": "x", **right}, case="unknown", status=404)
+                op("security.passkey_remove", {"id": "x", "password": "no"}, case="wrong", status=403)
+                op("security.passkey_remove", {"id": _id(phone), **right})
+                op("security.view", case="two left")
+                both.ask("sign out", "POST", "/logout", "", form)
+    both.ask("no request waiting", "POST", "/login/passkey", {}, status=401)
+
+
+def _id(key: Authenticator) -> str:
+    return str(key.create({"challenge": ""})["id"])
+
+
 REFUSED = {
     verb: "no: " + verb for verb in ("add", "on", "off", "remove", "conf", "net-status", "dns-rewrite")
 }
-AREAS: dict[str, tuple[Any, dict[str, str]]] = {
+AREAS: dict[str, tuple[Any, dict[str, Any]]] = {
     "devices": (devices, {}),
     "invites": (invites, {}),
-    "refused": (devices_refused, REFUSED),
+    "refused": (devices_refused, {"fail_map": REFUSED}),
+    "passkeys": (passkeys, {"canonical": ORIGIN}),
 }

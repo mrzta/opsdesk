@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/history"
 	"github.com/mrzta/opsdesk/internal/invites"
+	"github.com/mrzta/opsdesk/internal/passkey"
 )
 
 // Mode distinguishes read-only operations from state-changing ones.
@@ -47,6 +49,8 @@ type OpContext struct {
 	Invites        *invites.Store
 	Cache          *Cache
 	DropState      func()
+	Canonical      func(ctx context.Context) string
+	Challenges     *passkey.Challenges
 	CallerIP       string
 	CallerUser     string
 	SessionID      string
@@ -116,6 +120,7 @@ type Spec struct {
 	Inputs  []FieldDesc                                                                 `json:"inputs"`
 	Outputs []OutputDesc                                                                `json:"outputs"`
 	Errors  []string                                                                    `json:"errors"`
+	Private bool                                                                        `json:"-"` // only for the server itself, not in the API
 	Handler func(ctx context.Context, op OpContext, input json.RawMessage) (any, error) `json:"-"`
 }
 
@@ -190,4 +195,9 @@ func (r *Registry) Execute(ctx context.Context, id string, op OpContext, input j
 		return nil, helperFailed(err)
 	}
 	return out, nil
+}
+
+// Public are the operations the API offers, sorted by ID.
+func (r *Registry) Public() []Spec {
+	return slices.DeleteFunc(r.List(), func(s Spec) bool { return s.Private })
 }

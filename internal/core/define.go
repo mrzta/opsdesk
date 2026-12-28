@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -19,6 +20,10 @@ func define[In any](r *Registry, id string, mode Mode, summary, errors, outputs 
 			spec.Outputs = append(spec.Outputs, OutputDesc{Name: name, Type: tp})
 		}
 	}
+	// What the request itself says (address, browser) and files are not for a client to choose or get as data.
+	spec.Private = id == "backups.create" || slices.ContainsFunc(spec.Inputs, func(f FieldDesc) bool {
+		return f.Name == "remote_addr" || f.Name == "user_agent"
+	})
 	spec.Handler = func(ctx context.Context, op OpContext, raw json.RawMessage) (any, error) {
 		var in In
 		if err := json.Unmarshal(raw, &in); err != nil {
@@ -66,8 +71,8 @@ func inputsOf[In any](id string) []FieldDesc {
 				d.Default = n
 			case reflect.Slice:
 				d.Default = []string{}
-			case reflect.Map:
-				d.Default = map[string]any{}
+			case reflect.Map: // only "null"
+				d.Default = nil
 			}
 		}
 		out = append(out, d)

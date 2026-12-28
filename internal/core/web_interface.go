@@ -28,7 +28,7 @@ func RegisterWebInterface(r *Registry) {
 		Mode:    ModeRead,
 		Summary: "Whether the web interface is on, what switching it off asks for, and how to get it back.",
 		Inputs:  []FieldDesc{},
-		Outputs: []OutputDesc{{Name: "part", Type: "object"}},
+		Outputs: []OutputDesc{{Name: "part", Type: "dict[str, Any]"}},
 		Errors:  []string{},
 		Handler: handleWebInterfaceGet,
 	})

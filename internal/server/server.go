@@ -28,6 +28,7 @@ import (
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/history"
 	"github.com/mrzta/opsdesk/internal/invites"
+	"github.com/mrzta/opsdesk/internal/passkey"
 	"github.com/mrzta/opsdesk/internal/proxy"
 	"github.com/mrzta/opsdesk/internal/status"
 )
@@ -102,6 +103,8 @@ type Server struct {
 	Invites *invites.Store
 	cache   core.Cache
 
+	challenges passkey.Challenges
+
 	certMu    sync.Mutex
 	cert      map[string]any
 	certUntil time.Time
@@ -119,6 +122,7 @@ func New(cfg config.Config, hc helper.Client) *Server {
 	core.RegisterSecurity(reg)
 	core.RegisterDevices(reg)
 	core.RegisterInvites(reg)
+	core.RegisterPasskeys(reg)
 
 	if hc != nil {
 		if _, alreadyCached := hc.(*helper.CachedClient); !alreadyCached {
@@ -192,6 +196,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /login", s.handleLogin)
 	mux.HandleFunc("GET /login/2fa", s.handleLogin2FA)
 	mux.HandleFunc("POST /login/2fa", s.handleLogin2FA)
+	mux.HandleFunc("POST /login/passkey/options", s.handlePasskeyOptions)
+	mux.HandleFunc("POST /login/passkey", s.handlePasskeyLogin)
 	mux.HandleFunc("POST /logout", s.handleLogout)
 	if rp != nil {
 		mux.Handle("/", rp)
@@ -698,6 +704,8 @@ func (s *Server) opCtx(r *http.Request) core.OpContext {
 		Invites:        s.Invites,
 		Cache:          &s.cache,
 		DropState:      s.dropCaches,
+		Canonical:      s.canonicalURL,
+		Challenges:     &s.challenges,
 		CallerIP:       ip,
 		CallerUser:     callerUser,
 		SessionID:      sid,
@@ -725,7 +733,7 @@ func (s *Server) handleV1Index(w http.ResponseWriter, _ *http.Request) {
 		"ok": true,
 		"result": map[string]any{
 			"version":    apiV1Version,
-			"operations": s.Registry.List(),
+			"operations": s.Registry.Public(),
 		},
 	})
 }
@@ -876,7 +884,7 @@ func (s *Server) handleV1GetOp(rp *httputil.ReverseProxy) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		opID := r.PathValue("opID")
 		spec, ok := s.Registry.Get(opID)
-		if !ok {
+		if !ok || spec.Private {
 			if rp != nil {
 				rp.ServeHTTP(w, r)
 				return
@@ -896,7 +904,7 @@ func (s *Server) handleV1PostOp(rp *httputil.ReverseProxy) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		opID := r.PathValue("opID")
 		spec, ok := s.Registry.Get(opID)
-		if !ok {
+		if !ok || spec.Private {
 			if rp != nil {
 				rp.ServeHTTP(w, r)
 				return
