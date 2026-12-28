@@ -31,7 +31,7 @@ enum class Next { SIGN_IN, CODE, DONE }
  * One OpsDesk server, spoken to like its web interface does: a session cookie, and a CSRF token on
  * every change. Calls block.
  */
-class Api(val base: String, private val pin: String?, cookie: String? = null) {
+open class Api(val base: String, private val pin: String?, cookie: String? = null) {
     @Volatile var cookie: String? = cookie
         private set
     @Volatile private var csrf = ""
@@ -115,17 +115,17 @@ class Api(val base: String, private val pin: String?, cookie: String? = null) {
     }
 
     /** A device's WireGuard settings, with its private key. */
-    fun settings(client: String): String =
+    open fun settings(client: String): String =
         read("clients.get_config?name=" + URLEncoder.encode(client, "UTF-8")).getString("config")
 
     /** Runs one server operation that changes something and returns its result. See docs/CORE.md. */
-    fun change(op: String, input: JSONObject): JSONObject {
+    open fun change(op: String, input: JSONObject): JSONObject {
         if (csrf.isEmpty()) session()
         return result(send("POST", "/api/v1/ops/$op", input.toString(), "application/json"))
     }
 
     /** Reads one operation; [op] may carry a query string. */
-    fun read(op: String): JSONObject = result(send("GET", "/api/v1/ops/$op"))
+    open fun read(op: String): JSONObject = result(send("GET", "/api/v1/ops/$op"))
 
     /**
      * Gets a file; [form] is the body of a download the page started with a form. [save] gets the name the

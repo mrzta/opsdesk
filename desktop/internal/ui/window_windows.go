@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -107,12 +106,12 @@ type windowHost struct {
 	deskLine       string
 	deskUpdateText string
 	pane           uintptr // the VPN page's own frame, above the full app's page
-	vpnSelected    bool
-	revealed       bool
-	section        string
+	admin          bool    // the person opened the admin pages
+	adminLine      string  // why they did not open, for the VPN page
+	page           string  // the page of the client that was asked for from outside it
+	turn           int     // goes up with each such ask
 	vpnCrashed     bool    // the VPN page's engine stopped; reopening the window starts it again
 	wiping         bool    // the full app is being forgotten
-	deskZoom       float64 // the full app's page zoom; 0 is not known yet
 }
 
 func deskLocalDir() string {
@@ -151,13 +150,13 @@ func (h *windowHost) inFront() bool {
 // vpnPageInFront: the VPN page, with its status, exit node and leak line, is being looked at.
 func (state *appState) vpnPageInFront() bool {
 	h := state.win
-	return h.inFront() && h.ctrl != nil && h.viewFor() != deskapp.ViewDesk && h.hostSection() != "pc"
+	return h.inFront() && h.ctrl != nil && h.viewFor() == deskapp.ViewClient
 }
 
 // fullAppInFront: the full app's side menu, with the version row, is being looked at.
 func (state *appState) fullAppInFront() bool {
 	h := state.win
-	return h.inFront() && h.desk != nil && h.deskMode == deskapp.ModeReady
+	return h.inFront() && h.desk != nil && h.deskMode == deskapp.ModeReady && h.viewFor() != deskapp.ViewClient
 }
 
 // forgetFullApp signs the full app out and clears its server address. The browser's folder can
@@ -176,7 +175,7 @@ func forgetFullApp(state *appState) {
 		}
 		h.wiping = true
 		h.deskMode, h.deskLine, h.deskUpdateText = deskapp.ModeNotSetUp, "", ""
-		h.vpnSelected, h.revealed = false, false
+		h.admin, h.adminLine = false, ""
 		h.layout()
 	}
 	failed := func(err error) {
@@ -228,34 +227,20 @@ func (h *windowHost) onScreen() bool {
 	return iconic == 0 && shown != 0
 }
 
-// hostSection is the section of the local page that is beside the full app.
-// An empty section means the local page is not covering a full-app section.
-func (h *windowHost) hostSection() string {
-	if h == nil || h.viewFor() != deskapp.ViewRight {
-		return ""
-	}
-	if h.section == "pc" {
-		return "pc"
-	}
-	return "vpn"
-}
-
 // viewFor keeps the two views usable when only one of them could start.
 func (h *windowHost) viewFor() deskapp.View {
 	if h == nil {
-		return deskapp.ViewDesk
+		return deskapp.ViewClient
 	}
-	everSignedIn := h.desk != nil && h.desk.Settings().SignedIn
-	view := deskapp.ViewFor(h.deskMode, h.vpnConnected(), h.vpnSelected, h.revealed, everSignedIn)
 	// A PC with nothing set up yet: the page that connects it, not a VPN page with nothing on it.
-	if s := h.state; view == deskapp.ViewFull && s != nil && s.vpn.seen && !hasVPN(s.vpn.status) && s.session == nil {
-		view = deskapp.ViewDesk
+	s := h.state
+	empty := s != nil && s.vpn.seen && !hasVPN(s.vpn.status) && s.session == nil
+	view := deskapp.ViewFor(h.deskMode, h.admin, empty)
+	if h.desk == nil {
+		return deskapp.ViewClient
 	}
-	if view == deskapp.ViewDesk && h.desk == nil {
-		view = deskapp.ViewFull
-	}
-	if view != deskapp.ViewDesk && h.ctrl == nil {
-		view = deskapp.ViewDesk
+	if h.ctrl == nil {
+		return deskapp.ViewStart
 	}
 	return view
 }
@@ -283,38 +268,51 @@ func (h *windowHost) layoutVisible(visible bool) {
 	if w <= 0 || ht <= 0 {
 		return
 	}
+	view := h.viewFor()
+	bar := int32(0)
+	if view == deskapp.ViewAdmin {
+		dpi := uintptr(96)
+		if d, _, _ := getDpiForWindowProc.Call(h.hwnd); d != 0 {
+			dpi = d
+		}
+		bar = min(ht/2, int32(barHeight*dpi/96))
+	}
 	if h.desk != nil {
-		h.desk.SetBounds(0, 0, w, ht)
-		h.desk.SetVisible(visible)
+		h.desk.SetBounds(0, bar, w, ht-bar)
+		h.desk.SetVisible(visible && view != deskapp.ViewClient)
 	}
 	if h.ctrl == nil {
 		return
 	}
-	dpi := uintptr(96)
-	if d, _, _ := getDpiForWindowProc.Call(h.hwnd); d != 0 {
-		dpi = d
-	}
-	switch h.viewFor() {
-	case deskapp.ViewRight:
-		zoom := h.deskZoom
-		if zoom <= 0 {
-			zoom = 1
-		}
-		at := func(css float64, most int32) int32 {
-			return max(0, min(most, int32(math.Ceil(css*zoom*float64(dpi)/96))))
-		}
-		side, top, bottom := paneInsets(float64(w) * 96 / (zoom * float64(dpi)))
-		x, y := at(side, w), at(top, ht)
-		foot := at(bottom, ht-y)
-		h.placePane(x, y, w-x, ht-y-foot)
+	switch view {
+	case deskapp.ViewAdmin:
+		h.placePane(0, 0, w, bar)
 		h.ctrl.SetVisible(visible)
-	case deskapp.ViewFull:
+	case deskapp.ViewClient:
 		h.placePane(0, 0, w, ht)
 		h.ctrl.SetVisible(visible)
 	default:
 		h.ctrl.SetVisible(false)
 		showWindowProc.Call(h.pane, swHide)
 	}
+}
+
+// barHeight is the client's bar above the admin pages, in CSS px (.admin-bar in app.css).
+const barHeight = 48
+
+// showClient puts this PC's own VPN page in front. page is "" or "settings".
+func (h *windowHost) showClient(page string) {
+	h.admin, h.page = false, page
+	h.turn++
+	h.layout()
+	h.focusActive()
+}
+
+// showAdmin puts the admin pages in front, or has them try again.
+func (h *windowHost) showAdmin() {
+	h.admin, h.adminLine = true, ""
+	h.layout()
+	h.focusActive()
 }
 
 // placePane puts the VPN page's own frame on top of the full app's page. Windows stacks the two
@@ -331,15 +329,7 @@ func (h *windowHost) focusActive() {
 	if h == nil {
 		return
 	}
-	if h.viewFor() == deskapp.ViewDesk {
-		if h.desk != nil {
-			h.desk.Focus()
-		} else if h.ctrl != nil {
-			h.ctrl.Focus()
-		}
-		return
-	}
-	if h.ctrl != nil {
+	if h.viewFor() == deskapp.ViewClient && h.ctrl != nil {
 		h.ctrl.Focus()
 	} else if h.desk != nil {
 		h.desk.Focus()
@@ -652,13 +642,16 @@ func (h *windowHost) startDesk() error {
 				if state.win != h {
 					return
 				}
+				starting := h.viewFor() == deskapp.ViewStart
 				h.deskMode, h.deskLine = mode, line
 				h.deskUpdateText = ""
-				switch mode {
-				case deskapp.ModeReady, deskapp.ModeOffline, deskapp.ModeUnreachable: // a failed "Try again" goes back to the VPN page
-					h.revealed = false
-				case deskapp.ModeSignedOut, deskapp.ModeNotSetUp:
-					h.vpnSelected = false
+				switch {
+				case mode == deskapp.ModeReady && starting: // signed in on the first page: go on there
+					h.admin = true
+				case mode == deskapp.ModeUnreachable && h.admin: // back to the page that works without the server
+					h.admin, h.adminLine = false, line
+				case mode == deskapp.ModeReady:
+					h.adminLine = ""
 				}
 				h.layout()
 				pushWindow(state)
@@ -675,22 +668,13 @@ func (h *windowHost) startDesk() error {
 				}
 			})
 		},
-		Covered: func() bool { return h.vpnSelected },
-		OnZoom: func(factor float64) {
-			post(state, func() {
-				if state.win == h {
-					h.deskZoom = factor
-					h.layout()
-				}
-			})
-		},
+		Covered: func() bool { return h.viewFor() == deskapp.ViewClient },
 		OnPlace: func() {
 			post(state, func() {
 				if state.win != h {
 					return
 				}
-				h.vpnSelected = false
-				h.layout()
+				h.showAdmin()
 				sendDeskUpdate(state)
 			})
 		},
@@ -709,6 +693,7 @@ func (h *windowHost) startDesk() error {
 				if err := core.SaveSettings(state.settings); err != nil {
 					appLog("desk: the address was not saved for the tray: %v", err)
 				}
+				restartClient(state)
 			})
 		},
 	})
@@ -831,9 +816,6 @@ func newWindowHost(state *appState) (*windowHost, error) {
 	}
 	host.ctrl = ctrl
 	state.winNoVPN = false
-	if st := state.vpn.status; st != nil && st.Phase == "active" && !st.Want {
-		host.vpnSelected = true // the VPN is off: Connect is what is needed first
-	}
 	return host, nil
 }
 
@@ -1017,7 +999,7 @@ func windowInput(state *appState) webwindow.Input {
 		PCName:         pcName,
 		Settings:       state.settings,
 		Update:         state.update,
-		Status:         state.status,
+		Status:         withOwnExit(state.status, v.status),
 		VPN:            v.status,
 		VPNInstalled:   win.Installed(),
 		WireGuard:      win.OfficialInstalled(),
@@ -1035,9 +1017,8 @@ func windowInput(state *appState) webwindow.Input {
 	in.ExitWhy = core.ExitWhy(state.status, state.update.Link == core.Live)
 	in.UpdaterOff = state.upd.with.Off()
 	newer := ""
-	if state.status != nil && state.status.Tray != nil && state.status.Tray.Version != "" &&
-		state.upd.with.Newer(state.status.Tray.Version) && !state.upd.behind {
-		newer = state.status.Tray.Version
+	if rel := state.upd.newest(state.status); rel != nil && state.upd.with.Newer(rel.Version) && !state.upd.behind {
+		newer = rel.Version
 	}
 	in.AppUpdate = webwindow.AppUpdate{
 		NewerVersion: newer,
@@ -1047,13 +1028,11 @@ func windowInput(state *appState) webwindow.Input {
 		Checking:     state.upd.checking,
 		Said:         cmp.Or(state.upd.waiting, state.upd.said),
 	}
-	if state.win != nil && state.win.deskMode != deskapp.ModeReady {
-		in.ServerLine = state.win.deskLine
-		in.ServerButton = deskapp.ServerButton(state.win.deskMode)
-	}
-	in.Embedded = state.win != nil && state.win.viewFor() == deskapp.ViewRight
-	if in.Embedded && state.win != nil {
-		in.Section = state.win.hostSection()
+	in.Device = !in.HasToken && in.Settings.Address != "" && hasVPN(v.status)
+	if h := state.win; h != nil {
+		in.ServerLine, in.Page, in.Turn = h.adminLine, h.page, h.turn
+		in.Bar = h.viewFor() == deskapp.ViewAdmin
+		in.CanAdmin = h.desk != nil || h.wiping
 	}
 	return in
 }
@@ -1115,32 +1094,9 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 		disconnect(state)
 	case "uninstall", "remove_wireguard": // Windows removes both from its own list
 		openInstalledApps()
-	case "retry_server":
-		if state.update.Link == core.Offline {
-			restartClient(state)
-		}
-		if h := state.win; h != nil {
-			if h.desk != nil && h.deskMode == deskapp.ModeOffline {
-				h.desk.PostDesktop(`{"reconnect":true}`) // the open page stays, with what is typed in it
-			} else if h.desk != nil {
-				h.revealed = true
-				if h.deskMode != deskapp.ModeSignedOut { // the sign-in page is already there
-					h.desk.Retry()
-				}
-			} else if h.wiping {
-				return // it starts again by itself
-			} else if err := h.startDesk(); err != nil {
-				state.logf("window: the full app view could not start: %v", err)
-				h.deskMode = deskapp.ModeUnreachable
-				h.deskLine = brand.This.Name + " could not open its page."
-			} else {
-				h.deskMode = deskapp.ModeStarting
-				h.deskLine = ""
-				h.revealed = false
-			}
-			h.layout()
-			h.focusActive()
-			pushWindow(state)
+	case "back":
+		if state.win != nil {
+			state.win.showClient("")
 		}
 	}
 }
@@ -1157,16 +1113,13 @@ func openInApp(state *appState) {
 	if h == nil || h.desk == nil {
 		return
 	}
-	if h.deskMode != deskapp.ModeReady && h.deskMode != deskapp.ModeOffline {
-		h.vpnSelected, h.revealed = false, true
-		h.layout()
-		h.focusActive()
-		return
+	h.showAdmin()
+	switch h.deskMode {
+	case deskapp.ModeUnreachable:
+		h.desk.Retry()
+	case deskapp.ModeOffline:
+		h.desk.PostDesktop(`{"reconnect":true}`) // the open page stays, with what is typed in it
 	}
-	h.vpnSelected = false
-	h.layout()
-	h.desk.GoPlace("#/")
-	h.focusActive()
 	sendDeskUpdate(state)
 }
 
@@ -1175,25 +1128,17 @@ func handleDeskBridge(state *appState, host *windowHost, m bridge.Message) {
 	case "vpn":
 		defer sendDeskUpdateForce(state, true) // the menu always hears what is shown now
 		if m.Open == "away" {
-			host.vpnSelected = false
-			host.layout()
-			host.focusActive()
-			return
+			return // the client is never above the admin pages' own places
 		}
-		state.logf("window: the VPN page was asked for (mode %d, page there: %t)", host.deskMode, host.ctrl != nil)
 		if host.ctrl == nil {
 			showBalloon(state, "VPN page unavailable", "Use the tray menu for the VPN.")
 			return
 		}
-		host.vpnSelected = true
-		host.revealed = false
 		if m.Open == "pc" {
-			host.section = "pc"
+			host.showClient("settings")
 		} else {
-			host.section = "vpn"
+			host.showClient("")
 		}
-		host.layout()
-		host.focusActive()
 	case "update":
 		switch m.Do {
 		case "state":

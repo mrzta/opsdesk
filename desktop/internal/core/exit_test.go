@@ -2,11 +2,14 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestSetExit(t *testing.T) {
@@ -38,6 +41,52 @@ func TestSetExit(t *testing.T) {
 		status, answer, calls = bad.status, bad.answer, 0
 		if _, _, err := c.SetExit(context.Background(), "home"); err == nil || calls != 1 {
 			t.Errorf("%d: err=%v calls=%d", bad.status, err, calls)
+		}
+	}
+}
+
+// A PC without a token asks for itself, at the server's address inside the VPN, and never sends a token.
+func TestDeviceClient(t *testing.T) {
+	devicePoll = 20 * time.Millisecond
+	status := http.StatusOK
+	srv, pin := startTLS(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-OpsDesk-Device") != "1" || r.Header.Get("Authorization") != "" {
+			t.Errorf("headers: %v", r.Header)
+		}
+		w.WriteHeader(status)
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/device":
+			fmt.Fprint(w, `{"ok":true,"result":{"me":{"device":"pc","scope":"exit","choices":["uk"],"can_set_exit":true}}}`)
+		case "POST /api/v1/device/exit":
+			fmt.Fprint(w, `{"ok":true,"result":{"exit":"uk","new_config":false,"address":"203.0.113.7"}}`)
+		default:
+			t.Errorf("asked for %s %s", r.Method, r.URL.Path)
+		}
+	})
+	host, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	// example.com is in the test certificate; the connection itself must go to the address in the VPN.
+	c, err := NewDevice(Settings{Address: "https://example.com:" + port, PinSHA256: pin}, func() string { return host })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, at, err := c.SetExit(ctx, "uk"); err != nil || at != "203.0.113.7" {
+		t.Fatal(at, err)
+	}
+	out := make(chan Update, 1)
+	go c.Run(ctx, out)
+	if u := <-out; u.Link != Connecting {
+		t.Fatalf("first: %+v", u)
+	}
+	if u := <-out; u.Link != Live || !u.Status.Me.CanSetExit || u.Status.Me.Device != "pc" {
+		t.Fatalf("then: %+v", u)
+	}
+	// A server from before this, or one that does not know the PC, is never "token refused".
+	for _, bad := range []int{401, 403, 404, 500} {
+		status = bad
+		if _, err := c.Check(ctx); err == nil || errors.Is(err, ErrRefused) {
+			t.Errorf("%d: %v", bad, err)
 		}
 	}
 }

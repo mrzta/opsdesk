@@ -40,6 +40,17 @@ type world struct {
 	guarded    bool // look for such a gap
 	lookups    int
 	m          *Machine
+	exit       *ExitProfile
+	exitDead   bool
+}
+
+func (w *world) ExitUp(p ExitProfile) error { w.exit = &p; return nil }
+func (w *world) ExitDown()                  { w.exit = nil }
+func (w *world) ExitStats() (time.Time, uint64, uint64) {
+	if w.exit == nil || w.exitDead {
+		return time.Time{}, 0, 0
+	}
+	return w.now, 30, 40
 }
 
 func (w *world) Load() (s State, err error) {
@@ -503,8 +514,8 @@ func TestEveryday(t *testing.T) {
 		w.must(wire.OpUp, nil)
 		w.must(wire.OpLeaks, nil)
 		w.must(wire.OpBlock, nil)
-		if w.run(2 * time.Second); !w.rules.None() {
-			t.Fatalf("switched off, but %+v", w.rules)
+		if w.run(2 * time.Second); !w.rules.same(Rules{Only: true, Home: true}) { // nothing goes past the VPN even so
+			t.Fatalf("both switched off: %+v", w.rules)
 		}
 		w.must(wire.OpLeaks, on)
 		if w.m.Stop(); !w.rules.None() {

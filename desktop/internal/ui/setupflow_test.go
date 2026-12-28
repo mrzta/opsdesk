@@ -407,3 +407,7 @@ func TestAFileAloneIsDone(t *testing.T) {
 		}
 	}
 }
+
+func (*fakePC) ExitUp(machine.ExitProfile) error       { return nil }
+func (*fakePC) ExitDown()                              {}
+func (*fakePC) ExitStats() (time.Time, uint64, uint64) { return time.Time{}, 0, 0 }

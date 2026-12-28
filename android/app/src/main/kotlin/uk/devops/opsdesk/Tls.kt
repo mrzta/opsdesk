@@ -1,12 +1,14 @@
 package uk.devops.opsdesk
 
 import android.annotation.SuppressLint
+import java.net.Socket
 import java.net.URL
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.X509TrustManager
 
@@ -67,6 +69,17 @@ object Tls {
             // Always: the certificate is refused on purpose.
         } finally {
             conn.disconnect()
+        }
+        return look.seen?.let(::fingerprint)
+    }
+
+    /** The same over a connection that is there already, which is used up by it. */
+    fun look(over: Socket, host: String, port: Int): String? {
+        val look = Look()
+        try {
+            (factory(look).createSocket(over, host, port, true) as SSLSocket).startHandshake()
+        } catch (_: java.io.IOException) {
+            // Always: the certificate is refused on purpose.
         }
         return look.seen?.let(::fingerprint)
     }

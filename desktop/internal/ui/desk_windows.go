@@ -8,7 +8,6 @@ import (
 
 	"wintray/internal/core"
 	"wintray/internal/desk/address"
-	deskapp "wintray/internal/desk/app"
 	"wintray/internal/desk/bridge"
 	deskstore "wintray/internal/desk/store"
 )
@@ -80,9 +79,8 @@ func sendDeskUpdateForce(state *appState, force bool) {
 	u := &state.upd
 	row := VersionRow{Off: u.with.Off(), Said: u.said, Waiting: u.waiting,
 		Checking: u.checking, Installing: u.installing, Busy: u.busy}
-	if state.status != nil && state.status.Tray != nil && state.status.Tray.Version != "" &&
-		u.with.Newer(state.status.Tray.Version) && !u.behind {
-		row.Next = state.status.Tray.Version
+	if rel := u.newest(state.status); rel != nil && u.with.Newer(rel.Version) && !u.behind {
+		row.Next = rel.Version
 	}
 	if u.staged != nil {
 		row.Staged = u.staged.Version
@@ -92,7 +90,7 @@ func sendDeskUpdateForce(state *appState, force bool) {
 		"host": map[string]any{
 			"vpn":                state.win.ctrl != nil,
 			"up":                 state.win.vpnConnected(),
-			"section":            state.win.hostSection(),
+			"section":            "",
 			"notifications":      state.toastReady,
 			"notificationReason": state.notificationReason,
 		},
@@ -148,18 +146,11 @@ func handlePlace(state *appState, place string) {
 		return
 	}
 	if place == "#/pc" {
-		h.vpnSelected = true
-		h.revealed = false
-		h.section = "vpn"
-		h.layout()
-		h.focusActive()
+		h.showClient("")
 		sendDeskUpdate(state)
 		return
 	}
-	if h.deskMode == deskapp.ModeReady || h.deskMode == deskapp.ModeOffline {
-		h.vpnSelected = false // the VPN page must not cover the place
-		h.layout()
-	}
+	h.showAdmin()
 	h.desk.GoPlace(place)
 	h.focusActive()
 	sendDeskUpdate(state)

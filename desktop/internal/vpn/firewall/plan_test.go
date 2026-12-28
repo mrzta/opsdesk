@@ -94,10 +94,11 @@ func TestPlan(t *testing.T) {
 		blocked         []string
 		except          []string // of always
 	}{
-		"nothing switched on, all traffic":   {s: all, up: true, tunnel: vpn},
+		"nothing switched on, all traffic":   {s: all, up: true, tunnel: vpn, blocked: []string{"web", "web IPv6", "IPv6 DNS", "DNS over TLS", "Windows DoH"}},
+		"leaks, all traffic, down":           {s: all, leaks: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web"})},
 		"nothing switched on, some networks": {s: some, up: true, tunnel: vpn, blocked: []string{"VPN DNS over Wi-Fi", "home server, Wi-Fi", "router DNS"}},
-		"leaks, all traffic":                 {s: all, leaks: true, up: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes)},
-		"leaks, the server gives IPv6":       {s: six, leaks: true, up: true, tunnel: vpn, blocked: append(slices.Clone(leaks), "web IPv6")},
+		"leaks, all traffic":                 {s: all, leaks: true, up: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web"})},
+		"leaks, the server gives IPv6":       {s: six, leaks: true, up: true, tunnel: vpn, blocked: append(slices.Clone(leaks), "web IPv6", "web")},
 		"leaks, some networks":               {s: some, leaks: true, up: true, tunnel: vpn, blocked: append(slices.Clone(leaks), "home server, Wi-Fi")},
 		"leaks, DNS outside the VPN": {s: outside, leaks: true, up: true, tunnel: vpn,
 			blocked: []string{"router DNS", "other DNS in the VPN", "IPv6 DNS", "DNS over TLS", "Windows DoH"}},
@@ -109,7 +110,7 @@ func TestPlan(t *testing.T) {
 		"both, PC start, no adapter yet": {s: all, leaks: true, kill: true,
 			blocked: slices.Concat(leaks, sixes, []string{"web", "web in the VPN", "home server, Wi-Fi", "printer", "visitor"}), except: []string{"VPN DNS", "home server"}},
 	} {
-		plan := Plan(machine.RulesFor(c.s, c.leaks, c.kill, c.up), c.tunnel)
+		plan := Plan(machine.RulesFor(c.s, c.leaks, c.kill, c.up), c.tunnel, 0)
 		for what, p := range packets {
 			want := !slices.Contains(c.blocked, what) && !slices.Contains(c.except, what)
 			if got := passes(plan, p); got != want {
@@ -120,7 +121,46 @@ func TestPlan(t *testing.T) {
 			}
 		}
 	}
-	if Plan(machine.Rules{}, vpn) != nil {
+	if Plan(machine.Rules{}, vpn, 0) != nil {
 		t.Error("rules without a reason")
+	}
+}
+
+// Straight to an exit node: its adapter carries the internet and the names, the server's only its own networks.
+func TestPlanExit(t *testing.T) {
+	r := machine.Rules{Exit: true, DNS: []string{"10.0.0.243"}, Ranges: []string{"10.8.0.0/24"}, NoIPv6: true, Only: true}
+	names, through := []uint64{}, []uint64{}
+	for _, x := range Plan(r, 7, 9) {
+		switch x.Name {
+		case "Allow the VPN's DNS":
+			names = append(names, x.Adapter)
+		case "Allow the VPN", "Allow the exit node":
+			through = append(through, x.Adapter)
+		}
+	}
+	if len(names) != 1 || names[0] != 9 || len(through) != 2 {
+		t.Fatalf("names over %v, traffic over %v", names, through)
+	}
+	r.Home = true
+	home := Rule{}
+	for _, x := range Plan(r, 7, 9) {
+		if x.Name == "Allow devices at home" {
+			home = x
+		}
+	}
+	for _, public := range []string{"1.1.1.1", "100.64.0.1", "172.32.0.1", "192.169.0.1"} {
+		for _, p := range home.To {
+			if p.Contains(netip.MustParseAddr(public)) {
+				t.Fatalf("%s goes around the exit node", public)
+			}
+		}
+	}
+	if len(home.To) == 0 || home.Weight >= 9 || home.V6 {
+		t.Fatalf("%+v", home)
+	}
+	for _, x := range Plan(r, 7, 0) {
+		if x.Name == "Allow the VPN's DNS" {
+			t.Fatal("names go to the server while the exit node is away")
+		}
 	}
 }

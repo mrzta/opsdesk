@@ -161,7 +161,11 @@ def install(app):
             or request.path == "/api/stream"
             or request.path in ["/api/v1/ops/" + op for op in ("app.status", "app.set_exit", "logs.send")]
         )
-        if request.path == "/api/health" or request.path.startswith("/pc/") or app_device_path:
+        if (
+            request.path == "/api/health"
+            or request.path.startswith(("/pc/", "/api/v1/device"))
+            or app_device_path
+        ):
             return  # devices onboarding fetch by VPN IP (the certificate key is pinned instead)
         target = canonicalmod.redirect_target(
             request.host,
@@ -213,6 +217,8 @@ def install(app):
                 ), 403
             if request.endpoint == "enrol.pc_join":
                 return  # sent by the PC itself: the single-use code gates it
+            if request.endpoint == "device.device_exit":
+                return  # no cookie counts there, and it needs a header that no web page can send
             sent = request.form.get("csrf") or request.headers.get("X-CSRF-Token", "")
             good = session.get("csrf", "")
             if not good or not hmac.compare_digest(sent.encode(), good.encode()):

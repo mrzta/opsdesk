@@ -114,6 +114,39 @@ type Client struct {
 	http      *http.Client
 	statusURL string
 	streamURL string
+	device    bool // no token: the server knows this PC by its address in the VPN
+}
+
+// NewDevice makes a client for this PC itself, without a token: it sees and changes this PC's own exit node.
+// inVPN gives the server's address inside the VPN: only there the server can tell which device is asking. The
+// certificate is checked for the saved address, as always.
+func NewDevice(s Settings, inVPN func() string) (*Client, error) {
+	c, err := New(s, "device")
+	if err != nil {
+		return nil, err
+	}
+	c.token, c.device = "", true
+	c.statusURL = c.base + "/api/v1/device"
+	tr := c.http.Transport.(*http.Transport)
+	dial := tr.DialContext
+	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if host := inVPN(); host != "" {
+			if _, port, err := net.SplitHostPort(address); err == nil {
+				address = net.JoinHostPort(host, port)
+			}
+		}
+		return dial(ctx, network, address)
+	}
+	return c, nil
+}
+
+// sign says who is asking: the token, or this PC itself.
+func (c *Client) sign(req *http.Request) {
+	if c.device {
+		req.Header.Set("X-OpsDesk-Device", "1")
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
 }
 
 // New checks the address (https only) and token, and makes a client that verifies TLS
@@ -204,7 +237,7 @@ func New(s Settings, token string) (*Client, error) {
 			if !sameHostPort(first, req.URL) {
 				return fmt.Errorf("the server redirected to %s. Use %s://%s instead.", req.URL.String(), req.URL.Scheme, req.URL.Host)
 			}
-			req.Header.Set("Authorization", "Bearer "+c.token)
+			c.sign(req)
 			req.Header.Set("Accept", "application/json, text/event-stream")
 			return nil
 		},
@@ -340,7 +373,7 @@ func (c *Client) read(ctx context.Context, address string) (*Status, error) {
 	if err != nil {
 		return nil, c.safe(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	c.sign(req)
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -352,6 +385,10 @@ func (c *Client) read(ctx context.Context, address string) (*Status, error) {
 	defer resp.Body.Close()
 
 	switch {
+	case c.device && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound):
+		return nil, errOldServer
+	case c.device && resp.StatusCode == http.StatusForbidden:
+		return nil, errNotThisDevice
 	case resp.StatusCode == http.StatusUnauthorized:
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return nil, ErrRefused
@@ -435,10 +472,47 @@ func backoffWait(failures int) time.Duration {
 	return wait
 }
 
+var (
+	errOldServer     = errors.New("Your server is too old to let this app choose the exit node. Update " + brand.This.Name + " on the server.")
+	errNotThisDevice = errors.New("Your server does not know this PC by its VPN address.")
+	devicePoll       = 10 * time.Second
+)
+
+// runDevice looks at this PC's own state every few seconds, until ctx ends.
+func (c *Client) runDevice(ctx context.Context, out chan<- Update) {
+	var last *Status
+	var lastAt time.Time
+	if !c.emit(ctx, out, Update{Link: Connecting, Why: "Connecting"}) {
+		return
+	}
+	for {
+		one, cancel := context.WithTimeout(ctx, devicePoll)
+		st, err := c.Check(one)
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		u := Update{Link: Live, Status: st, At: time.Now()}
+		var ce *CertError
+		if err == nil {
+			last, lastAt = st, u.At
+		} else if u = (Update{Link: Offline, Status: last, At: lastAt, Why: err.Error()}); errors.As(err, &ce) {
+			u.Link, u.CertSHA256 = BadCert, ce.SHA256
+		}
+		if !c.emit(ctx, out, u) || !sleepCtx(ctx, devicePoll) {
+			return
+		}
+	}
+}
+
 // Run follows the status stream and reconnects until ctx ends, or until the server
 // refuses the token. A bad certificate is reported and retried with the growing wait.
 // Updates are sent to out; the channel is owned by the caller and is not closed by Run.
 func (c *Client) Run(ctx context.Context, out chan<- Update) {
+	if c.device {
+		c.runDevice(ctx, out)
+		return
+	}
 	var last *Status
 	var lastAt time.Time
 	if !c.emit(ctx, out, Update{Link: Connecting, Why: "Connecting"}) {
@@ -527,7 +601,7 @@ func (c *Client) stream(ctx context.Context, out chan<- Update, last **Status, l
 	if err != nil {
 		return false, c.safe(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	c.sign(req)
 	req.Header.Set("Accept", "text/event-stream")
 	resp, err := c.http.Do(req)
 	if err != nil {

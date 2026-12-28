@@ -41,7 +41,6 @@ class WidgetExitActivity : ComponentActivity() {
         val vpn = app.vpn
         val prefs = PhonePrefs(this)
         val exitController = app.exits
-        val api = createApi(store)
         // What an earlier change led to would stand here instead of the list. Not after turning the phone.
         if (savedInstanceState == null) exitController.clearMessage()
 
@@ -49,7 +48,7 @@ class WidgetExitActivity : ComponentActivity() {
             val phone by vpn.phone.collectAsStateWithLifecycle()
             val exitState by exitController.ui.collectAsStateWithLifecycle()
             val client = phone.client
-            val rememberedApi = remember(api) { api }
+            val rememberedApi = remember(client, phone.on, phone.connectedSinceMs) { DeviceApi.of(vpn, store.address) }
 
             val locked by gate.locked.collectAsState()
             val lifecycle = LocalLifecycleOwner.current
@@ -66,7 +65,6 @@ class WidgetExitActivity : ComponentActivity() {
                 if (client != null && rememberedApi != null && !locked) {
                     exitController.seedLastKnown(client)
                     exitController.load(rememberedApi, client, vpn, allowAutoReload = true)
-                    saveCookieIfActive(store, rememberedApi, exitController.ui.value.signedOut)
                     WidgetVpnProvider.updateAll(this@WidgetExitActivity)
                 }
             }
@@ -76,7 +74,6 @@ class WidgetExitActivity : ComponentActivity() {
                     // Not this window's own scope: turning the phone or leaving would stop the change halfway.
                     app.scope.launch {
                         exitController.choose(target, rememberedApi, client, vpn)
-                        saveCookieIfActive(store, rememberedApi, exitController.ui.value.signedOut)
                     }
                 }
             }
@@ -104,13 +101,13 @@ class WidgetExitActivity : ComponentActivity() {
                         val lastExit = remember(client) { prefs.lastExit(client) }
                         val message = when {
                             !lastExit.isNullOrEmpty() ->
-                                "This phone last used $lastExit. Sign in to OpsDesk VPN to choose another exit node."
+                                "This phone last used $lastExit. Connect the VPN to choose another one."
                             lastExit == "" ->
-                                "This phone last used this server. Sign in to OpsDesk VPN to choose another exit node."
-                            else -> "Sign in to OpsDesk VPN to choose an exit node for this phone."
+                                "This phone last used this server. Connect the VPN to choose another one."
+                            else -> "Connect the VPN first. Then this phone can choose its exit node."
                         }
                         WidgetMessageDialog(
-                            title = "Sign in to choose an exit node",
+                            title = "Connect to choose an exit node",
                             text = message,
                             primaryLabel = "Open app",
                             onPrimary = ::openAppAndFinish,
@@ -198,19 +195,6 @@ class WidgetExitActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         app.exits.clearMessage()
-    }
-
-    private fun createApi(store: SessionStore): Api? {
-        val address = store.address ?: return null
-        // The screens' cookie is renewed all the time; the saved one can have run out while they were open.
-        val cookie = DeskCookies.get(address) ?: store.cookie ?: return null
-        return Api(address, store.pin, cookie)
-    }
-
-    /** Not after a sign-out, or for another server, that came in between. */
-    private fun saveCookieIfActive(store: SessionStore, api: Api, signedOut: Boolean) {
-        if (signedOut || store.address != api.base || store.cookie == null) return
-        api.cookie?.takeIf { it.isNotEmpty() }?.let { store.cookie = it }
     }
 
     private fun openAppAndFinish() {

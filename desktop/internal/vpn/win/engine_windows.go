@@ -32,12 +32,13 @@ type Engine struct {
 	profile machine.Profile
 	rules   *firewall.Set
 	dns     bool // the rules hold DNS back
+	exit    *driver.Adapter
 }
 
 // adapterGUID is fixed per brand, so Windows keeps one network profile and two brands never
 // share an adapter.
-func adapterGUID() *windows.GUID {
-	h := sha256.Sum256([]byte("adapter\n" + brand.This.Service))
+func adapterGUID(name string) *windows.GUID {
+	h := sha256.Sum256([]byte(name + "\n" + brand.This.Service))
 	g := windows.GUID{Data1: uint32(h[0])<<24 | uint32(h[1])<<16 | uint32(h[2])<<8 | uint32(h[3]),
 		Data2: uint16(h[4])<<8 | uint16(h[5]), Data3: uint16(h[6])<<8 | uint16(h[7])}
 	copy(g.Data4[:], h[8:16])
@@ -109,24 +110,62 @@ func (e *Engine) Up(p machine.Profile) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.close()
-	a, err := driver.CreateAdapter(brand.This.Adapter, "WireGuard", adapterGUID())
+	shut(&e.adapter)
+	e.profile = p
+	_ = lookupErr // the machine looks again and logs it then
+	return start(&e.adapter, brand.This.Adapter, "adapter", c)
+}
+
+// start makes an adapter and its tunnel, or neither.
+func start(to **driver.Adapter, name, id string, c *conf.Config) error {
+	a, err := driver.CreateAdapter(name, "WireGuard", adapterGUID(id))
 	if err != nil {
 		return fmt.Errorf("the network adapter could not be made: %w", err)
 	}
-	e.adapter, e.profile = a, p
+	*to = a
 	if err := errors.Join(a.SetConfiguration(c.ToDriverConfiguration()), a.SetAdapterState(driver.AdapterStateUp)); err != nil {
-		e.close()
+		shut(to)
 		return fmt.Errorf("the tunnel could not be started: %w", err)
 	}
 	for _, family := range []winipcfg.AddressFamily{windows.AF_INET, windows.AF_INET6} {
 		if err := configure(family, c, a.LUID()); err != nil {
-			e.close()
+			shut(to)
 			return err
 		}
 	}
-	_ = lookupErr // the machine looks again and logs it then
 	return nil
+}
+
+// ExitUp starts the second tunnel, straight to an exit node. Its address is a number: nothing is looked up.
+func (e *Engine) ExitUp(x machine.ExitProfile) error {
+	p := x.Profile()
+	at, err := netip.ParseAddrPort(p.Settings.Server.Endpoint)
+	if err != nil {
+		return errors.New("the exit node's address is not valid")
+	}
+	c, err := config(p, at)
+	if err != nil {
+		return err
+	}
+	c.Name = brand.This.Adapter + " exit"
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	shut(&e.exit)
+	return start(&e.exit, c.Name, "exit", c)
+}
+
+// ExitDown stops it.
+func (e *Engine) ExitDown() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	shut(&e.exit)
+}
+
+// ExitStats are the exit node's last handshake and the bytes since that tunnel started.
+func (e *Engine) ExitStats() (at time.Time, rx, tx uint64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return stats(e.exit)
 }
 
 // configure sets routes, addresses, metric, MTU and DNS, like the official app does.
@@ -190,12 +229,12 @@ func configure(family winipcfg.AddressFamily, c *conf.Config, luid winipcfg.LUID
 	return err
 }
 
-// close removes the adapter; its routes, addresses and DNS go with it.
-func (e *Engine) close() {
-	if e.adapter == nil {
+// shut removes an adapter; its routes, addresses and DNS go with it.
+func shut(a **driver.Adapter) {
+	if *a == nil {
 		return
 	}
-	luid := e.adapter.LUID()
+	luid := (*a).LUID()
 	// Failures are left alone on purpose: removing the adapter below takes its routes,
 	// addresses and DNS with it, so nothing half-made stays behind.
 	for _, family := range []winipcfg.AddressFamily{windows.AF_INET, windows.AF_INET6} {
@@ -203,15 +242,15 @@ func (e *Engine) close() {
 		_ = luid.FlushIPAddresses(family)
 		_ = luid.FlushDNS(family)
 	}
-	_ = e.adapter.Close()
-	e.adapter = nil
+	_ = (*a).Close()
+	*a = nil
 }
 
 // Down stops the tunnel. The rules are the machine's business.
 func (e *Engine) Down() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.close()
+	shut(&e.adapter)
 	return nil
 }
 
@@ -219,10 +258,14 @@ func (e *Engine) Down() error {
 func (e *Engine) Stats() (at time.Time, rx, tx uint64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.adapter == nil {
+	return stats(e.adapter)
+}
+
+func stats(a *driver.Adapter) (at time.Time, rx, tx uint64) {
+	if a == nil {
 		return
 	}
-	c, err := e.adapter.Configuration()
+	c, err := a.Configuration()
 	if err != nil || c.PeerCount == 0 {
 		return
 	}
@@ -286,7 +329,11 @@ func (e *Engine) Protect(r machine.Rules) error {
 	if e.adapter != nil {
 		tunnel = uint64(e.adapter.LUID())
 	}
-	set, err := firewall.New(r, tunnel)
+	var exit uint64
+	if e.exit != nil {
+		exit = uint64(e.exit.LUID())
+	}
+	set, err := firewall.New(r, tunnel, exit)
 	if !firewall.Replaces(set != nil, err) {
 		return err
 	}
@@ -338,12 +385,11 @@ func lookup(endpoint string) (netip.AddrPort, error) {
 		}
 		return netip.AddrPortFrom(ips[0], port), true
 	}
-	own := adapterGUID().String()
 	list, _ := winipcfg.GetAdaptersAddresses(windows.AF_UNSPEC, winipcfg.GAAFlagIncludeGateways)
 	// IPv4 first; some networks only have an IPv6 DNS server, and Windows itself may not ask it now.
 	for _, six := range []bool{false, true} {
 		for _, a := range list {
-			if a.OperStatus != winipcfg.IfOperStatusUp || a.FirstGatewayAddress == nil || a.AdapterName() == own {
+			if a.OperStatus != winipcfg.IfOperStatusUp || a.FirstGatewayAddress == nil || ownAdapter(a) {
 				continue
 			}
 			for d := a.FirstDNSServerAddress; d != nil; d = d.Next {
@@ -361,6 +407,12 @@ func lookup(endpoint string) (netip.AddrPort, error) {
 		return at, nil
 	}
 	return netip.AddrPort{}, errors.New("no answer from DNS")
+}
+
+// ownAdapter says whether it is one of this app's two tunnels.
+func ownAdapter(a *winipcfg.IPAdapterAddresses) bool {
+	name := a.AdapterName()
+	return name == adapterGUID("adapter").String() || name == adapterGUID("exit").String()
 }
 
 // siteLocal are made-up servers Windows lists when a network gives no IPv6 DNS.

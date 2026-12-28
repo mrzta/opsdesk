@@ -16,7 +16,7 @@ from opsdesk.core.context import OpContext
 from opsdesk.core.errors import CoreError
 from opsdesk.core.registry import operation
 from opsdesk.core.server import net_status
-from opsdesk.core.vpn_providers import notes
+from opsdesk.core.vpn_providers import direct_exits, notes, set_direct
 from opsdesk.errors import HelperError
 
 log = logging.getLogger(__name__)
@@ -129,7 +129,7 @@ def links_list(ctx: OpContext, _inp: LinksInput) -> LinksResult:
             {**n, "problem": why.get(n["name"], ""), "address": exit_address(c, n["name"])}
             for n in st["nodes"]
         ],
-        exits=dict(st["exits"]),
+        exits={**st["exits"], **{d: n for d, n in direct_exits(c).items() if d in known}},
         lans=list(st["lans"]),
         own=list(st["own"]),
         fallback=list(st["fallback"]),
@@ -203,6 +203,7 @@ def links_set_exit(ctx: OpContext, inp: SetExitInput) -> SetExitResult:
         raise CoreError("helper_failed", str(e), status=400) from e
     finally:
         ctx.drop_state("client:%s" % inp.device, "net")
+    set_direct(c, inp.device, "")  # its app follows when the new node is one it can reach by itself
     said = {} if inp.fallback is None else {"if_down": "this server" if inp.fallback else "blocked"}
     ctx.log_action("exit_node", inp.device, result="ok", node=inp.node or "this server", **said)
     return SetExitResult(inp.device, inp.node, rewrite)

@@ -65,6 +65,8 @@ type appState struct {
 
 	vpn      vpnState
 	exitBusy bool
+	exitNext time.Time // not again before, for the exit node this PC connects to by itself
+	exitWait time.Duration
 	doMu     sync.Mutex
 	do       []func() // run on the UI thread
 
@@ -422,7 +424,7 @@ func startClient(state *appState, token string) {
 		state.update = core.Update{Link: core.Connecting, Status: state.status}
 		refreshTray(state)
 	}
-	client, err := core.New(state.settings, token)
+	client, err := serverClient(state.settings, token)
 	if err != nil {
 		state.update = core.Update{Link: core.Offline, Status: state.status, Why: err.Error()}
 		if state.hwnd != 0 {
@@ -557,7 +559,7 @@ func applyUpdate(state *appState, u core.Update) {
 		state.logAuth.Store(&logAuth{scope: u.Status.Me.Scope, device: u.Status.Me.Device})
 	}
 	refreshTray(state)
-	if u.Link == core.Live && !state.upd.looked {
+	if u.Link == core.Live && state.upd.handled == "" {
 		checkUpdates(state, false)
 	}
 }
@@ -622,10 +624,10 @@ func showFullMenu(state *appState, why string) {
 
 	appendMenuItem(menu, MF_SEPARATOR, 0, "")
 	vpnMenu(state, menu)
-	if line := ExitLine(state.status, state.vpn.status); line != "" {
+	if line := ExitLine(withOwnExit(state.status, state.vpn.status), state.vpn.status); line != "" {
 		appendMenuItem(menu, MF_STRING|MF_DISABLED|MF_GRAYED, 0, line)
 	}
-	exits, why := ExitChoices(state.status, state.update.Link == core.Live)
+	exits, why := ExitChoices(withOwnExit(state.status, state.vpn.status), state.update.Link == core.Live)
 	if sub, _, _ := createPopup.Call(); sub != 0 {
 		grey := uintptr(0)
 		if why == "" && state.exitBusy {
@@ -785,7 +787,7 @@ func trustCertificate(state *appState, sha string) error {
 		return err
 	}
 	state.settings = settings
-	if !hasToken(state) {
+	if !hasToken(state) && !hasVPN(state.vpn.status) {
 		openSetup(state, newPC, false)
 		return nil
 	}

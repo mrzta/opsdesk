@@ -31,6 +31,8 @@ PUBLIC_ENDPOINTS = (
     "pwa.manifest",
     "health.api_health",
     "enrol.pc_join",  # a PC not on the VPN yet, gated by a single-use code
+    "device.device_status",  # a VPN device about itself, known by its address (see device.py)
+    "device.device_exit",
     "auth.first_run",
     # one-time invite links: the device opens them without an account (token-gated, see invites.py)
     "invites.invite_page",

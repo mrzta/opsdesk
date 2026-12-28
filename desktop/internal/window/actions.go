@@ -36,7 +36,7 @@ var actionFields = map[string][]string{
 	"disconnect_all":     {},
 	"uninstall":          {},
 	"remove_wireguard":   {},
-	"retry_server":       {},
+	"back":               {},
 	"open_app":           {},
 	"choose_exit":        {"exit"},
 	"set_dns":            {"on"},

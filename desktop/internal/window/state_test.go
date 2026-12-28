@@ -64,16 +64,6 @@ func TestAppVersion(t *testing.T) {
 	if a := BuildView(in).App; !a.Busy || a.Text != "Downloading version 9.0.0..." {
 		t.Fatalf("downloading: %+v", a)
 	}
-	in.AppUpdate = AppUpdate{Downloading: true}
-	in.Embedded = true
-	in.Section = "pc"
-	v := BuildView(in)
-	if len(v.Notices) != 0 {
-		t.Fatalf("embedded app-update notice = %+v", v.Notices)
-	}
-	if v.Section != "pc" {
-		t.Fatalf("embedded section = %q, want pc", v.Section)
-	}
 }
 
 func TestBuildViewStates(t *testing.T) {
@@ -101,13 +91,13 @@ func TestBuildViewStates(t *testing.T) {
 		{"noserver", func(in *Input) { in.HasToken = false; in.Settings.Address = ""; in.VPN = nil }, "noserver", "Not set up", ""},
 		{"forgotten", func(in *Input) { in.HasToken = false; in.Settings.Address = "" }, "connected", "Protected", "Not connected to OpsDesk"},
 		{"not_setup", func(in *Input) { in.VPN = nil }, "not_setup", "Not set up", ""},
-		{"refused", func(in *Input) { in.Update.Link = core.Refused }, "refused", "Token refused", "Token refused"},
-		{"cert_changed", func(in *Input) { in.Update.Link = core.BadCert }, "cert_changed", "Certificate changed", "Certificate changed"},
+		{"refused", func(in *Input) { in.Update.Link = core.Refused }, "connected", "Protected", "Token refused"},
+		{"cert_changed", func(in *Input) { in.Update.Link = core.BadCert }, "connected", "Protected", "Certificate changed"},
 		{"dns_lost", func(in *Input) { in.VPN.Protection.Servers = nil }, "dns_lost", "DNS server missing", ""},
 		{"rules_refused", func(in *Input) { in.VPN.Protection.Problem = "access denied" }, "rules_refused", "Windows refused the rules", "Windows refused the rules"},
 		{"checking_leaks", func(in *Input) { in.CheckingLeaks = true }, "checking_leaks", "Protected", ""},
 		{"app_update_installing", func(in *Input) { in.AppUpdate.Installing = true }, "app_update_installing", "Protected", "Installing the " + brand.This.Name + " app"},
-		{"offline", func(in *Input) { in.Update.Link = core.Offline }, "connected", "Protected", "server not reachable"},
+		{"offline", func(in *Input) { in.Update.Link = core.Offline }, "connected", "Protected", "Exit nodes not available"},
 		{"offline said once", func(in *Input) { in.Update.Link = core.Offline; in.ServerLine = "Not answering." }, "connected", "Protected", ""},
 		{"other_exit", func(in *Input) { in.Status.Me.Exit = "uk" }, "connected", "Protected", ""},
 	}
@@ -153,6 +143,33 @@ func TestBuildViewStates(t *testing.T) {
 				t.Fatalf("view is not JSON: %v", err)
 			}
 		})
+	}
+}
+
+// A PC with only a WireGuard file: no token and no sign-in, and still its own button and exit nodes.
+func TestDeviceWithoutToken(t *testing.T) {
+	in := baseInput()
+	in.HasToken, in.Device = false, true
+	v := BuildView(in)
+	if v.VPN.PrimaryAction != "disconnect" || !v.Exits.CanSet || len(v.Exits.Options) != 4 || len(v.Notices) != 0 {
+		t.Fatalf("connected: %+v %+v %+v", v.VPN, v.Exits, v.Notices)
+	}
+	// Off, the server cannot be reached: the button works, the exit in use is still named, and nothing complains.
+	in.VPN.Want, in.VPN.Connected, in.Update.Link = false, false, core.Offline
+	v = BuildView(in)
+	if v.VPN.PrimaryAction != "connect" || v.Exits.CanSet || v.Exits.Current != "Home" || v.Exits.Why == "" || len(v.Notices) != 0 {
+		t.Fatalf("off: %+v %+v %+v", v.VPN, v.Exits, v.Notices)
+	}
+	// A certificate or token problem never takes the button away.
+	for _, link := range []core.Link{core.BadCert, core.Refused} {
+		in.Update.Link = link
+		if v = BuildView(in); v.VPN.PrimaryAction != "connect" {
+			t.Fatalf("link %v: %+v", link, v.VPN)
+		}
+	}
+	in.Status = nil
+	if v = BuildView(in); v.VPN.PrimaryAction != "connect" || v.Exits.Why == "" {
+		t.Fatalf("never seen the server: %+v %+v", v.VPN, v.Exits)
 	}
 }
 

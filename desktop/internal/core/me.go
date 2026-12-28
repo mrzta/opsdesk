@@ -7,6 +7,7 @@ type Me struct {
 	Scope      string   `json:"scope"`
 	Exit       string   `json:"exit"`
 	Choices    []string `json:"choices"`
+	Direct     []string `json:"direct"` // the choices this PC can connect to by itself
 	CanSetExit bool     `json:"can_set_exit"`
 }
 

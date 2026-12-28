@@ -48,6 +48,58 @@ type Settings struct {
 	PresharedKey string   `json:"preshared_key,omitempty"`
 }
 
+// Exit is this PC's own connection to an exit node, beside the one to the server. The internet goes there
+// straight, so the server never carries it.
+type Exit struct {
+	Name      string   `json:"name"`
+	PublicKey string   `json:"public_key"`
+	Endpoint  string   `json:"endpoint"`
+	Address   string   `json:"address"`
+	DNS       []string `json:"dns"`
+	Networks  []string `json:"networks"` // what still goes to the server; the VPN itself is the first
+}
+
+// Tunnel is the exit as a tunnel. Its DNS servers have their own routes, so no home network takes them.
+func (e *Exit) Tunnel() Settings {
+	s := Settings{Addresses: []string{e.Address + "/32"}, DNS: e.DNS, Allowed: []string{"0.0.0.0/0"},
+		Server: Place{Endpoint: e.Endpoint, PublicKey: e.PublicKey}}
+	for _, d := range e.DNS {
+		s.Allowed = append(s.Allowed, d+"/32")
+	}
+	return s
+}
+
+// Validate says what is wrong, or nil.
+func (e *Exit) Validate() error {
+	if e.Name == "" || len(e.Name) > 100 {
+		return errors.New("the exit node's name is not valid")
+	}
+	if len(e.DNS) == 0 { // names would be asked outside the VPN
+		return errors.New("the exit node has no DNS server")
+	}
+	for _, a := range append([]string{e.Address}, e.DNS...) {
+		if ip, err := netip.ParseAddr(a); err != nil || !ip.Is4() {
+			return errors.New("the exit node's address is not valid")
+		}
+	}
+	if host, _, err := Endpoint(e.Endpoint); err != nil {
+		return err
+	} else if ip, err := netip.ParseAddr(host); err != nil || !ip.Is4() {
+		return errors.New("the exit node's address is not valid")
+	}
+	if len(e.Networks) == 0 || len(e.Networks) > maxRanges {
+		return errors.New("the number of address ranges is not valid")
+	}
+	for _, n := range e.Networks {
+		p, err := netip.ParsePrefix(n)
+		if err != nil || p != p.Masked() || !p.Addr().Is4() || p.Bits() < 8 {
+			return errors.New("an address range is not valid")
+		}
+	}
+	s := e.Tunnel()
+	return s.Validate()
+}
+
 // Request is one message to the service.
 type Request struct {
 	Op         string    `json:"op"`
@@ -57,6 +109,7 @@ type Request struct {
 	PrivateKey string    `json:"private_key,omitempty"` // import only: from the person's own .conf
 	Replace    bool      `json:"replace,omitempty"`     // import only: the person agreed that it takes the place of the VPN that is here
 	Package    *Package  `json:"package,omitempty"`     // install_update only
+	Exit       *Exit     `json:"exit,omitempty"`        // exit only; none: out through the server
 	LogGen     string    `json:"log_gen,omitempty"`     // service_log only: file generation wanted
 	LogOffset  int64     `json:"log_offset,omitempty"`  // service_log only: byte offset in that file
 }
@@ -80,8 +133,10 @@ const (
 	OpImport  = "import"  // a .conf the person chose
 	OpUp      = "up"
 	OpDown    = "down"
-	OpBlock   = "block" // the kill switch
-	OpLeaks   = "leaks" // DNS leak protection
+	OpBlock   = "block"    // the kill switch
+	OpLeaks   = "leaks"    // DNS leak protection
+	OpExitKey = "exit_key" // make a key for the exit node, answer the public half
+	OpExit    = "exit"     // connect straight to an exit node with that key, or no longer
 	OpInstall = "install_update"
 	OpForget  = "forget"      // uninstall with "remove my data": the tunnel, key and settings
 	OpLog     = "service_log" // read the service's own log tail, cut and cleaned
@@ -119,6 +174,9 @@ type Status struct {
 	// The last app update that did not work, and why. Empty once one did.
 	UpdateVersion string `json:"update_version,omitempty"`
 	UpdateError   string `json:"update_error,omitempty"`
+
+	Exit     string `json:"exit,omitempty"`      // the exit node this PC connects to by itself
+	ExitLost bool   `json:"exit_lost,omitempty"` // it does not answer: the server has to make the key known again
 
 	Protection *Protection `json:"protection,omitempty"` // nil: a service from before there was any
 }

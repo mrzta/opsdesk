@@ -2300,6 +2300,14 @@ def rule_plan(st, dev, docker_user, home=()):
     fwd, nat, jumps = [], [], []
     sub, wgnet = st.get("lan_subnet", ""), wg_subnet()
     if dev and wgnet:
+        # A device with an exit never gets this server's internet, whatever the routes say: just after a start
+        # they are not there yet. Private networks stay as they are.
+        ways = exit_ways(st, home)
+        if ways:
+            ips = {c["name"]: c["ip"] for c in clients()}
+            here = ["-i", IFACE, "-o", dev]
+            fwd += [["-A", FWD_CHAIN, "-s", wgnet, *here, "-d", net, "-j", "ACCEPT"] for net in DNS_KEEP]
+            fwd += [["-A", FWD_CHAIN, "-s", ips[d], *here, "-j", "DROP"] for d in sorted(ways)]
         # Internet egress for VPN clients (their default route is the tunnel).
         # Owning these rules here means a new install works after a restart
         # without iptables-persistent.
@@ -2457,7 +2465,11 @@ def apply_network(st):
     _ipt_set_chain("nat", NAT_CHAIN, plan["nat"])
     ready = [j for j in plan["jumps"] if j[2] != DNS_CHAIN]
     _ipt_jumps(ready)
-    apply_links(st)
+    broken = None
+    try:
+        apply_links(st)
+    except (SystemExit, OSError, subprocess.SubprocessError) as e:
+        broken = e  # what follows keeps the devices of that exit closed off, so it must still come
     exit_dns_apply(st)
     before = _ipt("nat", ["-S", DNS_CHAIN]).stdout
     _ipt_set_chain("nat", DNS_CHAIN, plan["dns"])
@@ -2466,6 +2478,10 @@ def apply_network(st):
         for proto in ("udp", "tcp"):
             _forget_connections(wg_subnet(), "-p", proto, "--dport", "53")
     apply_exits(st, seen, home)
+    # docker/entrypoint.sh held everything back until now.
+    _ipt(None, ["-D", "FORWARD", "-i", IFACE, "-j", "DROP"])
+    if broken:
+        raise broken
     return plan
 
 

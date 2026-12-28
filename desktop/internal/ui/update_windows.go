@@ -3,10 +3,13 @@
 package ui
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"time"
 	"unsafe"
 
@@ -21,9 +24,12 @@ import (
 // updates belongs to the UI thread.
 type updates struct {
 	with            update.Updater
-	looked          bool
-	at              time.Time // last look, wall clock
-	busy            bool      // downloading
+	at              time.Time     // last look, wall clock
+	found           *core.Release // what GitHub said when the server could not
+	asking          bool          // GitHub is asked by itself now
+	missed          bool          // the last download by itself failed
+	missedTold      string        // the version that was said for
+	busy            bool          // downloading
 	staged          *update.Staged
 	handled         string // version already downloaded, offered or failed in this run
 	installing      bool   // the service has the installer now
@@ -48,7 +54,7 @@ func post(state *appState, f func()) {
 	postMessage.Call(state.hwnd, WM_APP_DO, 0, 0)
 }
 
-// runUpdates looks every minute whether the daily check is due or a downloaded version can be
+// runUpdates looks every minute whether the hourly check is due or a downloaded version can be
 // installed.
 func runUpdates(state *appState) {
 	state.upd.with, state.upd.began = update.New(core.Version), time.Now()
@@ -58,9 +64,8 @@ func runUpdates(state *appState) {
 		defer t.Stop()
 		for range t.C {
 			post(state, func() {
-				if state.upd.looked && time.Now().Round(0).Sub(state.upd.at) >= 24*time.Hour {
-					state.upd.handled = ""
-					checkUpdates(state, false)
+				if time.Now().Round(0).Sub(state.upd.at) >= time.Hour {
+					askGitHub(state)
 				}
 				installStaged(state, false)
 			})
@@ -81,7 +86,7 @@ func tell(text string) {
 	messageBoxText(text, brand.This.Name+" updates", MB_OK)
 }
 
-// noteUpdateFound records each newer version once, without logging every daily check.
+// noteUpdateFound records each newer version once, without logging every check.
 func noteUpdateFound(state *appState, version string) {
 	if version == "" || state.upd.foundLogged == version {
 		return
@@ -144,53 +149,99 @@ func replaced(state *appState, st *wire.Status) {
 	postQuit.Call(0)
 }
 
-// lookForUpdate is the button: the server looks for the newest version now.
+// newest is the newest version known, from the server or from GitHub. nil: not known.
+func (u *updates) newest(st *core.Status) *core.Release {
+	out := u.found
+	if st != nil && st.Tray != nil && st.Tray.Version != "" &&
+		(out == nil || (update.Updater{Current: out.Version}).Newer(st.Tray.Version)) {
+		out = st.Tray
+	}
+	return out
+}
+
+// published asks GitHub itself, so that an app that cannot reach its server still gets the version that helps.
+func (u *updates) published(ctx context.Context) (*core.Release, error) {
+	src, err := u.with.Published(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &core.Release{Version: src.Version, URL: src.URL}, nil
+}
+
+// askGitHub is the look the app takes by itself, every hour.
+func askGitHub(state *appState) {
+	u := &state.upd
+	if u.with.Off() != "" || !win.Installed() || u.asking || u.checking || u.busy || u.staged != nil || u.installing {
+		return
+	}
+	u.asking, u.at = true, time.Now().Round(0)
+	go func() {
+		defer safe.Catch(appLog, "ask for releases", afterFault(state, func(error) { u.asking = false }))
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		found, err := u.published(ctx)
+		post(state, func() {
+			u.asking = false
+			if err == nil {
+				u.found = found
+			}
+			if u.missed { // a download that was cut off gets another try
+				u.missed, u.handled = false, ""
+			}
+			checkUpdates(state, false)
+			pushWindow(state)
+		})
+	}()
+}
+
+// lookForUpdate is the button: the server looks for the newest version now, or else GitHub is asked.
 func lookForUpdate(state *appState) {
 	u := &state.upd
 	if u.with.Off() != "" || u.checking || u.busy || u.staged != nil || u.installing {
 		return
 	}
-	token, err := state.vault.Load(state.settings.Address)
-	if err != nil || token == "" {
-		say(state, "Connect this app to "+brand.This.Name+" first.")
-		return
-	}
-	client, err := core.New(state.settings, token)
-	if err != nil {
-		say(state, err.Error())
-		return
+	var client *core.Client
+	if state.settings.Address != "" {
+		if token, err := state.vault.Load(state.settings.Address); err == nil {
+			client, _ = serverClient(state.settings, token)
+		}
 	}
 	u.checking, u.said = true, ""
 	pushWindow(state)
-	gen := state.gen
 	go func() {
 		defer safe.Catch(appLog, "look for update", afterFault(state, func(err error) {
 			u.checking = false
 			say(state, err.Error())
 		}))
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		st, err := client.Newest(ctx)
+		var st *core.Status
+		if client != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			st, _ = client.Newest(ctx)
+			cancel()
+		}
+		var found *core.Release
+		var err error
+		if st == nil || st.TrayError != "" || st.Tray == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			found, err = u.published(ctx)
+			cancel()
+		} else {
+			found = st.Tray
+		}
 		post(state, func() {
 			u.checking = false
-			if gen != state.gen {
-				pushWindow(state)
-				return // another server or token by now
-			}
-			if err == nil && st != nil && st.Tray != nil && state.status != nil {
-				now := *state.status
-				now.Tray = st.Tray
-				state.status = &now
-				if u.with.Newer(st.Tray.Version) {
-					noteUpdateFound(state, st.Tray.Version)
+			if err == nil {
+				u.found = found
+				if u.with.Newer(found.Version) {
+					noteUpdateFound(state, found.Version)
 				}
 			}
-			say(state, UpdateAnswer(st, err, core.Version, u.with.Newer))
+			say(state, UpdateAnswer(&core.Status{Tray: found}, err, core.Version, u.with.Newer))
 		})
 	}()
 }
 
-// checkUpdates looks at what the server says is the newest release. asked is the menu item:
+// checkUpdates looks at the newest release that is known. asked is the menu item:
 // then every answer is shown.
 func checkUpdates(state *appState, asked bool) {
 	u := &state.upd
@@ -204,27 +255,19 @@ func checkUpdates(state *appState, asked bool) {
 		}
 		return
 	}
-	if state.status == nil || state.update.Link != core.Live {
-		if asked {
-			say(state, "Not connected to "+brand.This.Name+", so it cannot say what the newest version is.")
-		}
-		return
-	}
-	u.looked, u.at = true, time.Now().Round(0)
-	rel := state.status.Tray
+	rel := u.newest(state.status)
 	if rel != nil && u.with.Newer(rel.Version) {
 		noteUpdateFound(state, rel.Version)
 	}
 	switch {
 	case rel == nil:
-		u.looked = false // not known yet: look again with the next status
 		if asked {
-			say(state, brand.This.Name+" does not know the newest version yet.")
+			lookForUpdate(state)
 		}
 		return
 	case !u.with.Newer(rel.Version):
 		if asked {
-			say(state, UpdateAnswer(state.status, nil, core.Version, u.with.Newer))
+			say(state, UpdateAnswer(&core.Status{Tray: rel}, nil, core.Version, u.with.Newer))
 		}
 		return
 	case u.staged != nil:
@@ -245,7 +288,7 @@ func checkUpdates(state *appState, asked bool) {
 			return
 		}
 		if u.busy || u.staged != nil {
-			return // the daily check started it while the question was open
+			return // the check started it while the question was open
 		}
 	} else if u.handled == version {
 		return
@@ -274,7 +317,8 @@ func checkUpdates(state *appState, asked bool) {
 				state.logf("[error] update: version %s failed: %v", version, err)
 				if asked {
 					say(state, err.Error())
-				} else {
+				} else if u.missed = true; u.missedTold != version {
+					u.missedTold = version
 					showBalloon(state, "Update not installed", err.Error())
 				}
 				return
@@ -372,54 +416,132 @@ func updateMenu(state *appState, menu uintptr) {
 	appendMenuItem(menu, MF_STRING, 9021, label)
 }
 
-// setExit sends one change. The tick moves only when the server confirms it.
-func setExit(state *appState, exit string) {
+// tellServer asks the server for another exit node. This PC speaks for itself; a server from before that
+// was possible takes the token.
+func tellServer(ctx context.Context, settings core.Settings, token, exit string) (newConfig bool, address string, err error) {
+	device, err := core.NewDevice(settings, serverInVPN)
+	if err != nil {
+		return false, "", err
+	}
+	defer device.CloseIdleConnections()
+	newConfig, address, err = device.SetExit(ctx, exit)
+	if err == nil || token == "" || !core.OldServer(err) {
+		return newConfig, address, err
+	}
+	old, err := core.New(settings, token)
+	if err != nil {
+		return false, "", err
+	}
+	defer old.CloseIdleConnections()
+	return old.SetExit(ctx, exit)
+}
+
+// connectExit makes this PC's own connection to an exit node: the key is made here, the server makes it
+// known there, and from then on the internet of this PC no longer passes the server.
+func connectExit(ctx context.Context, settings core.Settings, exit string) (*wire.Status, error) {
+	device, err := core.NewDevice(settings, serverInVPN)
+	if err != nil {
+		return nil, err
+	}
+	defer device.CloseIdleConnections()
+	made, err := ask(wire.Request{Op: wire.OpExitKey})
+	if err != nil {
+		return nil, err
+	}
+	direct, _, err := device.DirectExit(ctx, exit, made.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+	if direct == nil {
+		return nil, errors.New("The server can't connect this PC straight to that exit node now.")
+	}
+	out, err := ask(wire.Request{Op: wire.OpExit, Exit: direct})
+	return out.Status, err
+}
+
+// tendExit connects again to an exit node that stopped answering, and takes over one the server still carries.
+func tendExit(state *appState) {
+	exit := exitToMake(state.status, state.update.Link == core.Live, state.vpn.status)
+	if exit == "" {
+		state.exitWait = 0
+		return
+	}
+	if state.exitBusy || time.Now().Before(state.exitNext) || state.settings.Address == "" {
+		return
+	}
+	state.exitWait = min(max(2*state.exitWait, 30*time.Second), 5*time.Minute)
+	state.exitNext = time.Now().Add(state.exitWait)
+	changeExit(state, exit, true)
+}
+
+// setExit sends one change. The tick moves only when it is confirmed.
+func setExit(state *appState, exit string) { changeExit(state, exit, false) }
+
+// changeExit is setExit; quiet is for one nobody just asked for.
+func changeExit(state *appState, exit string, quiet bool) {
 	if state.exitBusy {
 		return
 	}
-	token, err := state.vault.Load(state.settings.Address)
-	if err != nil || token == "" {
-		state.logf("[warn] exit: not changed: no saved sign-in")
-		showBalloon(state, "Exit node not changed", "Connect this app to "+brand.This.Name+" first.")
-		return
-	}
-	client, err := core.New(state.settings, token)
-	if err != nil {
+	failed := func(err error) {
 		state.logf("[error] exit: not changed: %v", err)
-		showBalloon(state, "Exit node not changed", sentence(err.Error()))
+		if !quiet {
+			showBalloon(state, "Exit node not changed", sentence(err.Error()))
+		}
+	}
+	token, err := state.vault.Load(state.settings.Address)
+	if err != nil || state.settings.Address == "" {
+		failed(errors.New("connect this app to " + brand.This.Name + " first"))
 		return
 	}
+	vpn := state.vpn.status
+	ours := vpn != nil && vpn.Phase == "active"
+	direct := ours && exit != "" && (quiet || state.status != nil && slices.Contains(state.status.Me.Direct, exit))
 	state.exitBusy = true
-	gen := state.gen
+	gen, settings := state.gen, state.settings
 	go func() {
 		defer safe.Catch(appLog, "set exit node", afterFault(state, func(err error) {
 			state.exitBusy = false
-			showBalloon(state, "Exit node not changed", err.Error())
+			failed(err)
 		}))
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 		defer cancel()
-		newConfig, address, err := client.SetExit(ctx, exit)
+		var newConfig bool
+		var address string
+		var now *wire.Status
+		var err error
+		if direct {
+			now, err = connectExit(ctx, settings, exit)
+		} else if newConfig, address, err = tellServer(ctx, settings, token, exit); err == nil && ours && vpn.Exit != "" {
+			var out wire.Response
+			out, err = ask(wire.Request{Op: wire.OpExit})
+			now = out.Status
+		}
 		post(state, func() {
 			state.exitBusy = false
+			defer pushWindow(state)
+			if now != nil {
+				state.vpn.status = now
+			}
 			if gen != state.gen {
 				return // another server or token by now
 			}
 			if err != nil {
-				state.logf("[error] exit: not changed: %v", err)
-				showBalloon(state, "Exit node not changed", sentence(err.Error()))
+				failed(err)
 				return
 			}
-			chosen := exit
-			if chosen == "" {
-				chosen = "none"
+			chosen := cmp.Or(exit, "the server")
+			if direct {
+				chosen += ", straight from this PC"
 			}
-			state.logf("[info] exit: changed to %s", chosen)
+			state.logf("[info] exit: %s", chosen)
 			if state.status != nil {
 				st := *state.status
-				st.Me.Exit = exit
+				if st.Me.Exit = exit; direct {
+					st.Me.Exit = ""
+				}
 				state.status = &st
 			}
-			if state.vpn.status != nil && state.vpn.status.Phase == "active" {
+			if ours {
 				state.vpn.declined = ""
 				if p := state.vpn.status.Protection; exit == "" && p != nil && p.Partial {
 					if !state.vpnPageInFront() {
@@ -427,7 +549,9 @@ func setExit(state *appState, exit string) {
 					}
 					return
 				}
-				state.vpn.news, state.vpn.newsTill = ExitNews(exit, address), time.Now().Add(3*time.Minute)
+				if !quiet {
+					state.vpn.news, state.vpn.newsTill = ExitNews(exit, address), time.Now().Add(3*time.Minute)
+				}
 				if !newConfig { // otherwise it is told when the new settings work
 					exitReady(state)
 				}

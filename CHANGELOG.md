@@ -1,5 +1,26 @@
 # Changelog
 
+## 4.2.0 (2026-12-28)
+
+**Update the server first, then the apps.**
+
+- **Your server no longer sees where your traffic goes.** When you choose a Private Internet Access exit node in the Windows or Android app,
+  that device connects straight to it. Your server only makes the device's key known there; internet traffic and names never pass it.
+- **A device with an exit node never goes out through your server by accident.** Just after the server started, and for as long as an exit
+  node's connection could not be made, such a device used your server's internet instead. Now it gets none until its exit is there.
+- **While that exit node does not answer, nothing goes out** and the app connects again by itself. Disconnect gives the normal internet back.
+- **On Windows, nothing gets past the VPN while it is on,** with or without the kill switch. Before, a connection that was already open, or a
+  program that picks your normal network card, could go around it. The kill switch now also closes the network at home (printers and so on).
+- **Check for leaks** on Windows now also tries to get out over your normal network card.
+- **The Windows app opens on its own VPN screen:** one round on/off button, the exit node and protection. The admin pages are behind **Manage
+  the server**, with a bar on top that takes you back.
+- **The Windows app finds updates by itself again.** It looks every hour instead of once a day, and asks GitHub when your server cannot be
+  reached, so a broken connection no longer keeps the fix away.
+- **No sign-in to choose an exit node.** A device on the VPN chooses its own, and only its own, in both apps.
+- What still goes through your server, and says so in the app: **Your server** as the exit, an exit node from a WireGuard file, and any
+  device that uses the plain WireGuard app.
+- On Android, other apps cannot reach your home network while the phone is connected straight to an exit node. On Windows they can.
+
 ## 4.1.1 (2026-12-28)
 
 - **A device can no longer turn itself off on the server.** The switch in the device list cut off the PC it was used on: no VPN, no names, and no
