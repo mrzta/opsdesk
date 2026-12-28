@@ -345,9 +345,12 @@ def test_local_files_delete_and_rename_do_not_follow_symlinks(tmp_path, monkeypa
     link = tmp_path / "alias"
     os.symlink(target_dir, link)
 
-    ctx = OpContext(
-        container=cast(Any, SimpleNamespace(config=SimpleNamespace(path=lambda p: str(tmp_path / p))))
+    logged = []
+    container = SimpleNamespace(
+        config=SimpleNamespace(path=lambda p: str(tmp_path / p)),
+        actionlog=SimpleNamespace(record=lambda action, **kw: logged.append(action)),
     )
+    ctx = OpContext(container=cast(Any, container), actor="test")
     rename(ctx, RenameInput(path="alias", new_path="alias2"))
     assert target_dir.is_dir() and (target_dir / "keep.txt").read_text() == "safe"
     assert (tmp_path / "alias2").is_symlink()
@@ -355,6 +358,7 @@ def test_local_files_delete_and_rename_do_not_follow_symlinks(tmp_path, monkeypa
     delete(ctx, DeleteInput(path="alias2", confirm="alias2"))
     assert not (tmp_path / "alias2").exists()
     assert target_dir.is_dir() and (target_dir / "keep.txt").read_text() == "safe"
+    assert logged == ["local_rename", "local_delete"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="requires POSIX fcntl via logging_setup")

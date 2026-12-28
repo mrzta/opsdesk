@@ -122,14 +122,14 @@ def test_schema_migrations_record_versions_and_upgrade_old_patch_db(tmp_path):
     db.commit()
     db.close()
     store = PatchStore(db_path)
-    assert applied_versions(store.db, "patching") == {1, 2, 3, 4, 5, 6, 7}
+    assert applied_versions(store.db, "patching") == {1, 2, 3, 4, 5, 6, 7, 8}
     cols = {r[1] for r in store.db.execute("PRAGMA table_info(patch_hosts)")}
     assert {"transport", "ssh_port", "updates_owner"} <= cols
     tables = {r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"patch_pc_updates", "patch_package_seen", "patch_installed"} <= tables
     store.close()
     again = PatchStore(db_path)
-    assert applied_versions(again.db, "patching") == {1, 2, 3, 4, 5, 6, 7}
+    assert applied_versions(again.db, "patching") == {1, 2, 3, 4, 5, 6, 7, 8}
     again.close()
 
 

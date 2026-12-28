@@ -13,6 +13,7 @@ from flask import g
 from opsdesk.logging_setup import degraded
 
 log = logging.getLogger(__name__)
+CHECKED = "opsdesk.manage_device"
 
 
 def _token_row(container, token_hash: str) -> dict | None:
@@ -69,11 +70,12 @@ def device_for_hash(container, token_hash: str, ip: str) -> str | None:
 
 def manage_device(request) -> str | None:
     """The device name for a manage token from its own VPN address, or None."""
-    if getattr(g, "_managed_device_checked", False):
-        return getattr(g, "_managed_device", None)
     info = getattr(g, "app_token", None)
     if not info:
         return None
+    # Worked out once per request, and kept with the request itself: never an answer about another one.
+    if CHECKED in request.environ:
+        return request.environ[CHECKED]
     from opsdesk.web.ctx import container
 
     if request.endpoint == "agent.vpn_confirm":
@@ -82,6 +84,5 @@ def manage_device(request) -> str | None:
         device = _token_device(container(), str(info.get("hash") or ""))
     else:
         device = device_for_hash(container(), str(info.get("hash") or ""), request.remote_addr or "")
-    g._managed_device_checked = True
-    g._managed_device = device
+    request.environ[CHECKED] = device
     return device
