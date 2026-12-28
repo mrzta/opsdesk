@@ -43,8 +43,8 @@ jobs:
             if [ "$last" = "$app-v$v" ]; then echo no; return; fi
             if [ "$ALL" = true ] || [ -z "$last" ] || ! git diff --quiet "$last" HEAD -- "$@"; then echo yes; else echo no; fi
           }
-          echo "desktop=$(changed desktop desktop frontend/desktop frontend/src LICENSE)" >> "$GITHUB_OUTPUT"
-          echo "android=$(changed android android frontend/desktop frontend/src)" >> "$GITHUB_OUTPUT"
+          echo "desktop=yes" >> "$GITHUB_OUTPUT"
+          echo "android=yes" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
       - name: Checks
         run: |
