@@ -1,5 +1,5 @@
 # Builds the server image, the Windows app and the Android app on GitHub's own machines for every version.
-# It publishes only when the repository variable RELEASE_HERE is "yes" and the keys are in the environment "release"
+# It publishes only from main, and only when the repository variable RELEASE_HERE is "yes" and the keys are in the environment "release"
 # (Settings, Environments): DESKTOP_SIGN_KEY, ANDROID_KEYSTORE (base64), ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD and,
 # for Docker Hub, DOCKERHUB_TOKEN. Until then it only proves that everything builds. Only the jobs that sign see a key.
 name: release
@@ -57,7 +57,7 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: ${{ vars.RELEASE_HERE == 'yes' && 'release' || '' }}
+    environment: ${{ vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main' && 'release' || '' }}
     permissions:
       contents: read
       packages: write
@@ -79,7 +79,7 @@ jobs:
           sh packaging/scan-image.sh "$IMAGE:latest"
           sh packaging/trivy-scan.sh "$IMAGE:latest"
       - name: Publish
-        if: vars.RELEASE_HERE == 'yes'
+        if: vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main'
         env:
           TOKEN: ${{ github.token }}
           HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -150,7 +150,7 @@ jobs:
     if: needs.plan.outputs.android == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    environment: ${{ vars.RELEASE_HERE == 'yes' && 'release' || '' }}
+    environment: ${{ vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main' && 'release' || '' }}
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
@@ -172,7 +172,7 @@ jobs:
           STORE: ${{ secrets.ANDROID_KEYSTORE }}
           ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          HERE: ${{ vars.RELEASE_HERE }}
+          HERE: ${{ vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main' && 'yes' || '' }}
         run: |
           set -euo pipefail
           umask 077
@@ -204,7 +204,7 @@ jobs:
 
   publish:
     needs: [plan, image, windows, android]
-    if: ${{ !cancelled() && vars.RELEASE_HERE == 'yes' && needs.image.result == 'success' && !contains(needs.*.result, 'failure') && (needs.windows.result == 'success' || needs.android.result == 'success') }}
+    if: ${{ !cancelled() && vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main' && needs.image.result == 'success' && !contains(needs.*.result, 'failure') && (needs.windows.result == 'success' || needs.android.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release

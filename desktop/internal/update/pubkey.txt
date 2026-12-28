@@ -6,4 +6,4 @@
 #   openssl pkey -in key.pem -outform DER | tail -c 32 | base64          (secret DESKTOP_SIGN_KEY)
 #   openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64  (the line to add below)
 # Then keep key.pem offline or delete it. Never put the secret in the repository.
-gOS5OaCTZ64G+vDYC5f7Snm9LK/hbSuIxP2N5F3bzhY=
+wdmF8YEK3dayT1iQghWvwccwOSOKTskpiggQpXpGe48=
