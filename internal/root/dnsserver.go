@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -493,4 +494,21 @@ func (c *Call) cmdDNSSetup([]string) error {
 		}
 	}
 	return c.answer(res.dnsApplied)
+}
+
+// ---- AFTER THE MERGE: this is in dns.go, and goes here
+
+var listenerRe = regexp.MustCompile(`users:\(\("([^"]+)"`)
+
+// port53 is which programs listen on the port of DNS.
+func (h *Helper) port53() []string {
+	var out []string
+	for _, kind := range []string{"-lnup", "-lntp"} {
+		for _, m := range listenerRe.FindAllStringSubmatch(h.run("ss", "-H", kind, "sport", "=", ":53").out, -1) {
+			if !slices.Contains(out, m[1]) {
+				out = append(out, m[1])
+			}
+		}
+	}
+	return out
 }

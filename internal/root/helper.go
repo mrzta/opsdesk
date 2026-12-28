@@ -168,13 +168,8 @@ func (r result) why() string {
 
 func (h *Helper) run(argv ...string) result { return h.runFor(time.Minute, "", argv...) }
 
-// runFor runs a program with a time limit. A secret goes in through stdin or as NAME=value before the program, which
-// is its environment, as in a shell; never as an argument.
+// runFor runs a program with a time limit. A secret goes in through stdin, never as an argument.
 func (h *Helper) runFor(most time.Duration, stdin string, argv ...string) result {
-	env := []string{"PATH=" + strings.Join(h.Tools, ":"), "LANG=C.UTF-8", "TERM=dumb"}
-	for strings.Contains(argv[0], "=") {
-		env, argv = append(env, argv[0]), argv[1:]
-	}
 	path := h.tool(argv[0])
 	if path == "" {
 		return result{err: argv[0] + " is not installed", code: 127}
@@ -184,7 +179,7 @@ func (h *Helper) runFor(most time.Duration, stdin string, argv ...string) result
 	var out, errs bytes.Buffer
 	cmd := exec.CommandContext(ctx, path, argv[1:]...) //nolint:gosec // a fixed program, its arguments checked
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = "/", strings.NewReader(stdin), &out, &errs
-	cmd.Env = env
+	cmd.Env = []string{"PATH=" + strings.Join(h.Tools, ":"), "LANG=C.UTF-8", "TERM=dumb"}
 	cmd.WaitDelay = 2 * time.Second // a program that stays in the background may hold on to its output
 	err := cmd.Run()
 	r := result{out: out.String(), err: errs.String()}

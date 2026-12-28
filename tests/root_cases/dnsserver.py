@@ -50,7 +50,7 @@ exec dnsmasq "$@"
 
 
 def unread(h):
-    """Take away what neither the web interface nor the apps nor the jobs read. The new helper lacks it, and
+    """Take away what neither the web interface nor the apps nor the jobs read. The new helper lacks it. It also
     names a program that listens on several addresses once."""
     full, say, listening = h.dns_server_dict, h.print, h._ss_port53
     dropped = {"first", "stopped_adguard", "client_dns", "reason", "counted"}

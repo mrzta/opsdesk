@@ -2,7 +2,6 @@ package root
 
 import (
 	"encoding/binary"
-	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -187,7 +186,7 @@ func (h *Helper) key(kind, stdin string) (string, error) {
 	if key := strings.TrimSpace(r.out); r.code == 0 && keyRe.MatchString(key) {
 		return key, nil
 	}
-	return "", fmt.Errorf("wg %s failed: %s", kind, r.why())
+	return "", die("wg %s failed: %s", kind, r.why())
 }
 
 // syncWireGuard loads <iface>.conf into the running interface without cutting anybody off. One that is down reads
@@ -198,7 +197,7 @@ func (c *Call) syncWireGuard() error {
 	}
 	r := c.run("wg-quick", "strip", c.iface)
 	if r.code != 0 {
-		return fmt.Errorf("WireGuard refused the configuration: %s", r.why())
+		return die("WireGuard refused the configuration: %s", r.why())
 	}
 	// In WireGuard's own folder: AppArmor on the server lets wg read files there and nowhere else.
 	path := filepath.Join(c.WG, ".opsdesk-sync")
@@ -207,7 +206,7 @@ func (c *Call) syncWireGuard() error {
 		return err
 	}
 	if r = c.run("wg", "syncconf", c.iface, path); r.code != 0 {
-		return fmt.Errorf("WireGuard refused the configuration: %s", r.why())
+		return die("WireGuard refused the configuration: %s", r.why())
 	}
 	return nil
 }
