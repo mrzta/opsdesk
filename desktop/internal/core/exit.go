@@ -88,8 +88,8 @@ func (c *Client) setExit(ctx context.Context, ask map[string]string) (newConfig 
 	var env struct {
 		OK     bool `json:"ok"`
 		Result struct {
-			NewConfig bool   `json:"new_config"`
-			Address   string `json:"address"`
+			NewConfig bool       `json:"new_config"`
+			Address   string     `json:"address"`
 			Direct    *wire.Exit `json:"direct"`
 		} `json:"result"`
 		Error *struct {

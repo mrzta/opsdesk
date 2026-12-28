@@ -133,8 +133,8 @@ const (
 	OpImport  = "import"  // a .conf the person chose
 	OpUp      = "up"
 	OpDown    = "down"
-	OpBlock   = "block" // the kill switch
-	OpLeaks   = "leaks" // DNS leak protection
+	OpBlock   = "block"    // the kill switch
+	OpLeaks   = "leaks"    // DNS leak protection
 	OpExitKey = "exit_key" // make a key for the exit node, answer the public half
 	OpExit    = "exit"     // connect straight to an exit node with that key, or no longer
 	OpInstall = "install_update"

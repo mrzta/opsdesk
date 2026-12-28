@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"wintray/brand"
@@ -135,5 +136,40 @@ func TestReasons(t *testing.T) {
 	}
 	if got := Reasons([]byte{0xFF, 0xFE}); len(got) != 0 {
 		t.Fatalf("an empty log gives %q", got)
+	}
+}
+
+// The app finds its newest version by itself, whatever order the list is in and whatever else is in it.
+func TestPublished(t *testing.T) {
+	list := ""
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/releases.atom" {
+			t.Error(r.URL.Path)
+		}
+		for _, tag := range strings.Fields(list) {
+			fmt.Fprintf(w, "<entry><link href=\"https://x.example/releases/tag/%s\"/></entry>\n", tag)
+		}
+	}))
+	defer srv.Close()
+	before := Releases
+	Releases = srv.URL
+	defer func() { Releases = before }()
+	u := Updater{Current: "4.1.0", HTTP: srv.Client()}
+	for tags, want := range map[string]string{
+		"desktop-v4.1.1 android-v4.9.0 desktop-v4.0.1":     "4.1.1",
+		"desktop-v4.9.9 desktop-v4.10.0 desktop-v4.11.0-x": "4.10.0",
+		"android-v4.1.1 v9.0.0":                            "",
+		"":                                                 "",
+	} {
+		list = tags
+		got, err := u.Published(context.Background())
+		if got.Version != want || (err != nil) != (want == "") ||
+			want != "" && got.URL != srv.URL+"/releases/download/desktop-v"+want+"/" {
+			t.Errorf("%q: %+v %v", tags, got, err)
+		}
+	}
+	srv.Close()
+	if _, err := u.Published(context.Background()); err == nil {
+		t.Error("no list, and nothing was said")
 	}
 }

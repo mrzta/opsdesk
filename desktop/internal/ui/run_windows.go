@@ -559,7 +559,7 @@ func applyUpdate(state *appState, u core.Update) {
 		state.logAuth.Store(&logAuth{scope: u.Status.Me.Scope, device: u.Status.Me.Device})
 	}
 	refreshTray(state)
-	if u.Link == core.Live && !state.upd.looked {
+	if u.Link == core.Live && state.upd.handled == "" {
 		checkUpdates(state, false)
 	}
 }

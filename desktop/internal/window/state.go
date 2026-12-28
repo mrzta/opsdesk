@@ -71,24 +71,24 @@ type Input struct {
 var product = brand.This.Name
 
 type View struct {
-	Name         string       `json:"name"`
-	Version      string       `json:"version"`
-	PC           string       `json:"pc"`
-	State        string       `json:"state"`
-	Server       ServerView   `json:"server"`
-	VPN          VPNView      `json:"vpn"`
-	Prot         ProtView     `json:"protection"`
-	Leaks        LeaksView    `json:"leaks"`
-	Exits        ExitListView `json:"exits"`
-	App          AppView      `json:"app"`
-	Setting      SettingsView `json:"settings"`
-	Notices      []NoticeView `json:"notices"`
-	Once         *OnceView    `json:"once"`
-	ServerLine   string       `json:"server_line,omitempty"`
-	CanAdmin     bool         `json:"can_admin"`
-	Bar          bool         `json:"bar"`
-	Page         string       `json:"page"`
-	Turn         int          `json:"turn"`
+	Name       string       `json:"name"`
+	Version    string       `json:"version"`
+	PC         string       `json:"pc"`
+	State      string       `json:"state"`
+	Server     ServerView   `json:"server"`
+	VPN        VPNView      `json:"vpn"`
+	Prot       ProtView     `json:"protection"`
+	Leaks      LeaksView    `json:"leaks"`
+	Exits      ExitListView `json:"exits"`
+	App        AppView      `json:"app"`
+	Setting    SettingsView `json:"settings"`
+	Notices    []NoticeView `json:"notices"`
+	Once       *OnceView    `json:"once"`
+	ServerLine string       `json:"server_line,omitempty"`
+	CanAdmin   bool         `json:"can_admin"`
+	Bar        bool         `json:"bar"`
+	Page       string       `json:"page"`
+	Turn       int          `json:"turn"`
 }
 
 type ServerView struct {
@@ -509,7 +509,7 @@ func buildProtection(in Input) ProtView {
 	p := ProtView{}
 	if in.VPN == nil || in.VPN.Phase == "" || in.VPN.Phase == "idle" || in.VPN.Protection == nil {
 		p.DNSNote = Clean("This PC looks up names only at your server.", maxText)
-		p.KillNote = Clean("Block the internet when the VPN drops. Printers and other devices at home may then be out of reach.", maxText)
+		p.KillNote = Clean("Close the network at home too: while the VPN is on, printers and other devices there are out of reach.", maxText)
 		p.DNSLabel = "Off"
 		p.KillLabel = "Off"
 		p.Summary = "DNS leak protection off · Kill switch off"
@@ -527,7 +527,10 @@ func buildProtection(in Input) ProtView {
 	if st.Exit != "" {
 		p.DNSNote = Clean("This PC looks up names only through the exit node, never at your server. While the exit node is down no name can be looked up; Disconnect gives the normal DNS back.", maxText)
 	}
-	p.KillNote = Clean("Block the internet when the VPN drops. Printers and other devices at home may then be out of reach.", maxText)
+	p.KillNote = Clean("Close the network at home too: while the VPN is on, printers and other devices there are out of reach.", maxText)
+	if pr.Partial {
+		p.KillNote = Clean("Only some networks go through your VPN. When it drops, block everything until it is back.", maxText)
+	}
 	p.NamesNote = Clean("The VPN is down, so names cannot be looked up. Disconnect to use the normal DNS.", maxText)
 	word := func(on, held bool) string {
 		if on && held {
@@ -563,7 +566,7 @@ func buildLeaks(in Input, now int64) LeaksView {
 	v := LeaksView{Checking: in.CheckingLeaks, Checked: in.Leaks.Checked, At: in.Leaks.At}
 	if !in.Leaks.Checked {
 		v.Title = "Not checked yet"
-		v.Line = "Check for leaks tries whether other DNS servers and IPv6 are blocked."
+		v.Line = "Check for leaks tries to get past the VPN: over another network card, with other DNS servers and with IPv6."
 		v.Tone = "idle"
 		return v
 	}

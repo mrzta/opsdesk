@@ -95,7 +95,7 @@ func TestStraightToTheExit(t *testing.T) {
 	straight(true)
 	w.must(wire.OpExit, nil)
 	w.run(2 * time.Second)
-	if w.exit != nil || !w.up.Settings.Full() || w.rules.Exit || w.rules.Only {
+	if w.exit != nil || !w.up.Settings.Full() || w.rules.Exit || !w.rules.Only || !w.rules.Home {
 		t.Fatalf("not through the server again: %+v %+v", w.up, w.rules)
 	}
 }

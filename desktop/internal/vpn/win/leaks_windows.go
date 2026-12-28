@@ -2,6 +2,7 @@ package win
 
 import (
 	"errors"
+	"math/bits"
 	"net"
 	"net/netip"
 	"slices"
@@ -20,6 +21,7 @@ import (
 // only asked for the root of all names.
 type Leaks struct {
 	DNSBlocked  bool   // a program cannot ask another DNS server
+	Around      bool   // a program that picks another network card reaches the internet past the VPN
 	IPv6Blocked bool   // a program cannot use IPv6 outside the VPN
 	IPv6Unknown bool   // IPv6 could not be checked outside the VPN
 	DNS         string // the server Windows asks first, "" when it has none
@@ -46,6 +48,9 @@ func FindLeaks(ours []string) Leaks {
 		b, u := checkIPv6()
 		six <- ipv6Result{b, u}
 	}()
+
+	past := make(chan bool, 1)
+	go func() { past <- aroundIPv4() }()
 
 	list, _ := winipcfg.GetAdaptersAddresses(windows.AF_UNSPEC, winipcfg.GAAFlagDefault)
 	best := ^uint32(0)
@@ -79,10 +84,46 @@ func FindLeaks(ours []string) Leaks {
 	// One rule covers TCP and UDP, so a refused TCP connection shows that it is in place.
 	got6 := <-six
 	out.DNSBlocked, out.IPv6Blocked, out.IPv6Unknown = <-tcp4, got6.blocked, got6.unknown
+	out.Around = <-past
 	for range others {
 		if <-leaks {
 			out.DNSBlocked = false
 		}
+	}
+	return out
+}
+
+// aroundIPv4 tries an address that belongs to no one over every other network card with a way out. Whatever
+// Windows' firewall does not refuse at once could leave.
+func aroundIPv4() bool {
+	const unicastIf = 31 // IP_UNICAST_IF, in network byte order
+	list, _ := winipcfg.GetAdaptersAddresses(windows.AF_INET, winipcfg.GAAFlagIncludeGateways)
+	var cards []uint32
+	for _, a := range list {
+		if a.OperStatus == winipcfg.IfOperStatusUp && a.FirstGatewayAddress != nil && !ownAdapter(a) {
+			cards = append(cards, a.IfIndex)
+		}
+	}
+	open := make(chan bool, len(cards))
+	for _, x := range cards {
+		go func() {
+			d := net.Dialer{Timeout: 1500 * time.Millisecond, Control: func(_, _ string, c syscall.RawConn) error {
+				var err error
+				outer := c.Control(func(fd uintptr) {
+					err = windows.SetsockoptInt(windows.Handle(fd), windows.IPPROTO_IP, unicastIf, int(int32(bits.ReverseBytes32(x))))
+				})
+				return errors.Join(outer, err)
+			}}
+			c, err := d.Dial("tcp4", "192.0.2.53:443")
+			if err == nil {
+				_ = c.Close()
+			}
+			open <- !errors.Is(err, windows.WSAEACCES)
+		}()
+	}
+	out := false
+	for range cards {
+		out = <-open || out
 	}
 	return out
 }
