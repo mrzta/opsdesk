@@ -189,14 +189,11 @@ func TOTPMatch(secret, code string, nowUnix int64, afterStep int64) (int64, bool
 	var matched int64
 	found := false
 	for _, s := range []int64{step - 1, step, step + 1} {
-		if s <= afterStep {
-			continue
-		}
 		cand, err := TOTPCode(secret, s)
 		if err != nil {
 			return 0, false
 		}
-		if subtle.ConstantTimeCompare([]byte(cand), []byte(cleaned)) == 1 {
+		if subtle.ConstantTimeCompare([]byte(cand), []byte(cleaned)) == 1 && s > afterStep {
 			matched = s
 			found = true
 		}
