@@ -21,7 +21,6 @@ class UpdateJob : JobService() {
         work = app.scope.launch {
             val release = app.updater.check(now = true)
             if (release != null && app.updater.allowed() && app.watch.mayInstallAlone() && quiet()) app.updater.install(release, ::quiet)
-            app.log.sendNow()
             jobFinished(params, false)
         }
         return true

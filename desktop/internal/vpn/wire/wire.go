@@ -110,8 +110,6 @@ type Request struct {
 	Replace    bool      `json:"replace,omitempty"`     // import only: the person agreed that it takes the place of the VPN that is here
 	Package    *Package  `json:"package,omitempty"`     // install_update only
 	Exit       *Exit     `json:"exit,omitempty"`        // exit only; none: out through the server; only a name: hold everything until it is made
-	LogGen     string    `json:"log_gen,omitempty"`     // service_log only: file generation wanted
-	LogOffset  int64     `json:"log_offset,omitempty"`  // service_log only: byte offset in that file
 }
 
 // Package is a downloaded installer of this app. It is the one path the service takes: it only
@@ -138,8 +136,7 @@ const (
 	OpExitKey = "exit_key" // make a key for the exit node, answer the public half
 	OpExit    = "exit"     // connect straight to an exit node with that key, or no longer
 	OpInstall = "install_update"
-	OpForget  = "forget"      // uninstall with "remove my data": the tunnel, key and settings
-	OpLog     = "service_log" // read the service's own log tail, cut and cleaned
+	OpForget  = "forget" // uninstall with "remove my data": the tunnel, key and settings
 )
 
 // Protection is what was chosen and what the service really has in place. They differ while
@@ -188,22 +185,12 @@ func (s *Status) There() bool { return s != nil && s.Phase != "" && s.Phase != "
 // OnHold reports whether nothing goes out because the exit node is not there yet, or not even known.
 func (s *Status) OnHold() bool { return s.Want && !s.Connected && (s.Waiting || s.Exit != "") }
 
-// LogLine is one line of the service's own log. Gen names the file generation (old or
-// current) and Offset is the byte offset just past the line in that file.
-type LogLine struct {
-	Gen    string  `json:"gen"`
-	Offset int64   `json:"offset"`
-	At     float64 `json:"at"`
-	Text   string  `json:"text"`
-}
-
 // Response is the answer.
 type Response struct {
-	Error     string    `json:"error,omitempty"`
-	Status    *Status   `json:"status,omitempty"`
-	PublicKey string    `json:"public_key,omitempty"`
-	Wider     []string  `json:"wider,omitempty"` // needs the person's yes first
-	Logs      []LogLine `json:"logs,omitempty"`  // service_log only: cut and cleaned lines
+	Error     string   `json:"error,omitempty"`
+	Status    *Status  `json:"status,omitempty"`
+	PublicKey string   `json:"public_key,omitempty"`
+	Wider     []string `json:"wider,omitempty"` // needs the person's yes first
 }
 
 // Key checks a base64 key of 32 bytes.

@@ -35,7 +35,7 @@ The installed app contains the same page as the Windows app: your devices, exit 
 
 The server address, the accepted certificate fingerprint, the session cookie,
 this phone's VPN settings, whether the VPN should be on, the last known exit node, and small update
-flags. Also a log of what the app did (at most 1 MB), until your server has it. The session cookie and the VPN settings (including its private key) are
+flags. Also a small log of what the app did, which only leaves the phone when you copy or share the diagnostics. The session cookie and the VPN settings (including its private key) are
 encrypted with a key in the phone's keystore; all of it is left out of backups. Never the password.
 The server ends a session after 12 hours without use.
 

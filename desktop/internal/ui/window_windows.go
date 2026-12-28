@@ -42,7 +42,6 @@ const (
 	wmExitSizeMove  = 0x0232
 	wmTimer         = 0x0113
 	wmActivate      = 0x0006
-	wmSysCommand    = 0x0112
 	sizeMinimized   = 1
 	swHide          = 0
 	swShow          = 5
@@ -64,7 +63,6 @@ var (
 	monitorFromRectProc = user32.NewProc("MonitorFromRect")
 	getMonitorInfoProc  = user32.NewProc("GetMonitorInfoW")
 	sysParamsInfoProc   = user32.NewProc("SystemParametersInfoW")
-	getWindowTextProc   = user32.NewProc("GetWindowTextW")
 	sendMsgTimeoutProc  = user32.NewProc("SendMessageTimeoutW")
 	getClientRectProc   = user32.NewProc("GetClientRect")
 

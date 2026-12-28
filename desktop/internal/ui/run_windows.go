@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -19,11 +18,8 @@ import (
 	"wintray/internal/core"
 	"wintray/internal/desk/bridge"
 	"wintray/internal/logfile"
-	"wintray/internal/logship"
 	"wintray/internal/safe"
 	"wintray/internal/toast"
-	"wintray/internal/vpn/win"
-	"wintray/internal/vpn/wire"
 )
 
 var instanceName = `Local\` + brand.This.Tray + `SingleInstance`
@@ -87,15 +83,6 @@ type appState struct {
 
 	appLog     *logfile.Logger
 	earlyPlace string
-
-	logAuth atomic.Pointer[logAuth]
-	shipper *logship.Shipper
-}
-
-// logAuth is the latest server scope and device name, safe for the log sender's goroutine.
-type logAuth struct {
-	scope  string
-	device string
 }
 
 var (
@@ -139,6 +126,7 @@ func Run() {
 	var appLogger *logfile.Logger
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
 		dir := filepath.Join(local, brand.This.Folder)
+		_ = os.Remove(filepath.Join(dir, "logship.json")) // of versions before 4.4, which sent their log to the server
 		if l, logErr := logfile.Open(filepath.Join(dir, "app.log")); logErr == nil {
 			appLogger = l
 			defer appLogger.Close()
@@ -207,12 +195,6 @@ func Run() {
 		exe:      exe,
 		appLog:   appLogger,
 	}
-	startLogShip(state)
-	defer func() {
-		if state.shipper != nil {
-			state.shipper.Close()
-		}
-	}()
 	syncDeskAddress(state, state.settings.Address)
 	state.toastApp = notificationApp(exe)
 	if iconErr := toast.WriteIcon(state.toastApp.IconPath); iconErr != nil {
@@ -338,83 +320,10 @@ func confirmCert(address, sha string) bool {
 
 func stopClient(state *appState) {
 	state.gen++
-	state.logAuth.Store(nil)
 	if state.session != nil {
 		state.session.cancel()
 		state.session = nil
 	}
-}
-
-// startLogShip starts sending the app's own log files to its OpsDesk server with logs.send.
-// It waits quietly without a server, a token, or a token scope that may send.
-func startLogShip(state *appState) {
-	var sources []logship.FileSource
-	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		sources = append(sources, logship.FileSource{
-			Name: "app", Path: filepath.Join(local, brand.This.Folder, "app.log"), Prefix: "a", Part: "app",
-		})
-	}
-	if dir := dataDir(); dir != "" {
-		sources = append(sources,
-			logship.FileSource{Name: "update", Path: filepath.Join(dir, "update.log"), Prefix: "u", Part: "app"},
-		)
-	}
-	var svc *logship.ServiceSource
-	if win.Installed() {
-		svc = &logship.ServiceSource{
-			Name: "service", Part: "vpn",
-			Read: func(ctx context.Context, gen string, offset int64) ([]logship.RemoteLine, error) {
-				if !win.Installed() {
-					return nil, nil
-				}
-				type answer struct {
-					r   wire.Response
-					err error
-				}
-				ch := make(chan answer, 1)
-				go func() {
-					r, err := win.Ask(wire.Request{Op: wire.OpLog, LogGen: gen, LogOffset: offset})
-					ch <- answer{r, err}
-				}()
-				select {
-				case <-ctx.Done():
-					return nil, ctx.Err()
-				case a := <-ch:
-					if a.err != nil || a.r.Error != "" {
-						return nil, nil
-					}
-					out := make([]logship.RemoteLine, 0, len(a.r.Logs))
-					for _, l := range a.r.Logs {
-						out = append(out, logship.RemoteLine{Gen: l.Gen, Offset: l.Offset, At: l.At, Text: l.Text})
-					}
-					return out, nil
-				}
-			},
-		}
-	}
-	sh := logship.New(logship.Options{
-		Version:   core.Version,
-		Sources:   sources,
-		Service:   svc,
-		StatePath: logshipStatePath(),
-		Auth: func() logship.Auth {
-			settings, err := core.LoadSettings()
-			if err != nil || settings.Address == "" {
-				return logship.Auth{}
-			}
-			token, err := state.vault.Load(settings.Address)
-			if err != nil || token == "" {
-				return logship.Auth{}
-			}
-			a := logship.Auth{Settings: settings, Token: token}
-			if l := state.logAuth.Load(); l != nil {
-				a.Scope, a.Device = l.scope, l.device
-			}
-			return a
-		},
-	})
-	state.shipper = sh
-	sh.Start(context.Background())
 }
 
 func startClient(state *appState, token string) {
@@ -559,7 +468,6 @@ func applyUpdate(state *appState, u core.Update) {
 	state.update = u
 	if u.Status != nil {
 		state.status = u.Status
-		state.logAuth.Store(&logAuth{scope: u.Status.Me.Scope, device: u.Status.Me.Device})
 	}
 	refreshTray(state)
 	if u.Link == core.Live && state.upd.handled == "" {
@@ -814,10 +722,6 @@ func disconnect(state *appState) {
 		}
 	}
 	stopClient(state)
-	if state.shipper != nil {
-		state.shipper.Forget()
-	}
-	_ = logship.RemoveState(logshipStatePath())
 	_ = os.Remove(filepath.Join(dataDir(), "alerts.json")) // a list that versions before 4.0 kept
 	state.settings = core.Settings{NoAutoUpdate: state.settings.NoAutoUpdate, FailedUpdate: state.settings.FailedUpdate, NoStartup: state.settings.NoStartup, NoVPNSetup: state.settings.NoVPNSetup}
 	if err := core.SaveSettings(state.settings); err != nil {

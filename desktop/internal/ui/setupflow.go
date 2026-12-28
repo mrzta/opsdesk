@@ -85,7 +85,6 @@ type setupStep struct {
 
 // The window's buttons. The first two have Windows' numbers for Enter and Esc.
 const (
-	btnNone    = 0
 	btnMain    = 1
 	btnSecond  = 2
 	btnExtra   = 3

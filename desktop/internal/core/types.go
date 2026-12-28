@@ -2,7 +2,7 @@
 //
 // It reads one filtered status document over HTTPS with a read-only Bearer token and can
 // follow the server's status-only live stream. The only other things it can send are the exit
-// node choice (app.set_exit), its own log lines (logs.send) and the questions about this PC's VPN
+// node choice (app.set_exit) and the questions about this PC's VPN
 // settings under /api/agent/vpn/.
 package core
 

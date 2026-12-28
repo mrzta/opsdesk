@@ -74,7 +74,6 @@ func forgetEverything() error {
 		problems = append(problems, core.NewVault().Delete(settings.Address))
 	}
 	problems = append(problems, core.RemoveSettings())
-	problems = append(problems, removeLogshipState())
 	if dir := webwindow.DataDir(); dir != "" {
 		// The windows' browser caches, no secrets. An engine may hold a file for a moment.
 		parent := filepath.Dir(dir)
@@ -106,10 +105,6 @@ func uninstalling(level string) {
 	p.WaitStopped(10 * time.Second)
 	if err := (setup.WindowsRegistry{}).SetRunValue(""); err != nil {
 		appLog("uninstall: the start-up entry was not removed: %v", err)
-	}
-	// The log sender's remembered place goes too, whichever keeps the sign-in.
-	if err := removeLogshipState(); err != nil {
-		appLog("uninstall: the log sender's state was not removed: %v", err)
 	}
 	if exe, err := os.Executable(); err == nil {
 		if err := toast.Unregister(notificationApp(exe)); err != nil {

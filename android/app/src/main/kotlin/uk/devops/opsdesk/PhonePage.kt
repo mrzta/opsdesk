@@ -423,7 +423,7 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                     PhoneMoreCard(
                         onCopy = {
                             val clipboard = context.getSystemService(ClipboardManager::class.java)
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("OpsDesk VPN diagnostics", diagnostics))
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("OpsDesk VPN diagnostics", "$diagnostics\n\n${context.app.log.last()}"))
                             pageMessage = "Diagnostics copied."
                             pageError = null
                         },
@@ -431,7 +431,7 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                             try {
                                 context.startActivity(
                                     Intent.createChooser(
-                                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, diagnostics),
+                                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$diagnostics\n\n${context.app.log.last()}"),
                                         "Share OpsDesk diagnostics",
                                     ),
                                 )

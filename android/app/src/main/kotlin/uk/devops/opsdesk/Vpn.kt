@@ -511,7 +511,6 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         val after = state.value
         if (after.answered && !before) {
             log.info("vpn", "The VPN server answers")
-            log.again()
         } else if (before && after.on && !after.answered) {
             log.warn("vpn", "No answer from the VPN server for ${HANDSHAKE_MS / 60_000} minutes")
         }

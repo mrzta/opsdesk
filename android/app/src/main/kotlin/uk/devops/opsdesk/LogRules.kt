@@ -1,24 +1,16 @@
 package uk.devops.opsdesk
 
 import java.io.File
-import java.io.IOException
-import org.json.JSONException
-import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
-/** What the app's log may hold and when it goes to the server. No Android here, so that it can be tested. */
+/** What the app's log may hold. No Android here, so that it can be tested. */
 object LogRules {
-    const val MAX_FILE = 1024 * 1024
+    const val MAX_FILE = 64 * 1024
     const val MAX_TEXT = 2000
-    const val MAX_LINES = 200
-    const val MAX_CALL = 240_000 // the server takes 256 KB, with what is around the lines
-    const val MINUTE = 60_000L
-    const val FIRST_MS = 10_000L
-    const val ERROR_MS = 2_000L
-    const val MOST_MS = 15 * MINUTE
 
-    /** A server without a log yet: asked again much later. */
-    const val NO_LOG_MS = 6 * 60 * MINUTE
-
+    private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     private val ADDRESS = Regex("""\b[a-z][a-z0-9+.-]*://\S+""", RegexOption.IGNORE_CASE)
     private val FILE = Regex("""(?<![\w.])/(?:data|storage|sdcard|mnt|system|apex|proc)/\S+""")
     private val KEY = Regex("""[A-Za-z0-9+/]{42,}=""")
@@ -27,8 +19,8 @@ object LogRules {
     fun clean(text: String): String = text.take(MAX_TEXT * 4)
         .replace(ADDRESS, "(address)").replace(FILE, "(file)").replace(KEY, "(key)").take(MAX_TEXT)
 
-    fun line(ref: String, atMs: Long, level: String, part: String, text: String): String = JSONObject()
-        .put("ref", ref).put("at", atMs / 1000.0).put("level", level).put("part", part).put("text", clean(text)).toString()
+    fun line(atMs: Long, level: String, part: String, text: String): String =
+        "${TIME.format(Instant.ofEpochMilli(atMs).atZone(ZoneId.systemDefault()))} $level $part: ${clean(text)}"
 
     /** The kinds of fault and where they happened. Not their messages: those can hold addresses and file names. */
     fun crash(e: Throwable): String {
@@ -65,70 +57,26 @@ object LogRules {
         }
         return Triple(level, if (level == "error") "crash" else "app", "Android ended the app: $words")
     }
-
-    fun backOff(fails: Int): Long = (MINUTE shl (fails - 1).coerceIn(0, 10)).coerceAtMost(MOST_MS)
-
-    /**
-     * When to send next. Once a minute; an error goes out at once, but not more than one such call a minute either.
-     * After a failed call only the growing pause counts. [last] and [lastEarly] are 0 before the first one.
-     */
-    fun due(now: Long, last: Long, lastEarly: Long, fails: Int, error: Boolean): Long = when {
-        fails > 0 -> last + backOff(fails)
-        error && (lastEarly == 0L || now - lastEarly >= MINUTE) -> now
-        last == 0L -> now
-        else -> last + MINUTE
-    }
 }
 
-/** The lines that still have to go to the server, oldest first, each one as the server takes it. */
-class LogFile(private val file: File, private val max: Int = LogRules.MAX_FILE) {
-    init {
-        file.parentFile?.mkdirs()
-        // The app can have been ended halfway a line.
-        if (file.length() > 0) write(lines())
-    }
-
-    private fun lines(): List<String> = if (file.exists()) file.readLines().filter { ref(it) != null } else emptyList()
+/** The log: its newest lines in one file, and those of before in another. */
+class LogFile(private val dir: File, private val max: Int = LogRules.MAX_FILE) {
+    private val now = File(dir, "log.txt")
+    private val before = File(dir, "log.old.txt")
 
     @Synchronized
     fun add(line: String) {
-        file.appendText(line + "\n")
-        if (file.length() <= max) return
-        // Some room at once, or every next line would write the whole file again.
-        var size = 0
-        write(lines().takeLastWhile { size += it.toByteArray().size + 1; size <= max / 10 * 9 })
+        dir.mkdirs()
+        if (now.length() > max) now.renameTo(before)
+        now.appendText(line + "\n")
     }
 
     @Synchronized
-    fun first(): List<String> {
-        var size = 0
-        return lines().take(LogRules.MAX_LINES).takeWhile { size += it.toByteArray().size + 1; size <= LogRules.MAX_CALL }
-    }
-
-    @Synchronized
-    fun empty(): Boolean = file.length() == 0L
-
-    /** The server has these. */
-    @Synchronized
-    fun remove(sent: List<String>) {
-        val refs = sent.mapNotNull(::ref).toSet()
-        write(lines().filter { ref(it) !in refs })
-    }
+    fun last(): String = listOf(before, now).filter(File::exists).joinToString("") { it.readText() }.takeLast(max)
 
     @Synchronized
     fun clear() {
-        file.delete()
-    }
-
-    private fun write(lines: List<String>) {
-        val next = File(file.path + ".new")
-        next.writeText(lines.joinToString("") { it + "\n" })
-        if (!next.renameTo(file)) throw IOException("The log could not be written.")
-    }
-
-    private fun ref(line: String): String? = try {
-        JSONObject(line).getString("ref")
-    } catch (_: JSONException) {
-        null
+        before.delete()
+        now.delete()
     }
 }

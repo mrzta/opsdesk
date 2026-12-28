@@ -249,7 +249,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             session = Api(server.address, server.pin, cookie) // a new one: a new session has another token
             viewModelScope.launch(disk) {
                 store.cookie = cookie
-                home.log.again()
             }
         }
         check() // the page also says "on" when the server did not answer

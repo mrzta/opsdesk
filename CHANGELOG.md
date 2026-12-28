@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.4.0
+
+**Update the server first, then the apps.**
+
+- **With a Private Internet Access exit node, nothing goes through your server any more, not even in the first seconds.** The apps wait with the
+  internet closed until the exit node is there, and say what they wait for.
+- **Your server locks such a device out as well:** it gets no internet and no names there until you choose another exit node for it.
+- **A first connection that fails no longer takes your internet away.** The VPN goes off again, and the app names the port to open.
+- **The apps say plainly who sees your traffic,** and Windows shows which address websites see.
+- **"Your server" can be chosen in the Windows window again** while an exit node is in use.
+- **The Android app takes the server's fingerprint from the installer's link,** so there is nothing to compare.
+- **The apps no longer send their log to your server.** It stays on the device; on Android "Copy diagnostics" has it.
+
 ## 4.3.0 (2026-12-28)
 
 - **The server is one Go program now.** It does the same with much less: the download is 42 MB instead of 73, it uses about 100 MB of memory, and a

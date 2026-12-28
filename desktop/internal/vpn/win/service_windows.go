@@ -157,10 +157,6 @@ func (handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status cha
 	var one sync.Mutex // one install at a time
 	handle := func(r wire.Request) wire.Response {
 		var out wire.Response
-		if r.Op == wire.OpLog {
-			out.Logs = readServiceLog(f, r.LogGen, r.LogOffset)
-			return out
-		}
 		if r.Op == wire.OpInstall {
 			one.Lock()
 			defer one.Unlock()

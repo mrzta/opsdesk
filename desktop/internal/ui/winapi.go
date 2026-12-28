@@ -46,7 +46,6 @@ var (
 
 	openProcess   = kernel32.NewProc("OpenProcess")
 	waitForObject = kernel32.NewProc("WaitForSingleObject")
-	moveFileEx    = kernel32.NewProc("MoveFileExW")
 
 	toolhelpSnapshot = kernel32.NewProc("CreateToolhelp32Snapshot")
 	process32First   = kernel32.NewProc("Process32FirstW")
@@ -56,12 +55,6 @@ var (
 
 	shellExecute = shell32.NewProc("ShellExecuteW")
 	shellNotify  = shell32.NewProc("Shell_NotifyIconW")
-
-	regOpen   = advapi32.NewProc("RegOpenKeyExW")
-	regClose  = advapi32.NewProc("RegCloseKey")
-	regQuery  = advapi32.NewProc("RegQueryValueExW")
-	regSet    = advapi32.NewProc("RegSetValueExW")
-	regDelete = advapi32.NewProc("RegDeleteValueW")
 )
 
 const (
