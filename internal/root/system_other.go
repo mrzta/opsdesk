@@ -16,6 +16,8 @@ func chownLike(string, fs.FileInfo) error { return nil }
 
 func ownedByUs(fs.FileInfo) bool { return true }
 
+func rootOnly(fs.FileInfo) bool { return true }
+
 func stop(int) {}
 
 func peerUID(*net.UnixConn) (int, error) { return -1, errors.ErrUnsupported }
