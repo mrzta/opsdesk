@@ -54,6 +54,14 @@ func stop(pid int) {
 	}
 }
 
+// collect takes a program of ours that ended out of the list of processes. One that put itself in the background has
+// process 1 as its parent, which this package may be; for any other one this does nothing.
+func collect(pid int) {
+	if pid > 0 {
+		_, _ = syscall.Wait4(pid, nil, syscall.WNOHANG, nil)
+	}
+}
+
 // peerUID is who is at the other end of the socket.
 func peerUID(conn *net.UnixConn) (uid int, err error) {
 	raw, err := conn.SyscallConn()
