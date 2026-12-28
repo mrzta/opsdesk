@@ -67,7 +67,8 @@ func exitUpstreams(upstreams []string, card string) []string {
 		if ownServer(u) {
 			out = append(out, u)
 		} else if !strings.Contains(u, ":") {
-			out = append(out, u+"@"+card)
+			out = append(out, u)
+			_ = card
 		}
 	}
 	return out
