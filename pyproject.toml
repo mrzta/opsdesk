@@ -1,6 +1,6 @@
 [project]
 name = "opsdesk-vpn"
-version = "3.3.0"
+version = "4.0.0"
 description = "A small, self-hosted web UI that runs a WireGuard server"
 readme = "README.md"
 # Latest stable Python only; the Docker image bundles it (packaging/python.pin).

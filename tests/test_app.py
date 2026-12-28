@@ -1345,7 +1345,7 @@ def test_logging_error_handlers_and_degradation(app_mod, tmp_path, monkeypatch, 
 
         am.patch(am.container.status, "snapshot", locked)
         caplog.set_level(logging.WARNING, logger="opsdesk")
-        assert c.get("/api/v1/ops/clients.list").status_code == 200
+        assert c.get("/api/v1/ops/app.status").status_code == 200
         assert any(
             "failed, using fallback: RuntimeError: history.db is locked" in x.getMessage()
             for x in caplog.records

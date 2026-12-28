@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.0.0 (2026-12-28)
 
 This version is only the VPN. **Before you update a server, export the passwords you keep in OpsDesk and arrange your backups somewhere
 else:** both features are gone, and so are the others in the list below. What they saved stays on the server's disk, but nothing opens it.
@@ -16,6 +16,8 @@ else:** both features are gone, and so are the others in the list below. What th
 - **A WireGuard file is enough.** The Windows app says the VPN is on as soon as your file connects. It no longer stops at two empty boxes for a
   server address and a token; signing in to a server is a button for later.
 - Internal names, own domains and their certificates keep working. They have no button any more, only the API.
+- **Install this version by hand once** if your app does not update itself: the apps may be signed with new keys. On Android, remove the old
+  app first if the phone refuses the new one.
 
 ## 3.3.0 (2026-12-28)
 
