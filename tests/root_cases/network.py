@@ -319,6 +319,17 @@ def receives(both: Both, **rx: int) -> None:
     edit(both, "kernel.json", change)
 
 
+def still_there(both: Both) -> None:
+    """Every link received something again: for a scenario that takes longer than a silent link is given."""
+
+    def change(k):
+        for card, peers in k["peers"].items():
+            if card.startswith("opsx"):
+                k["peers"][card] = {pub: rx + 1 for pub, rx in peers.items()}
+
+    edit(both, "kernel.json", change)
+
+
 def guard(both: Both, *ips: str) -> None:
     """From now on these devices never leave through this server, not even between two commands."""
     edit(both, "kernel.json", lambda k: k.update(guard=ips))
@@ -543,6 +554,7 @@ def exit_chosen(both: Both) -> None:
         "phone",
         "tv",
     ):
+        still_there(both)
         both.ask("exit-set", *argv.split())
         both.ask("net-apply")
         both.ask("links-status")
@@ -661,6 +673,7 @@ def exit_refused(both: Both) -> None:
         ("ip link set opsx1", -1),
     ):
         failing(both)
+        still_there(both)
         both.ask("exit-set", "phone", "router", "block")
         failing(both, part, times=times)
         both.ask("exit-set", "phone", "nas", "home")
@@ -811,7 +824,7 @@ def started(scenario):
     def run(both: Both) -> None:
         both.write("kernel.json", json.dumps(KERNEL))
         scenario(both)
-        assert not json.loads((both.new.dir / "kernel.json").read_text())["leaked"]
+        assert json.loads((both.new.dir / "kernel.json").read_text())["leaked"] == []
 
     return run
 

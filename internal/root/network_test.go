@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -296,5 +297,22 @@ cat "` + answers + `/` + name + ` $*" 2>/dev/null || true
 	}
 	if err := c.applyNetwork(st); err != nil || readText(forward) != "1\n" {
 		t.Error(err, readText(forward))
+	}
+}
+
+// An idle node may send nothing for two minutes, so each look asks it for an answer, through its own card.
+func TestKnock(t *testing.T) {
+	heard, err := net.ListenPacket("udp4", "127.0.0.1:9")
+	if err != nil || runtime.GOOS != "linux" {
+		t.Skip("needs Linux and root")
+	}
+	defer heard.Close()
+	knock("nosuchcard", "127.0.0.1")
+	knock("lo", "127.0.0.1")
+	for _, want := range []bool{true, false} {
+		_ = heard.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+		if n, _, err := heard.ReadFrom(make([]byte, 9)); n > 0 || (err == nil) != want {
+			t.Error(n, err)
+		}
 	}
 }
