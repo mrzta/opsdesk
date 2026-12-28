@@ -97,7 +97,7 @@ data class DirectExit(
                 val o = JSONObject(it)
                 parse(o) ?: DirectExit(if (o.optString("public_key").isEmpty()) o.optString("name") else "")
             } catch (_: JSONException) {
-                DirectExit("")
+                null
             }
         }
 
@@ -176,8 +176,8 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
      * and one that is only connected again keeps its key: it may answer before the server does.
      */
     private fun hold(node: String) {
-        val now = link.straight()
-        if (now == null || now.name != node && link.straightLost() || now.name.isEmpty()) go(DirectExit(node))
+        val now = link.straight() ?: return
+        if (now.name != node && link.straightLost() || now.name.isEmpty()) go(DirectExit(node))
     }
 
     private fun list(): JSONObject {
@@ -192,8 +192,8 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
         val given = me.optString("exit")
         val before = me.optString("direct_exit") // for this one the server carries nothing of this phone any more
         if (unknown()) {
-            if (!me.optBoolean("can_set_exit")) throw ApiError("Your server could not say where the internet of this phone goes out.")
-            if (before.isEmpty() && given !in direct) go(null) // chosen, or only the server reaches that exit node
+            if (me.isNull("choices")) throw ApiError("Your server could not say where the internet of this phone goes out.")
+            if (given !in direct) go(null) // chosen, or only the server reaches that exit node
         }
         // One the server still carries although this phone can go there itself, one it no longer carries although this
         // phone does not know that, or one that was just chosen or stopped answering.
