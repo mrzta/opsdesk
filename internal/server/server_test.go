@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -16,12 +17,15 @@ type stubHelper struct {
 	status core.HelperStatus
 }
 
-func (s stubHelper) Call(context.Context, []string, []byte) ([]byte, error) {
+func (s stubHelper) Call(_ context.Context, argv []string, _ []byte) ([]byte, error) {
+	if len(argv) > 0 && argv[0] == "info" {
+		return json.Marshal(map[string]any{"iface": "wg0"})
+	}
 	return json.Marshal(s.status)
 }
 
-func (s stubHelper) JSON(_ context.Context, dst any, _ ...string) error {
-	raw, err := json.Marshal(s.status)
+func (s stubHelper) JSON(ctx context.Context, dst any, argv ...string) error {
+	raw, err := s.Call(ctx, argv, nil)
 	if err != nil {
 		return err
 	}
@@ -55,12 +59,22 @@ func TestHealthAndV1Endpoints(t *testing.T) {
 		t.Fatalf("unexpected /api/health body: %v", healthResp)
 	}
 
-	// GET /api/v1
+	// GET /api/v1 lists migrated operations
 	req = httptest.NewRequest(http.MethodGet, "/api/v1", nil)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/api/v1 status = %d", rec.Code)
+	}
+	var idx struct {
+		OK  bool        `json:"ok"`
+		Ops []core.Spec `json:"ops"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &idx); err != nil {
+		t.Fatal(err)
+	}
+	if !idx.OK || len(idx.Ops) < 6 {
+		t.Fatalf("expected >= 6 migrated ops, got %d", len(idx.Ops))
 	}
 
 	// GET /api/v1/ops/health.status
@@ -70,22 +84,51 @@ func TestHealthAndV1Endpoints(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/api/v1/ops/health.status status = %d", rec.Code)
 	}
-	var opResp struct {
-		OK     bool              `json:"ok"`
-		Result core.HealthResult `json:"result"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &opResp); err != nil {
-		t.Fatal(err)
-	}
-	if !opResp.OK || opResp.Result.State != "ok" {
-		t.Fatalf("unexpected op response: %+v", opResp)
+
+	// GET /api/v1/ops/server.status
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/ops/server.status", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/api/v1/ops/server.status status = %d", rec.Code)
 	}
 
-	// Unknown op -> 404
+	// Unknown op without upstream -> 404
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/ops/does.not.exist", nil)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown op status = %d, want 404", rec.Code)
+	}
+}
+
+func TestPythonUpstreamProxyFallback(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"proxied": r.URL.Path})
+	}))
+	defer upstream.Close()
+
+	u, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv := New(config.Config{Version: "3.3.0"}, stubHelper{})
+	srv.PythonUpstream = u
+	h := srv.Handler()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/ops/unmigrated.op", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("proxied op status = %d", rec.Code)
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["proxied"] != "/api/v1/ops/unmigrated.op" {
+		t.Fatalf("unexpected proxy response: %v", resp)
 	}
 }

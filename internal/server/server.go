@@ -1,10 +1,14 @@
 // Package server exposes the Go HTTP API matching opsdesk/web/blueprints.
+// When PythonUpstream is set, unmigrated routes and /api/v1/ops/* operations
+// transparently proxy to the Python server (strangler-fig migration).
 package server
 
 import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"time"
 
@@ -17,16 +21,18 @@ const apiV1Version = 1
 
 // Server serves the migrated OpsDesk HTTP endpoints.
 type Server struct {
-	Config   config.Config
-	Helper   helper.Client
-	Registry *core.Registry
-	Now      func() time.Time
+	Config         config.Config
+	Helper         helper.Client
+	Registry       *core.Registry
+	Now            func() time.Time
+	PythonUpstream *url.URL
 }
 
-// New constructs a Server with the currently migrated core operations registered.
+// New constructs a Server with all currently migrated core operations registered.
 func New(cfg config.Config, hc helper.Client) *Server {
 	reg := core.NewRegistry()
 	core.RegisterHealth(reg)
+	core.RegisterServer(reg)
 	return &Server{
 		Config:   cfg,
 		Helper:   hc,
@@ -37,11 +43,19 @@ func New(cfg config.Config, hc helper.Client) *Server {
 
 // Handler returns the root http.Handler.
 func (s *Server) Handler() http.Handler {
+	var proxy *httputil.ReverseProxy
+	if s.PythonUpstream != nil {
+		proxy = httputil.NewSingleHostReverseProxy(s.PythonUpstream)
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/v1", s.handleV1Index)
-	mux.HandleFunc("GET /api/v1/ops/{opID}", s.handleV1GetOp)
-	mux.HandleFunc("POST /api/v1/ops/{opID}", s.handleV1PostOp)
+	mux.HandleFunc("GET /api/v1/ops/{opID}", s.handleV1GetOp(proxy))
+	mux.HandleFunc("POST /api/v1/ops/{opID}", s.handleV1PostOp(proxy))
+	if proxy != nil {
+		mux.Handle("/", proxy)
+	}
 	return mux
 }
 
@@ -76,49 +90,65 @@ func (s *Server) handleV1Index(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func (s *Server) handleV1GetOp(w http.ResponseWriter, r *http.Request) {
-	opID := r.PathValue("opID")
-	spec, ok := s.Registry.Get(opID)
-	if !ok {
-		writeV1Error(w, http.StatusNotFound, "not_found", "unknown operation: "+opID)
-		return
-	}
-	if spec.Mode != core.ModeRead {
-		writeV1Error(w, http.StatusMethodNotAllowed, "method_not_allowed", opID+" requires POST")
-		return
-	}
-	q := r.URL.Query()
-	m := make(map[string]any, len(q))
-	for k, vals := range q {
-		if len(vals) == 1 {
-			m[k] = vals[0]
-		} else {
-			m[k] = vals
+func (s *Server) handleV1GetOp(proxy *httputil.ReverseProxy) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		opID := r.PathValue("opID")
+		spec, ok := s.Registry.Get(opID)
+		if !ok {
+			if proxy != nil {
+				proxy.ServeHTTP(w, r)
+				return
+			}
+			writeV1Error(w, http.StatusNotFound, "not_found", "unknown operation: "+opID)
+			return
 		}
+		if spec.Mode != core.ModeRead {
+			writeV1Error(w, http.StatusMethodNotAllowed, "method_not_allowed", opID+" requires POST")
+			return
+		}
+		q := r.URL.Query()
+		m := make(map[string]any, len(q))
+		for k, vals := range q {
+			if len(vals) == 1 {
+				m[k] = vals[0]
+			} else {
+				m[k] = vals
+			}
+		}
+		raw, err := json.Marshal(m)
+		if err != nil {
+			writeV1Error(w, http.StatusBadRequest, "bad_input", err.Error())
+			return
+		}
+		s.execAndWrite(w, r, opID, raw)
 	}
-	raw, err := json.Marshal(m)
-	if err != nil {
-		writeV1Error(w, http.StatusBadRequest, "bad_input", err.Error())
-		return
-	}
-	s.execAndWrite(w, r, opID, raw)
 }
 
-func (s *Server) handleV1PostOp(w http.ResponseWriter, r *http.Request) {
-	opID := r.PathValue("opID")
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
-	if err != nil {
-		writeV1Error(w, http.StatusBadRequest, "bad_input", err.Error())
-		return
+func (s *Server) handleV1PostOp(proxy *httputil.ReverseProxy) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		opID := r.PathValue("opID")
+		if _, ok := s.Registry.Get(opID); !ok {
+			if proxy != nil {
+				proxy.ServeHTTP(w, r)
+				return
+			}
+			writeV1Error(w, http.StatusNotFound, "not_found", "unknown operation: "+opID)
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+		if err != nil {
+			writeV1Error(w, http.StatusBadRequest, "bad_input", err.Error())
+			return
+		}
+		if strings.TrimSpace(string(raw)) == "" {
+			raw = []byte(`{}`)
+		}
+		if !json.Valid(raw) {
+			writeV1Error(w, http.StatusBadRequest, "bad_input", "body must be valid JSON")
+			return
+		}
+		s.execAndWrite(w, r, opID, raw)
 	}
-	if strings.TrimSpace(string(raw)) == "" {
-		raw = []byte(`{}`)
-	}
-	if !json.Valid(raw) {
-		writeV1Error(w, http.StatusBadRequest, "bad_input", "body must be valid JSON")
-		return
-	}
-	s.execAndWrite(w, r, opID, raw)
 }
 
 func (s *Server) execAndWrite(w http.ResponseWriter, r *http.Request, opID string, raw json.RawMessage) {

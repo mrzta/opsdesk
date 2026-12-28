@@ -2,48 +2,51 @@
 
 Incremental migration of the OpsDesk VPN Python backend (~100k lines in `opsdesk/`, `app.py`, `bin/opsdesk-remote`, `bin/opsdesk-vpn-helper`) to Go, using the Go standard library wherever practical.
 
-The existing `desktop/` module (`module wintray`) remains its own Go module. The server module lives at the repo root (`github.com/mrzta/opsdesk`).
+The existing `desktop/` module (`module wintray`) remains its own Go module. The server module lives at the repo root (`github.com/mrzta/opsdesk`, Go 1.27.5).
 
 ## Phase 1 — Foundation & First Vertical Slice (done)
 
 - [x] Root Go module (`go.mod`, Go 1.27.5 — latest stable, zero external dependencies)
 - [x] `internal/config`: parses `OPSDESK_VPN_*` environment variables and reads `[project].version` from `pyproject.toml`
 - [x] `internal/helper`: length-prefixed JSON-over-Unix-socket RPC client matching `opsdesk/helper_rpc.py`
-- [x] `internal/core`: operation registry (`Registry`, `Spec`, `OpContext`, `OpError`) and `health.status` matching `opsdesk/core/health.py`
+- [x] `internal/core`: operation registry (`Registry`, `Spec`, `OpContext`, `OpError`) and `health.status`
 - [x] `internal/server`: HTTP handlers for `GET /api/health`, `GET /api/v1`, `GET/POST /api/v1/ops/{opID}`
 - [x] `cmd/opsdesk`: server entrypoint matching `app.py` CLI subcommand names
 - [x] `cmd/opsdesk-healthcheck`: certificate-pinned HTTPS healthcheck matching `docker/healthcheck.py`
-- [x] Unit tests for `config`, `core`, `helper`, and `server`
 
-## Phase 2 — Auth, State & Read Operations (next)
+## Phase 2 — State, Auth Primitives, Core Read Ops & Strangler Proxy (done)
 
-- [ ] JSON state loader/writer + SQLite access (`history.db`, `logs.db`)
-- [ ] Session auth, password hashing, TOTP 2FA, CSRF, and `/api/v1/session`
-- [ ] Core read ops: `server.*`, `clients.*`, `dns.*`, `alerts.*`, `activity.*`
-- [ ] Reverse-proxy or strangler-fig routing so unmigrated `/api/v1/ops/*` fall through to Python during cutover
+- [x] `internal/jsonstate`: atomic JSON read/write (`WriteJSON`, `ReadJSON`) with damaged-file backup copies (`.damaged-<sha256>`)
+- [x] `internal/auth`: `RateLimiter` (exponential backoff), `WaitText`, RFC 6238 TOTP (`NewTOTPSecret`, `TOTPCode`, `TOTPMatch` with constant-time compare & replay protection), CSRF helpers
+- [x] `internal/core/server.go`: `server.status`, `server.net_status`, `server.cert_status`, `server.dns_status`, `dns.status`
+- [x] Strangler-fig reverse proxy fallback in `internal/server` (`OPSDESK_VPN_PYTHON_UPSTREAM`) so unmigrated routes and `/api/v1/ops/*` fall through to Python during cutover
+- [x] TLS serving (`OPSDESK_VPN_TLS_CERT` / `OPSDESK_VPN_TLS_KEY`), graceful shutdown (`SIGINT`/`SIGTERM`), and `version` subcommand in `cmd/opsdesk`
+- [x] Unit tests for `config`, `jsonstate`, `auth`, `helper`, `core`, and `server` (including proxy fallback)
 
-## Phase 3 — Write Operations, SSE & Background Jobs
+## Phase 3 — Full Auth/Session, SQLite & Remaining Core Ops (next)
 
-- [ ] Port write operations behind authz + CSRF + action logging
+- [ ] SQLite access (`history.db`, `logs.db`) and remaining JSON state stores
+- [ ] Argon2id password verification, session cookies, `/api/v1/session`, and CSRF enforcement middleware
+- [ ] Remaining core read/write ops (`clients.*`, `alerts.*`, `activity.*`, `backups.*`, `patching.*`, `mounts.*`, `ai.*`, etc.)
 - [ ] SSE live event stream (`/api/v1/stream`)
 - [ ] Background CLI jobs matching `app.py`: `collect-history`, `collect-patching`, `backups`, `heal`, `home-look`, `alert-causes`, `morning`, `cves-refresh`
-- [ ] TLS serving and `docker/entrypoint.sh` cutover
 
 ## Phase 4 — Privileged Helper & Remote Agent
 
-- [ ] Port `opsdesk/helper.py` -> Go binary replacing `bin/opsdesk-vpn-helper`
-- [ ] Port `opsdesk-remote` -> single static Go binary (eliminates `python3` requirement on managed Linux hosts)
+- [ ] Port `opsdesk/helper.py` (~21k lines) -> Go binary replacing `bin/opsdesk-vpn-helper`
+- [ ] Port `opsdesk-remote` (~12.5k lines) -> static Go binary (eliminates `python3` on managed Linux hosts)
 - [ ] Port `docker/fetch.py` and remaining packaging/build scripts
 
 ## Phase 5 — Decommission Python
 
-- [ ] Switch `Dockerfile` to distroless/wolfi binary image (drop `fetch-python.sh`, `requirements.lock`, `uv.lock`, `pyproject.toml`)
-- [ ] Remove `opsdesk/`, `app.py`, `gunicorn.conf.py`, `tests/` (once Go parity tests replace them)
+- [ ] Switch `Dockerfile` to a pure Go image (drop `fetch-python.sh`, `requirements.lock`, `uv.lock`, `pyproject.toml`)
+- [ ] Remove `opsdesk/`, `app.py`, `gunicorn.conf.py`, `tests/` once Go parity tests cover them
 
-## Verify
+## Build & Verify
 
 ```sh
 go vet ./...
 go test ./...
-go build ./cmd/...
+go build -o build/opsdesk ./cmd/opsdesk
+go build -o build/opsdesk-healthcheck ./cmd/opsdesk-healthcheck
 ```
