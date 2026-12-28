@@ -105,7 +105,7 @@ type zoneState struct {
 	Enabled bool        `json:"enabled"`
 	Zone    string      `json:"zone,omitempty"`
 	Records []record    `json:"records"`
-	Extra   []extraZone `json:"extra,omitempty"`
+	Extra   []extraZone `json:"extra,omitzero"`
 }
 
 type record struct {
