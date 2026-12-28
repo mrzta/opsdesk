@@ -137,6 +137,9 @@ func (h *Helper) loadZone() *zoneState {
 	if st.Records == nil {
 		st.Records = []record{}
 	}
+	for i := range st.Records { // an older file has a device's name as it was typed
+		st.Records[i].Domain = strings.ToLower(st.Records[i].Domain)
+	}
 	return st
 }
 

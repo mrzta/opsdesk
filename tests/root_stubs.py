@@ -36,7 +36,11 @@ def others(h, own):
             "dns_apply": lambda st=None, restart=True: {"ok": True, "restarted": False, "blocked": 0},
             "exit_dns_apply": lambda st=None: None,
             "exit_dns_state": lambda st, home: {},
-            "dns_server_dict": lambda: {"running": os.path.exists(h.DNS_MAIN_CONF)},
+            "dns_server_dict": lambda: {
+                "running": os.path.exists(h.DNS_MAIN_CONF),
+                "ready": os.path.exists(h.DNS_MAIN_CONF),
+                "vpn_ip": h.dns_vpn_ip(),
+            },
         },
     }
     for part, functions in parts.items():

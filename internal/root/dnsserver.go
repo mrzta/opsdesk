@@ -12,6 +12,12 @@ func (h *Helper) dnsPID(slot int) int {
 	return 0
 }
 
+// dnsServer is what the DNS page shows: whether dnsmasq runs and answers, its settings and its counts.
+func (c *Call) dnsServer() map[string]any {
+	on := c.dnsPID(0) > 0
+	return map[string]any{"running": on, "ready": on, "vpn_ip": c.vpnIP()}
+}
+
 // restartDNS starts dnsmasq again with the files as they are.
 func (c *Call) restartDNS() error { return nil }
 

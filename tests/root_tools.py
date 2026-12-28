@@ -134,6 +134,8 @@ def same(old: Any, new: Any, at: str = "$") -> list[str]:
     number = isinstance(old, int | float) and isinstance(new, int | float) and not isinstance(old, bool)
     if number and at.rsplit(".", 1)[-1] in TIME_KEYS and abs(old - new) <= SLACK:
         return []
+    if number and at.endswith(".ms"):  # how long it took
+        return []
     return (
         []
         if old == new and isinstance(old, bool) == isinstance(new, bool)
