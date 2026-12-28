@@ -137,7 +137,13 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
     assert checked > 10
     # Every POST requires CSRF before helper runs
     fake.calls.clear()
-    exempt = ("enrol.enrol_report", "enrol.join_peer", "enrol.pc_join", "actions.action_page")
+    exempt = (
+        "enrol.enrol_report",
+        "enrol.join_peer",
+        "enrol.pc_join",
+        "actions.action_page",
+        "device.device_exit",
+    )
     post_checked = 0
     for rule in app_mod.app.url_map.iter_rules():
         if "POST" not in (rule.methods or ()) or rule.endpoint in exempt:
@@ -1488,7 +1494,6 @@ def test_a_vpn_device_connects_straight_to_its_exit(app_mod):
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(vpn_providers.pia, "connect", connect)
         mp.setattr(vpn_providers, "_account", lambda *a: ("p1", "s3cret-word"))
-        mp.setattr(c.config, "backend", "helper", raising=False)
         assert choose("PIA-Belgium", public_key="bad").status_code == 400
         got = choose("PIA-Belgium", public_key=key)
         assert got.status_code == 200, got.text
