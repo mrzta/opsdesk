@@ -14,6 +14,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,7 @@ READS = re.compile(
     r"|ip (-\S+ )*(addr|link|route|rule)$|ss |openssl (x509|version)|conntrack -L|dnsmasq --(test|version)"
 )
 TIME_KEYS = {"created", "at", "until", "since", "first", "up", "lists_updated", "paused_until", "last_renew"}
+TIME_KEYS |= {"started"}  # fakesys: when the interface came up
 TIMES = [  # text that says when; shape only
     (re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(,\d{3})?([+-]\d\d:?\d\d)?"), "<time>"),
     (re.compile(r"\b\d{8}-\d{6}-[0-9a-f]{8}\b"), "<backup id>"),
@@ -103,6 +105,13 @@ def template(path: Path) -> Path:
         (path / name).mkdir(exist_ok=True)
     keys = path / "etc" / "wireguard" / "keys"
     keys.mkdir(mode=0o700, exist_ok=True)
+    # The clock must not change what the two sides say one after the other.
+    state = json.loads((path / "state.json").read_text())
+    for peer in state["peers"].values():
+        peer |= {"rate_rx": 0, "rate_tx": 0}
+        if peer.pop("active", False) or peer.pop("flapping", False):
+            peer["last_hs"] = int(time.time()) - 30
+    (path / "state.json").write_text(json.dumps(state))
     return path
 
 
