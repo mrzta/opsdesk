@@ -113,6 +113,7 @@ App tokens have a scope: `look` (read), `exit` (also choose this device's exit n
 | GET/POST | `/login`, `/login/2fa`, `/login/passkey`, `/setup`, `/logout` | sign-in and first run |
 | GET/POST | `/i/<token>`, `/open`, `/qr.svg`, `/download` | public invite page |
 | POST | `/pc/join` | public: a new PC with its one-time code |
+| GET/POST | `/api/v1/device`, `/api/v1/device/exit` | a VPN device about itself, known by its VPN address: its exit node |
 | GET | `/manifest.webmanifest`, `/sw.js` | public: installing it as an app |
 
 Everything else needs a session unless `OPSDESK_VPN_AUTH=none`; every POST needs the CSRF token, apart from the token and code

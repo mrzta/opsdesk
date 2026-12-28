@@ -29,7 +29,7 @@ func TestEveryFixedActionParses(t *testing.T) {
 		"set_kill":           `{"action":"set_kill","on":false}`,
 		"set_startup":        `{"action":"set_startup","on":true}`,
 		"set_auto_update":    `{"action":"set_auto_update","on":false}`,
-		"retry_server":       `{"action":"retry_server"}`,
+		"back":               `{"action":"back"}`,
 	}
 	names := ActionNames()
 	if len(names) != len(examples) {

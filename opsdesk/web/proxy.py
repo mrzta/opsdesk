@@ -36,6 +36,7 @@ class TrustedProxy:
 
     def __call__(self, environ, start_response):
         if self.known(environ.get("REMOTE_ADDR", "")):
+            environ["opsdesk.trusted_proxy"] = True
             # Each proxy adds the address it saw at the end; what is before the first unknown one is hearsay.
             for hop in reversed(environ.get("HTTP_X_FORWARDED_FOR", "").split(",")):
                 try:

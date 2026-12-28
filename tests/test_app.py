@@ -1458,3 +1458,50 @@ def test_logging_error_handlers_and_degradation(app_mod, tmp_path, monkeypatch, 
     out = buf.getvalue()
     assert "client closed the connection" in out and "SSLError" in out
     assert out.count("Traceback") == 1 and "real bug" in out
+
+
+def test_a_vpn_device_chooses_its_own_exit_without_a_sign_in(app_mod):
+    """Known by its VPN address alone: it sees and changes itself, and nobody else can ask."""
+    gate = {"nodes": [{"name": "gate", "exit": True, "lost": 0}], "exits": {}, "fallback": [], "home": []}
+    app_mod.helper.links_status = {**gate, "lans": [], "own": []}
+    anon = app_mod.app.test_client()
+    mine = {"X-OpsDesk-Device": "1"}
+
+    def ask(ip, headers=mine, node=None):
+        where = {"environ_overrides": {"REMOTE_ADDR": ip}, "headers": headers}
+        if node is None:
+            return anon.get("/api/v1/device", **where)
+        return anon.post("/api/v1/device/exit", json={"exit": node}, **where)
+
+    seen = ask("10.8.0.2")
+    assert seen.status_code == 200 and "Set-Cookie" not in seen.headers
+    result = seen.get_json()["result"]
+    assert result["me"] == {
+        "device": "phone", "exit": "", "choices": ["gate"], "can_set_exit": True, "scope": "exit",
+    }  # fmt: skip
+    assert "nas" not in seen.text and "devices" not in result and result["health"]["detail"] == ""
+
+    # Not from the VPN, without the header, and through a proxy nobody named.
+    for ip, headers in (
+        ("203.0.113.9", mine),
+        ("10.8.0.2", {}),
+        ("10.8.0.2", {**mine, "X-Forwarded-For": "203.0.113.9"}),
+    ):
+        for node in (None, "gate"):
+            refused = ask(ip, headers, node)
+            assert refused.status_code == 403 and refused.get_json()["error"]["code"] == "forbidden"
+    assert (
+        anon.get("/api/v1/ops/clients.list", environ_overrides={"REMOTE_ADDR": "10.8.0.2"}).status_code == 401
+    )
+
+    assert ask("10.8.0.2", node="gate").get_json()["result"]["exit"] == "gate"
+    assert ["exit-set", "phone", "gate"] in [list(c) for c in app_mod.helper.calls]
+    assert ask("10.8.0.2", node="missing").status_code == 404
+    assert ask("10.8.0.2", node="x" * 101).status_code == 400
+    # A device that is turned off is nobody. Turned on, nas only sends its own network into the VPN.
+    assert ask("10.8.0.3").status_code == 403
+    app_mod.helper.clients[1]["enabled"] = True
+    app_mod.container.status.drop()
+    split = ask("10.8.0.3", node="gate")
+    assert split.status_code == 409 and split.get_json()["error"]["code"] == "own_network_only"
+    assert [ask("10.8.0.2", node="").status_code for _ in range(12)][-1] == 429

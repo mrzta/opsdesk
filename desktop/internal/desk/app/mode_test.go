@@ -7,53 +7,29 @@ import (
 )
 
 func TestViewFor(t *testing.T) {
-	cases := []struct {
-		name         string
-		mode         Mode
-		vpnConnected bool
-		vpnSelected  bool
-		revealed     bool
-		everSignedIn bool
-		want         View
-		line         string
-		button       string
-	}{
-		{"starting with vpn off fills window", ModeStarting, false, false, false, false, ViewFull, "", "Try again"},
-		{"starting with vpn on shows desk", ModeStarting, true, false, false, false, ViewDesk, "", "Try again"},
-		{"starting with vpn selected shows it", ModeStarting, true, true, false, false, ViewRight, "", "Try again"},
-		{"starting revealed shows desk", ModeStarting, false, false, true, false, ViewDesk, "", "Try again"},
-		{"ready hides vpn", ModeReady, true, false, false, false, ViewDesk, "", "Try again"},
-		{"ready with vpn selected", ModeReady, true, true, false, false, ViewRight, "", "Try again"},
-		{"ready ignores revealed", ModeReady, true, false, true, false, ViewDesk, "", "Try again"},
-		{"not set up fills window", ModeNotSetUp, false, false, false, false, ViewFull, "OpsDesk is not set up on this PC.", "Try again"},
-		{"not set up revealed", ModeNotSetUp, false, false, true, false, ViewDesk, "OpsDesk is not set up on this PC.", "Try again"},
-		{"signed out fills window", ModeSignedOut, false, false, false, false, ViewFull, "Sign in to use everything else.", "Sign in"},
-		{"signed out with vpn and never signed in opens sign in", ModeSignedOut, true, false, false, false, ViewDesk, "Sign in to use everything else.", "Sign in"},
-		{"signed out after signing in before opens sign in", ModeSignedOut, true, false, false, true, ViewDesk, "Sign in to use everything else.", "Sign in"},
-		{"signed out revealed", ModeSignedOut, true, false, true, true, ViewDesk, "Sign in to use everything else.", "Sign in"},
-		{"unreachable fills window", ModeUnreachable, true, true, false, false, ViewFull, "OpsDesk cannot be reached. Is the VPN on?", "Try again"},
-		{"signed in before: own screens from the start", ModeStarting, false, false, false, true, ViewDesk, "", "Try again"},
-		{"signed in before, vpn off: vpn beside the menu", ModeStarting, false, true, false, true, ViewRight, "", "Try again"},
-		{"offline keeps the page", ModeOffline, false, false, false, true, ViewDesk, "OpsDesk cannot be reached.", "Try again"},
-		{"offline keeps the menu beside the vpn", ModeOffline, false, true, false, true, ViewRight, "OpsDesk cannot be reached.", "Try again"},
-		{"unreachable without detail", ModeUnreachable, false, false, false, false, ViewFull, "OpsDesk cannot be reached.", "Try again"},
+	for mode := ModeStarting; mode <= ModeOffline; mode++ {
+		// The VPN page is always first, whatever the server does.
+		if got := ViewFor(mode, false, false); got != ViewClient {
+			t.Errorf("mode %d: %v, want the client", mode, got)
+		}
+		if got := ViewFor(mode, true, false); got != ViewAdmin {
+			t.Errorf("mode %d, admin asked: %v", mode, got)
+		}
+		want := ViewStart
+		if mode == ModeReady || mode == ModeOffline {
+			want = ViewClient
+		}
+		if got := ViewFor(mode, false, true); got != want {
+			t.Errorf("mode %d, nothing set up: %v, want %v", mode, got, want)
+		}
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := ViewFor(c.mode, c.vpnConnected, c.vpnSelected, c.revealed, c.everSignedIn); got != c.want {
-				t.Fatalf("ViewFor = %v, want %v", got, c.want)
-			}
-			detail := ""
-			if c.mode == ModeUnreachable && c.line != "OpsDesk cannot be reached." {
-				detail = "Is the VPN on?"
-			}
-			if got := ServerLine(c.mode, detail); got != c.line {
-				t.Fatalf("ServerLine = %q, want %q", got, c.line)
-			}
-			if got := ServerButton(c.mode); got != c.button {
-				t.Fatalf("ServerButton = %q, want %q", got, c.button)
-			}
-		})
+	for mode, want := range map[Mode]string{
+		ModeReady: "", ModeStarting: "", ModeNotSetUp: "OpsDesk is not set up on this PC.",
+		ModeSignedOut: "Sign in to manage your server.", ModeUnreachable: "OpsDesk cannot be reached.",
+	} {
+		if got := ServerLine(mode, ""); got != want {
+			t.Errorf("mode %d: %q, want %q", mode, got, want)
+		}
 	}
 	if got := ServerLine(ModeUnreachable, notAnswering); got != notAnswering {
 		t.Fatalf("ServerLine with the retry line = %q, want %q", got, notAnswering)

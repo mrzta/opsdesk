@@ -37,11 +37,15 @@ func (c *Client) SetExit(ctx context.Context, exit string) (newConfig bool, addr
 	if err != nil {
 		return false, "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/v1/ops/app.set_exit", strings.NewReader(string(body)))
+	path := "/api/v1/ops/app.set_exit"
+	if c.device {
+		path = "/api/v1/device/exit"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, strings.NewReader(string(body)))
 	if err != nil {
 		return false, "", c.safe(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	c.sign(req)
 	req.Header.Set("Content-Type", "application/json")
 	hc := &http.Client{
 		Transport:     c.http.Transport,
@@ -53,6 +57,9 @@ func (c *Client) SetExit(ctx context.Context, exit string) (newConfig bool, addr
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
+		if c.device {
+			return false, "", errOldServer
+		}
 		return false, "", ErrRefused
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))

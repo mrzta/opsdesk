@@ -8,8 +8,8 @@
   var view = null;
   var name = ""; // the brand's name, from the view
   var seen = ""; // the last view as text: the same one is not drawn twice
-  var page = "vpn";
-  var settingsTab = "general";
+  var page = "vpn"; // or "exits", "protection", "settings"
+  var turn = 0; // the last ask from outside for a page
   var wv = window.chrome && window.chrome.webview ? window.chrome.webview : null;
   var fault = ""; // a failure of this window itself, shown above the app's own notices
   var waited = 0; // times "ready" was sent again because no view came
@@ -42,7 +42,7 @@
   function answerMark() {
     var v = view.vpn || {};
     var l = view.leaks || {};
-    return JSON.stringify([v.state, v.primary_action, v.secondary_action, l.checking, l.checked, l.at, view.notices]);
+    return JSON.stringify([v.state, v.line, v.primary_action, v.secondary_action, l.checking, l.checked, l.at, view.notices]);
   }
 
   function stopBusy() {
@@ -83,6 +83,7 @@
     seen = text;
     view = parsed;
     name = view.name || "";
+    if (view.turn !== turn) { turn = view.turn; page = view.page || "vpn"; }
     if (name) document.title = name + " VPN";
     if (busy && busy.was !== answerMark()) stopBusy();
     render();
@@ -155,11 +156,10 @@
   }
 
   var icons = {
-    vpn: function () { return svgIcon([["M12 3l7 3v5c0 4.4-2.9 8.4-7 10-4.1-1.6-7-5.6-7-10V6l7-3z"], ["M8.7 12.2l2.2 2.2 4.4-4.6"]]); },
-    shield: function () { return svgIcon([["M12 3l7 3v5c0 4.4-2.9 8.4-7 10-4.1-1.6-7-5.6-7-10V6l7-3z"]]); },
-    alert: function () { return svgIcon([["M12 3l7 3v5c0 4.4-2.9 8.4-7 10-4.1-1.6-7-5.6-7-10V6l7-3z"], ["M12 8v4.5"], ["M12 15.6h.01"]]); },
-    protection: function () { return svgIcon([["M4 7h9"], ["M17 7h3"], ["circle", 15, 7, 2], ["M4 17h3"], ["M11 17h9"], ["circle", 9, 17, 2]]); },
-    settings: function () { return svgIcon([["circle", 12, 12, 3], ["M19.1 14.4a1.6 1.6 0 0 0 .32 1.76l.06.06a2 2 0 1 1-2.82 2.82l-.06-.06a1.6 1.6 0 0 0-1.76-.32 1.6 1.6 0 0 0-.97 1.47V20a2 2 0 1 1-4 0v-.09a1.6 1.6 0 0 0-1.04-1.47 1.6 1.6 0 0 0-1.76.32l-.06.06a2 2 0 1 1-2.82-2.82l.06-.06a1.6 1.6 0 0 0 .32-1.76 1.6 1.6 0 0 0-1.47-.97H4a2 2 0 1 1 0-4h.09a1.6 1.6 0 0 0 1.47-1.04 1.6 1.6 0 0 0-.32-1.76l-.06-.06a2 2 0 1 1 2.82-2.82l.06.06a1.6 1.6 0 0 0 1.76.32h.01A1.6 1.6 0 0 0 10.8 4.1V4a2 2 0 1 1 4 0v.09a1.6 1.6 0 0 0 .97 1.47 1.6 1.6 0 0 0 1.76-.32l.06-.06a2 2 0 1 1 2.82 2.82l-.06.06a1.6 1.6 0 0 0-.32 1.76v.01c.26.61.86 1.03 1.52 1.03H22a2 2 0 1 1 0 4h-.09a1.6 1.6 0 0 0-1.47.97z"]]); },
+    power: function () { return svgIcon([["M12 3v9"], ["M18.4 6.6a9 9 0 1 1-12.8 0"]]); },
+    gear: function () { return svgIcon([["M4 7h9"], ["M17 7h3"], ["circle", 15, 7, 2], ["M4 17h3"], ["M11 17h9"], ["circle", 9, 17, 2]]); },
+    back: function () { return svgIcon([["M10 3.5L5.5 8l4.5 4.5"]], "0 0 16 16"); },
+    check: function () { return svgIcon([["M5 12.5l4.5 4.5L19 7.5"]]); },
     chevron: function () { return svgIcon([["M6 3.5l4.5 4.5L6 12.5"]], "0 0 16 16"); }
   };
 
@@ -183,14 +183,17 @@
     return button(text, cls, action, null, opts);
   }
 
-  function pageHead(title, sub, actionNode, tabNode) {
-    var left = el("div", null,
-      el("h1", { text: title }),
-      sub ? el("p", { class: "page-sub", text: sub }) : null
-    );
-    var right = null;
-    if (actionNode || tabNode) right = el("div", { class: "server-toolbar" }, actionNode, tabNode);
-    return el("header", { class: "page-head" }, left, right);
+  function go(to) {
+    page = to;
+    render();
+    var first = app.querySelector(to === "vpn" ? '[data-key="vpn-primary"]' : '[data-key="back"]');
+    if (first) first.focus();
+  }
+
+  function pageHead(title) {
+    return el("header", { class: "page-head" },
+      el("button", { class: "icon-btn", type: "button", "aria-label": "Back", "data-key": "back", on: { click: function () { go("vpn"); } } }, icons.back()),
+      el("h1", { text: title }));
   }
 
   function noticeList() {
@@ -212,37 +215,11 @@
     return list;
   }
 
-  function navButton(id, label, iconFn) {
-    var b = el("button", {
-      class: "nav-item", type: "button", "aria-current": page === id ? "page" : null,
-      "data-key": "nav-" + id,
-      on: { click: function () { page = id; render(); } }
-    }, iconFn(), el("span", { text: label }));
-    return b;
-  }
-
-  // Beside the full app's own menu there are no sections of its own: that menu picks the page.
   function shell(content) {
-    var nav = view.embedded ? null : el("nav", { class: "rail", "aria-label": "Sections" },
-      navButton("vpn", "VPN", icons.vpn),
-      navButton("protection", "Protection", icons.protection),
-      navButton("settings", "Settings", icons.settings),
-      el("div", { class: "rail-foot", text: view.pc || "This PC" })
-    );
-    return el("div", { class: "win" + (view.embedded ? " embedded" : ""), "aria-label": name + " VPN" },
-      el("div", { class: "win-body" }, nav, el("main", { class: "main", id: "main" }, content))
-    );
+    return el("div", { class: "win", "aria-label": name + " VPN" }, el("main", { class: "main", id: "main" }, content));
   }
 
-  function pageWrap(children) {
-    if (view.server_line) {
-      children = [el("div", { class: "server-line", role: "status" },
-        el("span", { text: view.server_line }),
-        actionButton(view.server_button || "Try again", "btn-small", "retry_server", { key: "retry-server" })
-      )].concat(children);
-    }
-    return el("div", { class: "page" }, children);
-  }
+  function pageWrap(children) { return el("div", { class: "page" }, children); }
 
   function dot(tone) { return el("span", { class: "status-dot " + (tone || ""), "aria-hidden": "true" }); }
 
@@ -256,84 +233,82 @@
     }));
   }
 
-  // The VPN page. Beside the full app it carries protection and the leak check too.
-  function vpnPage() {
-    var one = !!view.embedded;
+  // A grey name on the left, what it is on the right. With "to" it opens that page.
+  function row(label, value, to, bad) {
+    var kids = [
+      el("span", { class: "row-label", text: label }),
+      el("span", { class: "row-value" + (bad ? " bad" : ""), text: value }),
+      to ? icons.chevron() : null
+    ];
+    if (!to) return el("div", { class: "row" }, kids);
+    return el("button", { class: "row", type: "button", "data-key": "row-" + to, on: { click: function () { go(to); } } }, kids);
+  }
+
+  // The round button and the state in words, as in the Android app.
+  function powerButton() {
     var v = view.vpn;
-    var fresh = v.state === "not_setup";
-    var actions = el("div", { class: "status-actions" });
-    if (v.primary) {
-      actions.appendChild(button(v.primary, fresh || v.state === "off" || v.state === "blocked" || v.state === "noserver" || v.state === "cert_changed" ? "btn-large btn-primary" : "btn-large", v.primary_action, null, { key: "vpn-primary" }));
-    }
-    if (v.secondary) {
-      actions.appendChild(button(v.secondary, "btn-large", v.secondary_action, null, { key: "vpn-secondary" }));
-    }
-    var card = el("section", { class: "status-card tone-" + (v.tone || "idle") + (fresh ? " fresh" : "") },
-      el("span", { class: "status-badge", "aria-hidden": "true" }, v.tone === "ok" ? icons.vpn() : v.tone === "bad" ? icons.alert() : icons.shield()),
-      el("div", { class: "status-text" },
-        el("div", { class: "status-title" }, el("h2", { class: v.long_title ? "long" : null, text: v.title })),
-        el("p", { class: "status-line", text: v.line })
-      ),
-      actions
+    var act = v.primary_action;
+    var switches = act === "connect" || act === "disconnect";
+    var working = !!busy && (busy.action === "connect" || busy.action === "disconnect");
+    var on = act === "disconnect";
+    var title = working ? busyWords[busy.action] : v.title;
+    return el("section", { class: "power tone-" + (working ? "warn" : v.tone || "idle") },
+      el("div", { class: "ring" }, el("button", {
+        class: "power-btn" + (on ? " on" : ""), type: "button", "data-key": "vpn-primary",
+        "aria-label": v.primary || v.title, disabled: !act, "aria-busy": working ? "true" : null,
+        on: { click: function () { if (act && !working) press(act); } }
+      }, icons.power())),
+      el("h1", { class: title.length > 18 ? "long" : null, text: title }),
+      el("p", { class: "power-line", text: v.line }),
+      switches ? el("p", { class: "power-tap", "aria-hidden": "true", text: working ? "" : v.primary === "Try again" ? "Click to try again" : on ? "Click to disconnect" : "Click to connect" })
+        : v.primary ? button(v.primary, "btn-large btn-primary", act, null, { key: "power-word" }) : null,
+      v.secondary ? button(v.secondary, "btn-large", v.secondary_action, null, { key: "vpn-secondary" }) : null
     );
+  }
 
-    var data = String(v.data || "").split(" / ");
-    var facts = fresh ? null : factsHtml([
-      { label: "Internet", value: v.internet, sub: v.internet_sub },
-      { label: "Downloaded", value: data[0] || "0 MB", sub: v.data_sub },
-      { label: "Uploaded", value: data[1] || "0 MB", sub: v.data_sub }
-    ]);
-
-    var parts = [one ? pageHead("This PC's VPN") : pageHead("VPN", view.pc || "This PC"), noticeList(), card, facts];
-
+  function vpnPage() {
+    var v = view.vpn;
     var exits = view.exits;
-    if (!fresh && exits && exits.options && exits.options.length) {
-      var list = el("div", { class: "exit-list", role: "radiogroup", "aria-label": "Exit node" });
-      exits.options.forEach(function (o, i) {
-        var disabled = !exits.can_set;
-        var row = el("button", {
-          class: "exit-option", type: "button", role: "radio", "aria-checked": o.current ? "true" : "false",
-          "data-key": "exit-" + i, disabled: disabled,
-          on: { click: function () { if (!disabled && !o.current) post("choose_exit", { exit: o.name }); } }
-        },
-          el("span", { class: "radio-mark", "aria-hidden": "true" }),
-          el("span", { class: "exit-name", text: o.label }),
-          el("span", { class: "exit-meta", text: o.meta })
-        );
-        if (o.current) row.classList.add("current");
-        list.appendChild(row);
-      });
-      var exitCard = el("section", { class: "card exit-card", "aria-labelledby": "exit-title" },
-        el("h2", { class: "card-title", id: "exit-title", text: "Exit node" }),
-        list,
-        exits.why ? el("p", { class: "set-desc", text: exits.why }) : null
-      );
-      parts.push(exitCard);
-    }
-
-    if (one) {
-      parts.push(el("section", { class: "card setting-card", "aria-labelledby": "protection-title" },
-        el("h2", { class: "card-title", id: "protection-title", text: "Protection" }),
-        protectionRows(),
-        leakRows("")
-      ));
-    } else {
-      parts.push(el("button", {
-        class: "link-row", type: "button", "data-key": "open-protection",
-        on: { click: function () { page = "protection"; render(); } }
-      },
-        el("span", { text: view.protection.summary }),
-        el("span", { class: "row-side" }, "Protection", icons.chevron())
-      ));
-    }
-
-    if (view.once) {
-      parts.push(el("div", { class: "once-line" },
+    var there = v.state !== "noserver" && v.state !== "not_setup" && v.state !== "setting_up";
+    var data = String(v.data || "").split(" / ");
+    var rows = !there ? null : el("section", { class: "rows", "aria-label": "Connection" },
+      row(v.primary_action === "disconnect" ? "Going out through" : "Will go out through",
+        exits.options ? exits.current || "Your server" : "Not known yet", "exits"),
+      v.state === "connected" ? row("Data since connected", (data[0] || "0 MB") + " down, " + (data[1] || "0 MB") + " up") : null,
+      row("Protection", view.protection.kill_on ? "DNS and kill switch" : view.protection.dns_on ? "DNS" : "Off", "protection")
+    );
+    return pageWrap([
+      el("header", { class: "top" },
+        el("strong", { text: name + " VPN" }),
+        el("button", { class: "icon-btn", type: "button", "aria-label": "Settings", title: "Settings", "data-key": "gear", on: { click: function () { go("settings"); } } }, icons.gear())),
+      noticeList(),
+      powerButton(),
+      rows,
+      view.once ? el("div", { class: "once-line" },
         el("span", { text: view.once.text }),
-        actionButton(view.once.button, "bt", view.once.action, { key: "once-" + view.once.action })
-      ));
-    }
-    return pageWrap(parts);
+        actionButton(view.once.button, "btn-small", view.once.action, { key: "once-" + view.once.action })) : null,
+      !view.can_admin ? null : el("section", { class: "admin-line" },
+        view.server_line ? el("p", { class: "set-desc", role: "status", text: view.server_line }) : null,
+        actionButton(view.server_line ? "Try the admin pages again" : "Manage the server", "link-btn", "open_app", { key: "open-admin" }))
+    ]);
+  }
+
+  function exitsPage() {
+    var exits = view.exits;
+    var list = !exits.options ? null : el("div", { class: "exit-list", role: "radiogroup", "aria-label": "Go out through" }, exits.options.map(function (o, i) {
+      return el("button", {
+        class: "exit-option", type: "button", role: "radio", "aria-checked": o.current ? "true" : "false",
+        "data-key": "exit-" + i, disabled: !exits.can_set,
+        on: { click: function () { if (exits.can_set && !o.current) post("choose_exit", { exit: o.name }); } }
+      },
+        el("span", { class: "exit-text" }, el("span", { class: "exit-name", text: o.label }), el("span", { class: "exit-meta", text: o.meta })),
+        o.current ? icons.check() : null);
+    }));
+    return pageWrap([
+      pageHead("Go out through"), noticeList(), list,
+      exits.why ? el("p", { class: "set-desc", role: "status", text: exits.why }) : null,
+      el("p", { class: "set-desc", text: "Websites see the address of what you choose here. It counts for this PC only." })
+    ]);
   }
 
   function switchControl(id, checked, label, action, disabled) {
@@ -403,7 +378,7 @@
       view.protection.has_service ? null : el("p", { class: "set-desc", text: "The VPN is not set up in this app yet." })
     );
     var leakCard = el("section", { class: "card setting-card", "aria-label": "Leak check" }, leakRows("btn-primary"));
-    return pageWrap([pageHead("Protection", "What keeps your traffic inside the VPN"), noticeList(), switches, leakCard]);
+    return pageWrap([pageHead("Protection"), noticeList(), switches, leakCard]);
   }
 
   // This app's own version: one button to look, and one to install what was found.
@@ -418,17 +393,6 @@
         a.off || a.busy ? null : actionButton(a.checking ? "Checking..." : "Check for updates", "btn-small", "check_app_updates", { key: "check-app-updates", disabled: a.checking })
       )
     );
-  }
-
-  function settingsTabs() {
-    var tabs = [["general", "General"], ["server", name + " server"], ["app", "This app"]];
-    return el("div", { class: "settings-tabs", role: "tablist", "aria-label": "Settings" }, tabs.map(function (t) {
-      return el("button", {
-        class: "tab-btn", type: "button", role: "tab", "aria-selected": settingsTab === t[0] ? "true" : "false",
-        text: t[1], "data-key": "settab-" + t[0],
-        on: { click: function () { settingsTab = t[0]; render(); } }
-      });
-    }));
   }
 
   function switchRow(id, label, on, action, note, disabled) {
@@ -457,20 +421,16 @@
         el("span", { class: "v", text: s.server_name ? s.server_name + (s.server_version ? " " + s.server_version : "") : (view.server.label || "Unknown") })
       ),
       el("div", { class: "link-lines" },
-        button("Open " + name, "link-btn", "open_app", null, { key: "open-app" }),
+        view.can_admin ? button("Manage the server", "link-btn", "open_app", null, { key: "open-app" }) : null,
         s.can_new_token ? actionButton("Enter a new token...", "link-btn muted-link", "new_token", { key: "new-token" }) : null,
         s.can_check_cert ? actionButton("Check the certificate...", "link-btn muted-link", "check_cert", { key: "check-cert" }) : null
       )
     );
   }
 
-  // Beside the full app the version is at the foot of its menu, so it is not said again there.
-  function aboutRow(withVersion) {
+  function aboutRow() {
     var s = view.settings;
     return el("div", { class: "set-row" },
-      withVersion ? el("div", null,
-        el("p", { class: "set-desc", text: "Server version " + (s.server_version || "unknown") })
-      ) : null,
       s.updater_off ? el("p", { class: "set-desc", text: "No self-update: " + s.updater_off }) : null,
       el("div", { class: "set-actions" },
         actionButton("About this app", "link-btn muted-link", "about", { key: "about" })
@@ -494,26 +454,25 @@
   }
 
   function settingsPage() {
-    var rows = settingsTab === "general" ? [startupRow()]
-      : settingsTab === "server" ? [serverRow()]
-      : [appUpdateCard(view.app), autoUpdateRow(), aboutRow(true), removeRow()];
-    var panel = el("div", { class: "settings-panel", role: "tabpanel" }, el("section", { class: "card set-card" }, rows));
-    return pageWrap([pageHead("Settings", (view.pc || "This PC") + " · Version " + view.settings.app_version, settingsTabs()), noticeList(), panel]);
-  }
-
-  // This PC: the program's own options, opened from the full app's Settings.
-  function pcPage() {
     function group(title, rows) {
       return el("section", { class: "card set-card pc-group", "aria-label": title },
         el("h2", { class: "card-title", text: title }), rows);
     }
     return pageWrap([
-      pageHead("This PC"),
+      pageHead("Settings"),
       noticeList(),
-      group("Options", [startupRow(), autoUpdateRow()]),
+      group(view.pc || "This PC", [startupRow(), autoUpdateRow()]),
       group(name + " server", [serverRow()]),
-      group("This app", [appUpdateCard(view.app), aboutRow(false), removeRow()])
+      group("This app", [appUpdateCard(view.app), aboutRow(), removeRow()])
     ]);
+  }
+
+  // The bar above the admin pages: the way back, and whether the VPN is on.
+  function adminBar() {
+    var v = view.vpn;
+    return el("div", { class: "admin-bar" },
+      button("Back to the VPN", "", "back", null, { key: "bar-back" }),
+      el("span", { class: "bar-state" }, dot(v.tone), v.title));
   }
 
   // plain replaces the whole window with one sentence, for when the app's own pages cannot be
@@ -538,19 +497,12 @@
 
   function draw() {
     var active = focusKey(document.activeElement);
-    var at = view.embedded ? (view.section === "pc" ? "pc" : "vpn") : page;
-    var content;
-    if (at === "pc") content = pcPage();
-    else if (at === "protection") content = protectionPage();
-    else if (at === "settings") content = settingsPage();
-    else content = vpnPage();
-
-    var win = shell(content);
+    var at = view.bar ? "bar" : page;
+    var win = view.bar ? adminBar() : shell(at === "exits" ? exitsPage() : at === "protection" ? protectionPage() : at === "settings" ? settingsPage() : vpnPage());
     // A redraw keeps every list where it was scrolled to, on the same page.
-    var here = view.embedded ? at : at + settingsTab;
-    var scrolled = drawn === here ? scrollers().map(function (n) { return n.scrollTop; }) : [];
+    var scrolled = drawn === at ? scrollers().map(function (n) { return n.scrollTop; }) : [];
     app.replaceChildren(win);
-    drawn = here;
+    drawn = at;
     scrollers().forEach(function (n, i) { n.scrollTop = scrolled[i] || 0; });
     if (active) {
       var escaped = (window.CSS && typeof window.CSS.escape === "function")
@@ -582,5 +534,8 @@
     post("ready");
     setTimeout(waitForView, 4000);
   }
+  window.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && view && !view.bar && page !== "vpn") go("vpn");
+  });
   waitForView();
 })();

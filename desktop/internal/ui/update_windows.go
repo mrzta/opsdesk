@@ -151,11 +151,11 @@ func lookForUpdate(state *appState) {
 		return
 	}
 	token, err := state.vault.Load(state.settings.Address)
-	if err != nil || token == "" {
+	if err != nil || state.settings.Address == "" {
 		say(state, "Connect this app to "+brand.This.Name+" first.")
 		return
 	}
-	client, err := core.New(state.settings, token)
+	client, err := serverClient(state.settings, token)
 	if err != nil {
 		say(state, err.Error())
 		return
@@ -378,12 +378,12 @@ func setExit(state *appState, exit string) {
 		return
 	}
 	token, err := state.vault.Load(state.settings.Address)
-	if err != nil || token == "" {
+	if err != nil || state.settings.Address == "" {
 		state.logf("[warn] exit: not changed: no saved sign-in")
 		showBalloon(state, "Exit node not changed", "Connect this app to "+brand.This.Name+" first.")
 		return
 	}
-	client, err := core.New(state.settings, token)
+	client, err := serverClient(state.settings, token)
 	if err != nil {
 		state.logf("[error] exit: not changed: %v", err)
 		showBalloon(state, "Exit node not changed", sentence(err.Error()))

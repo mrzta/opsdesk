@@ -35,61 +35,38 @@ const (
 	ModeOffline
 )
 
-// View is which of the two WebView2 views is shown, and where.
+// View is which of the two WebView2 views is shown, and where. The client is the app: the VPN of this PC, which
+// works without the server. The admin pages, for everything on the server, are only there when asked for.
 type View int
 
 const (
-	// ViewDesk: the full app alone.
-	ViewDesk View = iota
-	// ViewRight: the VPN view fills the area right of the side menu.
-	ViewRight
-	// ViewFull: the VPN view fills the window.
-	ViewFull
+	// ViewClient: this PC's own VPN page fills the window.
+	ViewClient View = iota
+	// ViewAdmin: the admin pages, with the client's bar above them.
+	ViewAdmin
+	// ViewStart: the page that connects a PC with nothing on it yet, alone.
+	ViewStart
 )
 
-// ViewFor decides the view for the current desk mode. vpnConnected means the VPN is up now.
-// revealed means the person pressed "Try again" or "Sign in" on the VPN line and is looking at
-// the start or sign-in page. everSignedIn is whether someone has signed in on this PC before.
-func ViewFor(mode Mode, vpnConnected, vpnSelected, revealed, everSignedIn bool) View {
-	if mode == ModeReady || mode == ModeOffline {
-		if vpnSelected {
-			return ViewRight
-		}
-		return ViewDesk
+// ViewFor decides the view. admin means the person opened the admin pages. empty means there is no VPN on this
+// PC and no server that knows it.
+func ViewFor(mode Mode, admin, empty bool) View {
+	switch {
+	case empty && mode != ModeReady && mode != ModeOffline:
+		return ViewStart
+	case admin:
+		return ViewAdmin
 	}
-	if revealed {
-		return ViewDesk
-	}
-	// The app's screens are inside it: once someone has signed in here, they are there from the start.
-	if mode == ModeStarting && everSignedIn {
-		if vpnSelected {
-			return ViewRight
-		}
-		return ViewDesk
-	}
-	if mode == ModeStarting {
-		if vpnConnected && vpnSelected {
-			return ViewRight
-		}
-		if vpnConnected {
-			return ViewDesk
-		}
-		return ViewFull
-	}
-	// The server answered, so its sign-in page is what is needed; the VPN page alone looked as if the app was gone.
-	if mode == ModeSignedOut && (vpnConnected || everSignedIn) {
-		return ViewDesk
-	}
-	return ViewFull
+	return ViewClient
 }
 
-// ServerLine is the plain line the VPN view shows while the full app cannot be used.
+// ServerLine is why the admin pages cannot be used now.
 func ServerLine(mode Mode, detail string) string {
 	switch mode {
 	case ModeNotSetUp:
 		return brand.This.Name + " is not set up on this PC."
 	case ModeSignedOut:
-		return "Sign in to use everything else."
+		return "Sign in to manage your server."
 	case ModeUnreachable, ModeOffline:
 		if detail == "" {
 			return brand.This.Name + " cannot be reached."
@@ -100,12 +77,4 @@ func ServerLine(mode Mode, detail string) string {
 		return brand.This.Name + " cannot be reached. " + detail
 	}
 	return ""
-}
-
-// ServerButton is the line's button: sign in when signed out, otherwise try the server again.
-func ServerButton(mode Mode) string {
-	if mode == ModeSignedOut {
-		return "Sign in"
-	}
-	return "Try again"
 }

@@ -422,7 +422,7 @@ func startClient(state *appState, token string) {
 		state.update = core.Update{Link: core.Connecting, Status: state.status}
 		refreshTray(state)
 	}
-	client, err := core.New(state.settings, token)
+	client, err := serverClient(state.settings, token)
 	if err != nil {
 		state.update = core.Update{Link: core.Offline, Status: state.status, Why: err.Error()}
 		if state.hwnd != 0 {
@@ -785,7 +785,7 @@ func trustCertificate(state *appState, sha string) error {
 		return err
 	}
 	state.settings = settings
-	if !hasToken(state) {
+	if !hasToken(state) && !hasVPN(state.vpn.status) {
 		openSetup(state, newPC, false)
 		return nil
 	}
