@@ -32,6 +32,7 @@ func deviceCall(t *testing.T) *Call {
 		c.profile("phone"):         phoneText,
 		c.keyFile("server", "pub"): serverPub + "\n",
 		c.keyFile("phone", "priv"): "SECRET\n",
+		c.lockFile():               "",
 	} {
 		if err := writeNew(path, text, 0o600); err != nil {
 			t.Fatal(err)
