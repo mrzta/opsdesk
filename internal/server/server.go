@@ -259,6 +259,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 				if s.ActionLog != nil {
 					s.ActionLog.Record("app_token", "", ip, "", "failed")
 				}
+				w.Header().Add("Vary", "Cookie")
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired token"})
 				return
 			}
@@ -314,6 +315,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 				expected = sess.CSRFToken
 			}
 			if !auth.VerifyCSRF(expected, sent) {
+				w.Header().Add("Vary", "Cookie")
 				writeAPIError(w, path, http.StatusBadRequest, "bad_request", "CSRF token missing or invalid")
 				return
 			}
@@ -890,7 +892,14 @@ func writeV1Error(w http.ResponseWriter, status int, code, message string) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
+	data, err := json.Marshal(body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	data = append(data, '\n')
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	_, _ = w.Write(data)
 }

@@ -7,6 +7,7 @@ import (
 	"math"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -97,6 +98,18 @@ func asInt64(v any) int64 {
 	default:
 		return 0
 	}
+}
+
+// pyFloat marshals whole numbers with a trailing ".0" (e.g. 0.0, 100.0, 24.0)
+// to match Python's json.dumps output for float fields.
+type pyFloat float64
+
+func (f pyFloat) MarshalJSON() ([]byte, error) {
+	v := float64(f)
+	if math.Trunc(v) == v && !math.IsInf(v, 0) && !math.IsNaN(v) {
+		return []byte(strconv.FormatFloat(v, 'f', 1, 64)), nil
+	}
+	return []byte(strconv.FormatFloat(v, 'g', -1, 64)), nil
 }
 
 func roundTo(v float64, places int) float64 {
@@ -471,9 +484,9 @@ func ListClients(ctx context.Context, op OpContext, withSpark bool, nowOverride 
 		if peak == 0 {
 			peak = 1
 		}
-		spark := make([]float64, 24)
+		spark := make([]pyFloat, 24)
 		for i, v := range vals {
-			spark[i] = roundTo(100.0*float64(v)/float64(peak), 1)
+			spark[i] = pyFloat(roundTo(100.0*float64(v)/float64(peak), 1))
 		}
 		row["spark"] = spark
 		row["spark_peak_h"] = formatting.HumanBytes(float64(maxVal))
@@ -486,8 +499,8 @@ func ListClients(ctx context.Context, op OpContext, withSpark bool, nowOverride 
 				}
 				sparkBars = append(sparkBars, map[string]any{
 					"x":   i * 4,
-					"y":   roundTo(24-h, 2),
-					"h":   h,
+					"y":   pyFloat(roundTo(24-h, 2)),
+					"h":   pyFloat(h),
 					"tip": hourLabels[i] + " · " + formatting.HumanBytes(float64(v)),
 				})
 			}
@@ -502,9 +515,9 @@ func ListClients(ctx context.Context, op OpContext, withSpark bool, nowOverride 
 				up, down = fr.RX, fr.TX
 			}
 		}
-		row["rate_up"] = up
-		row["rate_down"] = down
-		row["rate_bps"] = up + down
+		row["rate_up"] = pyFloat(up)
+		row["rate_down"] = pyFloat(down)
+		row["rate_bps"] = pyFloat(up + down)
 		row["rate_up_h"] = formatting.RateUnits(up)
 		row["rate_down_h"] = formatting.RateUnits(down)
 		row["rate_h"] = formatting.RateUnits(up + down)

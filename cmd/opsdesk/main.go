@@ -89,14 +89,8 @@ func runServe(cfg config.Config) {
 		}
 	} else if cfg.Backend != "fake" {
 		log.Fatalf("TLS certificate missing: %s", certFile)
-	} else {
-		// Match gunicorn.conf.py: fake backend without TLS listens on loopback only.
-		for _, host := range cfg.BindAddresses {
-			addr, parseErr := netip.ParseAddr(host)
-			if parseErr != nil || !addr.IsLoopback() {
-				log.Fatalf("the fake backend without TLS listens on loopback only (got %q)", host)
-			}
-		}
+	} else if err := validateFakeLoopbackBind(cfg.BindAddresses); err != nil {
+		log.Fatal(err)
 	}
 
 	httpSrv := &http.Server{
@@ -145,4 +139,16 @@ func runServe(cfg config.Config) {
 		log.Fatalf("server failed: %v", err)
 	default:
 	}
+}
+
+// validateFakeLoopbackBind matches gunicorn.conf.py: the fake backend without
+// TLS refuses every address except loopback.
+func validateFakeLoopbackBind(addrs []string) error {
+	for _, host := range addrs {
+		addr, err := netip.ParseAddr(host)
+		if err != nil || !addr.IsLoopback() {
+			return fmt.Errorf("the fake backend without TLS listens on loopback only (got %q)", host)
+		}
+	}
+	return nil
 }
