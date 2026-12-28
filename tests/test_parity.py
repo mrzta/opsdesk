@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import http.client
+import itertools
 import json
 import os
 import re
@@ -174,10 +175,16 @@ with app.app_context():
 """
 
 
+PORTS = itertools.count(21000)  # below those that Linux gives to outgoing connections
+
+
 def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
+    """Never the same twice: two pairs of servers start at the same time."""
+    for port in PORTS:
+        with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", port))
+            return port
+    raise AssertionError
 
 
 def _dump_logs(log_paths: dict[str, Path]) -> str:
@@ -629,7 +636,9 @@ def _compare_state_files(pair: dict[str, Any], diffs: list[str], label: str) -> 
                 continue
             raw = p.read_bytes()
             try:
-                out[rel] = json.dumps(json.loads(raw.decode("utf-8")), sort_keys=True)
+                text = json.dumps(json.loads(raw.decode("utf-8")), sort_keys=True)
+                # The two are asked one after the other, maybe not in the same second.
+                out[rel] = re.sub(r'("last_used": )1[78]\d{8}', r"\1<now>", text)
             except UnicodeDecodeError, ValueError:
                 if rel == "actions.log":
                     lines = [
