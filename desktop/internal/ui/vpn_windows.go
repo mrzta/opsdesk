@@ -144,6 +144,7 @@ func runVPN(state *appState) {
 				noteVPNState(state, st)
 				exitReady(state)
 				seenVPN(state)
+				tendExit(state)
 				if sync {
 					syncVPN(state)
 				}
@@ -451,6 +452,11 @@ func vpnRequest(state *appState, r wire.Request) {
 
 func setLeaks(state *appState, on bool) {
 	if state.vpn.status == nil || state.vpn.status.Protection == nil {
+		return
+	}
+	if state.vpn.status.Exit != "" && !on {
+		showBalloon(state, "DNS leak protection stays on", "While this PC connects straight to an exit node, names are only asked there.")
+		pushWindow(state)
 		return
 	}
 	if state.vpn.status.Protection.DNS == on {

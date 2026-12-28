@@ -366,7 +366,7 @@ func (r *setupRun) link(state *appState, text string) {
 	r.close(state)
 	showWindow(state)
 	if h := state.win; h != nil && h.desk != nil {
-		h.revealed = true
+		h.admin = true
 		h.desk.Connect(text)
 		h.layout()
 	}
@@ -665,7 +665,7 @@ func (r *setupRun) ended(state *appState, res vpnResult, inside func(*core.VPNRe
 		if r.secret = ""; r.win != nil {
 			r.win.forget()
 		}
-	} else if state.session == nil && hasToken(state) {
+	} else if state.session == nil {
 		restartClient(state)
 	}
 	if state.setup != r {
@@ -767,6 +767,9 @@ func seenVPN(state *appState) {
 		}
 	}
 	state.vpn.seen = true
+	if h := state.win; state.session == nil && hasVPN(state.vpn.status) && (h == nil || !h.wiping) {
+		restartClient(state) // no token: this PC speaks for itself
+	}
 	if h := state.win; h != nil && h.desk != nil && h.vpnConnected() && h.desk.Settings().Address == "" {
 		h.desk.Find(serverInVPN())
 	}
@@ -793,9 +796,20 @@ func tokenClient(state *appState) (*core.Client, error) {
 }
 
 func restartClient(state *appState) {
-	if token, err := state.vault.Load(state.settings.Address); err == nil && token != "" {
+	if state.settings.Address == "" {
+		return
+	}
+	if token, err := state.vault.Load(state.settings.Address); err == nil && (token != "" || hasVPN(state.vpn.status)) {
 		startClient(state, token)
 	}
+}
+
+// serverClient asks the server with the token, or as this PC itself when there is none.
+func serverClient(settings core.Settings, token string) (*core.Client, error) {
+	if token == "" {
+		return core.NewDevice(settings, serverInVPN)
+	}
+	return core.New(settings, token)
 }
 
 // saveServer keeps the address and certificate of a new server, and opens it in the app's window.

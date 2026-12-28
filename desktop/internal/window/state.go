@@ -2,6 +2,7 @@ package window
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -58,10 +59,12 @@ type Input struct {
 	Now            int64
 	ExitWhy        string // core.ExitWhy, the same words as the menu's
 	UpdaterOff     string // why the app does not update itself, "" when it does
-	ServerLine     string // plain line when OpsDesk itself cannot be used
-	ServerButton   string // the line's button: "Try again" or "Sign in"
-	Embedded       bool   // shown beside the full app's own menu
-	Section        string // "vpn" or "pc" when embedded
+	Device         bool   // no token: the server knows this PC by its VPN address
+	ServerLine     string // why the admin pages did not open
+	CanAdmin       bool   // this window can show the admin pages
+	Bar            bool   // only the bar above the admin pages is shown
+	Page           string // the page asked for from outside: "" or "settings"
+	Turn           int    // goes up with each such ask
 }
 
 // product is the brand's name; no other place spells it.
@@ -71,7 +74,6 @@ type View struct {
 	Name         string       `json:"name"`
 	Version      string       `json:"version"`
 	PC           string       `json:"pc"`
-	Section      string       `json:"section,omitempty"`
 	State        string       `json:"state"`
 	Server       ServerView   `json:"server"`
 	VPN          VPNView      `json:"vpn"`
@@ -83,8 +85,10 @@ type View struct {
 	Notices      []NoticeView `json:"notices"`
 	Once         *OnceView    `json:"once"`
 	ServerLine   string       `json:"server_line,omitempty"`
-	ServerButton string       `json:"server_button,omitempty"`
-	Embedded     bool         `json:"embedded,omitempty"`
+	CanAdmin     bool         `json:"can_admin"`
+	Bar          bool         `json:"bar"`
+	Page         string       `json:"page"`
+	Turn         int          `json:"turn"`
 }
 
 type ServerView struct {
@@ -263,7 +267,7 @@ func buildNotices(in Input, now int64) []NoticeView {
 		out = append(out, NoticeView{Kind: kind, Title: Clean(title, maxTitle), Text: Clean(text, maxText),
 			Action: action, Button: button})
 	}
-	if !in.HasToken || strings.TrimSpace(in.Settings.Address) == "" {
+	if !(in.HasToken || in.Device) || strings.TrimSpace(in.Settings.Address) == "" {
 		if in.VPN != nil && in.VPN.Phase == "active" {
 			add("info", "Not connected to "+product, "The VPN of this PC keeps working with its last settings.", "setup", "Connect to "+product)
 		}
@@ -271,10 +275,14 @@ func buildNotices(in Input, now int64) []NoticeView {
 	}
 	switch in.Update.Link {
 	case core.Offline:
-		if in.ServerLine != "" {
-			break // the line above the page says it already
+		if in.ServerLine != "" || (in.VPN != nil && in.VPN.Phase == "active" && !in.VPN.Connected) {
+			break // said already, or it is only reached through the VPN
 		}
-		add("warn", product+" server not reachable", "The VPN keeps its last settings. Check the internet connection or the server address.", "", "")
+		text := "The VPN works, but the exit node can't be changed now. The app tries again by itself."
+		if in.Update.Why != "" && in.Device {
+			text = in.Update.Why
+		}
+		add("warn", "Exit nodes not available", text, "", "")
 	case core.Refused:
 		add("bad", "Token refused", "The saved token ended or was revoked. Enter a new token to reconnect to "+product+".", "new_token", "Enter a new token")
 	case core.BadCert:
@@ -286,11 +294,11 @@ func buildNotices(in Input, now int64) []NoticeView {
 	if in.VPN != nil && in.VPN.Phase == "active" && in.VPN.Want && in.VPN.Protection != nil && in.VPN.Protection.Kill && in.VPN.Protection.Blocking {
 		add("bad", "Internet blocked", "The VPN is down and the kill switch is blocking this PC until it is back.", "", "")
 	}
-	if !in.Embedded && in.AppUpdate.Installing {
+	if in.AppUpdate.Installing {
 		add("info", "Installing the "+product+" app", "The new version starts by itself. The VPN pauses for a few seconds.", "", "")
-	} else if !in.Embedded && in.AppUpdate.Downloading {
+	} else if in.AppUpdate.Downloading {
 		add("info", "Downloading the "+product+" app", "The new version is downloaded now and installs when this PC is idle.", "", "")
-	} else if !in.Embedded && in.AppUpdate.Downloaded {
+	} else if in.AppUpdate.Downloaded {
 		add("info", product+" update ready", "The new version installs when this PC is idle.", "", "")
 	}
 	return out
@@ -312,8 +320,9 @@ func vpnState(in Input, now int64) (VPNView, string) {
 			v.ExitSub = "Leaves from the exit node"
 		}
 	}
+	tunnel := in.VPN != nil && in.VPN.Phase != "" && in.VPN.Phase != "idle"
 	// No server at all. A VPN that is still there is shown as it is, so that it can be switched off.
-	if (!in.HasToken || strings.TrimSpace(in.Settings.Address) == "") && (in.VPN == nil || in.VPN.Phase != "active") {
+	if (!in.HasToken || strings.TrimSpace(in.Settings.Address) == "") && !tunnel {
 		v.State, v.Tone, v.Dot = "noserver", "idle", ""
 		v.Title = "Not set up"
 		v.Line = "Connect this PC to " + product + " to use the VPN."
@@ -321,20 +330,16 @@ func vpnState(in Input, now int64) (VPNView, string) {
 		v.Internet, v.InternetSub = "Not set up", "No "+product+" server"
 		return v, "noserver"
 	}
-	// A token is refused or the certificate changed: show that before a tunnel state.
-	if in.Update.Link == core.Refused {
+	// A token is refused or the certificate changed. A VPN that is there keeps its button; a notice says the rest.
+	if in.Update.Link == core.Refused && !tunnel {
 		v.State, v.Tone, v.Dot = "refused", "bad", "bad"
 		v.Title = "Token refused"
 		v.Line = "The saved token ended or was revoked. The VPN cannot reach " + product + " until you enter a new token."
 		v.Primary, v.PrimaryAction = "Enter a new token", "new_token"
 		v.Internet, v.InternetSub = product+" unreachable", "Token refused"
-		if in.VPN != nil && in.VPN.Phase == "active" && in.VPN.Want && in.VPN.Connected {
-			v.Line = "The VPN is still connected, but " + product + " refused the token. Enter a new token."
-			v.Primary, v.PrimaryAction = "Disconnect", "disconnect"
-		}
 		return v, "refused"
 	}
-	if in.Update.Link == core.BadCert {
+	if in.Update.Link == core.BadCert && !tunnel {
 		v.State, v.Tone, v.Dot = "cert_changed", "bad", "bad"
 		v.Title = "Certificate changed"
 		v.Line = "The server's certificate is not trusted. Compare it with your server before accepting it."
@@ -470,7 +475,7 @@ func vpnState(in Input, now int64) (VPNView, string) {
 		v.Data = bytesText(st.Rx) + " / " + bytesText(st.Tx)
 		return v, "dns_lost"
 	}
-	if !in.Embedded && in.AppUpdate.Installing {
+	if in.AppUpdate.Installing {
 		v.State, v.Tone, v.Dot = "app_update_installing", "ok", "ok"
 		v.Title = "Protected"
 		v.Line = "Connected. Installing an update of " + product + "; the VPN pauses for a few seconds."
@@ -519,6 +524,9 @@ func buildProtection(in Input) ProtView {
 	p.Blocking = pr.Blocking
 	p.NamesDown = st.Want && !st.Connected && pr.DNSHeld
 	p.DNSNote = Clean("This PC looks up names only at your server. While the VPN is down no name can be looked up; Disconnect gives the normal DNS back.", maxText)
+	if st.Exit != "" {
+		p.DNSNote = Clean("This PC looks up names only through the exit node, never at your server. While the exit node is down no name can be looked up; Disconnect gives the normal DNS back.", maxText)
+	}
 	p.KillNote = Clean("Block the internet when the VPN drops. Printers and other devices at home may then be out of reach.", maxText)
 	p.NamesNote = Clean("The VPN is down, so names cannot be looked up. Disconnect to use the normal DNS.", maxText)
 	word := func(on, held bool) string {
@@ -592,8 +600,8 @@ func buildLeaks(in Input, now int64) LeaksView {
 
 func buildExits(in Input) ExitListView {
 	out := ExitListView{CanSet: false}
-	if in.Status == nil || in.Update.Link != core.Live {
-		out.Why = "Not connected"
+	if in.Status == nil {
+		out.Why = "The list comes from your server. Connect first."
 		return out
 	}
 	s := in.Status
@@ -601,17 +609,24 @@ func buildExits(in Input) ExitListView {
 	for _, name := range choices {
 		label := Clean(name, 80)
 		if label == "" {
-			label = "None"
+			label = "Your server"
 		}
-		meta := "Through your server"
-		if name != "" {
-			meta = ""
+		meta := "Through your server, which can see the sites you visit"
+		if slices.Contains(s.Me.Direct, name) {
+			meta = "Straight from this PC, not through your server"
+		} else if name == "" {
+			meta = "It can see the sites you visit"
 		}
 		out.Options = append(out.Options, ExitView{Name: Clean(name, 80), Label: label, Meta: meta,
 			Current: name == s.Me.Exit})
 	}
 	out.Current = Clean(s.Me.Exit, 80)
-	out.Why = Clean(in.ExitWhy, maxText)
+	if out.Why = Clean(in.ExitWhy, maxText); in.Update.Link != core.Live {
+		out.Why = "Connect to choose another exit node."
+		if in.VPN != nil && in.VPN.Connected {
+			out.Why = "Your server does not answer now, so this can't be changed."
+		}
+	}
 	out.CanSet = out.Why == ""
 	return out
 }
@@ -709,12 +724,7 @@ func BuildView(in Input) View {
 	v.Notices = buildNotices(in, now)
 	v.Once = onceAction(in)
 	v.ServerLine = Clean(in.ServerLine, maxText)
-	v.ServerButton = Clean(in.ServerButton, 20)
-	v.Embedded = in.Embedded
-	v.Section = Clean(in.Section, 10)
-	if v.Section != "vpn" && v.Section != "pc" {
-		v.Section = ""
-	}
+	v.CanAdmin, v.Bar, v.Page, v.Turn = in.CanAdmin, in.Bar, in.Page, in.Turn
 	return v
 }
 

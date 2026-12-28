@@ -20,6 +20,7 @@ from opsdesk.web.blueprints import (
     agent,
     api_v1,
     auth,
+    device,
     enrol,
     files,
     health,
@@ -30,7 +31,7 @@ from opsdesk.web.blueprints import (
 )
 
 BLUEPRINTS = (
-    auth, webapp, api_v1, files, stream, health, invites, enrol, pwa, agent,
+    auth, webapp, api_v1, files, stream, health, invites, enrol, pwa, agent, device,
 )  # fmt: skip
 
 

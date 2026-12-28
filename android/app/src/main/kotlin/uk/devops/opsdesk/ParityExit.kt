@@ -10,8 +10,8 @@ object ParityExit {
     private const val NEWS_MS = 180_000L
     private const val LOOK_MS = 1_000L
 
-    /** The private key in WireGuard settings. Only ever compared: never shown, logged or sent. */
-    private fun key(settings: String): String? {
+    /** The private key in WireGuard settings. Never shown, logged or sent. */
+    internal fun key(settings: String): String? {
         var own = false
         for (raw in settings.lineSequence()) {
             val line = raw.substringBefore('#').trim()

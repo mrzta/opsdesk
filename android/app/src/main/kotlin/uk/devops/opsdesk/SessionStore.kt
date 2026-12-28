@@ -45,6 +45,11 @@ class SessionStore(private val context: Context) {
     val vpnClient: String? get() = prefs.getString("vpn_client", null)
     val vpnSettings: String? get() = secret("vpn")
 
+    /** Nothing in it is a secret: the key is the one of the VPN settings. */
+    var directExit: DirectExit?
+        get() = DirectExit.parse(prefs.getString("direct_exit", null))
+        set(value) = prefs.edit { putString("direct_exit", value?.json()) }
+
     /** On until it is switched off, also over a restart. */
     var vpnWanted: Boolean
         get() = prefs.getBoolean("vpn_on", false)

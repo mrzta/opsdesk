@@ -1,6 +1,7 @@
 """Core app scenarios: validation/formatting, route auth & CSRF, sign-in & 2FA,
 VPN/server routes, health & shell, first-run & canonical host, logging & SQLite lifecycle."""
 
+import base64
 import io
 import json
 import logging
@@ -136,7 +137,13 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
     assert checked > 10
     # Every POST requires CSRF before helper runs
     fake.calls.clear()
-    exempt = ("enrol.enrol_report", "enrol.join_peer", "enrol.pc_join", "actions.action_page")
+    exempt = (
+        "enrol.enrol_report",
+        "enrol.join_peer",
+        "enrol.pc_join",
+        "actions.action_page",
+        "device.device_exit",
+    )
     post_checked = 0
     for rule in app_mod.app.url_map.iter_rules():
         if "POST" not in (rule.methods or ()) or rule.endpoint in exempt:
@@ -467,7 +474,14 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
         "missing",
         "me",
     }
-    assert res_body["me"] == {"device": "", "exit": "", "choices": [], "can_set_exit": False, "scope": "look"}
+    assert res_body["me"] == {
+        "device": "",
+        "exit": "",
+        "choices": [],
+        "direct": [],
+        "can_set_exit": False,
+        "scope": "look",
+    }
     exit_raw, exit_row = app_mod.container.app_tokens.create("Phone Exit", 90, "exit", "phone")
     manage_raw, manage_row = app_mod.container.app_tokens.create("Phone Manage", 90, "manage", "phone")
     listed = {r["id"]: r for r in app_mod.container.app_tokens.listing()}
@@ -1458,3 +1472,95 @@ def test_logging_error_handlers_and_degradation(app_mod, tmp_path, monkeypatch, 
     out = buf.getvalue()
     assert "client closed the connection" in out and "SSLError" in out
     assert out.count("Traceback") == 1 and "real bug" in out
+
+
+def test_a_vpn_device_connects_straight_to_its_exit(app_mod):
+    """The device's own key is made known at the exit node; the server routes nothing for it any more."""
+    c, key = app_mod.container, base64.b64encode(bytes(range(32))).decode()
+    links = {"PIA-Belgium": {"kind": "pia", "place": "be"}, "office": {"kind": "file"}}
+    vpn_providers._save(c, {"links": links})
+    nodes = [{"name": n, "exit": True, "lost": 0} for n in links]
+    app_mod.helper.links_status = {
+        "nodes": nodes, "exits": {}, "fallback": [], "home": [], "own": [],
+        "lans": [{"net": "192.168.7.0/24", "via": "office", "nodes": ["office"]}],
+    }  # fmt: skip
+    app_mod.helper.net = {**getattr(app_mod.helper, "net", {}), "wg_subnet": "10.8.0.0/24"}
+    where = {
+        "environ_overrides": {"REMOTE_ADDR": "10.8.0.2"},
+        "headers": {"X-OpsDesk-Device": "1"},
+    }
+    web, asked = app_mod.app.test_client(), []
+
+    def connect(user, password, place, public):
+        asked.append((place, public))
+        return {"pub": key, "endpoint": "203.0.113.9:1337", "address": "10.20.30.41", "ask": "10.0.0.243"}
+
+    def choose(node, **more):
+        return web.post("/api/v1/device/exit", json={"exit": node, **more}, **where)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(vpn_providers.pia, "connect", connect)
+        mp.setattr(vpn_providers, "_account", lambda *a: ("p1", "s3cret-word"))
+        assert choose("PIA-Belgium", public_key="bad").status_code == 400
+        got = choose("PIA-Belgium", public_key=key)
+        assert got.status_code == 200, got.text
+        assert got.get_json()["result"]["direct"] == {
+            "name": "PIA-Belgium", "public_key": key, "endpoint": "203.0.113.9:1337",
+            "address": "10.20.30.41", "dns": ["10.0.0.243"], "networks": ["10.8.0.0/24", "192.168.6.0/23"],
+        }  # fmt: skip
+        assert asked == [("be", key)] and "s3cret-word" not in got.text
+        assert ["exit-set", "phone"] in [list(x) for x in app_mod.helper.calls]
+        assert vpn_providers.direct_exits(c) == {"phone": "PIA-Belgium"}
+        me = web.get("/api/v1/device", **where).get_json()["result"]["me"]
+        assert me["exit"] == "" and me["direct"] == ["PIA-Belgium"]
+        # A provider's file has one key, so that one stays with the server.
+        assert "direct" not in choose("office", public_key=key).get_json()["result"]
+        assert vpn_providers.direct_exits(c) == {}
+
+
+def test_a_vpn_device_chooses_its_own_exit_without_a_sign_in(app_mod):
+    """Known by its VPN address alone: it sees and changes itself, and nobody else can ask."""
+    gate = {"nodes": [{"name": "gate", "exit": True, "lost": 0}], "exits": {}, "fallback": [], "home": []}
+    app_mod.helper.links_status = {**gate, "lans": [], "own": []}
+    anon = app_mod.app.test_client()
+    mine = {"X-OpsDesk-Device": "1"}
+
+    def ask(ip, headers=mine, node=None):
+        where = {"environ_overrides": {"REMOTE_ADDR": ip}, "headers": headers}
+        if node is None:
+            return anon.get("/api/v1/device", **where)
+        return anon.post("/api/v1/device/exit", json={"exit": node}, **where)
+
+    seen = ask("10.8.0.2")
+    assert seen.status_code == 200 and "Set-Cookie" not in seen.headers
+    result = seen.get_json()["result"]
+    assert result["me"] == {
+        "device": "phone", "exit": "", "choices": ["gate"], "direct": [],
+        "can_set_exit": True, "scope": "exit",
+    }  # fmt: skip
+    assert "nas" not in seen.text and "devices" not in result and result["health"]["detail"] == ""
+
+    # Not from the VPN, without the header, and through a proxy nobody named.
+    for ip, headers in (
+        ("203.0.113.9", mine),
+        ("10.8.0.2", {}),
+        ("10.8.0.2", {**mine, "X-Forwarded-For": "203.0.113.9"}),
+    ):
+        for node in (None, "gate"):
+            refused = ask(ip, headers, node)
+            assert refused.status_code == 403 and refused.get_json()["error"]["code"] == "forbidden"
+    assert (
+        anon.get("/api/v1/ops/clients.list", environ_overrides={"REMOTE_ADDR": "10.8.0.2"}).status_code == 401
+    )
+
+    assert ask("10.8.0.2", node="gate").get_json()["result"]["exit"] == "gate"
+    assert ["exit-set", "phone", "gate"] in [list(c) for c in app_mod.helper.calls]
+    assert ask("10.8.0.2", node="missing").status_code == 404
+    assert ask("10.8.0.2", node="x" * 101).status_code == 400
+    # A device that is turned off is nobody. Turned on, nas only sends its own network into the VPN.
+    assert ask("10.8.0.3").status_code == 403
+    app_mod.helper.clients[1]["enabled"] = True
+    app_mod.container.status.drop()
+    split = ask("10.8.0.3", node="gate")
+    assert split.status_code == 409 and split.get_json()["error"]["code"] == "own_network_only"
+    assert [ask("10.8.0.2", node="").status_code for _ in range(12)][-1] == 429

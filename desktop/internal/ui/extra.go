@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -12,6 +13,7 @@ import (
 	"wintray/internal/core"
 	"wintray/internal/logfile"
 	"wintray/internal/payload"
+	"wintray/internal/vpn/wire"
 )
 
 // dataDir is %APPDATA%\<folder>, or "" when APPDATA is not set.
@@ -105,6 +107,31 @@ func AboutText(s *core.Status) string {
 	return text + "\n\n" + payload.Copyright() + "\nThe VPN uses WireGuard.\n\nShow the licence and those of the parts it uses?"
 }
 
+// withOwnExit is the status with the exit node this PC connects to by itself: the server does not route that one.
+func withOwnExit(s *core.Status, vpn *wire.Status) *core.Status {
+	if s == nil || vpn == nil || vpn.Exit == "" {
+		return s
+	}
+	out := *s
+	out.Me.Exit = vpn.Exit
+	return &out
+}
+
+// exitToMake is the exit node this PC should connect to by itself now: one that stopped answering, or one
+// the server still carries although it need not. "" when there is nothing to do.
+func exitToMake(s *core.Status, live bool, vpn *wire.Status) string {
+	if vpn == nil || vpn.Phase != "active" || !vpn.Want {
+		return ""
+	}
+	if live && s != nil && s.Me.Exit != "" && slices.Contains(s.Me.Direct, s.Me.Exit) {
+		return s.Me.Exit
+	}
+	if vpn.ExitLost {
+		return vpn.Exit
+	}
+	return ""
+}
+
 // ExitChoice is one line of the Exit node submenu. Name "" means none.
 type ExitChoice struct {
 	Text    string
@@ -122,7 +149,7 @@ func ExitChoices(s *core.Status, live bool) (choices []ExitChoice, why string) {
 	for _, name := range append([]string{""}, names...) {
 		text := name
 		if name == "" {
-			text = "None"
+			text = "Your server"
 		}
 		current := name == s.Me.Exit
 		if current {

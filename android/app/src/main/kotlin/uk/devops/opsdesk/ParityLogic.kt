@@ -171,7 +171,7 @@ object ParityLogic {
         val route = state.snapshot?.let { PhoneLogic.exitRoute(it, client) }
         return when {
             state.changing || state.reloadingConfig -> "Changing exit node…"
-            !signedIn || state.signedOut -> "Sign in to choose another exit node."
+            !signedIn || state.signedOut -> "Connect to choose another exit node."
             state.error != null -> state.error
             route == null -> if (state.loading) "Checking exit nodes…" else "Exit nodes could not be read"
             route.cantChooseReason != null -> route.cantChooseReason

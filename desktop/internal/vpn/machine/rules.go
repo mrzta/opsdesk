@@ -18,6 +18,8 @@ type Rules struct {
 	IPv6In bool     // IPv6 goes only through the VPN
 	Ranges []string // these networks are reached only through the VPN
 	Only   bool     // nothing goes out except through the VPN
+	Home   bool     // but the devices of the network this PC is on are, by their private addresses
+	Exit   bool     // the DNS servers are reached through the tunnel to the exit node
 }
 
 func (r Rules) guardsDNS() bool { return len(r.DNS)+len(r.Around) > 0 }
@@ -29,7 +31,7 @@ func (r Rules) None() bool {
 
 func (r Rules) same(o Rules) bool {
 	return slices.Equal(r.DNS, o.DNS) && slices.Equal(r.Around, o.Around) && slices.Equal(r.Ranges, o.Ranges) &&
-		r.NoIPv6 == o.NoIPv6 && r.IPv6In == o.IPv6In && r.Only == o.Only
+		r.NoIPv6 == o.NoIPv6 && r.IPv6In == o.IPv6In && r.Only == o.Only && r.Exit == o.Exit && r.Home == o.Home
 }
 
 // RulesFor says what holds for a tunnel the person wants. up means the server answers.
@@ -65,6 +67,9 @@ func RulesFor(s wire.Settings, leaks, kill, up bool) Rules {
 func (m *Machine) wanted() Rules {
 	if !m.s.Want || m.s.Current == nil {
 		return Rules{}
+	}
+	if m.s.Exit != nil {
+		return m.exitRules()
 	}
 	s := m.s.Current.Settings
 	if m.target != nil {
@@ -113,6 +118,9 @@ func (m *Machine) protection() *wire.Protection {
 	}
 	s, held := m.s.Current.Settings, m.problem == "" && m.s.Want
 	p.Servers, p.Partial = s.DNS, !s.Full()
+	if m.s.Exit != nil {
+		p.Servers, p.Partial, p.DNS = m.s.Exit.Exit.DNS, false, true
+	}
 	p.DNSHeld = held && m.partly == "" && m.rules.guardsDNS()
 	p.IPv6Held = held && (m.rules.NoIPv6 || m.rules.IPv6In)
 	p.KillHeld = held && m.s.Block

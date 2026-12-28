@@ -4,6 +4,8 @@
 Android app.
 
 - **Devices:** add one with a QR code, a file or a one-time link. See who is connected and how much they use. Switch one off, or let it end by itself.
+- **Straight to the exit node:** with Private Internet Access, the Windows and Android apps connect there themselves, so your server never
+  carries or sees their internet traffic.
 - **Exit nodes:** choose for each device where its internet goes out: your server, Private Internet Access with your own account,
   or the WireGuard file of another provider or server.
 - **DNS:** ad blocking on every device, and DNS that leaves through the same exit as the rest.
