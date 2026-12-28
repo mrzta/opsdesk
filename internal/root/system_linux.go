@@ -31,14 +31,12 @@ func lock(path string, wait bool) (unlock func(), err error) {
 	return func() { _ = f.Close() }, nil
 }
 
-// sameOwner gives path the owner and mode of another file.
-func sameOwner(path string, st fs.FileInfo) error {
+// chownLike gives path the owner of another file.
+func chownLike(path string, st fs.FileInfo) error {
 	if s, ok := st.Sys().(*syscall.Stat_t); ok {
-		if err := os.Chown(path, int(s.Uid), int(s.Gid)); err != nil {
-			return err
-		}
+		return os.Chown(path, int(s.Uid), int(s.Gid))
 	}
-	return os.Chmod(path, st.Mode())
+	return nil
 }
 
 // ownedByUs: made by root, so by nobody else.
