@@ -54,6 +54,11 @@ func writeOver(path, text string) error {
 	return replace(path, text, func(tmp string) error { return sameOwner(tmp, st) })
 }
 
+// sameOwner gives path the owner and mode of another file.
+func sameOwner(path string, st fs.FileInfo) error {
+	return errors.Join(chownLike(path, st), os.Chmod(path, st.Mode()))
+}
+
 func writeJSON(path string, v any, mode fs.FileMode) error {
 	data, err := json.MarshalIndent(v, "", " ")
 	if err != nil {
@@ -87,11 +92,6 @@ func stage(path, text string, prepare func(tmp string) error) (tmp string, err e
 		_ = os.Remove(f.Name())
 	}
 	return f.Name(), err
-}
-
-// sameOwner gives path the owner and mode of another file.
-func sameOwner(path string, st fs.FileInfo) error {
-	return errors.Join(giveTo(path, st), os.Chmod(path, st.Mode()))
 }
 
 // removeFile is fine with one that is gone already.

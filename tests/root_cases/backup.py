@@ -33,7 +33,6 @@ exec "@PYTHON@" -I "@FAKESYS@" --root "@ROOT@" wg-quick "$@"
 
 def old(h: Any, root: str) -> None:
     others(h, "backup")
-    h.restart_checked = lambda: (h.wireguard_health(), [], None)  # goes away with others()
     h.DEFAULTS_FILE = root + "/etc/default/opsdesk-vpn"
 
 
@@ -118,7 +117,6 @@ def restore(both: Both) -> None:
 
 def restored(both: Both, kind: str = "upload") -> None:
     good(both, "backup-restore", newest(kind), *LABELS)
-    known(both, r": \$\.expected_peers: only in old: ")  # nobody reads it, and it is what peer_count says
 
 
 def fails(both: Both) -> None:
@@ -152,6 +150,10 @@ def edit(both: Both, rel: str, change: Callable[[str], str]) -> None:
     for side in sides(both):
         path = side.dir / rel
         path.write_text(change(path.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+def running(both: Both, up: bool) -> None:
+    edit(both, "state.json", lambda text: json.dumps({**json.loads(text), "wg_active": up}))
 
 
 def full(both: Both, home: bool = False) -> None:
@@ -232,6 +234,7 @@ def new_server(both: Both) -> None:
         for rel in tree(side):
             if not rel.startswith("home/"):
                 (side.dir / rel).unlink()
+    running(both, False)
     both.ask("server-ready")
     both.ask("backup-stage", stdin=b"")
     blocked(both)
@@ -269,16 +272,15 @@ def taken_back(both: Both) -> None:
 
 
 def not_back(both: Both) -> None:
-    """WireGuard does not come back with what a backup holds: taken back, once `devices` is there."""
+    """WireGuard does not come back with what a backup holds: it does not start, or has another port."""
     full(both)
-    for text in ("ListenPort = 51820\n# broken\n", "ListenPort = 51999\n"):
-        port = "51999" if "51999" in text else "51820"
-        upload(
-            both, craft({**SMALL, "wireguard/wg0.conf": "[Interface]\nPrivateKey = x\n" + text}, port=port)
-        )
+    then = [tree(side) for side in sides(both)]
+    for port, text in (("51820", "ListenPort = 51820\n# broken\n"), ("51999", "ListenPort = 51999\n")):
+        conf = "[Interface]\nPrivateKey = x\n" + text
+        upload(both, craft({**SMALL, "wireguard/wg0.conf": conf, "links/7.key": key(7)}, port=port))
         restore(both)
-        both.diffs = [d for d in both.diffs if ": $.expected_peers: only in old: " not in d]
-    both.ask("server-settings")
+        assert [tree(side) for side in sides(both)] == then
+    both.ask("status")
 
 
 def sealed(both: Both) -> str:

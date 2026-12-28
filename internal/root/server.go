@@ -175,12 +175,8 @@ func serverValues(asked map[string]string) (map[string]string, error) {
 		case "allowed":
 			nets := strings.Split(v, ",")
 			for i, text := range nets {
-				text = strings.TrimSpace(text)
-				if a, err := netip.ParseAddr(text); err == nil && a.Zone() == "" {
-					text = netip.PrefixFrom(a, a.BitLen()).String()
-				}
-				p, err := netip.ParsePrefix(text)
-				if err != nil {
+				p, err := asPrefix(strings.TrimSpace(text))
+				if err != nil || strings.Contains(text, "%") {
 					return nil, die("Full-tunnel traffic must be networks separated by commas, such as 0.0.0.0/0, ::/0")
 				}
 				nets[i] = p.Masked().String()
@@ -214,7 +210,7 @@ func (c *Call) cmdServerInit(args []string) error {
 		return die("Choose the network interface that leads to the internet")
 	}
 	taken := c.taken()
-	vpn, err := netip.ParsePrefix(cmp.Or(asked["subnet"], pickSubnet(taken)))
+	vpn, err := asPrefix(cmp.Or(asked["subnet"], pickSubnet(taken)))
 	if err != nil || vpn != vpn.Masked() || !vpn.Addr().Is4() {
 		return die("The VPN network must look like 10.8.0.0/24")
 	}
@@ -231,7 +227,7 @@ func (c *Call) cmdServerInit(args []string) error {
 	})
 	privFile, pubFile := c.keyFile("server", "priv"), c.keyFile("server", "pub")
 	err = c.allOrNothing([]string{c.wgConf(), c.clientsFile(), privFile, pubFile, c.serverConf()}, func() error {
-		err := errors.Join(os.MkdirAll(c.configs(), 0o700), os.MkdirAll(filepath.Dir(privFile), 0o700))
+		err := errors.Join(os.MkdirAll(c.configs(), 0o700), c.keysFolder())
 		key, pub := "", ""
 		if err == nil {
 			key, err = c.key("genkey", "")
@@ -373,13 +369,13 @@ func (c *Call) cmdServerSettle([]string) error {
 			return err
 		}
 	}
-	return c.answer(map[string]any{"ok": true})
+	return c.ok(nil)
 }
 
 // cmdAppRestart makes the web interface listen on a VPN address that did not exist when it started.
 func (c *Call) cmdAppRestart([]string) error {
 	c.restartSoon()
-	return c.answer(map[string]any{"ok": true})
+	return c.ok(nil)
 }
 
 // cmdSecretsSeal encrypts the Cloudflare key of an older version, which kept it as plain text.

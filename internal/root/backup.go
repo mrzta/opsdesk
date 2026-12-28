@@ -583,10 +583,7 @@ func (c *Call) cmdBackupDiscard(args []string) error {
 	if err == nil {
 		err = removeFile(path)
 	}
-	if err != nil {
-		return err
-	}
-	return c.answer(map[string]any{"ok": true})
+	return c.ok(err)
 }
 
 // preview says what is in a backup, without its secrets.
@@ -658,7 +655,7 @@ func handOver(tmp, arc, home string, mode fs.FileMode) error {
 		} else if area(arc) == "home-configs" {
 			var st fs.FileInfo
 			if st, err = os.Stat(home); err == nil {
-				err = giveTo(tmp, st)
+				err = chownLike(tmp, st)
 			}
 		}
 	}
@@ -695,11 +692,11 @@ func (c *Call) cmdBackupRestore(args []string) error {
 		_ = os.Remove(a.path)
 	}
 	c.logAction("backup_restore", fmt.Sprintf(note, "ok"))
-	port, peers, _ := c.dump()
-	return c.answer(map[string]any{
-		"ok": true, "id": asked["id"], "pre_restore": saved, "files": len(a.files), "clients": len(clientNames(a.files)),
-		"unit": "wg-quick@" + c.iface, "port": port, "peer_count": len(peers), "notes": notes,
+	st := c.health()
+	maps.Copy(st, map[string]any{
+		"ok": true, "id": asked["id"], "pre_restore": saved, "files": len(a.files), "clients": len(clientNames(a.files)), "notes": notes,
 	})
+	return c.answer(st)
 }
 
 func (c *Call) restore(a *archive, home string) (notes []string, err error) {

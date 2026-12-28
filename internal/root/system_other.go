@@ -13,11 +13,13 @@ import (
 
 func lock(string, bool) (func(), error) { return func() {}, nil }
 
-func giveTo(string, fs.FileInfo) error { return nil }
+func chownLike(string, fs.FileInfo) error { return nil }
 
 func openPlain(path string) (*os.File, error) { return os.Open(path) }
 
 func ownedByUs(fs.FileInfo) bool { return true }
+
+func rootOnly(fs.FileInfo) bool { return true }
 
 func stop(int) {}
 

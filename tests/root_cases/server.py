@@ -13,7 +13,7 @@ from root_stubs import others
 from root_tools import Both, key, same
 
 from opsdesk import secretbox
-from root_cases.backup import CONF, SMALL, edit, good, known, sides
+from root_cases.backup import CONF, SMALL, edit, good, known, running, sides
 
 # A machine's cards and its way out are in two files, and WireGuard refuses what the file `refuse` names.
 TOOLS = {
@@ -59,13 +59,6 @@ def fresh(both: Both) -> None:
             for path in (side.dir / folder).glob("*.*"):
                 path.unlink()
     running(both, False)
-
-
-def running(both: Both, up: bool) -> None:
-    def change(text: str) -> str:
-        return json.dumps({**json.loads(text), "wg_active": up})
-
-    edit(both, "state.json", change)
 
 
 @contextmanager
@@ -132,15 +125,22 @@ def init(both: Both) -> None:
         *(
             ("host=a.example", "lan=eth0", "subnet=" + net)
             for net in (
-                *("x", "10.8.0.5/24", "fd00::/64", "10.8.0.0/33", "9.9.9.0/24", "10.0.0.0/8", "10.8.0.0/30"),
+                *(
+                    "x",
+                    "10.8.0.0",
+                    "10.8.0.5/24",
+                    "fd00::/64",
+                    "10.8.0.0/33",
+                    "9.9.9.0/24",
+                    "10.0.0.0/8",
+                    "10.8.0.0/30",
+                ),
                 *("192.168.1.0/28", "172.17.0.0/16"),
             )
         ),
     ):
         both.ask("server-init", *args)
     both.ask(*INIT, "subnet=192.168.7.0/24", OPSDESK_HOST_IP="192.168.7.5")
-    both.ask(*INIT, "subnet=10.8.0.0")  # no longer read as a network of one address
-    known(both, "old=.The VPN network must be a private one.+ new=.The VPN network must look like")
     for failing in ("pubkey", "up"):
         both.write("refuse", failing + "\n")
         both.ask(*INIT, "subnet=10.8.0.0/24")
