@@ -25,6 +25,8 @@ The existing `desktop/` module (`module wintray`) remains its own Go module. The
 ## Phase 3 — Read Cache, Clients/Alerts/DNS Ops & SSE (in progress)
 
 - [x] `internal/helper/cache.go`: `CachedClient` stale-while-revalidate caching (`READ_TTL = 20s`, `READ_MAX_STALE = 300s`, `Invalidate`)
+- [x] `internal/secretbox`: AES-256-GCM encryption at rest (`enc:v1:...`), wire-compatible with `opsdesk/secretbox.py`
+- [x] `internal/core/rates.go`: `RateTracker` and `RateH` live peer throughput calculation
 - [x] `internal/core/clients.go`: `ValidClientName`, `clients.list` (merges `clients.json` metadata)
 - [x] `internal/core/alerts.go`: `alerts.get` (redacts `secret`/`token`/`password` with `*_set` flags)
 - [x] `internal/core/dns.go`: `dns.server_status`, `dns.zone_status`, `dns.bypass_status`
