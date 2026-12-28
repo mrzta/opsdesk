@@ -13,7 +13,7 @@ from root_stubs import others
 from root_tools import Both, key, same
 
 from opsdesk import secretbox
-from root_cases.backup import CONF, SMALL, edit, known, sides
+from root_cases.backup import CONF, SMALL, edit, good, known, sides
 
 # A machine's cards and its way out are in two files, and WireGuard refuses what the file `refuse` names.
 TOOLS = {
@@ -29,8 +29,8 @@ exec "@PYTHON@" -I "@FAKESYS@" --root "@ROOT@" ip "$@"
     **{
         tool: """#!/bin/sh
 if grep -qs "^$1$" "@ROOT@/refuse"; then echo "Unable to modify interface: Invalid argument" >&2; exit 1; fi
-exec "@PYTHON@" -I "@FAKESYS@" --root "@ROOT@" @TOOL@ "$@"
-"""
+exec "@PYTHON@" -I "@FAKESYS@" --root "@ROOT@" TOOL "$@"
+""".replace("TOOL", tool)
         for tool in ("wg", "wg-quick")
     },
 }
@@ -145,7 +145,7 @@ def init(both: Both) -> None:
         both.write("refuse", failing + "\n")
         both.ask(*INIT, "subnet=10.8.0.0/24")
     both.remove("refuse")
-    both.ask(*INIT, "port=051", "subnet=10.8.0.0/24")
+    good(both, *INIT, "port=051", "subnet=10.8.0.0/24")
     both.ask("server-ready")
     both.ask("server-settings")
     both.ask("list")
@@ -156,7 +156,7 @@ def init_docker(both: Both) -> None:
     """On the address and port that Docker passes on, and with a network for the VPN drawn by lot."""
     fresh(both)
     docker = {"OPSDESK_HOST_IP": "9.9.9.9/22", "OPSDESK_PUBLISHED_PORT": "51999"}
-    both.ask(*INIT, **docker)
+    good(both, *INIT, **docker)
     known(both, rf"\$\.address: old='{PICKED}1' new='{PICKED}1'$")
     for rel in (CONF, "etc/wireguard/wg0.conf"):
         edit(both, rel, lambda text: re.sub(PICKED, "10.8.0.", text))
@@ -169,8 +169,8 @@ def settle(both: Both) -> None:
     machine(both, cards=CARDS.replace("eth0", "ens3"), route="")
     both.ask("server-settle")
     machine(both, cards=CARDS.replace("eth0", "ens3"), route=ROUTE.replace("eth0", "ens3"))
-    both.ask("server-settle")
-    both.ask("server-settle")
+    good(both, "server-settle")
+    good(both, "server-settle")
     fresh(both)
     both.ask("server-settle")
     both.ask("server-save", "host=a.example")
@@ -186,7 +186,8 @@ def save(both: Both) -> None:
     both.write("home/pi/configs/laptop.conf", "changed by hand\n")
     both.remove("home/pi/configs/tablet.conf")
     both.remove("etc/wireguard/configs/old-phone.conf")
-    both.ask(
+    good(
+        both,
         "server-save",
         "host=new.example",
         "port=51999",
@@ -194,21 +195,21 @@ def save(both: Both) -> None:
         "keepalive=25",
         "allowed=::0/0, 10.1.2.3/8,9.9.9.9",
     )
-    both.ask("server-save", "host=new.example", "port=51999", "mtu=1420", "keepalive=25")
-    both.ask("server-save", "host=vpn.example.net", "keepalive=0")
+    good(both, "server-save", "host=new.example", "port=51999", "mtu=1420", "keepalive=25")
+    good(both, "server-save", "host=vpn.example.net", "keepalive=0")
     both.write("refuse", "syncconf\n")
     both.ask("server-save", "port=52000", "keepalive=20")
     both.write("refuse", "strip\n")
     both.ask("server-save", "port=52000", "keepalive=20")
     both.remove("refuse")
     running(both, False)
-    both.ask("server-save", "port=52001", "mtu=1300")
+    good(both, "server-save", "port=52001", "mtu=1300")
     edit(both, CONF, lambda text: re.sub(r"PROFILE_HOME=.*", "PROFILE_HOME=/nowhere", text))
-    both.ask("server-save", "port=52002")
+    good(both, "server-save", "port=52002")
 
 
 def save_mtu(both: Both) -> None:
-    """The interface's MTU changes last, because the old files do not bring it back. The old helper began with it."""
+    """The interface's MTU changes last: the old files do not bring it back. The old helper began with it."""
     machine(both)
 
     def ask(*args: str, order: Callable[[list[str]], list[str]]) -> None:
@@ -226,10 +227,10 @@ def save_mtu(both: Both) -> None:
 
 
 def save_without_lines(both: Both) -> None:
-    """The old helper put a line that was missing into the first device's block, and lost it with that device."""
+    """The old helper put a missing line into the first device's block, and lost it with that device."""
     machine(both)
     edit(both, "etc/wireguard/wg0.conf", lambda text: re.sub(r"(?m)^(MTU|ListenPort) = .*\n", "", text))
-    both.ask("server-save", "port=51999")
+    good(both, "server-save", "port=51999")
     was, now = (json.dumps((s.dir / "etc/wireguard/wg0.conf").read_text()) for s in sides(both))
     lines, begin = r"ListenPort = 51999\nMTU = 1420\n", r"### begin phone ###\n"
     assert begin + lines in was and lines + begin in now
@@ -242,19 +243,19 @@ def restart(both: Both) -> None:
     waiting = [subprocess.Popen(["/bin/sleep", "60"]) for _ in sides(both)]
     for side, process in zip(sides(both), waiting, strict=True):
         (side.dir / "run/opsdesk.pid").write_text(f"{process.pid}\n")
-    both.ask("app-restart")
+    good(both, "app-restart")
     assert [process.wait(timeout=10) for process in waiting] == [-15, -15]
     both.remove("run/opsdesk.pid")
 
 
 def seal(both: Both) -> None:
     path = "etc/opsdesk-vpn/cloudflare.token"
-    both.ask("secrets-seal")
+    good(both, "secrets-seal")
     both.write("state/master.key", bytes(range(32)))
     for text in ("# note\nCLOUDFLARE_DNS_API_TOKEN=%s\n", "CLOUDFLARE_DNS_API_TOKEN='%s'\n\nX=1\n"):
         both.write(path, text % "cf-plain-0123456789", 0o640)
-        both.ask("secrets-seal")
-        both.ask("secrets-seal")  # it is already
+        good(both, "secrets-seal")
+        good(both, "secrets-seal")  # it is already
         for side in sides(both):
             found = re.search(r"enc:[^\s']+", (side.dir / path).read_text())
             assert found and (side.dir / path).read_text() == text % found[0]
@@ -262,7 +263,7 @@ def seal(both: Both) -> None:
             assert secretbox.unseal(found[0], "cloudflare.token", state) == "cf-plain-0123456789"
             (side.dir / path).write_text("sealed")
     both.write(path, key(1) + "\n")  # only the key: it is sealed when it is saved again
-    both.ask("secrets-seal")
+    good(both, "secrets-seal")
 
 
 SCENARIOS = {

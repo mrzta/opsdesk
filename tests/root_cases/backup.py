@@ -88,10 +88,15 @@ def shown(both: Both) -> None:
     known(both, rf": \$\.({GONE}): only in old: ")
 
 
+def good(both: Both, *args: Any, **more: Any) -> None:
+    """A step that must work on both, not be refused by both."""
+    assert all(both.ask_own(*args, **more)), (args, both.diffs)
+
+
 def upload(both: Both, raw: bytes | list[bytes]) -> None:
     """The same archive to both, or to each its own."""
     own = dict(zip(sides(both), raw if isinstance(raw, list) else [raw, raw], strict=True))
-    both.ask_own("backup-stage", stdin=lambda side: own[side])
+    good(both, "backup-stage", stdin=lambda side: own[side])
     shown(both)
     if isinstance(raw, list):
         both.diffs = [d for d in both.diffs if not re.search(r": \$\.(sha256|size): ", d)]
@@ -107,19 +112,19 @@ def newest(kind: str) -> Callable[[Side], str]:
     return lambda side: "id=" + stored(side, kind)[-1].name.removesuffix(".tar.gz")
 
 
-def restore(both: Both, kind: str = "upload") -> None:
-    both.ask_own("backup-restore", newest(kind), *LABELS)
+def restore(both: Both) -> None:
+    both.ask_own("backup-restore", newest("upload"), *LABELS)
 
 
 def restored(both: Both, kind: str = "upload") -> None:
-    restore(both, kind)
+    good(both, "backup-restore", newest(kind), *LABELS)
     known(both, r": \$\.expected_peers: only in old: ")  # nobody reads it, and it is what peer_count says
 
 
 def fails(both: Both) -> None:
     """A restore whose files cannot be written. Each language has its own words for why, and only for that."""
     said = "restore failed: writing files failed: .+?"
-    how = r"\. (?P<how>(files )?rolled back.+ \(automatic backup <backup id>\)\.)"
+    how = r"\. (?P<how>(files )?rolled back.+ \(automatic backup \S+\)\.)"
     restore(both)
     known(both, f"old=.{said}{how}. new=.{said}(?P=how).$")
 
@@ -185,7 +190,7 @@ def there_and_back(both: Both) -> None:
     changed = [{rel: what for rel, (_, _, what) in tree(side).items()} for side in sides(both)]
     for raw in raws:
         upload(both, raw)
-        both.ask_own("backup-preview", newest("upload"))
+        good(both, "backup-preview", newest("upload"))
         shown(both)
         restored(both)
         assert [tree(side) for side in sides(both)] == then
@@ -304,7 +309,7 @@ def two_factor(both: Both) -> None:
         "state/admin.json", '{"enc:'
     )  # damaged: the old helper made no backup, and so restored none either
     both.ask("backup-create")
-    known(both, "old=.helper failed: . new=ok")
+    known(both, "old=.helper failed: . new=.ok")
 
 
 SMALL = {
@@ -508,7 +513,7 @@ def kept_here(both: Both) -> None:
         path.unlink()
         path.symlink_to("/etc/hostname")
     both.ask_own("backup-preview", newest("pre-restore"))
-    known(both, "old=.backup unreadable .+new=.no such backup: <backup id>")
+    known(both, "old=.backup unreadable .+new=.no such backup: ")
     for side in sides(both):
         for path in stored(side):
             path.unlink()
