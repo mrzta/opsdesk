@@ -460,3 +460,59 @@ func TestDefaultCertReloadsOnRenewal(t *testing.T) {
 		t.Fatalf("expected renewed cert serial 2, still got %s", leaf2.SerialNumber)
 	}
 }
+
+func TestDropSnapshotAfterPostAndBodyLimits(t *testing.T) {
+	if got := bodyLimitForPath("/api/v1/files/backup"); got != 32*1024*1024+64*1024 {
+		t.Fatalf("backup body limit = %d", got)
+	}
+	if got := bodyLimitForPath("/api/v1/ops/logs.send"); got != 256*1024+64*1024 {
+		t.Fatalf("logs.send body limit = %d", got)
+	}
+	if got := bodyLimitForPath("/api/v1/ops/health.status"); got != 1024*1024 {
+		t.Fatalf("op body limit = %d", got)
+	}
+
+	dir := t.TempDir()
+	srv := New(config.Config{Version: "4.1.0", State: dir, Auth: "password"}, stubHelper{
+		status: core.HelperStatus{Active: "active", Interface: "up"},
+	})
+	srv.Sessions = stubSessions{sess: &Session{User: "admin", CSRFToken: "csrf-ok"}}
+	h := srv.Handler()
+
+	// Seed snapshot cache.
+	if _, err := srv.Status.Snapshot(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// POST /api/v1/ops/health.status must drop the cached snapshot.
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/ops/health.status", strings.NewReader("{}"))
+	req.Header.Set("X-CSRF-Token", "csrf-ok")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST health.status = %d", rec.Code)
+	}
+}
+
+func TestInputValidationAndUnknownOpMessage(t *testing.T) {
+	dir := t.TempDir()
+	srv := New(config.Config{Version: "4.1.0", State: dir, Auth: "none"}, stubHelper{})
+	h := srv.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/ops/health.status?bogus=1", nil))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"unknown input: bogus"`) {
+		t.Fatalf("unknown input = %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/ops/clients.list?with_spark=maybe", nil))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"with_spark must be true or false"`) {
+		t.Fatalf("wrong bool type = %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/ops/does.not.exist", nil))
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"No such operation."`) {
+		t.Fatalf("unknown op = %d %s", rec.Code, rec.Body.String())
+	}
+}

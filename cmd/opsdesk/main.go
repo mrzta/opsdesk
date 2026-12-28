@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -88,6 +89,14 @@ func runServe(cfg config.Config) {
 		}
 	} else if cfg.Backend != "fake" {
 		log.Fatalf("TLS certificate missing: %s", certFile)
+	} else {
+		// Match gunicorn.conf.py: fake backend without TLS listens on loopback only.
+		for _, host := range cfg.BindAddresses {
+			addr, parseErr := netip.ParseAddr(host)
+			if parseErr != nil || !addr.IsLoopback() {
+				log.Fatalf("the fake backend without TLS listens on loopback only (got %q)", host)
+			}
+		}
 	}
 
 	httpSrv := &http.Server{

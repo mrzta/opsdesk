@@ -36,6 +36,8 @@ const (
 	maxAppStreamsEach  = 2
 	defaultOpBodyLimit = 1024 * 1024
 	logsSendBodyLimit  = 256*1024 + 64*1024
+	backupBodyLimit    = 32*1024*1024 + 64*1024
+	defaultFormLimit   = 16 * 1024
 	webOffCommand      = "docker exec opsdesk opsdesk-vpn-passwd --web-on"
 )
 
@@ -293,39 +295,66 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			}
 		}
 
-		// 3. 4.1.0 web interface switch: blocks browser HTML pages, /static/app/*,
-		// /static/login.js, and /manifest.webmanifest; keeps JSON sign-in, JSON logout,
-		// /api/*, /api/stream, /pc/join, /i/*, and other static assets open.
+		// 3. Public paths (including /static/*).
+		if isPublicPath(path) {
+			if !s.Config.WebInterfaceOn() && isWebInterfaceBlocked(r) {
+				http.Error(w, "The web interface is turned off on this server. To turn it back on, run: "+webOffCommand, http.StatusForbidden)
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// 4. Dev mode with auth explicitly disabled.
+		if s.Config.Auth != "none" {
+			// 5. Require authenticated session BEFORE web_interface_switch (matching Python).
+			if sess == nil {
+				if strings.HasPrefix(path, "/api/") {
+					writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "login required"})
+					return
+				}
+				http.Redirect(w, r, "/login", http.StatusFound)
+				return
+			}
+			ctx := context.WithValue(r.Context(), ctxSession, sess)
+			r = r.WithContext(ctx)
+		}
+
+		// 6. 4.1.0 web interface switch: blocks browser HTML pages, /static/app/*,
+		// /static/login.js, and /manifest.webmanifest for authenticated or auth=none visitors.
 		if !s.Config.WebInterfaceOn() && isWebInterfaceBlocked(r) {
 			http.Error(w, "The web interface is turned off on this server. To turn it back on, run: "+webOffCommand, http.StatusForbidden)
 			return
 		}
 
-		// 4. Public paths (including /static/*).
-		if isPublicPath(path) {
-			next.ServeHTTP(w, r)
-			return
+		next.ServeHTTP(w, r)
+		// Match drop_snapshot_after_post in opsdesk/web/security.py.
+		if r.Method == http.MethodPost && path != "/api/v1/ops/client.report_error" && path != "/api/v1/ops/logs.send" {
+			s.dropCaches()
 		}
-
-		// 5. Dev mode with auth explicitly disabled.
-		if s.Config.Auth == "none" {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		// 6. Require authenticated session.
-		if sess == nil {
-			if strings.HasPrefix(path, "/api/") {
-				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "login required"})
-				return
-			}
-			http.Redirect(w, r, "/login", http.StatusFound)
-			return
-		}
-
-		ctx := context.WithValue(r.Context(), ctxSession, sess)
-		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+func (s *Server) dropCaches() {
+	if s.Status != nil {
+		s.Status.Drop()
+	}
+	if cc, ok := s.Helper.(*helper.CachedClient); ok {
+		cc.Invalidate("")
+	}
+}
+
+func bodyLimitForPath(path string) int64 {
+	switch {
+	case path == "/api/v1/files/backup":
+		return backupBodyLimit
+	case path == "/api/v1/ops/logs.send":
+		return logsSendBodyLimit
+	case strings.HasPrefix(path, "/api/v1/ops/"):
+		return defaultOpBodyLimit
+	default:
+		return defaultFormLimit
+	}
 }
 
 func (s *Server) totpEnabled() bool {
@@ -387,15 +416,16 @@ func isMutatingMethod(method string) bool {
 func csrfFromRequest(w http.ResponseWriter, r *http.Request) string {
 	// Python opsdesk/web/security.py: check form field `csrf` first, then `X-CSRF-Token` header.
 	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	limit := bodyLimitForPath(r.URL.Path)
 	if strings.HasPrefix(ct, "multipart/form-data") {
-		r.Body = http.MaxBytesReader(w, r.Body, defaultOpBodyLimit)
-		if err := r.ParseMultipartForm(defaultOpBodyLimit); err == nil {
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		if err := r.ParseMultipartForm(min(limit, defaultOpBodyLimit)); err == nil {
 			if v := r.MultipartForm.Value["csrf"]; len(v) > 0 && v[0] != "" {
 				return v[0]
 			}
 		}
 	} else if strings.HasPrefix(ct, "application/x-www-form-urlencoded") {
-		r.Body = http.MaxBytesReader(w, r.Body, defaultOpBodyLimit)
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if err := r.ParseForm(); err == nil {
 			if v := r.PostForm.Get("csrf"); v != "" {
 				return v
@@ -628,16 +658,38 @@ func (s *Server) handleV1GetOp(rp *httputil.ReverseProxy) http.HandlerFunc {
 				rp.ServeHTTP(w, r)
 				return
 			}
-			writeV1Error(w, http.StatusNotFound, "not_found", "unknown operation: "+opID)
+			writeV1Error(w, http.StatusNotFound, "not_found", "No such operation.")
 			return
 		}
 		if spec.Mode != core.ModeRead {
 			writeV1Error(w, http.StatusMethodNotAllowed, "method_not_allowed", opID+" requires POST")
 			return
 		}
+		declared := make(map[string]core.FieldDesc, len(spec.Inputs))
+		for _, f := range spec.Inputs {
+			declared[f.Name] = f
+		}
 		q := r.URL.Query()
 		m := make(map[string]any, len(q))
 		for k, vals := range q {
+			f, exists := declared[k]
+			if !exists {
+				writeV1Error(w, http.StatusBadRequest, "invalid_input", "unknown input: "+k)
+				return
+			}
+			if f.Type == "bool" && len(vals) > 0 {
+				low := strings.ToLower(vals[0])
+				switch low {
+				case "true", "1":
+					m[k] = true
+				case "false", "0":
+					m[k] = false
+				default:
+					writeV1Error(w, http.StatusBadRequest, "invalid_input", k+" must be true or false")
+					return
+				}
+				continue
+			}
 			if len(vals) == 1 {
 				m[k] = vals[0]
 			} else {
@@ -661,13 +713,10 @@ func (s *Server) handleV1PostOp(rp *httputil.ReverseProxy) http.HandlerFunc {
 				rp.ServeHTTP(w, r)
 				return
 			}
-			writeV1Error(w, http.StatusNotFound, "not_found", "unknown operation: "+opID)
+			writeV1Error(w, http.StatusNotFound, "not_found", "No such operation.")
 			return
 		}
-		limit := int64(defaultOpBodyLimit)
-		if opID == "logs.send" {
-			limit = logsSendBodyLimit
-		}
+		limit := bodyLimitForPath(r.URL.Path)
 		raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 		if err != nil {
 			writeV1Error(w, http.StatusBadRequest, "bad_input", err.Error())

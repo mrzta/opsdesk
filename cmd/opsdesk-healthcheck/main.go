@@ -21,6 +21,8 @@ import (
 	"time"
 )
 
+const defaultBindPath = "/run/opsdesk.bind"
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintf(os.Stderr, "unhealthy: %v\n", err)
@@ -41,14 +43,17 @@ func run() error {
 		}
 		port = p
 	}
+	return runWithBind(state, port, defaultBindPath)
+}
 
-	bindBytes, err := os.ReadFile("/run/opsdesk.bind")
+func runWithBind(state string, port int, bindPath string) error {
+	bindBytes, err := os.ReadFile(bindPath)
 	if err != nil {
 		return err
 	}
 	fields := strings.Fields(string(bindBytes))
 	if len(fields) == 0 {
-		return fmt.Errorf("/run/opsdesk.bind is empty")
+		return fmt.Errorf("%s is empty", bindPath)
 	}
 	host := fields[0]
 
@@ -68,65 +73,73 @@ func run() error {
 	pool := x509.NewCertPool()
 	pool.AddCert(wantCert)
 
+	// RFC 6066 §3: Go's crypto/tls never sends IP literals in the ClientHello SNI,
+	// so passing ServerName = host for an IP connects without triggering zone-cert SNI.
 	serverName := host
-	if len(wantCert.DNSNames) > 0 {
-		serverName = wantCert.DNSNames[0]
-	} else if len(wantCert.IPAddresses) > 0 {
-		serverName = wantCert.IPAddresses[0].String()
-	} else if wantCert.Subject.CommonName != "" {
-		serverName = wantCert.Subject.CommonName
-	}
-
-	tlsCfg := &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		RootCAs:    pool,
-		ServerName: serverName,
-		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			if len(rawCerts) == 0 || !bytes.Equal(rawCerts[0], wantCert.Raw) {
-				return errors.New("the certificate served is not the one on disk")
-			}
-			return nil
-		},
-	}
 
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	dialer := &net.Dialer{Timeout: 4 * time.Second}
-	conn, err := tls.DialWithDialer(dialer, "tcp", addr, tlsCfg)
+	conn, err := dialPinned(dialer, addr, pool, serverName, wantCert, time.Now)
 	if err != nil {
-		// Match docker/healthcheck.py: if the pinned cert on disk is expired,
-		// confirm the peer still presents the exact pinned certificate.
-		var invErr x509.CertificateInvalidError
-		if errors.As(err, &invErr) && invErr.Reason == x509.Expired {
-			return checkExpiredPin(dialer, addr, pool, serverName, wantCert)
-		}
 		return err
 	}
 	defer conn.Close()
-
 	return probeHealth(conn, addr)
 }
 
-func checkExpiredPin(dialer *net.Dialer, addr string, pool *x509.CertPool, serverName string, wantCert *x509.Certificate) error {
-	// Re-dial verifying against the certificate's own validity window (1 s after NotBefore)
-	// so signature, pool, and hostname checks stay fully enforced without disabling verification.
-	tlsCfg := &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		RootCAs:    pool,
-		ServerName: serverName,
-		Time:       func() time.Time { return wantCert.NotBefore.Add(time.Second) },
-		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			if len(rawCerts) == 0 || !bytes.Equal(rawCerts[0], wantCert.Raw) {
-				return errors.New("the certificate served is not the one on disk")
+func dialPinned(dialer *net.Dialer, addr string, pool *x509.CertPool, serverName string, wantCert *x509.Certificate, nowFn func() time.Time) (*tls.Conn, error) {
+	verify := func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+		if len(rawCerts) == 0 || !bytes.Equal(rawCerts[0], wantCert.Raw) {
+			return errors.New("the certificate served is not the one on disk")
+		}
+		leaf, err := x509.ParseCertificate(rawCerts[0])
+		if err != nil {
+			return err
+		}
+		// Match docker/healthcheck.py: accept any name when the exact pinned DER matches;
+		// still verify chain signature against the single-cert RootCA pool.
+		opts := x509.VerifyOptions{
+			Roots:       pool,
+			CurrentTime: nowFn(),
+		}
+		if _, err := leaf.Verify(opts); err != nil {
+			var invErr x509.CertificateInvalidError
+			if errors.As(err, &invErr) && invErr.Reason == x509.Expired {
+				// Re-verify inside the certificate's own validity window so signature
+				// verification stays enforced even when the pinned cert has expired.
+				opts.CurrentTime = wantCert.NotBefore.Add(time.Second)
+				_, err = leaf.Verify(opts)
 			}
-			return nil
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	now := nowFn()
+	tlsTime := nowFn
+	if now.After(wantCert.NotAfter) || now.Before(wantCert.NotBefore) {
+		// Match docker/healthcheck.py: if the pinned cert on disk is expired,
+		// verify signature and chain inside its validity window without disabling verification.
+		pinnedTime := wantCert.NotBefore.Add(time.Second)
+		tlsTime = func() time.Time { return pinnedTime }
+	}
+	tlsCfg := &tls.Config{
+		MinVersion:            tls.VersionTLS12,
+		RootCAs:               pool,
+		ServerName:            serverName,
+		Time:                  tlsTime,
+		VerifyPeerCertificate: verify,
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			raws := make([][]byte, len(cs.PeerCertificates))
+			for i, c := range cs.PeerCertificates {
+				raws[i] = c.Raw
+			}
+			return verify(raws, nil)
 		},
 	}
-	conn, err := tls.DialWithDialer(dialer, "tcp", addr, tlsCfg)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	return probeHealth(conn, addr)
+	return tls.DialWithDialer(dialer, "tcp", addr, tlsCfg)
 }
 
 func probeHealth(conn *tls.Conn, addr string) error {
