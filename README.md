@@ -5,7 +5,7 @@ button. With a Private Internet Access account your devices go straight to an ex
 server never carries that traffic.
 
 **You need:** a Linux server with an Intel or AMD processor (the smallest rented one will do) and about 15 minutes. OpsDesk is
-free: no account with us, no cloud, no usage tracking.
+free: no account with us, no cloud, and nothing is sent to us.
 
 ## Set it up
 
@@ -43,7 +43,8 @@ No app at hand? The link opens in a browser too. It warns once about the certifi
 | Another provider's WireGuard file, or another server of yours | where you go | where you go, from your server's address |
 | **Your server** (no exit chosen) | where you go | |
 
-Your internet provider only sees that you use a VPN. What websites receive over HTTPS stays between you and them. While an exit does
+Your internet provider only sees that you use a VPN. Your server keeps, for up to two years, when each device was online and how much it
+used, never which sites; names that it looks up for you are asked at Quad9 unless you choose another DNS server. What websites receive over HTTPS stays between you and them. While an exit does
 not answer, its devices have no internet: nothing goes out another way, unless you allowed that for a device.
 
 ## What else it does
@@ -68,7 +69,7 @@ The apps update themselves. The rest is on the server:
 | Lost a phone | remove it on the page, then *Sign out all* in Settings |
 | See what goes on | `docker logs -f opsdesk` |
 | Change a setting | edit `/opt/opsdesk/.env`, then `cd /opt/opsdesk && docker compose up -d` |
-| Remove everything | `cd /opt/opsdesk && docker compose down -v`, then delete `/opt/opsdesk`, `/etc/opsdesk-vpn` and `/etc/wireguard` |
+| Remove everything | `cd /opt/opsdesk && docker compose down -v`, then delete `/opt/opsdesk`, `/etc/opsdesk-vpn` and, if nothing else uses it, `/etc/wireguard` |
 
 **Back up** `/etc/wireguard`, `/etc/opsdesk-vpn`, `/opt/opsdesk` and the volume `opsdesk-state`: they hold every key, so keep the copy safe. To
 move to another server, put them there before the first start, or download a backup at `/api/v1/files/backup` while signed in and

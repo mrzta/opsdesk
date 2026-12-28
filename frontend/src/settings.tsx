@@ -180,7 +180,7 @@ function SigningIn({ passkey }: { passkey: boolean }) {
             </div>
           ))}
           <div class="line">
-            <span><strong>Signed-in browsers</strong><small>{data.sessions.map((s) => `${s.browser}${s.current ? " (this one)" : ""}`).join(", ")}</small></span>
+            <span><strong>Signed-in browsers</strong>{data.sessions.map((s) => <small key={s.created}>{s.browser}{s.current ? " (this one)" : `, last ${new Date(s.seen * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`}, from {s.ip}</small>)}</span>
             <button type="button" class="btn secondary" onClick={() => open("Sign out everywhere?", (close, _l, a) => <SignOutWindow act={a} close={close} />)}>Sign out all</button>
           </div>
         </>
