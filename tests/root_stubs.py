@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 
 def others(h, own):
-    """Replace what belongs to the parts that are not `own` (devices, network, dns, dnsserver)."""
+    """Replace what belongs to the parts that are not `own` (network, dns, dnsserver)."""
 
     def answered(server, name=h.DNS_TEST_NAME, *_a, **_k):
         return {
@@ -22,11 +22,6 @@ def others(h, own):
         }
 
     parts = {
-        "devices": {
-            "_end_new_keys": lambda: None,
-            "_with_new_keys": lambda text: text,
-            "restart_checked": lambda: ({}, [], None),
-        },
         "network": {"apply_network": lambda st: None},
         "dns": {
             "dns_query": answered,
