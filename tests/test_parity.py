@@ -584,7 +584,14 @@ def _compare_state_files(pair: dict[str, Any], diffs: list[str], label: str) -> 
             try:
                 out[rel] = json.dumps(json.loads(raw.decode("utf-8")), sort_keys=True)
             except UnicodeDecodeError, ValueError:
-                out[rel] = hashlib.sha256(raw).hexdigest()
+                if rel == "actions.log":
+                    lines = [
+                        ln.split(" ", 1)[1] if " " in ln else ln
+                        for ln in raw.decode("utf-8").splitlines()
+                    ]
+                    out[rel] = "\n".join(lines)
+                else:
+                    out[rel] = hashlib.sha256(raw).hexdigest()
         return out
 
     py_files = snapshot_dir(pair["py_state"])

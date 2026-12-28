@@ -16,7 +16,6 @@ import (
 	"github.com/mrzta/opsdesk/internal/dnsbypass"
 	"github.com/mrzta/opsdesk/internal/formatting"
 	"github.com/mrzta/opsdesk/internal/history"
-	"github.com/mrzta/opsdesk/internal/jsonstate"
 )
 
 const onlineSecs = 180
@@ -217,28 +216,23 @@ func ListClients(ctx context.Context, op OpContext, withSpark bool, nowOverride 
 		}
 	}
 
-	// Load clients.json (v1 {"version":1,"clients":{},"places":{}} or legacy flat format).
-	rawMeta := map[string]any{}
+	rawClients, _ := snap["clients"].([]any)
+
+	// Load & backfill clients.json via clientmeta.Store.TunnelsFor (matches Python).
 	places := map[string]string{}
 	entries := map[string]map[string]any{}
 	if op.Config.State != "" {
-		_, _ = jsonstate.ReadJSON(filepath.Join(op.Config.State, "clients.json"), &rawMeta)
-	}
-	srcClients := rawMeta
-	if v, ok := rawMeta["clients"].(map[string]any); ok {
-		srcClients = v
-		if pm, ok := rawMeta["places"].(map[string]any); ok {
-			for k, pv := range pm {
-				if s, ok := pv.(string); ok {
-					places[k] = s
-				}
+		refs := make([]clientmeta.ClientRef, 0, len(rawClients))
+		for _, item := range rawClients {
+			if c, ok := item.(map[string]any); ok {
+				n, _ := c["name"].(string)
+				pk, _ := c["pubkey"].(string)
+				refs = append(refs, clientmeta.ClientRef{Name: n, PubKey: pk})
 			}
 		}
-	}
-	for k, v := range srcClients {
-		if m, ok := v.(map[string]any); ok {
-			entries[k] = m
-		}
+		cmStore := clientmeta.NewStore(filepath.Join(op.Config.State, "clients.json"), op.Helper)
+		cmStore.Now = func() int64 { return int64(nowF) }
+		entries, places = cmStore.TunnelsFor(ctx, refs, len(refs) <= 50)
 	}
 
 	var bypass map[string]any
@@ -275,7 +269,6 @@ func ListClients(ctx context.Context, op OpContext, withSpark bool, nowOverride 
 		}
 	}
 
-	rawClients, _ := snap["clients"].([]any)
 	out := make([]map[string]any, 0, len(rawClients))
 	for _, item := range rawClients {
 		c, ok := item.(map[string]any)

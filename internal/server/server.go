@@ -257,7 +257,11 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 					s.Limiter.RecordFail(key)
 				}
 				if s.ActionLog != nil {
-					s.ActionLog.Record("app_token", "", ip, "", "failed")
+					user := "-"
+					if s.Config.Auth == "none" {
+						user = "internal"
+					}
+					s.ActionLog.Record("app_token", user, ip, "", "failed")
 				}
 				w.Header().Add("Vary", "Cookie")
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired token"})
@@ -288,7 +292,11 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			// Manage tokens on non-agent routes require 2FA to remain enabled.
 			if scope == "manage" && !s.totpEnabled() {
 				if s.ActionLog != nil {
-					s.ActionLog.Record("app_token", "", ip, "", "manage disabled")
+					user := "-"
+					if s.Config.Auth == "none" {
+						user = "internal"
+					}
+					s.ActionLog.Record("app_token", user, ip, "", "manage disabled")
 				}
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired token"})
 				return
