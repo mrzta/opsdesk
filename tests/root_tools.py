@@ -53,7 +53,8 @@ READS = re.compile(
     r"|ip (-\S+ )*(addr|link|route|rule) (show|get)"
     r"|ip (-\S+ )*(addr|link|route|rule)$|ss |openssl (x509|version)|conntrack -L|dnsmasq --(test|version)"
 )
-TIME_KEYS = {"created", "at", "until", "since", "first", "up", "lists_updated", "paused_until", "last_renew"}
+TIME_KEYS = {"created", "at", "until", "since", "first", "up", "lost"}
+TIME_KEYS |= {"lists_updated", "paused_until", "last_renew"}
 TIME_KEYS |= {"started"}  # fakesys: when the interface came up
 TIMES = [  # text that says when; shape only
     (re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(,\d{3})?([+-]\d\d:?\d\d)?"), "<time>"),
