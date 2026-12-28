@@ -187,8 +187,9 @@ func (c *Call) cmdDomainAdd(args []string) error {
 		return die("%s is already one of your domains", zone)
 	case c.zone != "" && !c.loadZone().Enabled:
 		return die("internal names are off; turn them on first")
-	case c.dnsPID(0) == 0:
-		return die("the DNS service (opsdesk-vpn-dns.service) is not running; run: docker compose up -d")
+	}
+	if err := c.needDNS(); err != nil {
+		return err
 	}
 	withKey := opts["nokey"] != "1"
 	if withKey {

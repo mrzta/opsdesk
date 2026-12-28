@@ -162,8 +162,14 @@ func TestDomainsEachWithAKeyThatWorks(t *testing.T) {
 	if exists(saved) || exists(cert) || exists(key) || !exists(c.tokenFile("lab.example.org")) || !exists(c.tokenFile("int.example.org")) {
 		t.Error("the wrong files are gone")
 	}
-	if all := c.renewals(); len(all.Zones) != 1 || len(c.loadZone().Records) != 3 {
-		t.Error(all, c.loadZone().Records)
+	kept := ""
+	for _, r := range c.loadZone().Records {
+		if r.Source == "manual" {
+			kept += r.Domain + " "
+		}
+	}
+	if all := c.renewals(); len(all.Zones) != 1 || kept != "nas.int.example.org files.lab.example.org " {
+		t.Error(all, kept)
 	}
 
 	st := c.loadZone()

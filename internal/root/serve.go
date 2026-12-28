@@ -31,9 +31,6 @@ func (h *Helper) Main(args []string, in io.Reader, out, errs io.Writer) int {
 	}
 	_, _ = out.Write(answer)
 	h.later.Wait()
-	if r := refusal(""); err != nil && !errors.As(err, &r) {
-		err = die("helper failed: %v", err)
-	}
 	if err != nil {
 		fmt.Fprintln(errs, err)
 		return 1

@@ -6,30 +6,10 @@ from types import SimpleNamespace
 
 
 def others(h, own):
-    """Replace what belongs to the parts that are not `own` (network, dns, dnsserver)."""
-
-    def answered(server, name=h.DNS_TEST_NAME, *_a, **_k):
-        return {
-            **{
-                "server": server,
-                "test_name": name,
-                "reachable": True,
-                "protocol": "udp",
-                "ms": 1,
-                "rcode": 0,
-            },
-            **{"answers": [], "detail": "NOERROR via UDP in 1 ms"},
-        }
+    """Replace what belongs to the parts that are not `own` (network, dnsserver)."""
 
     parts = {
         "network": {"apply_network": lambda st: None},
-        "dns": {
-            "dns_query": answered,
-            "dns_self_check": lambda server: answered(server, h.DNS_SELF_TEST_NAME),
-            "save_client_dns": lambda args: {},
-            "desired_zone_records": lambda: [],
-            "_reconcile_auto_records": lambda force=False: {"added": [], "removed": [], "records": []},
-        },
         "dnsserver": {
             "_dns_pid": lambda slot=0: 1 if not slot and os.path.exists(h.DNS_MAIN_CONF) else 0,
             "_dns_restart": lambda: SimpleNamespace(returncode=0, stdout="", stderr=""),
