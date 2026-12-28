@@ -1,7 +1,7 @@
 // The whole of OpsDesk: your devices, your exit nodes, and a window with settings.
 import { Laptop, LogOut, Plus, Settings as Gear, Smartphone } from "lucide-preact";
 import { useEffect } from "preact/hooks";
-import { type Session } from "./api";
+import { type Session, signOut } from "./api";
 import { APP_NAME } from "./brand";
 import { openVpnSection, useHost } from "./bridge";
 import { readDevices, readLinks, usePoll } from "./data";
@@ -45,10 +45,7 @@ export function Page({ me, onReach }: { me: Session; onReach: (error: string) =>
         )}
         <button type="button" class="icon" aria-label="Settings" title="Settings" onClick={() => openSettings()}><Gear size={18} aria-hidden="true" /></button>
         {me.user && me.user !== "internal" && (
-          <form method="post" action="/logout">
-            <input type="hidden" name="csrf" value={me.csrf} />
-            <button class="icon" aria-label="Sign out" title="Sign out"><LogOut size={18} aria-hidden="true" /></button>
-          </form>
+          <button type="button" class="icon" aria-label="Sign out" title="Sign out" onClick={() => void signOut()}><LogOut size={18} aria-hidden="true" /></button>
         )}
       </header>
       <AppUpdate />

@@ -220,10 +220,11 @@ One `.tar.gz` holds the WireGuard folder, the exit nodes' keys, the network sett
 - Once any passkey exists, downloading a backup needs `confirmed` (in
   `sessions.json`, set by signing in or `security.confirm`) to be under 10 minutes old. Refusal is 403 `confirm_needed`.
 - Recovery: `opsdesk-vpn-passwd --remove-passkeys`.
-- **Web interface switch** (`core/web_interface.py`, `web_interface.get`/`set`; a row in the Windows app's Settings): on by
-  default. Off (the file `web-interface-off` in the state folder), the `/app` pages answer 403 with a short page; `/api/v1`,
-  the live stream, sign-in, invites, app tokens and `/api/health` stay. One hook in
-  `web/blueprints/auth.py` applies it, after CSRF and the login gate. Switching off needs the password (and a 2FA code
+- **Web interface switch** (`core/web_interface.py`, `web_interface.get`/`set`; a row in Settings): on by
+  default. Off (the file `web-interface-off` in the state folder), every page for a browser answers 403 with a short notice:
+  `/`, `/app`, `/login`, `/setup` and the page's files. `/api/v1`, the live stream, signing in with
+  `Accept: application/json` (what the apps do), one-time links, app tokens and `/api/health` stay. One hook in
+  `web/blueprints/auth.py` applies it, after CSRF and the login gate. Port 8090 stays open: the apps talk to it. Switching off needs the password (and a 2FA code
   when on). Recovery: `docker exec opsdesk opsdesk-vpn-passwd --web-on`.
 
 ## Where state lives

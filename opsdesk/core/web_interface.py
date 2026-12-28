@@ -1,8 +1,9 @@
-"""The "Web interface" setting (Flask-free): whether the pages under /app are served.
+"""The "Web interface" setting (Flask-free): whether a browser gets any page.
 
-On unless the file `web-interface-off` is in the state folder. It leaves out those pages only: the core,
-/api/v1, the live stream, sign-in and every page other people or phones open stay as they are. The web layer
-asks `is_on` in one request hook, after the sign-in gate (`web/blueprints/auth.py`).
+On unless the file `web-interface-off` is in the state folder. Off, the app's pages, the sign-in pages
+and first setup are gone for browsers. /api/v1, the live stream, signing in from the Windows and Android
+apps and the one-time links for a new device stay. The web layer asks `is_on` in one request hook, after
+the sign-in gate (`web/blueprints/auth.py`).
 
 Switching it off asks for the password again (and a two-factor code when that is on): the server cannot tell
 a Windows app's session from a browser's. `opsdesk-vpn-passwd --web-on` turns it on from the server.

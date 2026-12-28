@@ -8,7 +8,7 @@ import { confirmed } from "./confirm-you";
 import { day } from "./data";
 import { failText } from "./crash";
 import { ask } from "./modal";
-import { AddPasskeyWindow, ChangePasswordForm, Disable2faWindow, NewRecoveryCodesWindow, RemovePasskeyWindow, Setup2faWindow, SignOutWindow } from "./signin-windows";
+import { AddPasskeyWindow, ChangePasswordForm, Disable2faWindow, NewRecoveryCodesWindow, RemovePasskeyWindow, Setup2faWindow, SignOutWindow, WebOffWindow } from "./signin-windows";
 
 /** Read once, and again after a change. */
 function useRead<T>(load: () => Promise<T>) {
@@ -35,6 +35,7 @@ export function Settings({ passkey }: { passkey: boolean }) {
       <Network />
       <SigningIn passkey={passkey} />
       <Apps />
+      <WebInterface />
       <About />
     </div>
   );
@@ -205,6 +206,29 @@ function Apps() {
           <button type="button" class="btn secondary" disabled={act.busy} aria-label={`Disconnect ${t.name}`} onClick={() => void act.run(() => call("app_tokens.revoke", { id: t.id }), () => `${t.name} is disconnected.`)}>Disconnect</button>
         </div>
       ))}
+    </section>
+  );
+}
+
+type Web = { on: boolean; password_sign_in: boolean; needs_code: boolean; command: string };
+
+/** Whether a browser gets these pages at all. The Windows and Android apps do not need them. */
+function WebInterface() {
+  // A server from before this setting has no such row.
+  const { data, again } = useRead(() => read<{ part: Web }>("web_interface.get").then((r) => r.part));
+  const act = useAct(again);
+  if (!data?.password_sign_in) return null;
+  const change = (on: boolean) => on
+    ? void act.run(() => call("web_interface.set", { on }), () => "The web interface is on.")
+    : void ask<void>("Turn off the web interface?", (close) => <WebOffWindow act={act} web={data} close={() => close()} />);
+  return (
+    <section>
+      <h3>Web interface</h3>
+      <Said act={act} />
+      <div class="line">
+        <span><strong>Open OpsDesk in a browser</strong><small>{data.on ? "The Windows and Android apps work without it" : "Off. Only the Windows and Android apps can sign in"}</small></span>
+        <Switch on={data.on} label="Open OpsDesk in a browser" busy={act.busy} onChange={change} />
+      </div>
     </section>
   );
 }

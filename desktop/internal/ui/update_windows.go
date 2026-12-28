@@ -442,7 +442,7 @@ func setExit(state *appState, exit string) {
 				return
 			}
 			if messageBoxText(ExitNewConfig, brand.This.Name, MB_YESNO|MB_ICONWARNING) == IDYES {
-				openPage(state, "/app")
+				openInApp(state)
 			}
 		})
 	}()

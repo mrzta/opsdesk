@@ -1,7 +1,7 @@
 // Windows for signing in: passwords, two-factor setup, recovery codes and signing out.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Act, useAct } from "./act";
-import { call as op, holdSignOut, read, signedOut } from "./api";
+import { call as op, holdSignOut, IN_APP, read, signedOut } from "./api";
 import { createPasskey, passkeyError, prefillPasskeyName } from "./passkey";
 
 /** A window is drawn apart from its page, so it keeps its own busy state and error; once it has worked,
@@ -94,6 +94,34 @@ export function NewRecoveryCodesWindow({ act: page, close, setLocked }: { act: A
 }
 
 /** Turn off two-factor after asking for the password in the window itself. */
+export function WebOffWindow({ act: page, web, close }: { act: Act; web: { needs_code: boolean; command: string }; close: Close }) {
+  const act = useWindowAction(page);
+  const [code, setCode] = useState("");
+  const [pw, setPw] = useState("");
+  async function submit(e: Event) {
+    e.preventDefault();
+    const r = await act.run(() => op("web_interface.set", { on: false, password: pw, code: code.trim() }), () => "The web interface is off.");
+    if (!r) return;
+    setPw("");
+    if (IN_APP) close();
+    else location.reload(); // this page is gone too
+  }
+  return (
+    <form class="form" onSubmit={submit}>
+      <p class="muted">Browsers get no page and no sign-in form any more. {IN_APP ? "Your apps and devices keep working." : "This page closes too: check first that the Windows or Android app can sign in."} One-time links for new devices still open.</p>
+      <p class="muted">You can turn it on again here in the app, or on the server with:</p>
+      <p class="mono">{web.command}</p>
+      {act.error && <p class="error" role="alert">{act.error}</p>}
+      <label class="field"><span>Password</span><input type="password" autoComplete="current-password" required value={pw} onInput={(e) => setPw(e.currentTarget.value)} /></label>
+      {web.needs_code && <label class="field"><span>Two-factor or recovery code</span><input autoComplete="one-time-code" required value={code} onInput={(e) => setCode(e.currentTarget.value)} /></label>}
+      <div class="btn-row">
+        <button class="btn" disabled={act.busy}>{act.busy ? "Turning off…" : "Turn off"}</button>
+        <button type="button" class="btn secondary" onClick={() => close()}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
 export function Disable2faWindow({ act: page, close }: { act: Act; close: Close }) {
   const act = useWindowAction(page);
   const [manages, setManages] = useState(false);

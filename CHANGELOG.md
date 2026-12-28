@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.1.0 (2026-12-28)
+
+- **You can turn the web interface off,** in Settings. Browsers then get no page and no sign-in form. The Windows and Android apps need
+  none of it: they sign in and do everything by themselves. **Update the Windows app first:** older ones look for the sign-in page.
+- **The Windows app no longer sends you to a browser.** Everything opens in its own window, or its sign-in does.
+- **Signing out works inside the apps.** It used to open a page of the server.
+
 ## 4.0.1 (2026-12-28)
 
 - **The Windows app finds your server by itself.** When the VPN is on, it opens the server at the other end. It no longer asks for an

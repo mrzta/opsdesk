@@ -1145,11 +1145,22 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 	}
 }
 
-// openInApp shows OpsDesk in this window when the full app is there, else in the browser.
+// openInApp shows OpsDesk in this window, or its sign-in. The browser is only for a PC that cannot show the window:
+// the server's web pages may be switched off.
 func openInApp(state *appState) {
-	h := state.win
-	if h == nil || h.desk == nil || h.deskMode != deskapp.ModeReady && h.deskMode != deskapp.ModeOffline {
+	if state.winFail != "" {
 		openPage(state, "/app")
+		return
+	}
+	showWindow(state)
+	h := state.win
+	if h == nil || h.desk == nil {
+		return
+	}
+	if h.deskMode != deskapp.ModeReady && h.deskMode != deskapp.ModeOffline {
+		h.vpnSelected, h.revealed = false, true
+		h.layout()
+		h.focusActive()
 		return
 	}
 	h.vpnSelected = false

@@ -203,7 +203,7 @@ The VPN part first; do these with another way to reach the PC and the server:
 - First connection, self-signed certificate comparison and pinning.
 - Trusted certificate connection and a certificate changed or refused token.
 - Menu status and exit-node lines; the notice when the VPN stops working and when it is back.
-- Open OpsDesk and its pages in the default browser.
+- Open OpsDesk in its own window with the server's web interface switched off: sign in, sign out, change an exit node.
 - Start with Windows, off by default, with the real registry state.
 - Disconnect, credential deletion and server-token revocation instructions.
 - Quit, and running only one tray copy at a time.

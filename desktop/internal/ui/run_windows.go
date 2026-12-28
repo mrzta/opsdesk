@@ -581,7 +581,6 @@ func showSimpleMenu(state *appState) {
 	}
 	appendMenuItem(menu, MF_STRING|MF_GRAYED|MF_DISABLED, 0, StatusLine(state.update, state.status))
 	appendMenuItem(menu, MF_STRING, 9026, "Open "+brand.This.Name)
-	appendMenuItem(menu, MF_STRING, 9001, "Open in the browser")
 	connectID, connectLabel, canConnect := cmdVPNUp, "Connect", false
 	if st := state.vpn.status; st != nil && st.Phase == "active" {
 		if st.Want {

@@ -1,7 +1,7 @@
 // First-time setup of a new server: create the VPN, or restore one from a backup. Shown once, after
 // the admin account; the server refuses it when there is a VPN already.
 import { useEffect, useState } from "preact/hooks";
-import { call, read, uploadBackup } from "./api";
+import { call, IN_APP, read, uploadBackup } from "./api";
 import { subnetsOverlap } from "./cidr";
 import { failText } from "./crash";
 import { APP_NAME } from "./brand";
@@ -70,7 +70,7 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
           <p>Devices keep their profiles. If this server has another public address, point the old name at it, or change the address in Settings.</p>
           <p>Forward the VPN's UDP port to this server on your router, if there is one.</p>
           {moved.map((n) => <p class="muted">{n}</p>)}
-          <div class="btn-row"><a class="btn" href="/login">Sign in with the old server's account</a></div>
+          <div class="btn-row"><a class="btn" href={IN_APP ? "/desktop/" : "/login"}>Sign in with the old server's account</a></div>
         </section>
       ) : done ? (
         <section class="card pad flow" aria-live="polite">
@@ -82,7 +82,7 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
             </p>
           )}
           {done.notes.map((n) => <p class="muted">{n}</p>)}
-          <div class="btn-row"><a class="btn" href="/app">Add your first device</a></div>
+          <div class="btn-row"><a class="btn" href={IN_APP ? "/desktop/" : "/app"}>Add your first device</a></div>
         </section>
       ) : (
         <>
