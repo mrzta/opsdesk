@@ -2,8 +2,18 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -277,5 +287,176 @@ func TestA9_A10_AuthErrorBodiesAndBearerRateLimitAndManage(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("manage token with 2FA off = %d, want 401", rec.Code)
+	}
+}
+
+func TestRound2b_PasskeyLogoutWebOffAndMultipartCSRFAndConfirm(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "web-interface-off"), nil, 0o600)
+	srv := New(config.Config{Version: "4.1.0", State: dir, Auth: "password"}, stubHelper{})
+	srv.Sessions = stubSessions{sess: &Session{User: "admin", CSRFToken: "csrf-ok"}}
+	srv.TOTPEnabled = func() bool { return true }
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	srv.PythonUpstream, _ = url.Parse(upstream.URL)
+	h := srv.Handler()
+
+	// Item 3: /login/passkey, /login/passkey/options, and browser /logout NEVER blocked when web OFF.
+	for _, p := range []string{"/login/passkey/options", "/logout"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		if rec.Code == http.StatusForbidden {
+			t.Fatalf("%s must not be blocked when web-interface-off is set", p)
+		}
+	}
+
+	// Item 6: Accept with extra params must NOT count as exact "application/json".
+	req := httptest.NewRequest(http.MethodGet, "/login", nil)
+	req.Header.Set("Accept", "application/json, text/plain")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("Accept list must not bypass web-interface-off, got %d", rec.Code)
+	}
+
+	// Item 4: multipart form with valid csrf field passes CSRF check.
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("csrf", "csrf-ok")
+	_ = mw.Close()
+	req = httptest.NewRequest(http.MethodPost, "/login/passkey", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code == http.StatusBadRequest {
+		t.Fatalf("valid multipart csrf field should pass, got 400: %s", rec.Body.String())
+	}
+
+	// Item 5: /api/agent/vpn/confirm allows manage token from spare IP (not device's normal VPN IP).
+	raw, _, err := srv.AppTokens.Create("PC", 90, "manage", "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.DeviceIP = func(context.Context, string) string { return "10.8.0.2" }
+	req = httptest.NewRequest(http.MethodPost, "/api/agent/vpn/confirm", strings.NewReader("{}"))
+	req.RemoteAddr = "10.8.0.250:5555"
+	req.Header.Set("Authorization", "Bearer "+raw)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/api/agent/vpn/confirm from spare IP = %d, want 200", rec.Code)
+	}
+}
+
+func TestStreamClosesOldestThirdConnection(t *testing.T) {
+	dir := t.TempDir()
+	srv := New(
+		config.Config{Version: "4.1.0", State: dir, Auth: "password"},
+		stubHelper{status: core.HelperStatus{Active: "active", Interface: "up"}},
+	)
+	srv.StreamCheckInterval = 15 * time.Millisecond
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	raw, _, err := srv.AppTokens.Create("Multi Stream", 90, "look", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	open := func() (*http.Response, context.CancelFunc) {
+		ctx, cancel := context.WithCancel(context.Background())
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/stream", nil)
+		req.Header.Set("Authorization", "Bearer "+raw)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp, cancel
+	}
+
+	r1, c1 := open()
+	defer c1()
+	defer r1.Body.Close()
+	r2, c2 := open()
+	defer c2()
+	defer r2.Body.Close()
+	r3, c3 := open()
+	defer c3()
+	defer r3.Body.Close()
+
+	// The oldest stream (r1) should be closed by the server when r3 connects.
+	done := make(chan struct{})
+	go func() {
+		sc := bufio.NewScanner(r1.Body)
+		for sc.Scan() {
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected oldest stream to close when 3rd stream opened")
+	}
+}
+
+func writeSelfSigned(t *testing.T, certPath, keyPath string, serial int64) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := x509.Certificate{
+		SerialNumber: big.NewInt(serial),
+		Subject:      pkix.Name{CommonName: "localhost"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		DNSNames:     []string{"localhost"},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDefaultCertReloadsOnRenewal(t *testing.T) {
+	dir := t.TempDir()
+	certPath := filepath.Join(dir, "cert.pem")
+	keyPath := filepath.Join(dir, "key.pem")
+	writeSelfSigned(t, certPath, keyPath, 1)
+
+	cfg, err := NewSNITLSConfig(certPath, keyPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c1, err := cfg.GetCertificate(&tls.ClientHelloInfo{ServerName: "localhost"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf1, _ := x509.ParseCertificate(c1.Certificate[0])
+
+	// Write a new cert with a different serial and advance mtime so the cache reloads.
+	writeSelfSigned(t, certPath, keyPath, 2)
+	future := time.Now().Add(5 * time.Second)
+	_ = os.Chtimes(certPath, future, future)
+
+	c2, err := cfg.GetCertificate(&tls.ClientHelloInfo{ServerName: "localhost"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf2, _ := x509.ParseCertificate(c2.Certificate[0])
+	if leaf1.SerialNumber.Cmp(leaf2.SerialNumber) == 0 {
+		t.Fatalf("expected renewed cert serial 2, still got %s", leaf2.SerialNumber)
 	}
 }

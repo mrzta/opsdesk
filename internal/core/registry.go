@@ -24,8 +24,9 @@ const (
 
 // OpContext carries dependencies passed to every core operation.
 type OpContext struct {
-	Config config.Config
-	Helper helper.Client
+	Config   config.Config
+	Helper   helper.Client
+	Snapshot func(ctx context.Context) (map[string]any, error)
 }
 
 // OpError carries a structured error code and HTTP status matching CoreError.

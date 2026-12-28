@@ -54,7 +54,7 @@ func TestListClientsMergesMeta(t *testing.T) {
 	}
 	h := dispatchHelper{
 		replies: map[string]any{
-			"status": map[string]any{
+			"snapshot": map[string]any{
 				"clients": []any{
 					map[string]any{"name": "laptop", "ip": "10.8.0.2"},
 					map[string]any{"name": "phone", "ip": "10.8.0.3"},

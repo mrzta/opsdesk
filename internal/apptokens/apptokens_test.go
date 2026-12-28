@@ -61,3 +61,32 @@ func TestExtractBearerToken(t *testing.T) {
 		t.Fatalf("non-bearer should return (false, \"\"), got (%v, %q)", present, tok)
 	}
 }
+
+func TestAppTokenThrottleOnIPChange(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	path := filepath.Join(t.TempDir(), "app-tokens.json")
+	store := NewStore(path)
+	store.Now = func() time.Time { return now }
+
+	raw, _, err := store.Create("Throttle App", 90, "look", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// First verify records last_used & last_ip.
+	got := store.Verify(raw, "192.0.2.1")
+	if got == nil || got.LastIP != "192.0.2.1" {
+		t.Fatalf("expected initial LastIP=192.0.2.1, got %+v", got)
+	}
+	// 10 s later from a DIFFERENT IP: must NOT rewrite app-tokens.json.
+	now = now.Add(10 * time.Second)
+	got2 := store.Verify(raw, "198.51.100.2")
+	if got2 == nil || got2.LastIP != "192.0.2.1" {
+		t.Fatalf("expected LastIP unchanged within 60s, got %+v", got2)
+	}
+	// 60 s later: updates last_used & last_ip.
+	now = now.Add(50 * time.Second)
+	got3 := store.Verify(raw, "198.51.100.2")
+	if got3 == nil || got3.LastIP != "198.51.100.2" {
+		t.Fatalf("expected LastIP updated after 60s, got %+v", got3)
+	}
+}

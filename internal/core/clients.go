@@ -57,8 +57,16 @@ func ListClients(ctx context.Context, op OpContext) (map[string]any, error) {
 		return nil, &OpError{Code: "helper_unavailable", Message: "helper not configured", Status: 503}
 	}
 	var st map[string]any
-	if err := op.Helper.JSON(ctx, &st, "status"); err != nil {
-		return nil, &OpError{Code: "helper_error", Message: err.Error(), Status: 502}
+	if op.Snapshot != nil {
+		var err error
+		st, err = op.Snapshot(ctx)
+		if err != nil {
+			return nil, &OpError{Code: "helper_failed", Message: err.Error(), Status: 502}
+		}
+	} else {
+		if err := op.Helper.JSON(ctx, &st, "snapshot"); err != nil {
+			return nil, &OpError{Code: "helper_failed", Message: err.Error(), Status: 502}
+		}
 	}
 
 	var bypass map[string]any

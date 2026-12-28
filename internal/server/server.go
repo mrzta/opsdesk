@@ -24,6 +24,7 @@ import (
 	"github.com/mrzta/opsdesk/internal/core"
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/proxy"
+	"github.com/mrzta/opsdesk/internal/status"
 )
 
 const (
@@ -34,6 +35,7 @@ const (
 	maxAppStreams      = 6
 	maxAppStreamsEach  = 2
 	defaultOpBodyLimit = 1024 * 1024
+	logsSendBodyLimit  = 256*1024 + 64*1024
 	webOffCommand      = "docker exec opsdesk opsdesk-vpn-passwd --web-on"
 )
 
@@ -66,6 +68,7 @@ type streamSlot struct {
 type Server struct {
 	Config         config.Config
 	Helper         helper.Client
+	Status         *status.Service
 	Registry       *core.Registry
 	AppTokens      *apptokens.Store
 	Sessions       SessionChecker
@@ -101,6 +104,7 @@ func New(cfg config.Config, hc helper.Client) *Server {
 	return &Server{
 		Config:              cfg,
 		Helper:              hc,
+		Status:              status.New(hc),
 		Registry:            reg,
 		AppTokens:           tokStore,
 		Limiter:             auth.NewRateLimiter(5, 300),
@@ -248,7 +252,13 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 				return
 			}
 			if strings.HasPrefix(path, "/api/agent/") {
-				if scope != "manage" || !s.fromTokenDevice(r.Context(), tok, ip) {
+				// Python web/manage_access.py: /api/agent/vpn/confirm comes from the spare address
+				// of the new key being tried; the helper checks that address instead.
+				if scope != "manage" {
+					writeV1Error(w, http.StatusForbidden, "forbidden", "This token cannot manage a PC.")
+					return
+				}
+				if path != "/api/agent/vpn/confirm" && !s.fromTokenDevice(r.Context(), tok, ip) {
 					writeV1Error(w, http.StatusForbidden, "forbidden", "This token cannot manage a PC.")
 					return
 				}
@@ -272,7 +282,7 @@ func (s *Server) withGate(next http.Handler) http.Handler {
 			sess = s.Sessions.SessionFromRequest(r)
 		}
 		if isMutatingMethod(r.Method) && path != "/pc/join" {
-			sent := csrfFromRequest(r)
+			sent := csrfFromRequest(w, r)
 			expected := ""
 			if sess != nil {
 				expected = sess.CSRFToken
@@ -332,25 +342,15 @@ func (s *Server) fromTokenDevice(ctx context.Context, tok *apptokens.Token, ip s
 	if s.DeviceIP != nil {
 		return s.DeviceIP(ctx, tok.Device) == ip
 	}
-	if s.Helper == nil {
+	if s.Status == nil {
 		return false
 	}
-	var st map[string]any
-	if err := s.Helper.JSON(ctx, &st, "status"); err != nil {
+	client, err := s.Status.FindClient(ctx, tok.Device)
+	if err != nil || client == nil {
 		return false
 	}
-	clients, _ := st["clients"].([]any)
-	for _, item := range clients {
-		m, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		if name, _ := m["name"].(string); name == tok.Device {
-			clientIP, _ := m["ip"].(string)
-			return clientIP == ip
-		}
-	}
-	return false
+	clientIP, _ := client["ip"].(string)
+	return clientIP == ip
 }
 
 func (s *Server) appTokenAllowed(r *http.Request, tok *apptokens.Token, ip string) bool {
@@ -384,17 +384,25 @@ func isMutatingMethod(method string) bool {
 	}
 }
 
-func csrfFromRequest(r *http.Request) string {
-	if hdr := r.Header.Get("X-CSRF-Token"); hdr != "" {
-		return hdr
-	}
+func csrfFromRequest(w http.ResponseWriter, r *http.Request) string {
+	// Python opsdesk/web/security.py: check form field `csrf` first, then `X-CSRF-Token` header.
 	ct := strings.ToLower(r.Header.Get("Content-Type"))
-	if strings.HasPrefix(ct, "application/x-www-form-urlencoded") || strings.HasPrefix(ct, "multipart/form-data") {
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		r.Body = http.MaxBytesReader(w, r.Body, defaultOpBodyLimit)
+		if err := r.ParseMultipartForm(defaultOpBodyLimit); err == nil {
+			if v := r.MultipartForm.Value["csrf"]; len(v) > 0 && v[0] != "" {
+				return v[0]
+			}
+		}
+	} else if strings.HasPrefix(ct, "application/x-www-form-urlencoded") {
+		r.Body = http.MaxBytesReader(w, r.Body, defaultOpBodyLimit)
 		if err := r.ParseForm(); err == nil {
-			return r.PostForm.Get("csrf")
+			if v := r.PostForm.Get("csrf"); v != "" {
+				return v
+			}
 		}
 	}
-	return ""
+	return r.Header.Get("X-CSRF-Token")
 }
 
 func isPublicPath(path string) bool {
@@ -408,42 +416,39 @@ func isPublicPath(path string) bool {
 		strings.HasPrefix(path, "/i/")
 }
 
+// isWebInterfaceBlocked mirrors _web_page() in opsdesk/web/blueprints/auth.py.
+// Only blocks: /, /app, /app/*, /manifest.webmanifest, /static/app/*, /static/login.js,
+// and non-JSON GET/POST to /login, /login/2fa, /setup.
+// Never blocks /login/passkey, /login/passkey/options, or /logout.
 func isWebInterfaceBlocked(r *http.Request) bool {
 	path := r.URL.Path
 	if strings.HasPrefix(path, "/static/") {
 		rel := strings.TrimPrefix(path, "/static/")
 		return strings.HasPrefix(rel, "app/") || rel == "login.js"
 	}
-	if path == "/manifest.webmanifest" {
+	switch path {
+	case "/", "/app", "/manifest.webmanifest":
 		return true
+	case "/login", "/login/2fa", "/setup":
+		return !wantsExactJSON(r)
 	}
-	if strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/i/") || path == "/pc/join" || path == "/sw.js" {
-		return false
-	}
-	if path == "/logout" && wantsExactJSON(r) {
-		return false
-	}
-	if wantsExactJSON(r) && (path == "/login" || path == "/login/2fa" || path == "/setup" || strings.HasPrefix(path, "/login/passkey")) {
-		return false
-	}
-	return true
+	return strings.HasPrefix(path, "/app/")
 }
 
-// wantsExactJSON matches Accept containing the exact media type "application/json".
+// wantsExactJSON matches Python _wants_data(): Accept == "application/json".
 func wantsExactJSON(r *http.Request) bool {
-	for _, part := range strings.Split(r.Header.Get("Accept"), ",") {
-		media, _, _ := strings.Cut(part, ";")
-		if strings.EqualFold(strings.TrimSpace(media), "application/json") {
-			return true
-		}
-	}
-	return false
+	return r.Header.Get("Accept") == "application/json"
 }
 
 func (s *Server) opCtx() core.OpContext {
+	var snapFn func(context.Context) (map[string]any, error)
+	if s.Status != nil {
+		snapFn = s.Status.Snapshot
+	}
 	return core.OpContext{
-		Config: s.Config,
-		Helper: s.Helper,
+		Config:   s.Config,
+		Helper:   s.Helper,
+		Snapshot: snapFn,
 	}
 }
 
@@ -659,12 +664,16 @@ func (s *Server) handleV1PostOp(rp *httputil.ReverseProxy) http.HandlerFunc {
 			writeV1Error(w, http.StatusNotFound, "not_found", "unknown operation: "+opID)
 			return
 		}
-		raw, err := io.ReadAll(io.LimitReader(r.Body, defaultOpBodyLimit+1))
+		limit := int64(defaultOpBodyLimit)
+		if opID == "logs.send" {
+			limit = logsSendBodyLimit
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 		if err != nil {
 			writeV1Error(w, http.StatusBadRequest, "bad_input", err.Error())
 			return
 		}
-		if len(raw) > defaultOpBodyLimit {
+		if int64(len(raw)) > limit {
 			writeV1Error(w, http.StatusRequestEntityTooLarge, "request_entity_too_large", "Request body too large.")
 			return
 		}
@@ -690,7 +699,7 @@ func (s *Server) execAndWrite(w http.ResponseWriter, r *http.Request, opID strin
 			writeV1Error(w, status, opErr.Code, opErr.Message)
 			return
 		}
-		writeV1Error(w, http.StatusInternalServerError, "internal_error", err.Error())
+		writeV1Error(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
