@@ -338,20 +338,25 @@ func (c *Call) dnsServer() map[string]any {
 
 func (c *Call) cmdDNSServerStatus([]string) error { return c.answer(c.dnsServer()) }
 
-// changeDNS saves and applies settings. What is saved is what runs: when that fails, the old ones are back.
-func (c *Call) changeDNS(old, st *dnsSettings) (res dnsApplied, err error) {
-	err = keepOld(old, c.saveDNSSettings, func() error {
+type dnsSaved struct {
+	dnsApplied
+	ListErrors []string `json:"list_errors"`
+}
+
+// changeDNS saves settings and applies them, with the lists fetched again when asked to. What is saved is what runs:
+// when that fails, the old ones are back.
+func (c *Call) changeDNS(old, st *dnsSettings, fetch bool) (dnsSaved, error) {
+	res := dnsSaved{ListErrors: []string{}}
+	err := keepOld(old, c.saveDNSSettings, func() (err error) {
+		if fetch {
+			res.ListErrors = c.fetchLists(st)
+		}
 		if err = c.saveDNSSettings(st); err == nil {
-			res, err = c.applyDNS(true)
+			res.dnsApplied, err = c.applyDNS(true)
 		}
 		return err
 	})
 	return res, err
-}
-
-type dnsSaved struct {
-	dnsApplied
-	ListErrors []string `json:"list_errors"`
 }
 
 // cmdDNSServerSave takes what changes of the settings from stdin, as JSON. A list that was never fetched is fetched.
@@ -370,15 +375,11 @@ func (c *Call) cmdDNSServerSave([]string) error {
 	if !st.Blocking || !old.Blocking {
 		st.PausedUntil = 0
 	}
-	failed := []string{}
-	if st.Blocking && c.listsMissing(st) {
-		failed = c.fetchLists(st)
-	}
-	res, err := c.changeDNS(old, st)
+	res, err := c.changeDNS(old, st, c.listsMissing(st))
 	if err != nil {
 		return err
 	}
-	return c.answer(dnsSaved{res, failed})
+	return c.answer(res)
 }
 
 // cmdDNSListsUpdate fetches the lists again: from the page, or every night ("scheduled") when that is on.
@@ -387,12 +388,11 @@ func (c *Call) cmdDNSListsUpdate(args []string) error {
 	if !c.dnsOn() || !st.Blocking || !st.Nightly && len(args) > 0 && args[0] == "scheduled" {
 		return c.answer(map[string]bool{"ok": true, "skipped": true})
 	}
-	failed := c.fetchLists(st)
-	res, err := c.applyDNS(true)
+	res, err := c.changeDNS(st, st, true)
 	if err != nil {
 		return err
 	}
-	return c.answer(dnsSaved{res, failed})
+	return c.answer(res)
 }
 
 const longestPause = 24 * 60
@@ -413,14 +413,14 @@ func (c *Call) cmdDNSPause(args []string) error {
 	if minutes > 0 {
 		st.PausedUntil = time.Now().Unix() + int64(minutes)*60
 	}
-	res, err := c.changeDNS(c.dnsSettings(), st)
+	res, err := c.changeDNS(c.dnsSettings(), st, false)
 	if err != nil {
 		return err
 	}
 	return c.answer(struct {
 		dnsApplied
 		PausedUntil int64 `json:"paused_until"`
-	}{res, st.PausedUntil})
+	}{res.dnsApplied, st.PausedUntil})
 }
 
 // endPause brings ad blocking back once its pause is over.
@@ -435,7 +435,7 @@ func (c *Call) endPause() error {
 	defer unlock()
 	st := c.dnsSettings()
 	st.PausedUntil = 0
-	_, err = c.changeDNS(c.dnsSettings(), st)
+	_, err = c.changeDNS(c.dnsSettings(), st, false)
 	return err
 }
 
@@ -473,21 +473,18 @@ func (c *Call) cmdDNSSetup([]string) error {
 	if c.tool("dnsmasq") == "" {
 		return die("dnsmasq is not installed (package dnsmasq-base)")
 	}
-	first, st := !c.dnsOn(), c.dnsSettings()
-	if st.Blocking && c.listsMissing(st) {
-		c.fetchLists(st)
-	}
 	others := slices.DeleteFunc(c.port53(), func(program string) bool { return program == "dnsmasq" })
 	if len(others) > 0 && c.dnsPID(0) == 0 {
 		return die("port 53 is in use by %s; stop it, then run: docker compose up -d", strings.Join(others, ", "))
 	}
-	res, err := c.applyDNS(true)
+	first, st := !c.dnsOn(), c.dnsSettings()
+	res, err := c.changeDNS(st, st, c.listsMissing(st))
 	if err != nil {
 		return err
 	}
-	if st = c.dnsSettings(); st.Blocking && c.listsMissing(st) { // this server's own DNS may be the one it asks, and that answers now
-		c.fetchLists(st)
-		if again, err := c.applyDNS(true); err == nil { // if not, blocking follows with the next update
+	// This server's own DNS may be the one it asks, and that answers now.
+	if st = c.dnsSettings(); c.listsMissing(st) {
+		if again, err := c.changeDNS(st, st, true); err == nil { // if not, blocking follows with the next update
 			res = again
 		}
 	}
@@ -496,7 +493,7 @@ func (c *Call) cmdDNSSetup([]string) error {
 			return err
 		}
 	}
-	return c.answer(res)
+	return c.answer(res.dnsApplied)
 }
 
 // ---- AFTER THE MERGE: port53 is in dns.go, this one goes

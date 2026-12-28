@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -128,13 +127,10 @@ func checkUpstream(text string) (string, error) {
 	if plain := ip.Unmap(); plain.IsLoopback() || plain.IsUnspecified() {
 		return "", die("upstream DNS server %s would ask this server itself", ip)
 	}
-	if port == "" {
-		return ip.String(), nil
-	}
-	if !validPort(port) {
+	if port != "" && !validPort(port) {
 		return "", die("bad port in %s", shown)
 	}
-	return ip.String() + "#" + port, nil
+	return strings.TrimSuffix(ip.String()+"#"+port, "#"), nil
 }
 
 var listAddressRe = regexp.MustCompile(`^https://[A-Za-z0-9.-]{1,253}(:\d{1,5})?/[A-Za-z0-9._~%/+=&?-]{0,500}$`)
@@ -163,8 +159,9 @@ func (h *Helper) listFile(address string) string {
 	return filepath.Join(h.dnsDir(), "lists", hex.EncodeToString(sum[:12])+".txt")
 }
 
+// listsMissing: ad blocking is on, and a list was never fetched.
 func (h *Helper) listsMissing(st *dnsSettings) bool {
-	return slices.ContainsFunc(st.Lists, func(address string) bool { return !exists(h.listFile(address)) })
+	return st.Blocking && slices.ContainsFunc(st.Lists, func(address string) bool { return !exists(h.listFile(address)) })
 }
 
 // listed are the names on all the lists, sorted, and how many each list has.
@@ -191,7 +188,6 @@ func (h *Helper) fetchLists(st *dnsSettings) (failed []string) {
 		}
 	}
 	st.ListsUpdated, st.ListsError = time.Now().Unix(), fmt.Sprintf("%.600s", strings.Join(failed, "; "))
-	_ = h.saveDNSSettings(st) // on a full disk applying them fails as well
 	return failed
 }
 
@@ -215,11 +211,8 @@ func (h *Helper) fetchList(address string) error {
 	req.Header.Set("User-Agent", "opsdesk-vpn")
 	web := http.Client{Transport: h.Web, Timeout: 2 * time.Minute, CheckRedirect: onlyHTTPS}
 	resp, err := web.Do(req)
-	if e := (*url.Error)(nil); errors.As(err, &e) {
-		return e.Err // without the address, which is named already
-	}
 	if err != nil {
-		return err
+		return errors.Unwrap(err) // without the address, which is named already
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

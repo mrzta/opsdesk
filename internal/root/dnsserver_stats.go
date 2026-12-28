@@ -79,11 +79,7 @@ func (c *Call) countQueries() error {
 // read counts the lines of dnsmasq's log until there are no more. It warns of a device that asks for one blocked name
 // again and again: its software tries the block over and over, or does not take the answer.
 func (n *dnsCounts) read(queries io.Reader, zones []string, now time.Time) (found bool, err error) {
-	type question struct {
-		client string
-		open   bool // not counted as blocked yet
-	}
-	last := map[string]question{} // by process: the exits' dnsmasqs write here too, in between each other
+	open := map[string]string{} // process: who asked, until it counts as blocked. The exits' dnsmasqs write here too
 	again, most := map[string]int{}, map[string]int{}
 	for lines := bufio.NewReader(queries); err == nil; {
 		var line string
@@ -91,22 +87,22 @@ func (n *dnsCounts) read(queries io.Reader, zones []string, now time.Time) (foun
 		head, said, _ := strings.Cut(strings.TrimSpace(line), "]: ")
 		process := head[strings.LastIndex(head, "[")+1:]
 		if strings.HasPrefix(said, "query[") {
-			client := said[strings.LastIndex(said, " ")+1:]
-			n.add(logDay(line, now), client, 0)
-			last[process], found = question{client, true}, true
+			open[process], found = said[strings.LastIndex(said, " ")+1:], true
+			n.add(logDay(line, now), open[process], 0)
 			continue
 		}
-		q := last[process]
-		name, answer, _ := strings.Cut(strings.TrimPrefix(said, "config "), " is ")
+		client := open[process]
+		name, answer, _ := strings.Cut(said, " is ")
+		name, config := strings.CutPrefix(name, "config ")
 		// An answer from the blocklist. Older versions said NXDOMAIN; the internal names say that too.
 		blocked := slices.Contains([]string{"0.0.0.0", "::", "NODATA", "NXDOMAIN"}, answer)
-		if !strings.HasPrefix(said, "config ") || !q.open || !blocked || zoneOf(strings.ToLower(name), zones) != "" {
+		if client == "" || !config || !blocked || zoneOf(strings.ToLower(name), zones) != "" {
 			continue
 		}
-		last[process] = question{client: q.client} // one block for each question, however many lines answer it
-		n.add(logDay(line, now), q.client, 1)
-		again[q.client+" "+name]++
-		most[q.client] = max(most[q.client], again[q.client+" "+name])
+		delete(open, process) // one block for each question, however many lines answer it
+		n.add(logDay(line, now), client, 1)
+		again[client+" "+name]++
+		most[client] = max(most[client], again[client+" "+name])
 	}
 	if err != io.EOF {
 		return false, err
