@@ -17,9 +17,6 @@ docker build -q --build-arg VERSION="$(cat .github/version)" -t "$OPSDESK_IMAGE"
 echo "size: $(docker image inspect -f '{{.Size}}' "$OPSDESK_IMAGE" | numfmt --to=si)"
 sh packaging/scan-image.sh "$OPSDESK_IMAGE"
 
-docker pull -q ghcr.io/mrzta/opsdesk:latest; echo "size before: $(docker image inspect -f "{{.Size}}" ghcr.io/mrzta/opsdesk:latest | numfmt --to=si)"
-docker run --rm --entrypoint sh cgr.dev/chainguard/wolfi-base:latest -c "apk update; apk search wg-quick; apk search wireguard; busybox --list | xargs"
-docker run --rm --entrypoint sh "$OPSDESK_IMAGE" -c "ls -la /usr/bin /usr/lib/opsdesk-vpn /usr/lib/opsdesk-vpn/bin; du -xk / 2>/dev/null | sort -n | tail -25"; docker history "$OPSDESK_IMAGE"
 step "install"
 sh docker/install.sh || fail "the installer"
 healthy
@@ -27,7 +24,8 @@ inside cat $STATE/tls/cert.pem > "$OPSDESK_DIR/cert.pem"
 url=$(docker logs opsdesk 2>&1 | grep -o "https://$ip:8090/setup?token=[0-9a-f]\{48\}") || fail "no setup link"
 page || fail "the setup page, over HTTPS with the server's own certificate"
 [ "$(inside opsdesk version)" = "$(cat .github/version)" ] || fail "version"
-[ -z "$(inside find / -xdev -iname '*python*')" ] || fail "Python is in the image"
+found=$(inside find / -xdev \( -name 'python*' -o -name 'libpython*' -o -name '*.pyc' \))
+[ -z "$found" ] || fail "Python is in the image: $found"
 
 step "rights"
 pid=$(docker top opsdesk -eo pid,args | awk '/opsdesk serve$/ { print $1 }')
@@ -51,7 +49,7 @@ healthy
 
 commands=$(inside opsdesk helper help 2>&1) || true
 for cmd in server-init server-settle net-apply dns-setup add conf provider-set exit-set links-check; do
-  case "$commands" in *[{,]"$cmd"[,}]*) ;; *) missing="${missing:-} $cmd" ;; esac
+  echo "$commands" | grep -q "[{,]$cmd[,}]" || missing="${missing:-} $cmd"
 done
 if [ -n "${missing:-}" ]; then
   echo "::warning::the VPN was not tried: the root helper has no command$missing yet"

@@ -15,7 +15,7 @@
     <input name="password" type="password" autocomplete="new-password" required minlength="10" autofocus></label>
   <label>Password again
     <input name="confirm" type="password" autocomplete="new-password" required minlength="10"></label>
-  <p class="muted">At least 10 characters. You can change it later with <code>docker exec opsdesk opsdesk-vpn-passwd</code>.</p>
+  <p class="muted">At least 10 characters. You can change it later with <code>docker exec -it opsdesk opsdesk-vpn-passwd</code>.</p>
   <button>Create account</button>
 </form>
 {{else}}

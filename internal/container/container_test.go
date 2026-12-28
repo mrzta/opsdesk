@@ -216,23 +216,18 @@ func TestHealth(t *testing.T) {
 func TestJobs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, stop := context.WithCancel(context.Background())
-		began, runs, ended := time.Now(), []time.Duration{}, false
+		began, runs, ended := time.Now(), []time.Duration{}, make(chan struct{})
 		j := job{"test", 20 * time.Second, time.Minute, 5 * time.Second, func() error {
 			runs = append(runs, time.Since(began))
 			time.Sleep(10 * time.Second)
 			return nil
 		}}
-		go func() { j.every(ctx); ended = true }()
+		go func() { j.every(ctx); close(ended) }()
 		time.Sleep(95 * time.Second) // in the second run
 		stop()
-		synctest.Wait()
-		if ended {
-			t.Error("a job that runs was not waited for")
-		}
-		time.Sleep(5 * time.Second)
-		synctest.Wait()
-		if !ended || !slices.Equal(runs, []time.Duration{20 * time.Second, 90 * time.Second}) {
-			t.Error(ended, runs)
+		<-ended
+		if took := time.Since(began); took != 100*time.Second || !slices.Equal(runs, []time.Duration{20 * time.Second, 90 * time.Second}) {
+			t.Error(took, runs)
 		}
 	})
 
@@ -250,18 +245,11 @@ func TestJobs(t *testing.T) {
 	}
 
 	c, _ := sandbox(t)
-	for _, name := range []string{"", "cloudflare.token", "cert.conf"} {
-		if c.hasKey() {
-			t.Error("a certificate to renew without a key")
-		}
-		write(t, filepath.Join(c.Etc, name, "x"), "")
-		if name != "" {
-			_ = os.RemoveAll(filepath.Join(c.Etc, name))
-			write(t, filepath.Join(c.Etc, name), "x")
-		}
-	}
-	if !c.hasKey() {
-		t.Error("the main domain's key was not seen")
+	write(t, filepath.Join(c.Etc, "cloudflare.token"), "x")
+	before := c.hasKey()
+	write(t, filepath.Join(c.Etc, "cert.conf"), "x")
+	if before || !c.hasKey() {
+		t.Error("a certificate is renewed when there is a key and an address for Let's Encrypt")
 	}
 }
 

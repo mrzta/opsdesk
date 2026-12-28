@@ -132,21 +132,19 @@ turn it on again, use Settings in an app, or run `docker exec opsdesk opsdesk-vp
 
 | Part | Where | Runs as |
 |---|---|---|
-| Flask app, gunicorn (1 worker, 32 threads, TLS) | `/usr/lib/opsdesk-vpn/app.py`, `gunicorn.conf.py`, `templates/`, `static/` | root in the container |
-| Python virtualenv (from `requirements.lock`) | `/usr/lib/opsdesk-vpn/venv` | |
-| Root helper (fixed subcommands, no shell, flock on writes) | `/usr/lib/opsdesk-vpn/opsdesk/helper.py` | called in-process |
-| Container setup | `docker/entrypoint.sh`, `docker/jobs.sh`, `docker/systemctl` | |
+| Start, timed jobs and the root helper (fixed subcommands, no shell, a lock on writes) | `/usr/bin/opsdesk start` | root in the container |
+| Web interface and API, HTTPS | `/usr/bin/opsdesk serve`, `/usr/lib/opsdesk-vpn/static/` | `opsdesk-vpn`, no capabilities |
 | Settings | `.env` next to `compose.yaml` | |
 | Admin account, session key, TLS cert, history, backups | volume `opsdesk-state` (`/var/lib/opsdesk-vpn`) | |
 | Action log | volume `opsdesk-logs` (`/var/log/opsdesk-vpn/actions.log`) | |
 | WireGuard server and clients | bind mount `/etc/wireguard` | |
 | VPN server settings and the Cloudflare key | bind mount `/etc/opsdesk-vpn` | |
 
-There is no systemd in the container: `docker/entrypoint.sh` starts WireGuard, settles the
-interface, reapplies firewall rules and DNS, prints the one-time setup link and starts gunicorn;
-`docker/jobs.sh` runs the minute collector, the exit node check, DNS list updates and certificate renewal; `docker/systemctl` maps the helper's `systemctl` calls onto `wg-quick`.
+The server is one Go program. `opsdesk start` (`internal/container`) starts WireGuard, puts the firewall rules and DNS
+back, prints the one-time setup link, starts the web interface and runs the exit node check, DNS statistics and lists, and
+certificate renewal. `docker exec opsdesk opsdesk` lists its other commands.
 
-Helper subcommands:
+Helper subcommands (`docker exec opsdesk opsdesk helper SUBCOMMAND`):
 
 | Subcommand | What it does |
 |---|---|
@@ -154,7 +152,7 @@ Helper subcommands:
 | `server-settings` / `server-init` / `server-save` | create the VPN (once), read or change server settings live and in every profile |
 | `add NAME full\|split` / `on` / `off` / `remove` | create or change a client, applied live with `wg syncconf` |
 | `conf NAME` | prints `configs/NAME.conf` (for the QR code and download) |
-| `status` / `restart` | interface health via the `systemctl` shim and `wg show`; restart is verified |
+| `status` / `restart` | interface health from `wg show`; restart is verified |
 | `backup-*` | create, stage, preview, verify, restore, download and discard backups |
 | `net-*`, `link-*`, `exit-*`, `dns-*`, `zone-*`, `cert-*` | network rules, exit nodes, DNS, internal names and certificates |
 
@@ -181,8 +179,8 @@ choose **Restore from a backup** on its setup page. That file has no history.
 ## Admin password reset
 
 ```sh
-docker exec opsdesk opsdesk-vpn-passwd                    # user "admin"
-docker exec opsdesk opsdesk-vpn-passwd alice              # or another username
+docker exec -it opsdesk opsdesk-vpn-passwd                # user "admin"
+docker exec -it opsdesk opsdesk-vpn-passwd alice          # or another username
 docker exec opsdesk opsdesk-vpn-passwd --disable-2fa      # locked out by two-factor sign-in
 docker exec opsdesk opsdesk-vpn-passwd --remove-passkeys  # lost a device that had a passkey
 docker exec opsdesk opsdesk-vpn-passwd --web-on           # web interface was switched off
