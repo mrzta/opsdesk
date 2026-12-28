@@ -36,7 +36,7 @@ from parity_tools import QRENCODE, Both, diff, page, totp
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = Path(__file__).resolve().parent / "parity_baseline.json"
 APP_VERSION = (ROOT / ".github" / "version").read_text(encoding="utf-8").strip()
-TOTAL_OPS = 92
+TOTAL_OPS = 93
 
 # Single explicit ignore list: header/key -> reason it must differ between runs.
 IGNORED_HEADERS: dict[str, str] = {
