@@ -59,6 +59,7 @@ type Desk struct {
 	signedIn     bool
 	link         link.Link // of a new server, until someone is signed in to it. Never saved
 	offer        offer
+	findAt       time.Time // when Find may look again
 }
 
 // offer is a server whose certificate the start page asks about.
@@ -636,6 +637,41 @@ func (d *Desk) SetAddress(raw string) {
 	if d.ctrl != nil && d.ctrl.ready && !d.ctrl.closed {
 		d.onReady()
 	}
+}
+
+// Find opens the server at the other end of the VPN when no address is saved yet, so nobody has to type one. The
+// VPN's own keys prove who answers there, so its certificate is remembered like that of a typed address.
+func (d *Desk) Find(host string) {
+	if host == "" || d.settings.Address != "" || d.link != (link.Link{}) || d.ctrl == nil || time.Now().Before(d.findAt) {
+		return
+	}
+	origins, err := address.Candidates(host)
+	if err != nil {
+		return
+	}
+	d.findAt = time.Now().Add(time.Minute)
+	gen := d.probeGen.Load()
+	d.goSafe("server in the VPN", func() {
+		for _, origin := range origins {
+			failure, pin := checkServer(origin, ""), ""
+			if failure != nil && failure.Kind == probe.BadCertificate {
+				ctx, cancel := context.WithTimeout(context.Background(), probe.Timeout)
+				pin = probe.OwnCertificate(ctx, origin)
+				cancel()
+			}
+			if failure != nil && pin == "" {
+				continue
+			}
+			d.post(func() {
+				if gen != d.probeGen.Load() || d.ctrl == nil || d.settings.Address != "" {
+					return // the person was faster
+				}
+				d.logf("[info] found the server through the VPN: %s", origin)
+				d.useServer(origin, pin)
+			})
+			return
+		}
+	}, nil)
 }
 
 // Retry runs the server address/start check again after "Try again".

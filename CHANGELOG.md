@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.0.1 (2026-12-28)
+
+- **The Windows app finds your server by itself.** When the VPN is on, it opens the server at the other end. It no longer asks for an
+  address that the connection already knows.
+- **A new first screen** for a PC with no VPN yet: the way your traffic goes, one box, and buttons for a WireGuard file or a one-time code.
+
 ## 4.0.0 (2026-12-28)
 
 This version is only the VPN. **Before you update a server, export the passwords you keep in OpsDesk and arrange your backups somewhere

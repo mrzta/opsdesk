@@ -112,6 +112,26 @@ func TestConnect(t *testing.T) {
 		t.Fatalf("a blocked page: %+v", codes)
 	}
 
+	// The VPN is on and no address is saved: the server at its other end is opened without a question, once.
+	host := strings.TrimPrefix(s.URL, "https://")
+	d = fresh(store.Settings{})
+	d.Find(host)
+	d.Find(host)
+	select {
+	case f := <-posted:
+		f()
+	case <-time.After(30 * time.Second):
+		t.Fatal("the server in the VPN was not found")
+	}
+	if d.settings.Address != s.URL || d.settings.PinSHA256 != pin || len(posted) != 0 {
+		t.Fatalf("the server in the VPN: %+v", d.settings)
+	}
+	// A saved address always wins.
+	d = fresh(old)
+	if d.Find(host); !d.findAt.IsZero() || d.settings != old {
+		t.Fatalf("a saved address was replaced: %+v", d.settings)
+	}
+
 	// A link that only works on the server itself is said at once.
 	d.Connect("https://127.0.0.1:8090/setup?token=" + token)
 	if d.link != (link.Link{}) || len(posted) != 0 {

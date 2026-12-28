@@ -7,25 +7,53 @@
 <link rel="stylesheet" href="/start.css">
 </head>
 <body>
-<main class="panel">
-  <span class="mark" aria-hidden="true">
-    <svg width="34" height="34" viewBox="0 0 64 64"><path class="mark-shield" d="M32 4 56 13v18c0 15.5-10 24.5-24 29.5C18 55.5 8 46.5 8 31V13Z"/><g class="mark-key"><circle cx="32" cy="27" r="6.5"/><path d="M28.7 30h6.6l2.4 13H26.3Z"/></g></svg>
-  </span>
-  <h1>__NAME__</h1>
-  <p class="lead">Connect to your server.</p>
+<main>
+  <h1>Connect this PC</h1>
+  <p class="lead">Your traffic goes to your own server, then out through the exit node you choose.</p>
+
+  <div class="route" id="route" aria-hidden="true">
+    <div class="stop">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+      <span>This PC</span>
+    </div>
+    <svg class="wire" preserveAspectRatio="none" viewBox="0 0 100 2"><path d="M0 1h100"/></svg>
+    <div class="stop">
+      <svg viewBox="0 0 24 24"><path d="M12 3l8 3v5.5c0 4.7-3.3 8-8 9.5-4.7-1.5-8-4.8-8-9.5V6z"/><path d="M9 11.8l2.2 2.2L15.2 10"/></svg>
+      <span>Your server</span>
+    </div>
+    <svg class="wire" preserveAspectRatio="none" viewBox="0 0 100 2"><path d="M0 1h100"/></svg>
+    <div class="stop">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9s1.2-6.4 3.7-9z"/></svg>
+      <span>Exit node</span>
+    </div>
+  </div>
+
   <form id="connect-form" novalidate>
     <label for="address">Link or address of your server</label>
-    <input id="address" name="address" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the link, or type an address like 203.0.113.9">
-    <p id="reason" class="reason" role="alert" hidden></p>
-    <p id="checking" class="muted" role="status" hidden>Checking the server...</p>
-    <div class="actions">
+    <div class="field">
+      <input id="address" name="address" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus placeholder="vpn.example.com" aria-describedby="hint">
       <button id="connect" type="submit" class="primary">Connect</button>
-      <button id="trust" type="button" class="secondary" hidden>Trust the new certificate</button>
+    </div>
+    <p id="hint" class="hint">New server? Paste the link its installer showed.</p>
+    <p id="reason" class="reason" role="alert" hidden></p>
+    <p id="checking" class="hint" role="status" hidden>Checking the server...</p>
+    <div class="actions">
       <button id="retry" type="button" class="primary" hidden>Try again</button>
+      <button id="trust" type="button" class="secondary" hidden>Trust the new certificate</button>
       <button id="change" type="button" class="secondary" hidden>Change address</button>
     </div>
   </form>
-  <p class="help">New server? Paste the link its installer showed. Or connect with a <button id="code" type="button" class="link">one-time code</button> or a <button id="file" type="button" class="link">WireGuard file</button>.</p>
+
+  <div class="ways">
+    <button id="file" type="button" class="way">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11.5v6M9.5 15l2.5 2.5 2.5-2.5"/></svg>
+      <span><b>Use a WireGuard file</b><small>From any server or provider</small></span>
+    </button>
+    <button id="code" type="button" class="way">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7.5 12h.01M12 12h.01M16.5 12h.01"/></svg>
+      <span><b>Use a one-time code</b><small>Made on your server's page</small></span>
+    </button>
+  </div>
 </main>
 <script src="/start.js" defer></script>
 </body>

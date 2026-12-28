@@ -8,6 +8,8 @@
   const retry = document.getElementById("retry");
   const change = document.getElementById("change");
   const trust = document.getElementById("trust");
+  const hint = document.getElementById("hint");
+  const route = document.getElementById("route");
   let busy = false;
 
   function post(action, extra) {
@@ -16,6 +18,8 @@
   }
 
   function showIdle() {
+    route.className = "route";
+    hint.hidden = false;
     trust.hidden = true;
     reason.hidden = true;
     reason.textContent = "";
@@ -28,6 +32,8 @@
   }
 
   function showBusy() {
+    route.className = "route busy";
+    hint.hidden = true;
     busy = true;
     trust.hidden = true;
     reason.hidden = true;
@@ -41,6 +47,8 @@
   }
 
   function showError(text, canTrust) {
+    route.className = "route failed";
+    hint.hidden = true;
     trust.hidden = !canTrust;
     reason.textContent = text;
     reason.hidden = false;

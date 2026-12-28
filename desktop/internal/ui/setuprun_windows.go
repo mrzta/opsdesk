@@ -767,6 +767,9 @@ func seenVPN(state *appState) {
 		}
 	}
 	state.vpn.seen = true
+	if h := state.win; h != nil && h.desk != nil && h.vpnConnected() && h.desk.Settings().Address == "" {
+		h.desk.Find(serverInVPN())
+	}
 	offerSetup(state)
 }
 
