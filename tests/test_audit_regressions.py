@@ -447,3 +447,19 @@ def test_session_check_and_touch_updates_without_extra_write(tmp_path):
     entry = data[store._key(sid)]
     assert entry["ip"] == "10.8.0.3"
     assert entry["seen"] == int(now[0])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires POSIX fcntl")
+def test_the_explorer_never_leaves_the_files_folder(tmp_path, monkeypatch):
+    from opsdesk.core.errors import CoreError
+    from opsdesk.core.files_explorer import LocalStore
+
+    base = tmp_path / "files"
+    (base / "a").mkdir(parents=True)
+    (tmp_path / "secret").write_text("no")
+    monkeypatch.setenv("OPSDESK_VPN_FILES", str(base))
+    store = LocalStore(cast(Any, SimpleNamespace(container=SimpleNamespace())))
+    for path in ("..", "/..", "../", "a/..", "a/../..", ".", "../secret", "a/../../secret"):
+        with pytest.raises(CoreError):
+            store.path(path)
+    assert store.path("a") == str(base / "a") and store.path("") == store.path("/") == str(base)

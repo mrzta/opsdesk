@@ -99,6 +99,8 @@ class LocalStore:
         if not p:
             return self.base
         parent, name = posixpath.split(p)
+        if name in (".", ".."):  # it is not resolved below, and would lead out of the folder
+            raise CoreError("invalid_input", "That path is not valid.", status=400)
         folder = os.path.realpath(os.path.join(self.base, parent))
         if folder != self.base and not folder.startswith(self.base + os.sep):
             raise CoreError("invalid_input", "That path is outside the files folder.", status=400)
