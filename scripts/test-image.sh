@@ -97,9 +97,10 @@ asks "$server" || fail "DNS for a device with an exit"
 inside opsdesk helper exit-direct phone away >/dev/null || fail "exit-direct"
 was=$(through)
 ! reached && [ "$(through)" -lt $((was + 300)) ] || fail "LEAK: a device with its own link to an exit goes out here"
-! asks "$server" && ! asks 9.9.9.9 || fail "LEAK: names of a device with its own link to an exit are asked here"
+if asks "$server" || asks 9.9.9.9; then fail "LEAK: names of a device with its own link to an exit are asked here"; fi
 page ip netns exec phone || fail "the page for a device with its own link to an exit"
-inside opsdesk helper exit-set phone away >/dev/null && reached || fail "the lock stays after another choice"
+inside opsdesk helper exit-set phone away >/dev/null || fail "exit-set after exit-direct"
+reached || fail "the lock stays after another choice"
 ip link delete exit
 ! reached || fail "LEAK: the exit is gone and the device goes out through this server"
 docker restart opsdesk >/dev/null
