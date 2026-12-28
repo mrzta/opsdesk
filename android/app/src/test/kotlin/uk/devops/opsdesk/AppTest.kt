@@ -55,7 +55,7 @@ class AppTest {
         val e = assertThrows(UntrustedCertificate::class.java) { Api(base, null).start() }
         assertEquals(pin, e.sha256)
         assertFalse(e.changed)
-        val other = assertThrows(UntrustedCertificate::class.java) { Api(base, "AA:BB", "secret").vpn() }
+        val other = assertThrows(UntrustedCertificate::class.java) { Api(base, "AA:BB", "secret").devices() }
         assertTrue(other.changed)
         assertEquals(0, server.requestCount)
     }

@@ -166,7 +166,7 @@ jobs:
           name: screens
           path: desktop/internal/desk/page/dist
       - name: Tests and lint
-        run: cd android && ./gradlew --no-daemon "-Popsdesk.version=$VERSION" :app:testDebugUnitTest :app:lintRelease
+        run: cd android && ./gradlew --no-daemon "-Popsdesk.version=$VERSION" --continue :app:testDebugUnitTest :app:lintRelease
       - name: Build
         env:
           STORE: ${{ secrets.ANDROID_KEYSTORE }}
