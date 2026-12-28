@@ -474,7 +474,14 @@ def test_route_auth_csrf_headers_first_run_and_canonical(
         "missing",
         "me",
     }
-    assert res_body["me"] == {"device": "", "exit": "", "choices": [], "can_set_exit": False, "scope": "look"}
+    assert res_body["me"] == {
+        "device": "",
+        "exit": "",
+        "choices": [],
+        "direct": [],
+        "can_set_exit": False,
+        "scope": "look",
+    }
     exit_raw, exit_row = app_mod.container.app_tokens.create("Phone Exit", 90, "exit", "phone")
     manage_raw, manage_row = app_mod.container.app_tokens.create("Phone Manage", 90, "manage", "phone")
     listed = {r["id"]: r for r in app_mod.container.app_tokens.listing()}
