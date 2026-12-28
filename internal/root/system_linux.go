@@ -33,12 +33,14 @@ func lock(path string, wait bool) (unlock func(), err error) {
 	return func() { _ = f.Close() }, nil
 }
 
-// chownLike gives path the owner of another file.
-func chownLike(path string, st fs.FileInfo) error {
+// sameOwner gives path the owner and mode of another file.
+func sameOwner(path string, st fs.FileInfo) error {
 	if s, ok := st.Sys().(*syscall.Stat_t); ok {
-		return os.Chown(path, int(s.Uid), int(s.Gid))
+		if err := os.Chown(path, int(s.Uid), int(s.Gid)); err != nil {
+			return err
+		}
 	}
-	return nil
+	return os.Chmod(path, st.Mode())
 }
 
 // ownedByUs: made by root, so by nobody else.
@@ -46,9 +48,6 @@ func ownedByUs(st fs.FileInfo) bool {
 	s, ok := st.Sys().(*syscall.Stat_t)
 	return ok && int(s.Uid) == os.Geteuid()
 }
-
-// rootOnly: root's own file, which nobody else can even read.
-func rootOnly(st fs.FileInfo) bool { return ownedByUs(st) && st.Mode().Perm()&0o077 == 0 }
 
 // stop asks a process to end.
 func stop(pid int) {

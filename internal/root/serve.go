@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/mrzta/opsdesk/internal/helper"
@@ -27,7 +26,7 @@ func (h *Helper) Main(args []string, in io.Reader, out, errs io.Writer) int {
 	if len(args) == 1 && args[0] == "serve" {
 		err = h.Serve()
 	} else {
-		answer, err = h.safely(args, in)
+		answer, err = h.Do(args, in)
 	}
 	_, _ = out.Write(answer)
 	h.later.Wait()
@@ -79,7 +78,7 @@ func (h *Helper) handle(conn net.Conn) {
 		_ = helper.SendFrame(conn, helper.Reply{Code: 2, Err: fmt.Sprintf("bad request: %v", err)}, helper.MaxReply)
 		return
 	}
-	out, err := h.safely(req.Argv, bytes.NewReader(req.Stdin))
+	out, err := h.safely(req)
 	reply := helper.Reply{Out: out}
 	if err != nil {
 		reply = helper.Reply{Code: 1, Err: tail(err.Error(), 500)}
@@ -87,17 +86,17 @@ func (h *Helper) handle(conn net.Conn) {
 	_ = helper.SendFrame(conn, reply, helper.MaxReply)
 }
 
-// safely runs a command. What nobody expected goes to the log, with the command's name only:
+// safely runs a command for the web interface. What nobody expected goes to the log, with the command's name only:
 // its arguments can hold names and secrets.
-func (h *Helper) safely(argv []string, in io.Reader) (out []byte, err error) {
-	name, began := strings.Join(argv[:min(1, len(argv))], ""), time.Now()
+func (h *Helper) safely(req helper.Request) (out []byte, err error) {
+	name, began := req.Argv[0], time.Now()
 	defer func() {
 		if p := recover(); p != nil {
 			log.Printf("ERROR helper %s broke off: %v\n%s", name, p, debug.Stack())
 			err = die("helper failed while running %s (see the log)", name)
 		}
 	}()
-	out, err = h.Do(argv, in)
+	out, err = h.Do(req.Argv, bytes.NewReader(req.Stdin))
 	if r := refusal(""); err != nil && !errors.As(err, &r) {
 		log.Printf("helper %s: %v", name, err)
 		err = die("helper failed: %v", err)

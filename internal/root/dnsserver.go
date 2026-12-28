@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -319,7 +320,7 @@ func (c *Call) dnsServer() map[string]any {
 	if today[0] > 0 {
 		percent, _ = strconv.ParseFloat(fmt.Sprintf("%.1f", 100*float64(today[1])/float64(today[0])), 64)
 	}
-	owners := append([]string{}, c.port53()...)
+	owners := c.port53()
 	strange := slices.ContainsFunc(owners, func(program string) bool { return program != "dnsmasq" })
 	return map[string]any{
 		"installed": c.tool("dnsmasq") != "", "configured": c.dnsOn(), "running": running, "ready": answer.Reachable,
@@ -493,4 +494,21 @@ func (c *Call) cmdDNSSetup([]string) error {
 		}
 	}
 	return c.answer(res.dnsApplied)
+}
+
+// ---- AFTER THE MERGE: port53 is in dns.go, this one goes
+
+var ssUserRe = regexp.MustCompile(`users:\(\("([^"]+)"`)
+
+func (h *Helper) port53() []string {
+	out := []string{}
+	for _, m := range ssUserRe.FindAllStringSubmatch(h.runFor(10*time.Second, "", "ss", "-H", "-lnup", "sport", "=", ":53").out, -1) {
+		out = append(out, m[1])
+	}
+	for _, m := range ssUserRe.FindAllStringSubmatch(h.runFor(10*time.Second, "", "ss", "-H", "-lntp", "sport", "=", ":53").out, -1) {
+		if !slices.Contains(out, m[1]) {
+			out = append(out, m[1])
+		}
+	}
+	return out
 }
