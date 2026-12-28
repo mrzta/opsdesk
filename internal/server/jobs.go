@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -76,8 +77,8 @@ func (s *Server) handleBackupUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	data := make([]byte, head.Size)
-	if _, err := file.ReadAt(data, 0); err != nil && head.Size > 0 {
+	data, err := io.ReadAll(file) // the whole request is limited already
+	if err != nil {
 		refuse(w, err)
 		return
 	}
