@@ -3,7 +3,6 @@ import { Download, Laptop, Link as LinkIcon, Pencil, QrCode, Router, Server, Sma
 import { useEffect, useState } from "preact/hooks";
 import { CopyButton, Said, Switch, useAct } from "./act";
 import { call, fetchRaw, read } from "./api";
-import { openVpnSection, useHost } from "./bridge";
 import { type Device, type Links, rate } from "./data";
 import { failText } from "./crash";
 import { ask } from "./modal";
@@ -107,7 +106,7 @@ function Qr({ d, why }: { d: Named; why?: string }) {
   if (error) return <p class="error" role="alert">{error}</p>;
   return (
     <div class="flow center">
-      <p class="muted">{why ?? "An Android phone or Windows PC is better off with the OpsDesk app: it can go straight to an exit node, so this server never sees its traffic. For anything else, install the WireGuard app, tap +, and scan this code or open the file."}</p>
+      <p class="muted">{why ?? "For an Android phone or a Windows PC, add a person instead and use the OpsDesk app: it can go straight to an exit node, so this server never sees its traffic. For anything else, install the WireGuard app, tap +, and scan this code or open the file."}</p>
       {svg ? <img class="qr" src={`data:image/svg+xml,${encodeURIComponent(svg)}`} alt={`QR code of ${d.display}`} /> : <div class="qr wait" role="status" aria-label="Loading" />}
       <a class="btn" href={`${fileOf(d.name)}/config`} download={`${d.name}.conf`}><Download size={16} aria-hidden="true" />Download the file</a>
       <p class="muted">Whoever has this code or file can use your VPN as this device.</p>
@@ -154,14 +153,12 @@ const openLink = (d: Named) => void ask<void>(`Link for ${d.display}`, () => <On
 /** Off here means the server refuses the device, which is not the same as disconnecting it. */
 function TurnOff({ d, reload, close }: { d: Device; reload: Reload; close: () => void }) {
   const act = useAct(reload);
-  const host = useHost();
   if (d.this_device)
     return (
       <div class="flow">
         <p>You are using {d.display} right now. Turned off here, it would lose the VPN and could not turn itself on again.</p>
-        <p>{host.vpn ? "To stop using the VPN, disconnect on its own VPN page." : "To stop using the VPN, disconnect in the app on this device."}</p>
+        <p>To stop using the VPN, disconnect in the app on this device.</p>
         <div class="btn-row">
-          {host.vpn && <button type="button" class="btn" onClick={() => (close(), openVpnSection())}>Open the VPN page</button>}
           <button type="button" class="btn secondary" onClick={close}>Cancel</button>
         </div>
       </div>

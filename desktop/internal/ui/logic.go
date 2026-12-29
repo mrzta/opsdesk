@@ -100,21 +100,20 @@ func TrayStateFor(v window.VPNView) TrayState {
 }
 
 // VPNOff is said once when Windows starts and the VPN is set up but off.
-var VPNOff = Notification{Title: "VPN off", Body: "Websites see your home address. Click here to turn the VPN on.", Place: "#/pc"}
+var VPNOff = Notification{Title: "VPN off", Body: "Websites see your home address. Click here to turn the VPN on."}
 
-// Notification is one tray balloon and the place a click on it opens.
+// Notification is one tray balloon.
 type Notification struct {
 	Title string
 	Body  string
-	Place string
 }
 
 // OutageNote is what a notification says about this PC's own VPN: the sentence that the window shows too.
 func OutageNote(news outageNews, st *wire.Status) Notification {
 	if news == outageBack {
-		return Notification{Title: "VPN is back", Body: "This PC is connected again.", Place: "#/pc"}
+		return Notification{Title: "VPN is back", Body: "This PC is connected again."}
 	}
-	note := Notification{Title: "VPN dropped: internet on hold", Body: machine.NoAnswer, Place: "#/pc"}
+	note := Notification{Title: "VPN dropped: internet on hold", Body: machine.NoAnswer}
 	switch {
 	case st.Exit != "":
 		note.Title, note.Body = cut(st.Exit, 40)+" does not answer", machine.ExitSilent
@@ -122,14 +121,6 @@ func OutageNote(news outageNews, st *wire.Status) Notification {
 		note.Title, note.Body = "VPN dropped", machine.NoNetworks
 	}
 	return note
-}
-
-// PlaceFor is the place in the full app a notification click opens: this PC's VPN, else Home.
-func PlaceFor(place string) string {
-	if place == "#/pc" {
-		return place
-	}
-	return "#/"
 }
 
 // InstallWait says what a downloaded update is waiting for, or "" when nothing is in its way.
@@ -151,40 +142,6 @@ const QuietFor = 3 * time.Minute
 // InUse says whether an update nobody asked for has to wait: it closes the window and pauses the VPN.
 func InUse(asked, windowOpen bool, untouched time.Duration) bool {
 	return !asked && (windowOpen || untouched < QuietFor)
-}
-
-// VersionRow is what the full app's version row is told about the updater. Next is the newer
-// version there is, Staged the one already downloaded.
-type VersionRow struct {
-	Off, Said, Waiting         string
-	Checking, Installing, Busy bool
-	Staged, Next               string
-}
-
-// State is the row's state word, the version its button offers and the line it shows. The row
-// shows a line in the "waiting" and "error" states.
-func (r VersionRow) State() (state, next, text string) {
-	switch {
-	case r.Off != "":
-		return "off", r.Next, ""
-	case r.Checking:
-		return "checking", r.Next, ""
-	case r.Installing:
-		return "installing", r.Next, ""
-	case r.Busy:
-		return "getting", r.Next, ""
-	case r.Staged != "" && r.Waiting != "":
-		return "waiting", r.Staged, r.Waiting
-	case r.Staged != "":
-		return "ready", r.Staged, ""
-	case strings.Contains(r.Said, "Up to date"):
-		return "latest", r.Next, ""
-	case r.Said != "" && r.Said != "Version "+r.Next+" is available.":
-		return "error", r.Next, r.Said
-	case r.Next != "":
-		return "ready", r.Next, "Version " + r.Next + " is available."
-	}
-	return "idle", "", ""
 }
 
 func statusWithLastKnown(status *core.Status, at time.Time, state string) string {

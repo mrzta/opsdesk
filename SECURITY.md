@@ -6,4 +6,4 @@ keys, addresses and passwords.
 
 Only the newest version gets fixes. The line that installed OpsDesk, run once more on the server, installs it.
 
-If the page is open to the internet, use a long password and two-factor sign-in, or close it with `WEB_IP=127.0.0.1` in `.env`.
+If the page is open to the internet, use a long password, or close it with `WEB_IP=127.0.0.1` in `.env`.

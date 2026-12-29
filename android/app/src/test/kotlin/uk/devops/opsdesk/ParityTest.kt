@@ -1,10 +1,5 @@
 package uk.devops.opsdesk
 
-import java.net.InetAddress
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.tls.HandshakeCertificates
-import okhttp3.tls.HeldCertificate
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,20 +7,7 @@ import org.junit.Test
 
 class ParityTest {
     @Test
-    fun `what the server says`() {
-        val s = ParityLogic.status(
-            JSONObject(
-                """{"version":"3.4.0","server_name":"home\nserver","health":{"state":"ok"},
-                 "exits":{"nodes":[{"name":"paris","lost":0},{"name":"oslo","lost":90}],"devices":{}},"missing":[],"me":{}}""",
-            ),
-        )
-        assertEquals("home server", s.name)
-        assertEquals(setOf("oslo"), s.lostExits)
-        assertEquals("Connected", ParityLogic.server(s, true).second)
-        assertEquals("Not connected", ParityLogic.server(s, false).second)
-        assertEquals("Some parts could not be read", ParityLogic.server(s.copy(missing = setOf("exits")), true).second)
-        assertEquals("ab…", ParityLogic.clean("a\u0000bcd", 3))
-    }
+    fun `text of the server is cut and cleaned`() = assertEquals("ab…", ParityLogic.clean("a\u0000bcd", 3))
 
     @Test
     fun `Android's own block is asked for whichever way the internet goes`() {
@@ -116,38 +98,5 @@ class ParityTest {
         assertFalse(ParityExit.sameDevice(mine, mine.replace("one=", "two=")))
         assertFalse(ParityExit.sameDevice(null, mine))
         assertFalse(ParityExit.sameDevice("[Interface]\n", "[Interface]\n"))
-    }
-
-    @Test
-    fun `the accepted certificate before the page's requests`() {
-        val held = HeldCertificate.Builder().commonName("opsdesk").build()
-        val pin = Tls.fingerprint(held.certificate)
-        val server = MockWebServer()
-        server.useHttps(HandshakeCertificates.Builder().heldCertificate(held).build().sslSocketFactory(), false)
-        server.start(InetAddress.getByName("127.0.0.1"), 0)
-        val base = "https://127.0.0.1:${server.port}"
-        try {
-            assertEquals(PinGate.Seen.Accepted, PinGate.handshake(base, pin))
-            assertEquals(PinGate.Seen.Refused(pin), PinGate.handshake(base, "AA:BB"))
-        } finally {
-            server.shutdown()
-        }
-        assertEquals(PinGate.Seen.NoAnswer, PinGate.handshake(base, pin))
-
-        var now = 0L
-        var asked = 0
-        var next: PinGate.Seen = PinGate.Seen.Accepted
-        val gate = PinGate({ asked++; next }, { now })
-        repeat(3) { gate.ask() }
-        assertEquals(1, asked)
-        next = PinGate.Seen.Refused("AA:BB")
-        now = 30_000
-        assertEquals(next, gate.ask())
-        next = PinGate.Seen.Accepted
-        now += 2_000
-        assertEquals(next, gate.ask())
-
-        assertEquals(200, PinGate.instead("text/event-stream").status)
-        assertEquals(503, PinGate.instead("*/*").status)
     }
 }

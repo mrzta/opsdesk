@@ -31,6 +31,7 @@ const (
 	ConfirmTime = 60 * time.Second
 	TurnTime    = 45 * time.Second // each side's turn while undecided
 	StaleAfter  = 180 * time.Second
+	AnswerTime  = 15 * time.Second // a server that is there has answered by then
 	LookupEvery = 30 * time.Second
 	triesAPlace = 4 // lookups before the next place is tried
 )
@@ -125,6 +126,8 @@ type Machine struct {
 	problem  string         // why Windows did not take the latest ones
 	partly   string         // what is missing although it did take them
 	gaveUp   bool           // the file that came last did not work
+	flow     flow
+	dead     bool // the server took what was sent, and nothing came back
 	exit     exitState
 }
 
@@ -189,6 +192,7 @@ func (m *Machine) Start() error {
 // up starts a tunnel and notes when. The rules are there before the running one stops.
 func (m *Machine) up(p Profile) error {
 	m.since, m.lookup, m.lookups = m.Now(), m.Now(), 0
+	m.flow, m.dead = flow{}, false
 	m.target = &p.Settings
 	if m.s.Current != nil && p.Settings.Server == m.s.Current.Settings.Server {
 		m.place = 0 // the saved address is the one being tried
@@ -480,8 +484,9 @@ func (m *Machine) active() {
 		}
 		return
 	}
-	at, _, _ := m.Engine.Stats()
-	if !at.IsZero() && now.Sub(at) < StaleAfter && !at.Before(m.since) {
+	at, rx, tx := m.Engine.Stats()
+	m.dead = m.flow.dead(now, rx, tx)
+	if !at.IsZero() && now.Sub(at) < StaleAfter && !at.Before(m.since) && !m.dead {
 		m.lookups = 0
 		if m.message == NoAnswer || m.message == NoNetworks {
 			m.message = ""
@@ -523,16 +528,17 @@ func (m *Machine) active() {
 		_ = m.up(*m.s.Current)
 		return
 	}
+	quiet := m.dead || at.IsZero() && now.Sub(m.since) >= AnswerTime || m.lookups >= 1 && now.Sub(m.lookup) >= AnswerTime
+	if e := m.goes(); quiet && !m.s.First && (e == nil || e.Private == "") { // else the internet works without it
+		if text := map[bool]string{true: NoAnswer, false: NoNetworks}[m.s.Current.Settings.Full()]; m.message != text {
+			m.say("%s", text)
+		}
+	}
 	// A new tunnel gets a moment for its first handshake.
 	if now.Sub(m.lookup) < LookupEvery || (at.IsZero() && now.Sub(m.since) < LookupEvery) {
 		return
 	}
 	m.lookup = now
-	if e := m.goes(); m.lookups >= 1 && (e == nil || e.Private == "") { // else the internet works without it
-		if text := map[bool]string{true: NoAnswer, false: NoNetworks}[m.s.Current.Settings.Full()]; m.message != text {
-			m.say("%s", text)
-		}
-	}
 	if m.lookups++; m.lookups <= triesAPlace {
 		if err := m.Engine.Lookup(); err != nil {
 			m.Log("[warn] the server's name was not found: %v", err)
@@ -562,7 +568,7 @@ func (m *Machine) connected() bool {
 		return false
 	}
 	at, _, _ := m.Engine.Stats()
-	return !at.IsZero() && m.Now().Sub(at) < StaleAfter && !at.Before(m.since)
+	return !at.IsZero() && m.Now().Sub(at) < StaleAfter && !at.Before(m.since) && !m.dead
 }
 
 var errBusy = errors.New("The VPN is being changed. Try again in a minute.")
@@ -821,7 +827,7 @@ func same(a, b wire.Settings) bool {
 
 func (m *Machine) status() *wire.Status {
 	st := &wire.Status{Phase: m.s.Phase, Connected: m.connected(), Want: m.s.Want, Block: m.s.Block,
-		Imported: m.s.Imported, GaveUp: m.gaveUp, Message: m.message, OldDone: m.s.OldDone, Protection: m.protection()}
+		Imported: m.s.Imported, GaveUp: m.gaveUp, Silent: m.message == NoAnswer || m.message == NoNetworks, Message: m.message, OldDone: m.s.OldDone, Protection: m.protection()}
 	if m.s.Current != nil {
 		st.Server = m.s.Current.Settings.Server.Endpoint
 	}

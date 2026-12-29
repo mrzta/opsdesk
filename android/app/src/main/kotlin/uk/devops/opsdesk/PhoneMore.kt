@@ -1,11 +1,6 @@
 package uk.devops.opsdesk
 
 import androidx.compose.runtime.Composable
-import java.net.URL
-import java.security.cert.X509Certificate
-import javax.net.ssl.HttpsURLConnection
-import org.json.JSONException
-import org.json.JSONObject
 
 /** Actions outside the WebView that belong to Android, rather than the server screens. */
 object PhoneMoreLogic {
@@ -43,50 +38,6 @@ object PhoneMoreLogic {
             "Block connections without VPN: ${lockdown?.let { if (it) "on" else "off" } ?: "not known"}",
             "Update: ${updateAvailable ?: "none known"}",
         ).joinToString("\n", transform = ::safeDiagnosticText)
-    }
-}
-
-/** Reads the name of whoever is signed in, from the same `/api/v1/session` the screens use. */
-internal object AccountLogic {
-    /** The name in an answer of `/api/v1/session`, or null for no sign-in and an unreadable answer. */
-    fun userFrom(body: String): String? = try {
-        val raw = JSONObject(body).optJSONObject("result")?.opt("user") as? String
-        raw?.let { ParityLogic.clean(it, 100) }?.takeIf { it.isNotEmpty() && it != "internal" }
-    } catch (_: JSONException) {
-        null
-    }
-
-    /** Null when signed out, on another origin, or when the answer cannot be read. */
-    fun user(address: String?, pin: String?, cookie: String?): String? {
-        if (address == null || cookie == null) return null
-        val conn = try {
-            (URL("$address/api/v1/session").openConnection() as HttpsURLConnection).apply {
-                instanceFollowRedirects = false
-                useCaches = false
-                connectTimeout = Api.TIMEOUT_MS
-                readTimeout = Api.TIMEOUT_MS
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "OpsDesk VPN for Android")
-                setRequestProperty("Cookie", "${Api.COOKIE}=$cookie")
-                if (pin != null) {
-                    sslSocketFactory = Tls.pinnedFactory(pin)
-                    setHostnameVerifier { _, session ->
-                        (session.peerCertificates.firstOrNull() as? X509Certificate)?.let { Tls.fingerprint(it) == pin } == true
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            return null
-        }
-        return try {
-            if (conn.responseCode != 200) return null
-            val body = conn.inputStream.use { it.bufferedReader(Charsets.UTF_8).readText() }
-            userFrom(body)
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn.disconnect()
-        }
     }
 }
 

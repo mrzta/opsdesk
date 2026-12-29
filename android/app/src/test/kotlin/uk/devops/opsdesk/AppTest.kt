@@ -32,11 +32,7 @@ class AppTest {
     @After
     fun down() = server.shutdown()
 
-    private fun answer(body: String, status: Int = 200, cookie: String? = null) = server.enqueue(
-        MockResponse().setResponseCode(status).setBody(body).apply {
-            cookie?.let { addHeader("Set-Cookie", "opsdeskvpn=$it; Secure; HttpOnly; Path=/; SameSite=Lax") }
-        },
-    )
+    private fun answer(body: String, status: Int = 200) = server.enqueue(MockResponse().setResponseCode(status).setBody(body))
 
     @Test
     fun addresses() {
@@ -50,36 +46,15 @@ class AppTest {
         assertEquals(listOf("https://203.0.113.25", "https://203.0.113.25:8090"), Address.candidates("https://203.0.113.25/"))
         for (one in listOf("https://203.0.113.25:9000", "https://203.0.113.25:443", "203.0.113.25:443")) assertEquals(one, 1, Address.candidates(one).size)
         assertEquals(emptyList<String>(), Address.candidates("a b"))
-        assertTrue("TCP port 8090" in Api.closed("https://203.0.113.25:8090") && "TCP port 443" in Api.closed("https://203.0.113.25"))
         assertNull(Address.movedTo("https://a:8090", "/app/"))
         assertEquals("https://b:8090", Address.movedTo("https://a:8090", "https://b:8090/login"))
     }
 
     @Test
-    fun `the installer's link brings the certificate`() {
-        val hex = "0123456789abcdef".repeat(4)
-        val shown = hex.uppercase().chunked(2).joinToString(":")
-        val link = "https://203.0.113.9:8090/setup?token=abcdefgh"
-        assertEquals("https://203.0.113.9:8090", Address.normalize("$link#cert=\n$hex"))
-        assertEquals(shown, Address.certificate("$link#cert=$hex"))
-        assertEquals(shown, Address.certificate(" $link#cert=${hex.take(20)}\n  ${hex.drop(20)} "))
-        for (bad in listOf(link, "$link#", "$link#cert=${hex.drop(1)}", "$link#OPSDESK1ABC", "203.0.113.9:8090", "https://203.0.113.9/#cert=$hex")) {
-            assertNull(bad, Address.certificate(bad))
-        }
-        // The same code that the Windows app and the installer are tested with.
-        val code = java.io.File("../../desktop/internal/vpn/wire/testdata/code.txt").readText().trim()
-        assertEquals("03:D6:6D:D0:88:35:C1:CA:3F:12:8C:CE:AC:D1:F3:1A:C9:41:63:09:6B:20:F4:45:AE:84:28:5B:C0:83:2D:72", Address.certificate("$link#$code"))
-        assertNull(Address.certificate("$link#${code.dropLast(3)}AAA"))
-    }
-
-    @Test
-    fun `an unknown certificate is refused before anything is sent`() {
-        val e = assertThrows(UntrustedCertificate::class.java) { Api(base, null).start() }
-        assertEquals(pin, e.sha256)
-        assertFalse(e.changed)
-        val other = assertThrows(UntrustedCertificate::class.java) { Api(base, "AA:BB", "secret").devices() }
-        assertTrue(other.changed)
-        assertEquals(0, server.requestCount)
+    fun `a new server's link is for the browser`() {
+        assertTrue(Address.isLink("https://203.0.113.9:8090/setup?token=abc#cert=0"))
+        assertTrue(Address.isLink(" https://203.0.113.9:8090/set\nup?token=abc"))
+        assertFalse(Address.isLink("https://203.0.113.9:8090"))
     }
 
     @Test
@@ -91,77 +66,34 @@ class AppTest {
             val other = "https://127.0.0.1:${router.port}"
             repeat(2) { router.enqueue(MockResponse().setBody("<html>a router</html>")) }
             repeat(2) { answer("""{"ok":true,"csrf":"c1"}""") }
-            assertEquals(base, Api.first(listOf(other, base)))
-            assertEquals(base, Api.first(listOf(base, other)))
-            // Nobody there: the one that is OpsDesk's own, for what is said then.
-            assertEquals("https://127.0.0.1:2", Api.first(listOf("https://127.0.0.1:1", "https://127.0.0.1:2")))
+            for (tries in listOf(listOf(other, base), listOf(base, other))) assertEquals(base to pin, Api.find(tries).let { it.base to it.pin })
+            // Nobody there: the port that has to be open is OpsDesk's own.
+            val said = assertThrows(ApiError::class.java) { Api.find(listOf("https://127.0.0.1", "https://127.0.0.1:2")) }.message.orEmpty()
+            assertTrue(said, "TCP port 2 open" in said)
         } finally {
             router.shutdown()
         }
     }
 
     @Test
-    fun `password, code, then a switch with the session's own token`() {
-        answer("""{"ok":true,"csrf":"c1","no_admin":false}""", cookie = "s1")
-        answer("""{"ok":true,"next":"/login/2fa"}""", cookie = "s2")
-        answer("""{"ok":true,"csrf":"c2"}""")
-        answer("""{"ok":false,"csrf":"c2","error":"That code is not right."}""", 401)
-        answer("""{"ok":true,"next":"/"}""", cookie = "s3")
-        answer("""{"ok":true,"result":{"csrf":"c3"}}""")
-        answer("""{"ok":true,"result":{"name":"phone"}}""")
-        val api = Api(base, pin)
-        assertEquals(Next.SIGN_IN, api.start())
-        assertEquals(Next.CODE, api.signIn("admin", "p&s=1 é"))
-        assertEquals("That code is not right.", assertThrows(ApiError::class.java) { api.code("1") }.message)
-        assertEquals(Next.DONE, api.code(" 123456 "))
-        api.switch("phone", false)
-        assertEquals("s3", api.cookie)
-
-        assertNull(server.takeRequest().getHeader("Cookie"))
-        server.takeRequest().let {
-            assertEquals("opsdeskvpn=s1", it.getHeader("Cookie"))
-            assertEquals("username=admin&password=p%26s%3D1+%C3%A9&csrf=c1", it.body.readUtf8())
-        }
-        repeat(2) { server.takeRequest() }
-        assertEquals("code=123456&csrf=c2", server.takeRequest().body.readUtf8())
-        server.takeRequest()
-        server.takeRequest().let {
-            assertEquals("/api/v1/ops/clients.disable", it.path)
-            assertEquals("c3", it.getHeader("X-CSRF-Token"))
-            assertEquals("opsdeskvpn=s3", it.getHeader("Cookie"))
-            assertEquals("""{"name":"phone"}""", it.body.readUtf8())
-        }
-    }
-
-    @Test
-    fun `a code that comes too late asks for the password again`() {
-        answer("""{"ok":true,"next":"/login"}""")
-        answer("""{"ok":true,"csrf":"c9"}""")
-        assertEquals(Next.SIGN_IN, Api(base, pin).code("123456"))
+    fun `an unknown certificate is refused before anything is sent`() {
+        assertEquals(pin, assertThrows(UntrustedCertificate::class.java) { Api(base, null).start() }.sha256)
+        assertThrows(UntrustedCertificate::class.java) { Api(base, "AA:BB").get("/x") }
+        assertEquals(0, server.requestCount)
     }
 
     @Test
     fun `what goes wrong is told apart`() {
-        val api = Api(base, pin, "old")
+        val api = Api(base, pin)
         answer("""{"error":"login required"}""", 401)
-        assertThrows(SignedOut::class.java) { api.devices() }
-        answer("""{"ok":true,"result":{"csrf":"c"}}""")
+        assertThrows(SignedOut::class.java) { api.get("/x") }
         answer("""{"ok":false,"error":{"code":"expired","message":"phone expired."}}""", 400)
-        val expired = assertThrows(ApiError::class.java) { api.switch("phone", true) }
+        val expired = assertThrows(ApiError::class.java) { api.post("/x", JSONObject()) }
         assertEquals("expired" to "phone expired.", expired.code to expired.message)
         server.enqueue(MockResponse().setResponseCode(308).setHeader("Location", "https://vpn.example.org:8090/login"))
-        assertEquals("https://vpn.example.org:8090", assertThrows(Moved::class.java) { api.start() }.address)
+        assertTrue("https://vpn.example.org:8090" in assertThrows(ApiError::class.java) { api.start() }.message!!)
         answer("<html>a router</html>")
         assertTrue(assertThrows(ApiError::class.java) { api.start() }.message!!.startsWith("There is no OpsDesk"))
-    }
-
-    @Test
-    fun `the devices of the server, by the name people see`() {
-        val list = Parse.devices(JSONObject("""{"clients":[{"name":"b","display":"","ip":"10.8.0.3"},{"name":"k","display":"Ann","ip":"10.8.0.2"}]}"""))
-        assertEquals(listOf(Device("Ann", "k", "10.8.0.2"), Device("b", "b", "10.8.0.3")), list)
-        // The PC of a new server's link is in use: it is not the first that a phone may take over.
-        val new = Parse.devices(JSONObject("""{"clients":[{"name":"first-device","display":"A PC","ip":"10.8.0.2"},{"name":"tablet","ip":"10.8.0.3"}]}"""))
-        assertEquals(listOf("tablet", "first-device"), new.map { it.client })
     }
 
     @Test
@@ -192,15 +124,5 @@ class AppTest {
         assertFalse(Updater.matches(file, "$abc  other.apk\n", "app.apk"))
         assertFalse(Updater.matches(sha("abd"), "$abc  app.apk\n", "app.apk"))
         assertFalse(Updater.matches(file, "", "app.apk"))
-    }
-
-    @Test
-    fun `a new phone gets a name the server takes`() {
-        val rule = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,14}$") // the server's rule, internal/core/clients.go
-        mapOf("SM-S938B" to "sm-s938b", "Galaxy S25 Ultra 5G" to "galaxy-s25-ultr", "123" to "phone", "—" to "phone", "server" to "phone")
-            .forEach { (model, name) ->
-                assertEquals(name, Vpn.clientName(model))
-                assertTrue(rule.matches(name))
-            }
     }
 }

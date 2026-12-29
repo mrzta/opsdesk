@@ -13,7 +13,6 @@ class OpsDeskApp : Application() {
     val store by lazy { SessionStore(this) }
     val vpn by lazy { Vpn(this, store, scope) }
     val updater by lazy { Updater(this, store) }
-    val watch by lazy { ServerWatch(this) }
 
     /** One for the whole app: leaving a page must not stop a change halfway. */
     val exits by lazy { ExitController(PhonePrefs(this), log) }

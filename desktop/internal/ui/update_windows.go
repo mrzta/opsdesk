@@ -296,7 +296,7 @@ func checkUpdates(state *appState, asked bool) {
 		return
 	} else if state.settings.NoAutoUpdate || state.settings.FailedUpdate == version {
 		u.handled = version
-		if !state.fullAppInFront() { // its version row already offers it
+		if !state.vpnPageInFront() { // that offers it already
 			showBalloon(state, "Update available", "Version "+version+": open "+brand.This.Name+" and install it under Settings.")
 		}
 		return
@@ -349,7 +349,7 @@ func installStaged(state *appState, asked bool) {
 			return
 		}
 		u.waiting = "Version " + u.staged.Version + " installs when " + why + "."
-		if asked && (state.win == nil || (state.win.ctrl == nil && state.win.desk == nil)) {
+		if asked && (state.win == nil || state.win.ctrl == nil) {
 			tell(u.waiting)
 		}
 		pushWindow(state)
@@ -614,7 +614,7 @@ func changeExit(state *appState, exit string, quiet bool) {
 				return
 			}
 			if messageBoxText(ExitNewConfig, brand.This.Name, MB_YESNO|MB_ICONWARNING) == IDYES {
-				openInApp(state)
+				openServer(state)
 			}
 		})
 	}()

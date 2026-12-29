@@ -86,11 +86,9 @@ if [ "$file" = compose.yaml ] && ! grep -q '^HOST_IP=.' .env; then
   len=$(ip -4 -o addr show 2>/dev/null | awk -v ip="$ip" '{for (i=1; i<=NF; i++) if ($i=="inet") { split($(i+1), a, "/"); if (a[1]==ip) { print a[2]; exit } }}')
   echo "HOST_IP=$ip" >> .env
   echo "HOST_NET_PREFIX=${len:-24}" >> .env
-  # The page opens on this address, behind the account and HTTPS. OPSDESK_PRIVATE=1 keeps it off the internet.
-  if [ -n "${OPSDESK_PRIVATE:-}" ] && ! grep -q '^WEB_IP=.' .env; then echo "WEB_IP=127.0.0.1" >> .env; fi
 fi
 # Installers before this one closed the page on a public address. Open it if nobody has an account yet.
-if [ "$file" = compose.yaml ] && [ -z "${OPSDESK_PRIVATE:-}" ] && grep -q '^WEB_IP=127.0.0.1$' .env &&
+if [ "$file" = compose.yaml ] && grep -q '^WEB_IP=127.0.0.1$' .env &&
   ! grep -q '^OPSDESK_VPN_AUTH="*none' .env && is_public "$(sed -n 's/^HOST_IP=//p' .env | tail -n1)"; then
   has=0
   docker exec opsdesk test -f /var/lib/opsdesk-vpn/admin.json 2>/dev/null || has=$?
@@ -179,8 +177,8 @@ docker exec opsdesk rm -f /var/lib/opsdesk-vpn/.moving
 if [ -f /etc/opsdesk-vpn/server.conf ]; then
   systemctl disable "wg-quick@$(sed -n 's/^INTERFACE=//p' /etc/opsdesk-vpn/server.conf | tr -d '"')" >/dev/null 2>&1 || true
 fi
-# A new server with a public address gets its VPN and its first device here, so one link is all that is left.
-code="" link="" cert=""
+# A new server with a public address gets its VPN here, so one link is all that is left.
+link="" cert=""
 fingerprint() { # of the certificate that the page has now
   cert=$(docker exec opsdesk cat /var/lib/opsdesk-vpn/tls/cert.pem | sed -n '/BEGIN CERT/,/END CERT/p;/END CERT/q' | grep -v -e '-----' | base64 -d | sha256sum | cut -c1-64) || cert=""
 }
@@ -193,18 +191,15 @@ web=${web:-$host}
 STATE=/var/lib/opsdesk-vpn
 if ! docker exec opsdesk test -f $STATE/admin.json; then
   if [ -z "$moving" ] && [ "$file" = compose.yaml ] && is_public "$host"; then
-    if ! docker exec opsdesk test -f $STATE/first-device && ! docker exec opsdesk test -f /etc/opsdesk-vpn/server.conf; then
-      docker exec opsdesk opsdesk first-device make "$host" || true
+    if ! docker exec opsdesk test -f /etc/opsdesk-vpn/server.conf; then
+      docker exec opsdesk opsdesk make-vpn "$host" || true
       docker restart opsdesk >/dev/null # with the new network, and a certificate for its addresses
       wait_healthy
       [ "$state" = healthy ] || { docker compose logs --tail 30 opsdesk >&2; go_back "OpsDesk did not start again. Run the same line again."; }
     fi
-    ! docker exec opsdesk test -f $STATE/first-device || code=$(docker exec opsdesk opsdesk first-device code) || code=""
   fi
   token=$(docker exec opsdesk cat $STATE/setup-token 2>/dev/null) || token=""
-  fingerprint
-  # What comes after # stays out of every request: the app reads the certificate's fingerprint, or the VPN's code, from it.
-  [ -z "$token" ] || link="https://$web:$port/setup?token=$token#${code:-cert=$cert}"
+  [ -z "$token" ] || link="https://$web:$port/setup?token=$token"
 fi
 udp=$(sed -n 's/^VPN_PORT=//p' .env | tail -n1 | grep . || echo 51820)
 fingerprint
@@ -212,15 +207,6 @@ firewall="on your hosting company's website, under Firewall: let TCP port $port 
 if [ -z "$link" ]; then
   echo
   echo "OpsDesk is running: https://$web:$port/"
-elif [ "$web" = 127.0.0.1 ] && [ -n "$code" ]; then # the page is closed to the internet: the VPN is the way in
-  echo
-  echo "The server is ready. Its page only opens through the VPN, because WEB_IP is 127.0.0.1 in $DIR/.env."
-  echo "Let UDP port $udp in on your hosting company's website, under Firewall. Then paste this whole code in the OpsDesk"
-  echo "VPN app on your Windows PC (https://github.com/mrzta/opsdesk/releases/latest):"
-  echo
-  echo "$code"
-  echo
-  echo "Never send this code to anyone, also not to yourself: it holds the key of your PC."
 elif [ "$web" = 127.0.0.1 ]; then
   echo "OpsDesk is running, but its page only opens on this server, because WEB_IP is 127.0.0.1 in $DIR/.env."
   echo "Remove that line and run the same line again to get a link for your computer."
@@ -231,23 +217,25 @@ else
   echo "$link"
   echo
   echo "1. To copy it, drag over all of it with the mouse, from https to the last letter, and press Ctrl+C."
-  echo "2. On your Windows PC, install OpsDesk VPN (https://github.com/mrzta/opsdesk/releases/latest), open it, and paste the link."
-  echo "   Without the app: open the link in a browser. It warns once, because the server made its own certificate."
-  echo "Never send this link to anyone, also not to yourself: it holds the key of your PC."
+  echo "2. Open it in the browser on your PC. The browser warns once, because the server made its own certificate:"
+  echo "   choose Advanced, then Continue."
+  echo "3. Make your account there, and then a person for yourself. You get a server, a name and a password for the app:"
+  echo "   https://github.com/mrzta/opsdesk/releases/latest"
+  echo "Never send this link to anyone: whoever opens it first owns the server."
   echo
   if is_public "$web"; then
-    echo "Does the app say that the server does not answer? Then open its door $firewall"
+    echo "Does the page not open? Then open its door $firewall"
   elif outside=$(curl -4 -fsS -m 5 https://checkip.amazonaws.com 2>/dev/null) && is_public "$outside"; then
     # Amazon, Google, Oracle and Azure give a server a private address and pass its public one on.
     echo "Is this a rented server? Then use this link instead:"
     echo
-    echo "https://$outside:$port/setup?token=$token#${code:-cert=$cert}"
+    echo "https://$outside:$port/setup?token=$token"
     echo
     echo "Does it not answer? Then open its door $firewall"
   fi
   echo
 fi
 [ -z "$moving" ] || echo "The old package is off but still installed, in case you want to go back."
-[ -z "$cert" ] || { echo "Check code of this server, for your phone:"; echo "$cert" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//'; }
+[ -z "$cert" ] || { echo "Check code of this server. The certificate that your browser shows has the same one, as SHA-256; if not, somebody is in between:"; echo "$cert" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//'; }
 echo
 echo "To update OpsDesk later, run the same line again. Settings: $DIR/.env"

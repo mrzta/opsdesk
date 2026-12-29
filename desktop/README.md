@@ -1,7 +1,8 @@
 # OpsDesk VPN for Windows
 
-The app for 64-bit Windows PCs: this PC's VPN, and a window on your server's page. It makes the connection itself, with WireGuard's own Windows
-library and signed driver; no cryptography is written here. "WireGuard" is a registered trademark of Jason A. Donenfeld; this app only uses it.
+The app for 64-bit Windows PCs: it connects this PC, disconnects it and chooses the exit node. Everything else is on the server's web page. It makes the
+connection itself, with WireGuard's own Windows library and signed driver; no cryptography is written here. "WireGuard" is a registered trademark of Jason A.
+Donenfeld; this app only uses it.
 
 ## Install
 
@@ -19,11 +20,11 @@ after about six minutes. If it fails, Windows keeps the old version and the app 
 
 ## Connect
 
-- **A new server**: open the link its installer showed, or paste it into the app. For a typed address the app shows a check code: compare it with the one
-  the installer showed.
-- **A PC for a server that runs**: type its name or number, compare the check code, and sign in. The app makes a device for this PC and is on. Or without
-  signing in there: **Add a device** on the page gives an address and a one-time code (15 minutes, one use). If the PC cannot open that
-  address, import the WireGuard `.conf` instead.
+- **Type the server, then your name and your password.** Whoever runs the server makes them on its web page, under *People*. The app makes a device for
+  this PC and is on; the same PC gets its own device back after a new installation.
+- **Without a name and password**: a device on the server's page gives an address and a one-time code (15 minutes, one use). Here the app shows a check
+  code: compare it with the one that the server's installer showed. Or choose a WireGuard `.conf` file.
+- **Another server, or another person**: Settings, *Sign out*, then sign in again.
 - **A PC with the WireGuard app**: this app offers to take over the tunnel to the same server. Other tunnels are not touched, WireGuard stays installed.
 
 ## Parts, and who may do what
@@ -37,8 +38,10 @@ after about six minutes. If it fails, Windows keeps the old version and the app 
 - **Between app and service** is a pipe on this PC, for the user who installed it and administrators: one request each, at most 64 KiB, a fixed list
   of operations, unknown fields refused, none for an address, script or command. The key is in `Program Files\OpsDesk VPN\data`, for Windows and administrators only.
 - **More traffic through the VPN** than was agreed to, less than now, or other DNS servers need a yes first.
-- **The window** has two WebView2 views: the server's page (the files of `frontend/desktop/`, also in the Android app) and this PC's VPN, on a private
-  origin of its own. One fixed word opens the other view. The settings of a new device cross once, when the app asked for them right after a sign-in to a server that was typed. Without WebView2 the tray menu does it all.
+- **The window** is one WebView2 page with files of the app itself, and a fixed list of words that it may say. Nothing of the server is shown in it.
+  Without WebView2 the tray menu does it all.
+- **Signing in** never sends the password: app and server prove to each other that they know it, and both proofs cover the certificate that the app sees
+  (`internal/core/person.go`). So nobody can sit in between, although a new server's certificate is trusted by no one. The password is not kept.
 
 **A new key without losing the connection**: the server first takes the new key beside the old one, on a spare address; only a request from that address
 makes it the device's key. Each step is written to disk before it is done:
@@ -91,7 +94,7 @@ Not covered:
 
 ## Build
 
-GitHub builds it (`.github/workflows/release.yml`). On a Windows PC with Git: `npm run build:desktop` in `frontend/`, then
+GitHub builds it (`.github/workflows/release.yml`). On a Windows PC with Git:
 `powershell -File windows-build.ps1 desktop-vX.Y.Z C:\some\tools\folder`. That puts fixed, checked versions of Go, WiX 7 and .NET into the folder,
 installs nothing, and runs `build.sh`. The driver is the one that WireGuard's own Windows module pins; GitHub looks for a newer module every Monday.
 

@@ -17,6 +17,7 @@ import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.BadConfigException
 import com.wireguard.config.Config
 import java.io.IOException
+import java.net.InetAddress
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +56,8 @@ data class PhoneVpn(
     val exit: String? = null,
     /** There is no connection to it yet, so nothing goes out. */
     val held: Boolean = false,
+    /** The server took what was sent, and nothing came back. */
+    val silent: Boolean = false,
     /** Why not, after a try. */
     val trouble: String = "",
     /** Read from Android's running VpnService (API 29+); null when it can't be known right now. */
@@ -119,11 +122,22 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         down("the server did not answer the first time")
         store.vpnWanted = false
         val port = DirectExit.port(store.vpnSettings.orEmpty())
-        state.update {
-            it.copy(
-                error = "Your server did not answer, so the VPN is off again. Your internet works as before. Usually the server's firewall is " +
-                    "still closed: let UDP port $port in, on your hosting company's website, under Firewall.",
-            )
+        val firewall = "Usually the server's firewall is still closed: let UDP port $port in, on your hosting company's website, under Firewall."
+        val wasOn = store.vpnBack()
+        val before = store.vpnSettings
+        if (wasOn == null || before == null) {
+            state.update { it.copy(error = "Your server did not answer, so the VPN is off again. Your internet works as before. $firewall") }
+            return@withLock
+        }
+        val back = PhoneVpn(client = store.vpnClient, error = "The new server did not answer, so this phone's VPN from before is back. $firewall")
+        state.value = back.using(before, store.directExit)
+        if (!wasOn) return@withLock
+        try {
+            up(ready(before))
+            store.vpnWanted = true
+        } catch (e: Exception) {
+            log.error("vpn", "The VPN from before could not be started: ${reason(e)}")
+            state.update { it.copy(error = backendError(e)) }
         }
     }
 
@@ -131,6 +145,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
     private val changes = Mutex()
 
     @Volatile private var lookedAt = 0L
+    private val flow = Flow()
 
     private val log get() = context.app.log
 
@@ -166,6 +181,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
                 it.copy(
                     on = isUp,
                     answered = false,
+                    silent = false,
                     // Those of the last connection would say "no answer" about a new one that is still starting.
                     lastHandshakeMs = if (isUp) 0L else it.lastHandshakeMs,
                     rxBytes = if (isUp) 0L else it.rxBytes,
@@ -311,6 +327,18 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         .map { it.substringBefore('#') }.firstOrNull { it.substringBefore('=').trim().equals("Endpoint", ignoreCase = true) }
         ?.substringAfter('=')?.trim()?.let(ParityLogic::publicAddress).orEmpty()
 
+    /** Whether this phone's VPN is of the server whose page is at [address]. It can look up names. */
+    fun isOf(address: String): Boolean {
+        val settings = store.vpnSettings ?: return false
+        return PhoneLogic.sameServer(settings, address) { name ->
+            try {
+                InetAddress.getAllByName(name).mapNotNull { it.hostAddress }
+            } catch (_: IOException) {
+                emptyList()
+            }
+        }
+    }
+
     /** Null when done, or why the VPN could not start again with it. */
     suspend fun putCarOutside(on: Boolean): String? {
         prefs.carOutside = on
@@ -321,14 +349,14 @@ class Vpn(private val context: Context, private val store: SessionStore, private
 
     fun listenForAlwaysOn() = GoBackend.setAlwaysOnCallback { switch(true) }
 
-    /** Takes over the settings of [client]; refuses what WireGuard can't read. */
-    suspend fun setUp(client: String, settings: String) {
+    /** Takes over the settings of [client], which [server] gave to [person]; refuses what WireGuard can't read. */
+    suspend fun setUp(client: String, settings: String, server: Server? = null, person: String? = null) {
         parse(settings)
         val asked = DirectExit("") // the server says where the internet goes, before any of it goes out
         changes.withLock {
             if (state.value.on) down("set up again")
+            store.saveOther(client, settings, server, person)
             store.directExit = asked
-            store.saveVpn(client, settings)
             store.vpnWorked = false
             prefs.connectedSinceMs = 0L
             prefs.clearExit(client)
@@ -496,10 +524,12 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         val passed = if (lookedAt == 0L) 0L else now - lookedAt
         lookedAt = now
         val before = state.value.answered
+        val silent = flow.dead(now, rx, tx) && exit == null
         // WireGuard renews within 3 minutes while there is traffic; the server uses the same limit.
         state.update {
             if (!it.on) it else it.copy(
-                answered = !held && latest > 0L && System.currentTimeMillis() - latest < HANDSHAKE_MS,
+                answered = !held && !silent && latest > 0L && System.currentTimeMillis() - latest < HANDSHAKE_MS,
+                silent = silent,
                 lastHandshakeMs = latest,
                 rxBytes = rx,
                 txBytes = tx,
@@ -513,7 +543,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         if (after.answered && !before) {
             log.info("vpn", "The VPN server answers")
         } else if (before && after.on && !after.answered) {
-            log.warn("vpn", "No answer from the VPN server for ${HANDSHAKE_MS / 60_000} minutes")
+            log.warn("vpn", if (after.silent) "The VPN server takes what is sent, and nothing comes back" else "No answer from the VPN server for ${HANDSHAKE_MS / 60_000} minutes")
         }
     }
 
@@ -558,8 +588,5 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         }
 
         /** A device name the server accepts, from what the phone is called. */
-        fun clientName(model: String): String =
-            model.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(15).trim('-')
-                .takeIf { name -> name.any { it.isLetter() } && name != "server" } ?: "phone"
     }
 }

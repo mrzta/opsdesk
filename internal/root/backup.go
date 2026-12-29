@@ -53,11 +53,12 @@ const (
 
 	serverArc = "settings/server.conf"
 	adminArc  = "state/admin.json"
+	peopleArc = "state/people.json"
 	historyDB = "state/flow-history.db"
 )
 
 var (
-	stateArcs = []string{"state/network.json", "state/clients.json", adminArc}
+	stateArcs = []string{"state/network.json", "state/clients.json", peopleArc, adminArc}
 	// From older versions: accepted, never restored.
 	retiredArcs = []string{historyDB, "state/online.json", "online/sites.json", "settings/opsdesk-vpn"}
 	areas       = []string{"wireguard", "home-configs", "state", "settings", "links", "online"}
@@ -322,10 +323,10 @@ func (a *archive) readManifest(data []byte) error {
 	return nil
 }
 
-// keeps: restoring this backup leaves a file alone that it does not have. The admin's account and the links' keys
+// keeps: restoring this backup leaves a file alone that it does not have. The admin's account, the people and the links' keys
 // were not always saved, and a part that is missing whole was not saved at all.
 func (a *archive) keeps(arc string) bool {
-	return arc == adminArc || area(arc) == "links" ||
+	return arc == adminArc || arc == peopleArc || area(arc) == "links" ||
 		!slices.ContainsFunc(names(a.files), func(n string) bool { return area(n) == area(arc) })
 }
 

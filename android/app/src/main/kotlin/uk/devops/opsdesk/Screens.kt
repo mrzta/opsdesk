@@ -1,16 +1,16 @@
 package uk.devops.opsdesk
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -26,46 +26,52 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/**
- * The VPN page, where the app opens, and the settings of this phone lie over whatever is open, so that stays as it was. While [locked] only the page itself is kept,
- * out of sight, so that nothing open in it is lost.
- */
+/** Three pages: the one that connects this phone, the VPN, and the settings of this phone. */
 @Composable
-fun App(ui: Ui, desk: Desk, host: PhoneHost, model: MainViewModel, locked: Boolean, leave: () -> Unit) = Box(Modifier.fillMaxSize()) {
-    when (ui.step) {
-        Step.SERVER -> if (!locked) ServerForm(ui, model)
-        Step.TRUST -> if (!locked) TrustForm(ui, model)
-        Step.DESK -> DeskScreen(ui, desk, model, locked)
-    }
-    if (ui.section.isNotEmpty() && !locked) {
-        val first = ui.section == "vpn"
-        BackHandler { if (first) leave() else model.backFromPhone() }
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding()) {
-                if (!first) BackRow("Back", model::backFromPhone)
-                PhonePage(host, ui.section, { model.openPhone(it) }, Modifier.weight(1f).fillMaxWidth())
-            }
+fun App(ui: Ui, phone: PhoneVpn, host: PhoneHost, model: MainViewModel, leave: () -> Unit) = Surface(Modifier.fillMaxSize()) {
+    Column(Modifier.safeDrawingPadding()) {
+        val fill = Modifier.weight(1f).fillMaxWidth()
+        if (ui.settings) {
+            BackHandler { model.settings(false) }
+            BackRow("Back") { model.settings(false) }
+            PhonePage(host, settings = true, connect = false, fill)
+        } else if (phone.client == null || ui.login.open) {
+            BackHandler { if (ui.login.busy) Unit else if (ui.login.who || phone.client != null) model.back() else leave() }
+            LoginPage(ui.login, phone.client, host, model, fill)
+        } else {
+            BackHandler { leave() }
+            PhonePage(host, settings = false, ui.connect, fill)
         }
+    }
+    if (ui.replace) {
+        Ask(
+            title = "Replace the VPN on this phone?",
+            text = "This phone has a VPN already, and the app connects to one server at a time. Once this server answers, the old connection is deleted " +
+                "here. If it does not answer, you keep the old one.",
+            yes = "Replace",
+            onYes = { model.replace(true) },
+            onClose = { model.replace(false) },
+        )
     }
 }
 
@@ -82,149 +88,81 @@ internal fun BackRow(label: String, onClick: () -> Unit) = Column {
     HorizontalDivider()
 }
 
-// ---------------------------------------------------------------- the screens
+private fun keys(type: KeyboardType, action: ImeAction) =
+    KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type, imeAction = action)
 
+/** First the server, then the name and the password. [client] is the VPN that is here already. */
 @Composable
-private fun DeskScreen(ui: Ui, desk: Desk, model: MainViewModel, locked: Boolean) {
-    val server = ui.server ?: return
-    val covered = ui.section.isNotEmpty()
-    BackHandler(enabled = ui.failed == null && !locked) { desk.back() }
-    // The bars and the keyboard get the page's own colour around them.
-    Column(Modifier.fillMaxSize().background(Color(DeskBridge.PAGE)).safeDrawingPadding()) {
-        val works = remember { desk.works() }
-        when {
-            locked && (!works || ui.failed != null) -> Unit
-            !works -> Stop(
-                "This phone's web view is too old or switched off, so it can't show OpsDesk. " +
-                    "Update \"Android System WebView\" and Chrome in the Play Store, then open this app again.",
-                Modifier.weight(1f),
-                retry = null,
-                model,
-            )
-            ui.failed != null -> Stop(ui.failed, Modifier.weight(1f), model::tryAgain, model)
-            else -> {
-                key(ui.page) {
-                    AndroidView(
-                        factory = { desk.open(server, model.startAddress()) },
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        onRelease = desk::close,
-                    )
-                }
-                LaunchedEffect(covered, locked, ui.page) { desk.cover(covered, locked) }
-                if (!locked) {
-                    when (ui.link) {
-                        Link.AWAY -> Strip(ui.why, model::tryAgain, model)
-                        Link.SIGNED_OUT -> Strip("You are not signed in. This phone's VPN works without it.", null, model)
-                        Link.LOOKING, Link.OK -> Unit
-                    }
-                }
-            }
+private fun LoginPage(login: Login, client: String?, host: PhoneHost, model: MainViewModel, modifier: Modifier) = Box(modifier.imePadding(), Alignment.TopCenter) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var server by rememberSaveable(login.server) { mutableStateOf(login.server) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") } // not kept anywhere
+    var shown by remember { mutableStateOf(false) }
+    var file by remember { mutableStateOf<PendingImport?>(null) }
+    var problem by remember(login) { mutableStateOf(login.problem) }
+
+    val picked = host.vpnFile.picked()
+    LaunchedEffect(picked) {
+        if (picked == null) return@LaunchedEffect
+        withContext(Dispatchers.IO) { readWireGuardFile(context, picked) }.onSuccess { file = it }.onFailure {
+            problem = it.message ?: "Could not read that file."
+            host.vpnFile.taken()
         }
     }
-}
 
-/** Under the page: why there is nothing from the server, and the way to the VPN. */
-@Composable
-private fun Strip(why: String, retry: (() -> Unit)?, model: MainViewModel) = Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
-    Column(Modifier.fillMaxWidth()) {
-        HorizontalDivider()
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(why, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Words.small)
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Press("This phone's VPN", { model.openPhone() }, kind = PressKind.LINK)
-                if (retry != null) Press("Try again", retry, kind = PressKind.LINK)
-            }
-        }
-    }
-}
-
-/** Instead of the page, when it can't be shown at all. */
-@Composable
-private fun Stop(why: String, modifier: Modifier, retry: (() -> Unit)?, model: MainViewModel) = Surface(modifier.fillMaxWidth()) {
     Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 24.dp),
+        Modifier.widthIn(max = 460.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         Arrangement.spacedBy(12.dp),
     ) {
-        Text("OpsDesk can't be shown", Modifier.semantics { heading() }, style = Words.page)
-        Text(why, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Words.text)
-        if (retry != null) Press("Try again", retry, Modifier.fillMaxWidth(), PressKind.MAIN)
-        Press("This phone's VPN", { model.openPhone() }, Modifier.fillMaxWidth())
-        Press("Use another server", model::otherServer, kind = PressKind.LINK)
+        FirstTop(host.settings)
+        Text("Connect this phone", Modifier.padding(top = 12.dp).semantics { heading() }, style = Words.page)
+        if (!login.who) {
+            val next = { if (server.isNotBlank()) model.find(server) }
+            Field("Server", server, { server = it }, keys(KeyboardType.Uri, ImeAction.Go), enabled = !login.busy, onDone = next)
+            Quiet("The address of your own server, like vpn.example.com. Whoever runs it gives you this, with your name and password.")
+            problem?.let { Notice(Tone.BAD, "Not done", it) }
+            Press(if (login.busy) "Looking for the server…" else "Next", next, Modifier.fillMaxWidth(), PressKind.MAIN, server.isNotBlank(), login.busy)
+            if (client != null) Press("Cancel", model::back, Modifier.fillMaxWidth(), enabled = !login.busy)
+        } else {
+            val go = { model.signIn(name, password) }
+            Quiet("Server: ${login.server}")
+            Field("Name", name, { name = it }, keys(KeyboardType.Text, ImeAction.Next), enabled = !login.busy)
+            Field("Password", password, { password = it }, keys(KeyboardType.Password, ImeAction.Go), enabled = !login.busy, hidden = !shown, onDone = go)
+            Press(if (shown) "Hide the password" else "Show the password", { shown = !shown }, kind = PressKind.LINK)
+            problem?.let { Notice(Tone.BAD, "Not done", it) }
+            Press(if (login.busy) "Connecting…" else "Connect", go, Modifier.fillMaxWidth(), PressKind.MAIN, busy = login.busy)
+            Press("Another server", model::back, Modifier.fillMaxWidth(), enabled = !login.busy)
+        }
+        if (!login.who && !login.busy) {
+            HorizontalDivider()
+            Press("No name and password? Use a WireGuard file", {
+                try {
+                    host.vpnFile.pick()
+                } catch (_: ActivityNotFoundException) {
+                    problem = "There is no app on this phone to choose a file with."
+                }
+            }, kind = PressKind.LINK)
+        }
+        HorizontalDivider()
+        AppVersion(host.updater)
+    }
+
+    file?.let { found ->
+        val done = {
+            file = null
+            host.vpnFile.taken()
+        }
+        ImportConfirmDialog(found, client, onConfirm = { chosen ->
+            done()
+            scope.launch {
+                try {
+                    model.useFile(chosen, found.settings)
+                } catch (e: ApiError) {
+                    problem = e.message ?: "The VPN file could not be used."
+                }
+            }
+        }, onClose = done)
     }
 }
-
-// ---------------------------------------------------------------- choosing the server
-
-@Composable
-private fun ServerForm(ui: Ui, model: MainViewModel) = Form("Your OpsDesk server", ui) {
-    var address by rememberSaveable(ui.address) { mutableStateOf(ui.address) }
-    BackHandler(enabled = ui.server != null) { model.backToServer() }
-    Text("Type only the number of your server, like 203.0.113.25.", style = Words.text)
-    Field(
-        "Address",
-        address,
-        { address = it },
-        KeyboardOptions(
-            capitalization = KeyboardCapitalization.None,
-            autoCorrectEnabled = false,
-            keyboardType = KeyboardType.Uri,
-            imeAction = ImeAction.Go,
-        ),
-        enabled = !ui.busy,
-        onDone = { model.connect(address) },
-    )
-    Go("Continue", ui, address.isNotBlank()) { model.connect(address) }
-    if (ui.server != null) Press("Cancel", model::backToServer, Modifier.fillMaxWidth(), enabled = !ui.busy)
-    // Away from home the VPN comes first, so it can be reached before there is a server.
-    PhoneRow(model)
-}
-
-@Composable
-private fun TrustForm(ui: Ui, model: MainViewModel) {
-    val changed = ui.certificate?.changed == true
-    Form(if (changed) "The certificate has changed" else "Is this your server?", ui) {
-        BackHandler { if (!ui.busy) model.otherServer() }
-        if (changed) {
-            Notice(
-                Tone.BAD,
-                "Certificate changed",
-                "${ui.address} shows another certificate than before. Did you reinstall the server? If not, stop: someone may be in between.",
-            )
-        }
-        Text(
-            "Your server's black window showed a check code. Is it exactly this one? If not, press Cancel: someone may be in between.",
-            style = Words.text,
-        )
-        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
-            Box(Modifier.padding(12.dp)) { Fingerprint(ui.certificate?.sha256.orEmpty(), Words.text) }
-        }
-        Go("It is the same", ui, true, model::trust)
-        Press("Cancel", model::otherServer, Modifier.fillMaxWidth(), enabled = !ui.busy)
-        PhoneRow(model)
-    }
-}
-
-/** The way to the VPN, which needs no server page. */
-@Composable
-private fun PhoneRow(model: MainViewModel) = Column {
-    HorizontalDivider()
-    OpenRow("This phone's VPN", "", "Works without signing in", { model.openPhone() })
-}
-
-@Composable
-private fun Form(title: String, ui: Ui, content: @Composable ColumnScope.() -> Unit) = Surface(Modifier.fillMaxSize()) {
-    Box(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.TopCenter) {
-        Column(
-            Modifier.widthIn(max = 460.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 24.dp),
-            Arrangement.spacedBy(12.dp),
-        ) {
-            Text(title, Modifier.semantics { heading() }, style = Words.page)
-            ui.error?.let { Notice(Tone.BAD, "Not done", it) }
-            content()
-        }
-    }
-}
-
-@Composable
-private fun Go(label: String, ui: Ui, enabled: Boolean, onClick: () -> Unit) =
-    Press(if (ui.busy) "One moment…" else label, onClick, Modifier.fillMaxWidth(), PressKind.MAIN, enabled = enabled, busy = ui.busy)

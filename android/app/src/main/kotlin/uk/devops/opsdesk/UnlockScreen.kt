@@ -28,8 +28,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.StateFlow
 
-/** What "This phone" needs for the lock and the passkey. */
-class UnlockHost(val on: StateFlow<Boolean>, val toggle: () -> Unit, val addPasskey: () -> Unit)
+/** What "This phone" needs for the lock. */
+class UnlockHost(val on: StateFlow<Boolean>, val toggle: () -> Unit)
 
 /** All there is to see while the app is locked. */
 @Composable
@@ -54,7 +54,7 @@ fun UnlockScreen(said: String, onUnlock: () -> Unit, onPassword: () -> Unit) {
     if (sure) {
         Ask(
             title = "Sign in with your password?",
-            text = "This signs you out on this phone. You then need your password and code. This phone's VPN stays as it is.",
+            text = "This signs you out on this phone: the VPN is switched off, and its connection is deleted. To connect again you need the server, your name and your password.",
             yes = "Sign out",
             onYes = {
                 sure = false
@@ -65,37 +65,7 @@ fun UnlockScreen(said: String, onUnlock: () -> Unit, onPassword: () -> Unit) {
     }
 }
 
-/** The one question after a complete sign-in. */
-@Composable
-fun UnlockOfferDialog(offer: UnlockOffer, onYes: () -> Unit, onNo: () -> Unit) = OwnWindow(
-    if (offer.lock) "Open OpsDesk with your fingerprint or face?" else "Sign in with your fingerprint or face?",
-    onNo,
-    buttons = {
-        Presses { side ->
-            Press("Not now", onNo, side)
-            Press("Yes", onYes, side, PressKind.MAIN)
-        }
-    },
-) {
-    if (offer.lock) {
-        Text(
-            "The app then asks for it when you open it, and after a minute away. Your phone's screen lock works too.",
-            style = Words.text,
-        )
-    }
-    if (offer.passkey) {
-        Text(
-            (if (offer.lock) "This phone also gets a passkey: next time" else "This phone gets a passkey: next time") +
-                " you sign in with your fingerprint or face, without password and code. To add it, the server asks for " +
-                "your password and a new code once more.",
-            style = Words.text,
-        )
-        Quiet("The passkey belongs to this phone. It is not copied to your Google account.")
-    }
-    Quiet("You can change this in Settings, This phone.")
-}
-
-/** On "This phone": the lock's switch. The passkey has its place in the Account group. */
+/** On "This phone": the lock's switch. */
 @Composable
 internal fun UnlockGroup(
     on: Boolean,

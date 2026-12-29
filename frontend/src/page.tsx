@@ -1,34 +1,24 @@
 // The whole of OpsDesk: your devices, your exit nodes, and a window with settings.
-import { Laptop, LogOut, Plus, Settings as Gear, Smartphone } from "lucide-preact";
+import { LogOut, Plus, Settings as Gear } from "lucide-preact";
 import { useEffect } from "preact/hooks";
 import { type Session, signOut } from "./api";
-import { openVpnSection, useHost } from "./bridge";
-import { readDevices, readLinks, usePoll } from "./data";
+import { readDevices, readLinks, readPeople, usePoll } from "./data";
 import { DeviceRow, openAdd } from "./devices";
 import { Exits } from "./exits";
 import { ask } from "./modal";
+import { People } from "./people";
 import { Settings } from "./settings";
-import { AppUpdate } from "./update";
 
-export function openSettings(passkey = false) {
-  void ask<void>("Settings", () => <Settings passkey={passkey} />, true);
-}
+const openSettings = () => void ask<void>("Settings", () => <Settings />, true);
 
 export function Page({ me, onReach }: { me: Session; onReach: (error: string) => void }) {
   const devices = usePoll(readDevices, 4);
   const links = usePoll(readLinks, 15);
-  const host = useHost();
-  const reload = () => Promise.all([devices.again(), links.again()]);
-  useEffect(() => {
-    // The Android app opens this address to add a passkey for the phone.
-    if (!location.pathname.endsWith("/settings/security")) return;
-    openSettings(new URLSearchParams(location.search).get("add") === "passkey");
-    history.replaceState(null, "", location.pathname.replace(/\/settings\/security$/, ""));
-  }, []);
+  const people = usePoll(readPeople, 15);
+  const reload = () => Promise.all([devices.again(), links.again(), people.again()]);
   useEffect(() => onReach(devices.error && links.error ? devices.error : ""), [devices.error, links.error]);
   const list = devices.data ?? [];
   const online = list.filter((d) => d.online).length;
-  const HostIcon = host.kind === "phone" ? Smartphone : Laptop;
   return (
     <main class="main">
       <header class="top">
@@ -36,18 +26,14 @@ export function Page({ me, onReach }: { me: Session; onReach: (error: string) =>
           <Mark />
           OpsDesk VPN
         </h1>
-        {host.vpn && (
-          <button type="button" class="btn secondary" onClick={openVpnSection}>
-            <HostIcon size={16} aria-hidden="true" />
-            {host.kind === "phone" ? "This phone" : "This PC"}: {host.up ? "on" : "off"}
-          </button>
-        )}
-        <button type="button" class="icon" aria-label="Settings" title="Settings" onClick={() => openSettings()}><Gear size={18} aria-hidden="true" /></button>
+        <button type="button" class="icon" aria-label="Settings" title="Settings" onClick={openSettings}><Gear size={18} aria-hidden="true" /></button>
         {me.user && me.user !== "internal" && (
           <button type="button" class="icon" aria-label="Sign out" title="Sign out" onClick={() => void signOut()}><LogOut size={18} aria-hidden="true" /></button>
         )}
       </header>
-      <AppUpdate />
+
+      {/* An older server knows no people: then this is not there. */}
+      {!people.error && <People people={people.data} reload={reload} />}
 
       <section class="card" aria-labelledby="devices">
         <header>

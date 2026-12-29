@@ -1,5 +1,4 @@
 import java.util.Properties
-import javax.inject.Inject
 
 plugins {
     id("com.android.application")
@@ -62,59 +61,10 @@ android {
     }
 }
 
-/** Packs the Windows app's screens (frontend/desktop) as assets/desktop. */
-abstract class PackScreens : DefaultTask() {
-    @get:InputDirectory
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val built: DirectoryProperty
-
-    @get:InputDirectory
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val placeholder: DirectoryProperty
-
-    @get:Input
-    abstract val needed: Property<Boolean>
-
-    @get:OutputDirectory
-    abstract val output: DirectoryProperty
-
-    @get:Inject
-    abstract val disk: FileSystemOperations
-
-    @TaskAction
-    fun pack() {
-        val there = built.file("index.html").get().asFile.length() > 0
-        if (!there && needed.get()) {
-            throw GradleException(
-                "The app's screens are not built, so a release would be empty. " +
-                    "Run `npm ci && npm run build:desktop` in frontend/ first, then build again.",
-            )
-        }
-        disk.sync {
-            from(if (there) built else placeholder)
-            exclude(".keep")
-            into(output.dir("desktop"))
-        }
-    }
-}
-
-androidComponents {
-    onVariants { variant ->
-        val pack = tasks.register<PackScreens>("pack${variant.name.replaceFirstChar { it.uppercase() }}Screens") {
-            val page = rootProject.layout.projectDirectory.dir("../desktop/internal/desk/page")
-            built = page.dir("dist")
-            placeholder = page.dir("dist-placeholder")
-            needed = variant.buildType == "release"
-        }
-        variant.sources.assets?.addGeneratedSourceDirectory(pack, PackScreens::output)
-    }
-}
-
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.core:core-ktx:1.20.0")
-    implementation("androidx.webkit:webkit:1.18.0")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")

@@ -162,7 +162,8 @@ type Status struct {
 	Imported  bool   `json:"imported"`
 	GaveUp    bool   `json:"gave_up,omitempty"` // the file that came last did not work: what was here before is back
 	Server    string `json:"server"`
-	Handshake int64  `json:"handshake"` // unix seconds, 0: none
+	Silent    bool   `json:"silent,omitempty"` // it does not answer, for longer than that takes
+	Handshake int64  `json:"handshake"`        // unix seconds, 0: none
 	Rx        uint64 `json:"rx"`
 	Tx        uint64 `json:"tx"`
 	Old       string `json:"old"`      // the official app's tunnel that was replaced

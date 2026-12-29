@@ -68,9 +68,6 @@ object Unlock {
     }
 }
 
-/** The one question after a complete sign-in: its parts, of which at least one is true. */
-data class UnlockOffer(val lock: Boolean, val passkey: Boolean)
-
 object UnlockRules {
     const val NO_LOCK = "This phone has no screen lock any more, so it can't ask who you are. Use your password."
     const val TOO_MANY = "Too many tries. Wait half a minute, or lock and unlock the phone, then try again. Your password always works."
@@ -95,12 +92,5 @@ object UnlockRules {
         code == NO_BIOMETRICS -> NO_FINGER
         code == NO_DEVICE_CREDENTIAL -> NO_LOCK
         else -> OTHER
-    }
-
-    /** What is still to be asked after a sign-in, or null. Each part is asked once; the passkey once for a server. */
-    fun offer(finger: Boolean, lockOn: Boolean, lockAsked: Boolean, passkeyFits: Boolean, passkeyAsked: Boolean): UnlockOffer? {
-        if (!finger) return null
-        val offer = UnlockOffer(lock = !lockOn && !lockAsked, passkey = passkeyFits && !passkeyAsked)
-        return offer.takeIf { it.lock || it.passkey }
     }
 }

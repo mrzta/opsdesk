@@ -1,7 +1,7 @@
 // First-time setup of a new server: create the VPN, or restore one from a backup. Shown once, after
 // the admin account; the server refuses it when there is a VPN already.
 import { useEffect, useState } from "preact/hooks";
-import { call, IN_APP, read } from "./api";
+import { call, read } from "./api";
 import { subnetsOverlap } from "./cidr";
 import { failText } from "./crash";
 import { Moved, Restore } from "./restore";
@@ -56,7 +56,7 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
       {moved ? (
         <section class="card pad flow" aria-live="polite">
           <h1>Your VPN has moved here</h1>
-          <Moved notes={moved} href={IN_APP ? "/desktop/" : "/login"} />
+          <Moved notes={moved} href="/login" />
         </section>
       ) : done ? (
         <section class="card pad flow" aria-live="polite">
@@ -68,7 +68,7 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
             </p>
           )}
           {done.notes.map((n) => <p class="muted">{n}</p>)}
-          <div class="btn-row"><a class="btn" href={IN_APP ? "/desktop/" : "/app"}>Add your first device</a></div>
+          <div class="btn-row"><a class="btn" href="/app">Add the first person</a></div>
         </section>
       ) : (
         <>

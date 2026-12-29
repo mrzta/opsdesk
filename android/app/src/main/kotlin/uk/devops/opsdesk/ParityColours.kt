@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.sp
 
 /** The dark colours of the page, as in frontend/src/style.css, so that nothing changes on the way between the two. */
 object ParityColours {
+    const val PAGE = 0xFF1C1814.toInt()
+
     private val ALL = mapOf(
         "background" to 0x14110E, "surface" to 0x26201B, "raised" to 0x2A241E, "line" to 0x3A3128, "text" to 0xF4ECE2, "soft" to 0xBFB1A0,
         "accent" to 0xE6D3B3, "button" to 0xF4E6CC, "button_text" to 0x21180C, "good" to 0x63CFAE, "warning" to 0xF3BF5B, "bad" to 0xFF8264,
@@ -36,7 +38,7 @@ private fun solid(rgb: Int) = Color(rgb or (0xFF shl 24))
 
 private val LOOK: Look by lazy {
     fun c(name: String) = solid(ParityColours.of(name))
-    val page = Color(DeskBridge.PAGE)
+    val page = Color(ParityColours.PAGE)
     val idle = c("idle")
     val colours = darkColorScheme(
         primary = c("button"),
@@ -85,7 +87,6 @@ private val LocalTones = staticCompositionLocalOf { LOOK.tones }
 internal object Words {
     val page = TextStyle(fontSize = 21.sp, lineHeight = 1.2.em, fontWeight = FontWeight.Bold, letterSpacing = (-0.01).em)
     val status = TextStyle(fontSize = 25.sp, lineHeight = 1.15.em, fontWeight = FontWeight.Bold, letterSpacing = (-0.015).em)
-    val statusLong = TextStyle(fontSize = 20.sp, lineHeight = 1.15.em, fontWeight = FontWeight.Bold, letterSpacing = (-0.01).em)
     val window = TextStyle(fontSize = 17.sp, lineHeight = 1.25.em, fontWeight = FontWeight.Bold)
     val card = TextStyle(fontSize = 15.sp, lineHeight = 1.3.em, fontWeight = FontWeight.Bold)
     val name = TextStyle(fontSize = 14.sp, lineHeight = 1.3.em, fontWeight = FontWeight.Bold)

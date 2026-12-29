@@ -371,9 +371,9 @@ func noteOutage(state *appState, st *wire.Status) {
 	note := OutageNote(news, st)
 	n := toast.Note{ID: id, Group: group, Title: note.Title, Body: note.Body, Urgent: news == outageBlocked, Silent: news == outageBack}
 	if news != outageBack {
-		n.Buttons = []toast.Button{{Text: "Open VPN", Open: note.Place}}
+		n.Buttons = []toast.Button{{Text: "Open VPN"}}
 	}
-	show(state, note.Place, n)
+	show(state, n)
 }
 
 // checkLeaks tries it out from here, an ordinary program, and shows one line.

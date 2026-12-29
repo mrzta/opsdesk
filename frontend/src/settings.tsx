@@ -2,14 +2,13 @@
 import type { VNode } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Said, Switch, useAct, type Act } from "./act";
-import { call, fetchRaw, IN_APP, read, currentSession } from "./api";
-import { openHostSettings, useHost } from "./bridge";
+import { call, fetchRaw, read, currentSession } from "./api";
 import { confirmed } from "./confirm-you";
 import { day } from "./data";
 import { failText } from "./crash";
 import { ask } from "./modal";
 import { Moved, Restore } from "./restore";
-import { AddPasskeyWindow, ChangePasswordForm, Disable2faWindow, NewRecoveryCodesWindow, RemovePasskeyWindow, Setup2faWindow, SignOutWindow, WebOffWindow } from "./signin-windows";
+import { AddPasskeyWindow, ChangePasswordForm, Disable2faWindow, NewRecoveryCodesWindow, RemovePasskeyWindow, SignOutWindow, WebOffWindow } from "./signin-windows";
 
 /** Read once, and again after a change. */
 function useRead<T>(load: () => Promise<T>) {
@@ -20,21 +19,12 @@ function useRead<T>(load: () => Promise<T>) {
   return { data, error, again };
 }
 
-export function Settings({ passkey }: { passkey: boolean }) {
-  const host = useHost();
+export function Settings() {
   return (
     <div class="settings">
-      {host.vpn && (
-        <section>
-          <div class="line">
-            <span><strong>{host.kind === "phone" ? "This phone" : "This PC"}</strong><small>Its own VPN and app settings</small></span>
-            <button type="button" class="btn secondary" onClick={openHostSettings}>Open</button>
-          </div>
-        </section>
-      )}
       <Server />
       <Network />
-      <SigningIn passkey={passkey} />
+      <SigningIn />
       <Apps />
       <WebInterface />
       <About />
@@ -131,23 +121,19 @@ function Network() {
 type View = {
   totp_enabled: boolean;
   recovery_left: number;
-  setup_pending: boolean;
   sessions: { browser: string; ip: string; seen: number; current: boolean; created: number }[];
   passkeys: { id: string; name: string; created: number }[];
   passkeys_why: string;
   passkeys_at: string;
 };
 
-function SigningIn({ passkey }: { passkey: boolean }) {
+function SigningIn() {
   const { data, error, again } = useRead(() => read<View>("security.view"));
   const act = useAct(again);
   const open = (title: string, body: (close: () => void, lock: (on: boolean) => void, act: Act, d: View) => VNode) =>
     void ask<void>(title, (close, lock) => body(() => close(), lock, act, data!));
   const addPasskey = () => open("Add a passkey", (close, setLocked, a, d) => <AddPasskeyWindow act={a} close={close} setLocked={setLocked} totpEnabled={d.totp_enabled} />);
   const elsewhere = !!data?.passkeys_at && data.passkeys_at !== location.origin;
-  useEffect(() => {
-    if (passkey && data && !data.passkeys_why && !elsewhere) addPasskey();
-  }, [!!data]);
   return (
     <section>
       <h3>Signing in</h3>
@@ -160,15 +146,9 @@ function SigningIn({ passkey }: { passkey: boolean }) {
             <button type="button" class="btn secondary" onClick={() => open("Change password", (_c, _l, _a, d) => <ChangePasswordForm totpEnabled={d.totp_enabled} />)}>Change</button>
           </div>
           <div class="line">
-            <span><strong>Two-factor code</strong><small class={data.totp_enabled && data.recovery_left <= 2 ? "warn" : ""}>{data.totp_enabled ? `On, ${data.recovery_left} recovery codes left` : "Off"}</small></span>
-            {data.totp_enabled ? (
-              <>
-                <button type="button" class="btn secondary" onClick={() => open("New recovery codes", (close, setLocked, a) => <NewRecoveryCodesWindow act={a} close={close} setLocked={setLocked} />)}>New codes</button>
-                <button type="button" class="btn secondary" onClick={() => open("Turn off two-factor sign-in?", (close, _l, a) => <Disable2faWindow act={a} close={close} />)}>Turn off</button>
-              </>
-            ) : (
-              <button type="button" class="btn secondary" onClick={() => open("Set up two-factor", (close, setLocked, a, d) => <Setup2faWindow act={a} close={close} setLocked={setLocked} pending={d.setup_pending} />)}>Set up</button>
-            )}
+            <span><strong>Two-factor code</strong><small class={data.recovery_left <= 2 ? "warn" : ""}>{data.recovery_left} recovery codes left</small></span>
+            <button type="button" class="btn secondary" onClick={() => open("New recovery codes", (close, setLocked, a) => <NewRecoveryCodesWindow act={a} close={close} setLocked={setLocked} />)}>New codes</button>
+            <button type="button" class="btn secondary" onClick={() => open("Set up two-factor again?", (close, _l, a) => <Disable2faWindow act={a} close={close} />)}>Set up again</button>
           </div>
           <div class="line">
             <span><strong>Passkeys</strong><small>{data.passkeys_why || (data.passkeys.length ? "" : "Sign in with your fingerprint, face or PIN")}</small></span>
@@ -214,7 +194,7 @@ function Apps() {
 
 type Web = { on: boolean; password_sign_in: boolean; needs_code: boolean; command: string };
 
-/** Whether a browser gets these pages at all. The Windows and Android apps do not need them. */
+/** Whether a browser gets these pages at all. The apps do not need them. */
 function WebInterface() {
   // A server from before this setting has no such row.
   const { data, again } = useRead(() => read<{ part: Web }>("web_interface.get").then((r) => r.part));
@@ -228,7 +208,7 @@ function WebInterface() {
       <h3>Web interface</h3>
       <Said act={act} />
       <div class="line">
-        <span><strong>Open OpsDesk in a browser</strong><small>{data.on ? "The Windows and Android apps work without it" : "Off. Only the Windows and Android apps can sign in"}</small></span>
+        <span><strong>Open OpsDesk in a browser</strong><small>{data.on ? "The Windows and Android apps work without it" : "Off"}</small></span>
         <Switch on={data.on} label="Open OpsDesk in a browser" busy={act.busy} onChange={change} />
       </div>
     </section>
@@ -275,6 +255,6 @@ function About() {
 
 function RestoreHere() {
   const [moved, setMoved] = useState<string[] | null>(null);
-  if (moved) return <Moved notes={moved} href={IN_APP ? "/desktop/" : "/login"} />;
+  if (moved) return <Moved notes={moved} href="/login" />;
   return <Restore onMoved={setMoved} warn="The devices, the keys and the account that are on this server now are replaced. Devices that are connected to it stop working, this one too when it uses this VPN." />;
 }

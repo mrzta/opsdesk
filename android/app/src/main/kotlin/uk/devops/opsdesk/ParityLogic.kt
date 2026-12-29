@@ -1,32 +1,14 @@
 package uk.devops.opsdesk
 
 import java.util.Locale
-import org.json.JSONObject
 
 data class Fact(val value: String, val sub: String)
-
-/** What `app.status` says: the same operation the Windows app reads. */
-data class ServerStatus(
-    val version: String,
-    val name: String,
-    val down: Boolean,
-    /** Exit nodes that do not answer now. */
-    val lostExits: Set<String>,
-    /** Parts the server could not read: an empty list of those is not good news. */
-    val missing: Set<String>,
-)
 
 /** One line of the exit node list. [tone] is null when there is no state to show. */
 data class ExitRow(val option: ExitOption, val name: String, val address: String, val state: String, val tone: Tone?)
 
 /** The words and rules of desktop/internal/window/state.go, for a phone. */
 object ParityLogic {
-    private const val MAX_LIST = 100
-    private const val MAX_TITLE = 100
-
-    private fun string(o: JSONObject, key: String): String =
-        (o.opt(key) as? String) ?: ""
-
     /** Text from the server without control characters, and not endless. */
     fun clean(text: String, most: Int): String {
         val shown = buildString {
@@ -40,30 +22,6 @@ object ParityLogic {
         }.trim()
         if (shown.codePointCount(0, shown.length) <= most) return shown
         return shown.substring(0, shown.offsetByCodePoints(0, most - 1)) + "…"
-    }
-
-    fun status(o: JSONObject): ServerStatus {
-        val exits = o.optJSONObject("exits")
-        return ServerStatus(
-            version = clean(string(o, "version"), 60),
-            name = clean(string(o, "server_name"), MAX_TITLE),
-            down = o.optJSONObject("health")?.let { ((it.opt("state") as? String) ?: "") }?.equals("down", ignoreCase = true) == true,
-            lostExits = if (exits == null) emptySet() else list(exits, "nodes").filter { ((it.opt("lost") as? Number)?.toInt() ?: 0) > 0 }.map { clean(string(it, "name"), MAX_TITLE) }.filter { it.isNotEmpty() }.toSet(),
-            missing = o.optJSONArray("missing")?.let { m -> (0 until m.length()).map { i -> (m.opt(i) as? String)?.let { clean(it, MAX_TITLE) }.orEmpty() }.filter { it.isNotEmpty() } }.orEmpty().toSet(),
-        )
-    }
-
-    private fun list(o: JSONObject, name: String): List<JSONObject> {
-        val all = o.optJSONArray(name) ?: return emptyList()
-        return (0 until minOf(all.length(), MAX_LIST)).mapNotNull { all.optJSONObject(it) }
-    }
-
-    /** The server's state in a few words; [status] is null until it has been read. */
-    fun server(status: ServerStatus?, reachable: Boolean): Pair<Tone, String> = when {
-        status == null || !reachable -> Tone.IDLE to "Not connected"
-        status.down -> Tone.BAD to "Server health is down"
-        status.missing.isNotEmpty() -> Tone.WARN to "Some parts could not be read"
-        else -> Tone.OK to "Connected"
     }
 
     /** The colour of the status card. */
@@ -104,6 +62,11 @@ object ParityLogic {
             phone.answered -> Fact("Protected", "Connected for ${PhoneLogic.formatDuration(seconds)}")
             phone.onHold -> hold(phone, nowMs)
             phone.lockdown == true -> Fact("Internet blocked until the VPN is back", "Your server does not answer, and Android blocks connections without VPN.")
+            phone.silent -> Fact(
+                "No answer from your server",
+                "Nothing goes out until it is back. Restart the server on your hosting company's website. Disconnect gives this phone its normal " +
+                    "internet back, without the VPN.",
+            )
             phone.lastHandshakeMs > 0L -> Fact("Reconnecting…", "The VPN connection dropped. Trying to bring it back.")
             else -> Fact("Connecting…", "Contacting your server. This can take a few seconds.")
         }
@@ -201,9 +164,6 @@ object ParityLogic {
         state.changing || state.reloadingConfig || !signedIn || state.signedOut -> false
         else -> state.error != null || state.snapshot?.let { PhoneLogic.exitRoute(it, client).bad } == true
     }
-
-    /** A fingerprint that only breaks between its pairs, so that it can be compared line by line. */
-    fun fingerprint(sha256: String): String = sha256.replace(":", ":\u200B")
 
     /** The line under the exit nodes. */
     fun exitLine(state: ExitUiState, client: String, signedIn: Boolean): String {

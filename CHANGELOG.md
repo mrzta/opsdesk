@@ -1,5 +1,25 @@
 # Changelog
 
+## 4.5.0 (2026-12-29)
+
+**Update the server first, then the apps.** Devices that are connected stay connected.
+
+- **Sign in to the apps with a server, a name and a password.** No link to paste, no code to compare. You make the logins on the server's web page, under *People*: the
+  server makes up the password and shows it once. Switch somebody off, or remove them, and all their devices end at once. Your own account works on the web page only.
+- **The password is never sent, and nobody can sit in between.** App and server prove to each other that they know it, for the certificate that the app sees.
+- **The apps connect, disconnect and choose the exit node. Everything else is on the web page,** which the apps open in your browser. The page that was built into them
+  is gone, and with it about 7,000 lines of code.
+- **Your own account needs two-factor.** The next time you sign in, the page asks you to set it up, and opens nothing before that.
+- **The same PC or phone gets its own device back,** also after the app was installed again. Before, a second one with a number behind its name appeared.
+- **The installer's link is short and holds no key any more.** Open it in your browser. The server makes no "first device" by itself now.
+- **Sign out** switches the VPN off and deletes this PC's or phone's connection, for another server or another person.
+- **Uninstalling the Windows app switches the VPN off, and offers to remove the connection too.** What was kept started by itself after a new installation and held the
+  internet back, also for a server that was gone by then.
+- **A server that does not answer is called that after 15 seconds,** and one that dies while you are connected within half a minute instead of three. A button
+  disconnects and goes on to another server. The old connection is kept until the new one answers.
+- **For the page off the internet** there is only `WEB_IP=127.0.0.1` now, once your devices are connected; `OPSDESK_PRIVATE` is gone.
+- **This version of the phone app was tried installed,** against two real servers: a wrong password, a server that dies, another server, signing out and in again.
+
 ## 4.4.2 (2026-12-29)
 
 - **Quit really quits, on Windows.** "Quit" at the icon next to the clock left the VPN on, with its adapter, its DNS servers and, with a dead server, the

@@ -31,7 +31,7 @@ import org.junit.Test
 class ExitTest {
     private val held = HeldCertificate.Builder().commonName("opsdesk").build()
     private val server = MockWebServer()
-    private lateinit var api: Api
+    private lateinit var api: ExitApi
 
     // What the server has now.
     @Volatile private var exit = ""
@@ -50,6 +50,12 @@ class ExitTest {
         override fun saveLastExit(client: String?, node: String) {
             if (client != null) saved[client] = node
         }
+    }
+
+    private class Web(private val api: Api) : ExitApi {
+        override fun settings(client: String): String = read("clients.get_config?name=$client").getString("config")
+        override fun read(op: String): JSONObject = api.get("/api/v1/ops/$op")
+        override fun change(op: String, input: JSONObject): JSONObject = api.post("/api/v1/ops/$op", input)
     }
 
     /** A phone that only sends the home network through the VPN, and is connected. */
@@ -82,7 +88,6 @@ class ExitTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path == "/api/v1/session" -> ok("""{"csrf":"c"}""")
                     path.startsWith("/api/v1/ops/clients.get_config?") -> ok(JSONObject().put("config", config(full)).toString())
                     path == "/api/v1/ops/links.list" -> onList() ?: list()
                     path == "/api/v1/ops/links.set_exit" -> {
@@ -96,7 +101,7 @@ class ExitTest {
             }
         }
         server.start(InetAddress.getByName("127.0.0.1"), 0)
-        api = Api("https://127.0.0.1:${server.port}", Tls.fingerprint(held.certificate), "s")
+        api = Web(Api("https://127.0.0.1:${server.port}", Tls.fingerprint(held.certificate)))
     }
 
     @After
