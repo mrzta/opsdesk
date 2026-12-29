@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.11.2 (2026-12-29)
+
+**Only the server is different.** The apps are the same as 4.11.1.
+
+- **Invite somebody by mail without a detour.** On the web page, press the three dots at a person and *Invite by mail or link*. Does the server have no mail account yet? Then *Set up mail* is
+  right there, and the link that you just made stays. The account is still under *Settings*, *Mail*, too.
+
 ## 4.11.1 (2026-12-29)
 
 **All apps and the server have the same number from now on,** and come out together, on [one page](https://github.com/mrzta/opsdesk-vpn/releases/latest). A new version of one of

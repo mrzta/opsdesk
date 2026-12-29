@@ -75,7 +75,7 @@ function PersonHead({ p, reload }: { p: Person; reload: Reload }) {
         ? <button type="button" class="btn quiet" aria-label={`Another device for ${p.name}`} onClick={() => void ask<void>(`Another device for ${p.name}`, (close) => <Another p={p} close={() => close()} />)}><Plus size={16} aria-hidden="true" />Device</button>
         : <button type="button" class="btn secondary" disabled={act.busy} onClick={() => turn(true)}>Switch on</button>}
       <Menu label={`More for ${p.name}`} items={[
-        p.on && { text: "Invitation link", run: () => openInvite({ name: p.name, display: p.name, person: true }) },
+        p.on && { text: "Invite by mail or link", run: () => openInvite({ name: p.name, display: p.name, person: true }) },
         { text: "What they may reach", run: () => openReach({ person: p }, reload) },
         { text: "New password", run: () => void ask<void>(`New password for ${p.name}?`, (close) => <NewPassword p={p} close={() => close()} />) },
         p.on && { text: "Switch off", run: () => turn(false) },
@@ -113,13 +113,13 @@ function Login({ name, password, close }: { name: string; password: string; clos
   if (invite) return <Invite who={{ name, display: name, person: true }} />;
   return (
     <div class="flow">
-      <p>These three are typed in the app, on Windows or Android. The password is shown only now, so copy it or write it down.</p>
+      <p>These three are typed in the app, on Windows, Android or Ubuntu. The password is shown only now, so copy it or write it down.</p>
       <p>Server</p><p class="mono box">{SERVER}</p>
       <p>Name</p><p class="mono box">{name}</p>
       <p>Password</p><p class="mono box">{password}</p>
       <div class="btn-row">
         <CopyButton text={`Server: ${SERVER}\nName: ${name}\nPassword: ${password}`} label="Copy all three" primary />
-        <button type="button" class="btn secondary" onClick={() => setInvite(true)}>Send a link instead</button>
+        <button type="button" class="btn secondary" onClick={() => setInvite(true)}>Invite by mail or link</button>
         <button type="button" class="btn secondary" onClick={close}>Done</button>
       </div>
     </div>

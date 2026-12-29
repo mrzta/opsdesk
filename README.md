@@ -63,7 +63,7 @@ need the others.
 *You see:* **Protected**. *Does it say that the server did not answer?* Open UDP 51820 too, as in step 3.
 
 **5. Somebody else?** Press **Person** again: everybody gets a name and a password of their own, for up to ten devices. They can connect and
-choose the exit, and nothing else. Are they not beside you? Press the three dots at the person, then **Invitation link**: it works once, and shows them their password.
+choose the exit, and nothing else. Are they not beside you? Press the three dots at the person, then **Invite by mail or link**: the link works once, and shows them their password.
 On Android and Ubuntu they can also paste that link into the app, where it asks for the server.
 
 **6. Your Android phone.** On the phone, open the [newest version](https://github.com/mrzta/opsdesk-vpn/releases/latest), download the file that ends in **`.apk`** and open it.

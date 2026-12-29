@@ -3,7 +3,7 @@ import { useState } from "preact/hooks";
 import { CopyButton, Said, useAct } from "./act";
 import { call, read } from "./api";
 import { useRead } from "./data";
-import type { MailAccount } from "./mail";
+import { Mail, type MailAccount } from "./mail";
 import { ask } from "./modal";
 import { ReachLine } from "./reach";
 
@@ -13,7 +13,7 @@ type Who = { name: string; display: string; person?: boolean };
 const INSIDE = /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|localhost$)/.test(location.hostname);
 
 function Ready({ who, token }: { who: Who; token: string }) {
-  const { data } = useRead(() => read<MailAccount>("mail.view"));
+  const { data, again } = useRead(() => read<MailAccount>("mail.view"));
   const act = useAct();
   const [to, setTo] = useState("");
   const [at, setAt] = useState(location.origin);
@@ -21,6 +21,11 @@ function Ready({ who, token }: { who: Who; token: string }) {
   const send = (e: Event) => {
     e.preventDefault();
     void act.run(() => call<{ to: string }>("mail.invite", { token, to, address }), (r) => `Sent to ${r.to}.`);
+  };
+  // Over this window, so that the link that was just made is not lost.
+  const setUp = async () => {
+    const own = await ask<string>("Set up mail", (close) => <Mail saved={close} />);
+    if (own) void act.run(again, () => `Mail is set up, and a test mail is on its way to ${own}. Now type who gets the invitation.`);
   };
   return (
     <div class="flow">
@@ -42,7 +47,12 @@ function Ready({ who, token }: { who: Who; token: string }) {
           <label class="field"><span>Or send it by mail to</span><input type="email" required placeholder="anna@example.com" autocomplete="off" value={to} onInput={(e) => setTo(e.currentTarget.value)} /></label>
           <div class="btn-row"><button class="btn secondary" disabled={act.busy || !to.trim()}>{act.busy ? "Sending…" : "Send"}</button></div>
         </form>
-      ) : <p class="muted">Set up mail under Settings, and you can send it from here.</p>)}
+      ) : (
+        <>
+          <p class="muted">Do you want to send it by mail from here? Your server needs a mail account for that, once.</p>
+          <div class="btn-row"><button type="button" class="btn secondary" onClick={() => void setUp()}>Set up mail</button></div>
+        </>
+      ))}
     </div>
   );
 }
