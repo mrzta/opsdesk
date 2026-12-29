@@ -286,9 +286,9 @@ func buildNotices(in Input, now int64) []NoticeView {
 		}
 		add("warn", "Exit nodes not available", text, "", "")
 	case core.Refused:
-		add("bad", "Token refused", "The saved token ended or was revoked. Enter a new token to reconnect to "+product+".", "new_token", "Enter a new token")
+		add("bad", signInAgain, signInEnded, "sign_in", "Sign in")
 	case core.BadCert:
-		add("bad", "Certificate changed", certChanged, "check_cert", "Check the certificate")
+		add("bad", signInAgain, certChanged, "sign_in", "Sign in")
 	}
 	if in.VPN != nil && in.VPN.Phase == "active" && in.VPN.Protection != nil && in.VPN.Protection.Problem != "" {
 		add("bad", "Windows refused the rules", "The app tries again every second. The reason: "+in.VPN.Protection.Problem, "", "")
@@ -306,7 +306,12 @@ func buildNotices(in Input, now int64) []NoticeView {
 	return out
 }
 
-const certChanged = "Your server shows another certificate than before. Did you reinstall the server? If not, stop."
+// Signing in proves that it is the right server (core.SignIn), so nobody has to compare a certificate.
+const (
+	signInAgain = "Sign in again"
+	signInEnded = "Your server does not accept this PC's old sign-in any more."
+	certChanged = "Your server was set up again, or something else answers at its address. Signing in only works with your own server."
+)
 
 func vpnState(in Input, now int64) VPNView {
 	st := in.VPN
@@ -327,11 +332,11 @@ func vpnState(in Input, now int64) VPNView {
 			is("noserver", "idle", "Not set up", "Connect this PC to "+product+" to use the VPN.")
 			v.Primary, v.PrimaryAction = "Connect to "+product, "setup"
 		case in.Update.Link == core.Refused:
-			is("refused", "bad", "Token refused", "The saved token ended or was revoked. The VPN cannot reach "+product+" until you enter a new token.")
-			v.Primary, v.PrimaryAction = "Enter a new token", "new_token"
+			is("refused", "bad", signInAgain, signInEnded)
+			v.Primary, v.PrimaryAction = "Sign in", "sign_in"
 		case in.Update.Link == core.BadCert:
-			is("cert_changed", "bad", "Certificate changed", certChanged)
-			v.Primary, v.PrimaryAction = "Check the certificate", "check_cert"
+			is("cert_changed", "bad", signInAgain, certChanged)
+			v.Primary, v.PrimaryAction = "Sign in", "sign_in"
 		case in.Payload:
 			is("not_setup", "idle", "Not set up", "Use this app for the VPN to protect this PC, or import a WireGuard file.")
 			v.Primary, v.PrimaryAction = "Use this app for the VPN", "use_vpn"

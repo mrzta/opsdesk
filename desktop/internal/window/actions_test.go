@@ -31,6 +31,7 @@ func TestEveryFixedActionParses(t *testing.T) {
 		"set_kill":           `{"action":"set_kill","on":false}`,
 		"set_startup":        `{"action":"set_startup","on":true}`,
 		"set_auto_update":    `{"action":"set_auto_update","on":false}`,
+		"sign_in":            `{"action":"sign_in"}`,
 		"login_server":       `{"action":"login_server","server":"vpn.example.com"}`,
 		"login":              `{"action":"login","person":"anna","password":"ABCD-EFGH"}`,
 		"login_back":         `{"action":"login_back"}`,

@@ -31,12 +31,6 @@ export function fromBase64Url(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** Why passkeys can't be used here, or "" when they can. The Android app knows the reason and leaves it on the window. */
-export function noPasskeys(): string {
-  if (window.PublicKeyCredential) return "";
-  return (window as Window & { opsdeskNoPasskeys?: string }).opsdeskNoPasskeys || "Passkeys do not work on this PC.";
-}
-
 export function passkeyError(error: unknown): string {
   if (error instanceof DOMException) {
     if (error.name === "NotAllowedError") return "Cancelled. Try again, or use your password.";

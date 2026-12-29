@@ -195,9 +195,9 @@ func StatusLine(u core.Update, last *core.Status) string {
 	case core.Offline:
 		text = statusWithLastKnown(s, u.At, "Offline")
 	case core.Refused:
-		text = statusWithLastKnown(s, u.At, "Token refused")
+		text = statusWithLastKnown(s, u.At, "Sign in again")
 	case core.BadCert:
-		text = statusWithLastKnown(s, u.At, "Certificate not trusted")
+		text = statusWithLastKnown(s, u.At, "Sign in again")
 	case core.Connecting:
 		if s == nil {
 			text = "unknown — Connecting"

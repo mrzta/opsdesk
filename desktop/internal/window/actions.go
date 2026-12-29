@@ -41,6 +41,7 @@ var actionFields = map[string][]string{
 	"open_app":           {},
 	"use_server":         {},
 	"other_server":       {},
+	"sign_in":            {},
 	"login_server":       {"server"},
 	"login":              {"person", "password"},
 	"login_back":         {},

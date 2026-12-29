@@ -716,6 +716,8 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 			return
 		}
 		openLogin(state)
+	case "sign_in":
+		signInAgain(state)
 	case "login_server":
 		loginServer(state, a.Server)
 	case "login":

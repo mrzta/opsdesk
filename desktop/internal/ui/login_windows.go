@@ -42,6 +42,17 @@ func openLogin(state *appState) {
 	showWindow(state)
 }
 
+// signInAgain shows it for the server that this PC has, which does not know this PC any more: it was set up again.
+func signInAgain(state *appState) {
+	u, err := url.Parse(state.settings.Address)
+	if err != nil || u.Host == "" {
+		openLogin(state)
+		return
+	}
+	state.login = login{turn: state.login.turn + 1, at: state.settings.Address, Login: webwindow.Login{Open: true, Who: true, Server: u.Host}}
+	showWindow(state)
+}
+
 // loginBack goes one step back: to the server, or to the VPN that is here.
 func loginBack(state *appState) {
 	l := &state.login

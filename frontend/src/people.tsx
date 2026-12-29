@@ -1,67 +1,117 @@
-// The people who may connect with the apps: each has a name and a password that the server makes up. More they can not do.
-import { Plus, RefreshCw, Trash2, User } from "lucide-preact";
+// The people who may connect with the apps, each with a name and a password that the server makes up, and their devices.
+import { Plus } from "lucide-preact";
 import { useState } from "preact/hooks";
-import { CopyButton, Said, Switch, useAct } from "./act";
+import { CopyButton, Said, useAct } from "./act";
 import { call } from "./api";
-import type { Person } from "./data";
+import type { Device, Links, Person } from "./data";
+import { DeviceRow } from "./devices";
+import { Menu } from "./menu";
 import { ask } from "./modal";
 
 type Reload = () => Promise<unknown>;
+type All = { people: Person[] | null; devices: Device[]; links: Links | null; reload: Reload };
+export const openAddPerson = (reload: Reload) => void ask<void>("Add a person", (close) => <Add reload={reload} close={() => close()} />);
 
-export function People({ people, reload }: { people: Person[] | null; reload: Reload }) {
-  const add = () => void ask<void>("Add a person", (close) => <Add reload={reload} close={() => close()} />);
+const MANY = 8; // from here on there is a box to search in
+
+export function People({ people, devices, links, reload, loading }: All & { loading: boolean }) {
+  const [all, setAll] = useState(false);
+  const [find, setFind] = useState("");
+  const whose = new Map((people ?? []).flatMap((p) => p.devices.map((d) => [d.name, p.name] as const)));
+  const fits = (...words: string[]) => words.some((w) => w.toLowerCase().includes(find.trim().toLowerCase()));
+  const shown = devices.filter((d) => fits(d.display, d.ip, whose.get(d.name) ?? ""));
+  const others = shown.filter((d) => !whose.has(d.name));
+  const rows = (list: Device[]) => <ul class="rows">{list.map((d) => <DeviceRow key={d.name} d={d} links={links} reload={reload} />)}</ul>;
   return (
-    <section class="card" aria-labelledby="people">
-      <header>
-        <h2 id="people">People</h2>
-        <button type="button" class="btn" onClick={add}><Plus size={16} aria-hidden="true" />Add</button>
+    <section aria-labelledby="people">
+      <header class="sub-head">
+        <h2 id="people">People & Devices</h2>
+        {people && <span class="chip" title="People, devices">{people.length} · {devices.length}</span>}
+        <div class="segments" role="group" aria-label="Show">
+          <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>By person</button>
+          <button type="button" aria-pressed={all} onClick={() => setAll(true)}>All devices</button>
+        </div>
       </header>
-      {people && !people.length && (
-        <p class="muted pad">Give somebody a name and a password, also yourself. In the app they type your server and these two, and are connected. They can choose the exit node, and nothing else.</p>
+      {devices.length > MANY && <input type="search" placeholder="Find a person or device" aria-label="Find a person or device" value={find} onInput={(e) => setFind(e.currentTarget.value)} />}
+      {loading && <p class="muted" role="status">Loading…</p>}
+      {people && !people.length && !devices.length && (
+        <div class="card empty">
+          <p>Give somebody a name and a password, also yourself. In the app they type your server and these two, and are connected. They can choose the exit node, and nothing else.</p>
+          <button type="button" class="btn" onClick={() => openAddPerson(reload)}><Plus size={16} aria-hidden="true" />Add the first person</button>
+        </div>
       )}
-      <ul class="rows">{people?.map((p) => <PersonRow key={p.name} p={p} reload={reload} />)}</ul>
+      {all ? !!shown.length && <div class="card">{rows(shown)}</div> : (
+        <>
+          {people?.filter((p) => fits(p.name, ...p.devices.map((d) => d.display))).map((p) => (
+            <div class="card" key={p.name}>
+              <PersonHead p={p} reload={reload} />
+              {rows(shown.filter((d) => whose.get(d.name) === p.name))}
+            </div>
+          ))}
+          {!!others.length && <div class="card">{!!people?.length && <div class="person"><strong>Other devices</strong><small>Set up with a code or a file, not with somebody's name</small></div>}{rows(others)}</div>}
+        </>
+      )}
+      {!!find && !shown.length && <p class="muted">Nothing is called that.</p>}
     </section>
   );
 }
 
-function PersonRow({ p, reload }: { p: Person; reload: Reload }) {
+function PersonHead({ p, reload }: { p: Person; reload: Reload }) {
   const act = useAct(reload);
   const online = p.devices.filter((d) => d.state === "online").length;
+  const turn = (on: boolean) => void act.run(() => call("people.switch", { name: p.name, on }), () => "");
   return (
-    <li class={p.on ? "row" : "row off"}>
-      <span class={online ? "face online" : "face"}><User size={20} aria-hidden="true" /><i /></span>
+    <div class={p.on ? "person" : "person off"}>
+      <span class={online ? "face round online" : "face round"} aria-hidden="true">{p.name.slice(0, 2).toUpperCase()}<i /></span>
       <div class="who">
-        <strong class="name">{p.name}</strong>
-        <small>
-          <span>{!p.on ? "Switched off" : !p.devices.length ? "Has not signed in yet" : `${p.devices.length} ${p.devices.length === 1 ? "device" : "devices"}, ${online} online`}</span>
-          {!!p.devices.length && <span>{p.devices.map((d) => d.display).join(", ")}</span>}
-        </small>
-        {act.error && <small class="warn" role="alert">{act.error}</small>}
+        <span class="name"><strong>{p.name}</strong>{!p.on && <span class="chip warn">Switched off</span>}</span>
+        <small>{p.devices.length ? `${p.devices.length} ${p.devices.length === 1 ? "device" : "devices"} · ${online} online` : "Has not signed in yet"}</small>
+        {act.error && <small class="error" role="alert">{act.error}</small>}
       </div>
-      <div class="acts">
-        <Switch on={p.on} label={`${p.name} may connect`} busy={act.busy} onChange={(on) => void act.run(() => call("people.switch", { name: p.name, on }), () => "")} />
-        <button type="button" class="icon" title="New password" aria-label={`New password for ${p.name}`} onClick={() => void ask<void>(`New password for ${p.name}?`, (close) => <NewPassword p={p} close={() => close()} />)}>
-          <RefreshCw size={17} aria-hidden="true" />
-        </button>
-        <button type="button" class="icon danger" title="Remove" aria-label={`Remove ${p.name}`} onClick={() => void ask<void>(`Remove ${p.name}?`, (close) => <Remove p={p} reload={reload} close={() => close()} />)}>
-          <Trash2 size={17} aria-hidden="true" />
-        </button>
-      </div>
-    </li>
+      {p.on
+        ? <button type="button" class="btn quiet" aria-label={`Another device for ${p.name}`} onClick={() => void ask<void>(`Another device for ${p.name}`, (close) => <Another p={p} close={() => close()} />)}><Plus size={16} aria-hidden="true" />Device</button>
+        : <button type="button" class="btn secondary" disabled={act.busy} onClick={() => turn(true)}>Switch on</button>}
+      <Menu label={`More for ${p.name}`} items={[
+        { text: "New password", run: () => void ask<void>(`New password for ${p.name}?`, (close) => <NewPassword p={p} close={() => close()} />) },
+        p.on && { text: "Switch off", run: () => turn(false) },
+        { text: "Remove", danger: true, run: () => void ask<void>(`Remove ${p.name}?`, (close) => <Remove p={p} reload={reload} close={() => close()} />) },
+      ]} />
+    </div>
   );
 }
 
+const APPS = "https://github.com/mrzta/opsdesk/releases";
+
+/** Somebody's devices make themselves, when the app signs in. */
+function Another({ p, close }: { p: Person; close: () => void }) {
+  const [fresh, setFresh] = useState(false);
+  if (fresh) return <NewPassword p={p} close={close} />;
+  return (
+    <div class="flow">
+      <p>Install the app on it, <a href={`${APPS}/latest`} target="_blank" rel="noreferrer">for Windows</a> or <a href={`${APPS}?q=android`} target="_blank" rel="noreferrer">for Android</a>, and type the same three as before. It is in this list then, up to ten for each person.</p>
+      <p>Server</p><p class="mono box">{SERVER}</p>
+      <p>Name</p><p class="mono box">{p.name}</p>
+      <p class="muted">The password was shown once, when it was made.</p>
+      <div class="btn-row">
+        <button type="button" class="btn" onClick={close}>Done</button>
+        <button type="button" class="btn secondary" onClick={() => setFresh(true)}>Password forgotten</button>
+      </div>
+    </div>
+  );
+}
+
+const SERVER = location.host.replace(/:8090$/, "");
+
 /** Shown once: the server does not keep the password itself. */
 function Login({ name, password, close }: { name: string; password: string; close: () => void }) {
-  const server = location.host.replace(/:8090$/, "");
   return (
     <div class="flow">
       <p>These three are typed in the app, on Windows or Android. The password is shown only now, so copy it or write it down.</p>
-      <p>Server</p><p class="mono">{server}</p>
-      <p>Name</p><p class="mono">{name}</p>
-      <p>Password</p><p class="mono">{password}</p>
+      <p>Server</p><p class="mono box">{SERVER}</p>
+      <p>Name</p><p class="mono box">{name}</p>
+      <p>Password</p><p class="mono box">{password}</p>
       <div class="btn-row">
-        <CopyButton text={`Server: ${server}\nName: ${name}\nPassword: ${password}`} label="Copy all three" primary />
+        <CopyButton text={`Server: ${SERVER}\nName: ${name}\nPassword: ${password}`} label="Copy all three" primary />
         <button type="button" class="btn secondary" onClick={close}>Done</button>
       </div>
     </div>

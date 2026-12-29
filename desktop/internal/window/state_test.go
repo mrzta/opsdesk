@@ -91,8 +91,8 @@ func TestBuildViewStates(t *testing.T) {
 		{"noserver", func(in *Input) { in.HasToken = false; in.Settings.Address = ""; in.VPN = nil }, "noserver", "Not set up", ""},
 		{"forgotten", func(in *Input) { in.HasToken = false; in.Settings.Address = "" }, "connected", "Protected", "Not connected to OpsDesk"},
 		{"not_setup", func(in *Input) { in.VPN = nil }, "not_setup", "Not set up", ""},
-		{"refused", func(in *Input) { in.Update.Link = core.Refused }, "connected", "Protected", "Token refused"},
-		{"cert_changed", func(in *Input) { in.Update.Link = core.BadCert }, "connected", "Protected", "Certificate changed"},
+		{"refused", func(in *Input) { in.Update.Link = core.Refused }, "connected", "Protected", signInAgain},
+		{"cert_changed", func(in *Input) { in.Update.Link = core.BadCert }, "connected", "Protected", signInAgain},
 		{"dns_lost", func(in *Input) { in.VPN.Protection.Servers = nil }, "dns_lost", "DNS server missing", ""},
 		{"rules_refused", func(in *Input) { in.VPN.Protection.Problem = "access denied" }, "rules_refused", "Windows refused the rules", "Windows refused the rules"},
 		{"checking_leaks", func(in *Input) { in.CheckingLeaks = true }, "checking_leaks", "Protected", ""},
@@ -247,8 +247,8 @@ func TestDeviceWithoutToken(t *testing.T) {
 	// A certificate or token problem never takes the button away.
 	for _, link := range []core.Link{core.BadCert, core.Refused} {
 		in.Update.Link = link
-		if v = BuildView(in); v.VPN.PrimaryAction != "connect" {
-			t.Fatalf("link %v: %+v", link, v.VPN)
+		if v = BuildView(in); v.VPN.PrimaryAction != "connect" || len(v.Notices) != 1 || v.Notices[0].Action != "sign_in" {
+			t.Fatalf("link %v: %+v %+v", link, v.VPN, v.Notices)
 		}
 	}
 	in.Status = nil

@@ -1,62 +1,114 @@
-// The whole of OpsDesk: your devices, your exit nodes, and a window with settings.
-import { LogOut, Plus, Settings as Gear } from "lucide-preact";
-import { useEffect } from "preact/hooks";
+// The console: a pane on the left, and one page beside it. The overview has it all; the others have one part each.
+import { Globe, LayoutGrid, LogOut, Menu as Lines, Plus, Settings as Gear, Users } from "lucide-preact";
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { type Session, signOut } from "./api";
-import { readDevices, readLinks, readPeople, usePoll } from "./data";
-import { DeviceRow, openAdd } from "./devices";
-import { Exits } from "./exits";
-import { ask } from "./modal";
-import { People } from "./people";
+import { type Device, type Links, rate, readDevices, readHost, readLinks, readPeople, usePoll } from "./data";
+import { openAdd } from "./devices";
+import { Exits, exitNodes, Unused } from "./exits";
+import { openAddPerson, People } from "./people";
 import { Settings } from "./settings";
 
-const openSettings = () => void ask<void>("Settings", () => <Settings />, true);
+const PAGES = { overview: "Overview", people: "People & Devices", exits: "Exit Nodes", settings: "Settings" };
+type Where = keyof typeof PAGES;
+const where = () => (location.hash.slice(1) in PAGES ? location.hash.slice(1) : "overview") as Where;
+const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
 export function Page({ me, onReach }: { me: Session; onReach: (error: string) => void }) {
   const devices = usePoll(readDevices, 4);
   const links = usePoll(readLinks, 15);
   const people = usePoll(readPeople, 15);
+  const host = usePoll(readHost, 300).data ?? "";
   const reload = () => Promise.all([devices.again(), links.again(), people.again()]);
   useEffect(() => onReach(devices.error && links.error ? devices.error : ""), [devices.error, links.error]);
+
+  const [at, setAt] = useState(where);
+  const [open, setOpen] = useState(false); // the pane: on a phone it lies over the page, on a PC it shows words beside the icons
+  const [slim, setSlim] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const go = () => {
+      setAt(where());
+      setOpen(false);
+      scrollTo(0, 0);
+      title.current?.focus({ preventScroll: true });
+    };
+    addEventListener("hashchange", go);
+    return () => removeEventListener("hashchange", go);
+  }, []);
+  useEffect(() => {
+    document.title = `${PAGES[at]} · OpsDesk VPN`;
+  }, [at]);
+
   const list = devices.data ?? [];
-  const online = list.filter((d) => d.online).length;
+  const online = !devices.error;
+  const go = (to: Where, Icon: typeof Globe, n?: number) => (
+    <a href={`#${to}`} title={PAGES[to]} aria-current={at === to ? "page" : undefined}>
+      <Icon size={18} aria-hidden="true" /><span>{PAGES[to]}</span>{!!n && <b>{n}</b>}
+    </a>
+  );
+  const lines = <button type="button" class="icon" aria-label="Menu" aria-expanded={open || !slim} onClick={() => (matchMedia("(max-width: 900px)").matches ? setOpen(!open) : setSlim(!slim))}><Lines size={18} aria-hidden="true" /></button>;
+  const shared = { people: people.data, devices: list, links: links.data, reload };
+  const both = at === "overview";
   return (
-    <main class="main">
-      <header class="top">
-        <h1>
+    <div class={`shell${slim ? " slim" : ""}${open ? " open" : ""}`}>
+      <div class="bar">{lines}<strong>OpsDesk VPN</strong></div>
+      {open && <button type="button" class="shade" aria-label="Close the menu" onClick={() => setOpen(false)} />}
+      <nav class="pane" aria-label="OpsDesk VPN">
+        <div class="brand">
+          {lines}
           <Mark />
-          OpsDesk VPN
-        </h1>
-        <button type="button" class="icon" aria-label="Settings" title="Settings" onClick={openSettings}><Gear size={18} aria-hidden="true" /></button>
-        {me.user && me.user !== "internal" && (
-          <button type="button" class="icon" aria-label="Sign out" title="Sign out" onClick={() => void signOut()}><LogOut size={18} aria-hidden="true" /></button>
-        )}
-      </header>
-
-      {/* An older server knows no people: then this is not there. */}
-      {!people.error && <People people={people.data} reload={reload} />}
-
-      <section class="card" aria-labelledby="devices">
-        <header>
-          <h2 id="devices">Devices</h2>
-          {devices.data && <span class="muted">{online} of {list.length} online</span>}
-          <button type="button" class="btn" onClick={() => openAdd(reload)}><Plus size={16} aria-hidden="true" />Add</button>
+          <span><strong>OpsDesk VPN</strong><small><i class={online ? "dot good" : "dot bad"} />{host || "Your server"}</small></span>
+        </div>
+        {go("overview", LayoutGrid)}
+        {go("people", Users, people.data?.length)}
+        {go("exits", Globe, links.data ? exitNodes(links.data).length + 1 : 0)}
+        <hr />
+        {go("settings", Gear)}
+        {me.user && me.user !== "internal" && <button type="button" title="Sign out" onClick={() => void signOut()}><LogOut size={18} aria-hidden="true" /><span>Sign out</span></button>}
+      </nav>
+      <main class="content">
+        <header class="head">
+          <div>
+            <h1 ref={title} tabIndex={-1}>{PAGES[at]}</h1>
+            {both && <p class="muted">Your people, their devices, and where their internet goes out</p>}
+          </div>
+          {(both || at === "people") && (
+            <>
+              <button type="button" class={people.data?.length ? "btn secondary" : "btn"} onClick={() => openAddPerson(reload)}><Plus size={16} aria-hidden="true" />Person</button>
+              <button type="button" class={people.data?.length ? "btn" : "btn secondary"} onClick={() => openAdd(reload)}><Plus size={16} aria-hidden="true" />Add device</button>
+            </>
+          )}
         </header>
-        {devices.error && <p class="error pad" role="alert">{devices.error}</p>}
-        {links.error && <p class="error pad" role="alert">Exit nodes: {links.error}</p>}
-        {!devices.data && !devices.error && <p class="muted pad" role="status">Loading…</p>}
-        {devices.data && !list.length && (
-          <div class="empty">
-            <p>No devices yet.</p>
-            <button type="button" class="btn" onClick={() => openAdd(reload)}><Plus size={16} aria-hidden="true" />Add your first device</button>
+        {[devices.error, links.error, people.error].filter((e, i, all) => e && all.indexOf(e) === i).map((e) => <p class="error" role="alert" key={e}>{e}</p>)}
+        {both && <Stats host={host} online={online} devices={list} people={people.data?.length ?? 0} links={links.data} />}
+        {both && links.data && <Unused links={links.data} devices={list} reload={reload} />}
+        {at === "settings" ? <Settings /> : (
+          <div class={both ? "columns" : "columns one"}>
+            {at !== "exits" && <People {...shared} loading={!devices.data && !devices.error} />}
+            {at !== "people" && <Exits links={links.data} devices={list} host={host} reload={reload} />}
           </div>
         )}
-        <ul class="rows">
-          {list.map((d) => <DeviceRow key={d.name} d={d} links={links.data} reload={reload} />)}
-        </ul>
-      </section>
+      </main>
+    </div>
+  );
+}
 
-      <Exits links={links.data} shown={Object.fromEntries(list.map((d) => [d.name, d.display]))} reload={reload} />
-    </main>
+function Stat({ name, children, more }: { name: string; children: ComponentChildren; more: string }) {
+  return <li class="card pad"><small>{name}</small><strong>{children}</strong><small class="text">{more}</small></li>;
+}
+
+function Stats({ host, online, devices, people, links }: { host: string; online: boolean; devices: Device[]; people: number; links: Links | null }) {
+  const sum = (of: "rate_down" | "rate_up") => rate(devices.reduce((n, d) => n + (d.online ? d[of] : 0), 0));
+  const nodes = links ? exitNodes(links) : [];
+  const away = devices.filter((d) => links?.exits[d.name]).length;
+  return (
+    <ul class="stats">
+      <Stat name="VPN Server" more={host}><i class={online ? "dot good" : "dot bad"} />{online ? "Online" : "Not answering"}</Stat>
+      <Stat name="Active Devices" more={`Across ${count(people, "person", "people")}`}>{devices.filter((d) => d.online).length} of {devices.length} online</Stat>
+      <Stat name="Live Throughput" more="Through this server now"><span class="rates">↓ {sum("rate_down")} ↑ {sum("rate_up")}</span></Stat>
+      <Stat name="Exit Routing" more={`${count(nodes.filter((n) => !n.lost).length + 1, "exit node")} ready`}>{devices.length - away} direct · {away} through an exit</Stat>
+    </ul>
   );
 }
 

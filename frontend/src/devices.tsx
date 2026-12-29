@@ -1,26 +1,15 @@
-// One row per device, and the windows that open from it: QR code, one-time link, details and removal.
-import { Download, Laptop, Link as LinkIcon, Pencil, QrCode, Router, Server, Smartphone, Tablet, Trash2, Tv } from "lucide-preact";
+// One row for each device, and the windows that open from it.
+import { Download, Laptop, QrCode, Router, Server, Smartphone, Tablet, Tv } from "lucide-preact";
 import { useEffect, useState } from "preact/hooks";
 import { CopyButton, Said, Switch, useAct } from "./act";
 import { call, fetchRaw, read } from "./api";
 import { type Device, type Links, rate } from "./data";
 import { failText } from "./crash";
+import { Menu } from "./menu";
 import { ask } from "./modal";
 
 type Reload = () => Promise<unknown>;
 const ICONS: Record<string, typeof Laptop> = { phone: Smartphone, tablet: Tablet, laptop: Laptop, desktop: Laptop, server: Server, router: Router, tv: Tv };
-
-/** The last 24 hours of traffic, drawn behind the row. */
-function Traffic({ d }: { d: Device }) {
-  if (!d.spark?.some((v) => v > 0)) return null;
-  const step = 100 / (d.spark.length - 1);
-  const line = d.spark.map((v, i) => `${(i * step).toFixed(2)},${(30 - v * 0.28).toFixed(2)}`).join(" L");
-  return (
-    <svg class="traffic" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
-      <path d={`M0,30 L${line} L100,30 Z`} />
-    </svg>
-  );
-}
 
 export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null; reload: Reload }) {
   const act = useAct(reload);
@@ -29,7 +18,7 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
   const at = links?.exits[d.name] ?? "";
   const nodes = links?.nodes.filter((n) => n.exit) ?? [];
   const lost = nodes.find((n) => n.name === at)?.lost;
-  const chooses = !!links?.devices.some((x) => x.name === d.name) && !node && (nodes.length > 0 || !!at);
+  const chooses = !!links?.devices.some((x) => x.name === d.name) && !node;
   const dns = links?.dns[d.name];
 
   async function setExit(to: string) {
@@ -43,22 +32,27 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
     );
     if (r?.new_config) openQr(d, "This device only sent VPN traffic until now. Load its new settings on it once: scan this code or use the file.");
   }
+  const turn = (on: boolean) => void (on && d.expiry.state === "expired"
+    ? openDetails(d, reload)
+    : on
+      ? act.run(() => call("clients.enable", { name: d.name }), () => "On.")
+      : openTurnOff(d, reload));
 
   return (
     <li class={`row${d.enabled ? "" : " off"}`}>
-      <Traffic d={d} />
-      <span class={`face ${d.state}`}><Icon size={20} aria-hidden="true" /><i /></span>
+      <span class={`face ${d.state}`}><Icon size={18} aria-hidden="true" /><i /></span>
       <div class="who">
-        <button type="button" class="name" title="Details" onClick={() => openDetails(d, reload)}>{d.display}<Pencil size={13} aria-hidden="true" /></button>
-        <small>
-          <span>{d.ip}</span>
-          {d.this_device && <span class="tag">This device</span>}
-          <span>{d.state_text}</span>
-          {d.online && <span class="rates">↓ {rate(d.rate_down)} ↑ {rate(d.rate_up)}</span>}
-          <span title="Used this month">{d.month_h}</span>
-          {node?.exit && <span class="tag">Exit node</span>}
-          {(d.expiry.state === "active" || d.expiry.state === "expired") && <span class="tag warn">{d.expiry.label || "Ended"}</span>}
-        </small>
+        <span class="name"><strong>{d.display}</strong><span class="chip mono">{d.ip}</span></span>
+        {(d.this_device || node?.exit || d.expiry.state === "active" || d.expiry.state === "expired") && (
+          <span class="name">
+            {d.this_device && <span class="chip">This device</span>}
+            {node?.exit && <span class="chip">Exit node</span>}
+            {(d.expiry.state === "active" || d.expiry.state === "expired") && <span class="chip warn">{d.expiry.label || "Ended"}</span>}
+          </span>
+        )}
+        <small class={d.online ? "ok" : ""}>{d.state_text}</small>
+        {d.online && <small class="rates">↓ {rate(d.rate_down)} ↑ {rate(d.rate_up)}</small>}
+        <small>{d.month_h} this month</small>
         {at && dns?.direct && <small>Goes straight to {at}, not through this server.</small>}
         {at && !!lost && !dns?.direct && <small class="warn">{at} is not answering{links?.home.includes(d.name) ? ", so it goes out through this server meanwhile" : ", so it has no internet"}.</small>}
         {at && !lost && dns && !dns.ok && <small class="warn">{dns.text}.</small>}
@@ -66,30 +60,20 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
         {act.note && <small class="ok" role="status">{act.note}</small>}
       </div>
       {chooses && (
-        <label class="exit">
-          <span>Exit node</span>
-          <select value={at} disabled={act.busy} aria-label={`Exit node of ${d.display}`} onChange={(e) => void setExit(e.currentTarget.value)}>
-            <option value="">This server</option>
-            {at && !nodes.some((n) => n.name === at) && <option value={at}>{at} (gone)</option>}
-            {nodes.map((n) => <option key={n.name} value={n.name}>{n.name}{n.lost && n.name !== at ? " (not answering)" : ""}</option>)}
-          </select>
-        </label>
+        <select class="exit" value={at} disabled={act.busy} aria-label={`Exit node of ${d.display}`} title="Where its internet goes out" onChange={(e) => void setExit(e.currentTarget.value)}>
+          <option value="">This server (direct)</option>
+          {at && !nodes.some((n) => n.name === at) && <option value={at}>{at} (gone)</option>}
+          {nodes.map((n) => <option key={n.name} value={n.name}>{n.name}{n.lost && n.name !== at ? " (not answering)" : ""}</option>)}
+        </select>
       )}
-      <div class="acts">
-        <Switch
-          on={d.enabled}
-          label={d.enabled ? `Turn off ${d.display}` : `Turn on ${d.display}`}
-          busy={act.busy}
-          onChange={(on) => void (on && d.expiry.state === "expired"
-            ? openDetails(d, reload)
-            : on
-              ? act.run(() => call("clients.enable", { name: d.name }), () => "On.")
-              : openTurnOff(d, reload))}
-        />
-        <button type="button" class="icon" title="QR code" aria-label={`QR code of ${d.display}`} onClick={() => openQr(d)}><QrCode size={17} aria-hidden="true" /></button>
-        <button type="button" class="icon" title="One-time link" aria-label={`One-time link for ${d.display}`} onClick={() => openLink(d)}><LinkIcon size={17} aria-hidden="true" /></button>
-        <button type="button" class="icon danger" title="Remove" aria-label={`Remove ${d.display}`} onClick={() => openRemove(d, reload)}><Trash2 size={17} aria-hidden="true" /></button>
-      </div>
+      <span class="onoff"><Switch on={d.enabled} label={d.enabled ? `Turn off ${d.display}` : `Turn on ${d.display}`} busy={act.busy} onChange={turn} />{d.enabled ? "On" : "Off"}</span>
+      <button type="button" class="btn secondary" aria-label={`Set up ${d.display}`} onClick={() => openQr(d)}><QrCode size={16} aria-hidden="true" />Setup</button>
+      <Menu label={`More for ${d.display}`} items={[
+        { text: "Name and access", run: () => openDetails(d, reload) },
+        { text: "One-time link", run: () => openLink(d) },
+        { text: "Code for the Windows app", run: () => openPcCode(d) },
+        { text: "Remove", danger: true, run: () => openRemove(d, reload) },
+      ]} />
     </li>
   );
 }
@@ -128,7 +112,7 @@ function OneTimeLink({ d }: { d: Named }) {
     return (
       <div class="flow">
         <p class="muted">Open this on the device, or send it to whoever uses it. It works once, and the page shows their QR code and file.</p>
-        <p class="mono">{url}</p>
+        <p class="mono box">{url}</p>
         <div class="btn-row"><CopyButton text={url} label="Copy the link" primary /></div>
       </div>
     );
@@ -250,7 +234,6 @@ function Details({ d, reload, close }: { d: Device; reload: Reload; close: () =>
       <p class="muted">{d.ip} · today {d.today_h} · this month {d.month_h}</p>
       <div class="btn-row">
         <button class="btn" disabled={act.busy || !name.trim()}>{act.busy ? "Saving…" : "Save"}</button>
-        <button type="button" class="btn secondary" disabled={act.busy} onClick={() => (close(), openPcCode(d))}>Connect with the Windows app</button>
       </div>
     </form>
   );
@@ -272,8 +255,8 @@ function PcCode({ d, close }: { d: Named; close: () => void }) {
     return (
       <div class="flow">
         <p class="muted">Type these in the app on the PC. The code works once, for 15 minutes.</p>
-        <p>Server address</p><p class="mono">{made.address}</p>
-        <p>One-time code</p><p class="mono">{made.pc_code}</p>
+        <p>Server address</p><p class="mono box">{made.address}</p>
+        <p>One-time code</p><p class="mono box">{made.pc_code}</p>
         <div class="btn-row"><CopyButton text={made.pc_code} label="Copy the code" primary /><button type="button" class="btn secondary" onClick={close}>Done</button></div>
       </div>
     );
