@@ -494,7 +494,7 @@ func showSimpleMenu(state *appState) {
 		flags |= MF_DISABLED | MF_GRAYED
 	}
 	appendMenuItem(menu, flags, uintptr(connectID), connectLabel)
-	appendMenuItem(menu, MF_STRING, 9003, "Quit")
+	appendMenuItem(menu, MF_STRING, 9003, QuitLabel(state.vpn.status))
 	var p point
 	getCursor.Call(uintptr(unsafe.Pointer(&p)))
 	setForeground.Call(state.hwnd)
@@ -558,7 +558,7 @@ func showFullMenu(state *appState, why string) {
 	updateMenu(state, menu)
 	appendMenuItem(menu, MF_STRING, 9010, "About")
 	appendMenuItem(menu, MF_STRING, 9002, "Disconnect")
-	appendMenuItem(menu, MF_STRING, 9003, "Quit")
+	appendMenuItem(menu, MF_STRING, 9003, QuitLabel(state.vpn.status))
 
 	var p point
 	getCursor.Call(uintptr(unsafe.Pointer(&p)))
@@ -594,7 +594,7 @@ func handleMenuCommand(state *appState, command int, exits []ExitChoice) {
 	case 9002:
 		disconnect(state)
 	case 9003:
-		postQuit.Call(0)
+		quit(state)
 	case 9004:
 		if err := setStartup(state, !startupEnabled(state.settings)); err != nil {
 			messageBoxText(err.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
@@ -691,6 +691,16 @@ func trustCertificate(state *appState, sha string) error {
 	}
 	restartClient(state)
 	return nil
+}
+
+// quit switches the VPN off as well: after it nothing of this app is at work any more, not the adapter, not its DNS servers
+// and no hold on the internet.
+func quit(state *appState) {
+	if err := letGo(ask); err != nil {
+		messageBoxText("The VPN could not be switched off, so the app stays open. "+sentence(err.Error()), vpnTitle, MB_OK|MB_ICONWARNING)
+		return
+	}
+	postQuit.Call(0)
 }
 
 func disconnect(state *appState) {

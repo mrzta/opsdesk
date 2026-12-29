@@ -59,5 +59,9 @@ button:disabled { opacity: .6; cursor: default; }
 .way svg { flex: none; width: 26px; height: 26px; color: var(--accent); }
 .way b { display: block; font-weight: 600; }
 .way small { color: var(--soft); font-size: 13.5px; }
+footer { display: flex; align-items: center; gap: 10px; margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 14px; }
+footer p { flex: 1; min-width: 0; }
+footer b { display: block; font-weight: 600; }
+footer span { color: var(--soft); }
 @media (max-width: 520px) { .ways { grid-template-columns: 1fr; } }
-@media (max-height: 640px) { body { padding-block: 14px; } h1 { font-size: 26px; } .ways { margin-top: 20px; padding-top: 20px; } }
+@media (max-height: 640px) { body { padding-block: 14px; } h1 { font-size: 26px; } .ways, footer { margin-top: 14px; padding-top: 14px; } }

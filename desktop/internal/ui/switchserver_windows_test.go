@@ -19,6 +19,7 @@ type servers struct {
 	alive map[string]bool
 	up    string // "" while no tunnel runs
 	saved machine.State
+	rules machine.Rules
 }
 
 func (s *servers) Up(p machine.Profile) error {
@@ -33,7 +34,7 @@ func (s *servers) Stats() (at time.Time, rx, tx uint64) {
 	return at, 0, 0
 }
 func (s *servers) Lookup() error                           { return nil }
-func (s *servers) Protect(machine.Rules) error             { return nil }
+func (s *servers) Protect(r machine.Rules) error           { s.rules = r; return nil }
 func (s *servers) ExitDown()                               {}
 func (s *servers) ExitStats() (time.Time, uint64, uint64)  { return time.Time{}, 0, 0 }
 func (s *servers) Load() (machine.State, error)            { return s.saved, nil }
@@ -125,5 +126,60 @@ func TestTheServerOfTheVPNBeforeIsGone(t *testing.T) {
 	}
 	if hasToken(state) {
 		t.Error("still signed in")
+	}
+}
+
+// Quitting gives the PC its own internet back, also when the server is dead and everything is on hold. A server that dies, or
+// an app that is only gone, lifts nothing: that takes the person.
+func TestQuitLetsGoOfEverything(t *testing.T) {
+	const old = "192.0.2.1:51820"
+	pc := &servers{now: time.Unix(1_800_000_000, 0), alive: map[string]bool{old: true}}
+	m := &machine.Machine{Engine: pc, Official: pc, Store: pc, Now: func() time.Time { return pc.now }, Log: t.Logf}
+	if err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(r wire.Request) (wire.Response, error) {
+		out := m.Handle(r)
+		if out.Error != "" {
+			return out, errors.New(out.Error)
+		}
+		return out, nil
+	}
+	wait := func() { m.Tick(); pc.now = pc.now.Add(time.Second) }
+	r := pc.file(old)
+	r.Settings.Allowed = []string{"0.0.0.0/0", "::/0"}
+	if res := bring(ask, r, func() {}, wait); res.err != nil {
+		t.Fatal(res.err)
+	}
+	wait()
+	_, _ = ask(wire.Request{Op: wire.OpBlock, On: true})
+	pc.alive[old] = false
+	for range 1000 {
+		wait()
+	}
+	st := m.Handle(wire.Request{Op: wire.OpStatus}).Status
+	if pc.up == "" || pc.rules.None() || QuitLabel(st) != "Quit and disconnect" {
+		t.Fatalf("a dead server let the internet past: tunnel %q, rules %+v", pc.up, pc.rules)
+	}
+	if err := letGo(ask); err != nil || pc.up != "" || !pc.rules.None() {
+		t.Fatalf("something is held after quitting: %v, tunnel %q, rules %+v", err, pc.up, pc.rules)
+	}
+	for range 100 {
+		wait()
+	}
+	if st = m.Handle(wire.Request{Op: wire.OpStatus}).Status; pc.up != "" || !pc.rules.None() || !st.There() || QuitLabel(st) != "Quit" {
+		t.Fatalf("it came back by itself: tunnel %q, %+v", pc.up, st)
+	}
+	if err := letGo(func(wire.Request) (wire.Response, error) { return wire.Response{}, errors.New("no service") }); err != nil {
+		t.Errorf("without the service the app cannot be left: %v", err)
+	}
+	busy := func(q wire.Request) (wire.Response, error) {
+		if q.Op == wire.OpStatus {
+			return wire.Response{Status: &wire.Status{Want: true}}, nil
+		}
+		return wire.Response{}, errors.New("busy")
+	}
+	if letGo(busy) == nil {
+		t.Error("left although the VPN is still on")
 	}
 }

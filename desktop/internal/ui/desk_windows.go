@@ -10,6 +10,7 @@ import (
 	"wintray/internal/desk/address"
 	"wintray/internal/desk/bridge"
 	deskstore "wintray/internal/desk/store"
+	webwindow "wintray/internal/window"
 )
 
 type copyData struct {
@@ -100,6 +101,7 @@ func sendDeskUpdateForce(state *appState, force bool) {
 			"next":    next,
 			"text":    text,
 		},
+		"app": webwindow.BuildView(windowInput(state)).App, // for the start page
 	})
 	if err != nil {
 		return

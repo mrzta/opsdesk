@@ -230,6 +230,22 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
         }
     }
 
+    // On the first page and in the settings alike.
+    val appVersion: @Composable () -> Unit = {
+        AppVersion(
+            update = update,
+            mayInstall = mayInstall,
+            // In the app's own scope: stopped halfway they would stay "Checking…" and "Updating…".
+            onCheckUpdates = { context.app.scope.launch { host.updater.check(now = true) } },
+            onInstallUpdate = { update.release?.let { release -> context.app.scope.launch { host.updater.install(release) } } },
+            onAllowInstall = {
+                if (!openSettings(context, ownPage(context, Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))) {
+                    pageError = "Android's install permission screen could not be opened."
+                }
+            },
+        )
+    }
+
     BoxWithConstraints(modifier.fillMaxSize().imePadding().semantics { paneTitle = if (section == "pc") "This phone" else "VPN" }, contentAlignment = Alignment.TopCenter) {
         val wide = maxWidth > 600.dp
         BackHandler(details) { details = false }
@@ -278,6 +294,7 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                         }
                         if (server != null) Press("Manage the server", host.open, Modifier.fillMaxWidth())
                     }
+                    appVersion()
                 }
 
                 pageError?.let { Notice(Tone.BAD, "Not done", it) }
@@ -384,21 +401,16 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                         // In the app's own scope: the VPN may not stay off halfway.
                         context.app.scope.launch { host.vpn.putCarOutside(on)?.let { pageError = it } }
                     }
-                    AppGroup(
-                        update = update,
-                        mayInstall = mayInstall,
-                        autoUpdate = seen.autoUpdate,
-                        onAutoUpdate = host.watch::installAlone,
-                        // In the app's own scope: stopped halfway they would stay "Checking…" and "Updating…".
-                        onCheckUpdates = { context.app.scope.launch { host.updater.check(now = true) } },
-                        onInstallUpdate = { update.release?.let { release -> context.app.scope.launch { host.updater.install(release) } } },
-                        onAllowInstall = {
-                            if (!openSettings(context, ownPage(context, Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))) {
-                                pageError = "Android's install permission screen could not be opened."
-                            }
-                        },
-                        onAbout = { showAbout = true },
-                    )
+                    Group("This app", quiet = true) {
+                        appVersion()
+                        SwitchRow(
+                            "Install updates by itself",
+                            "Install new versions of the app when it is not on the screen.",
+                            seen.autoUpdate,
+                            host.watch::installAlone,
+                        )
+                        Press("About this app", { showAbout = true }, kind = PressKind.LINK)
+                    }
                     val diagnostics = PhoneMoreLogic.diagnostics(
                         version = BuildConfig.VERSION_NAME,
                         model = Build.MODEL,
@@ -678,16 +690,13 @@ private fun SetupGroup(
 }
 
 @Composable
-private fun AppGroup(
+private fun AppVersion(
     update: UpdateState,
     mayInstall: Boolean,
-    autoUpdate: Boolean,
-    onAutoUpdate: (Boolean) -> Unit,
     onCheckUpdates: () -> Unit,
     onInstallUpdate: () -> Unit,
     onAllowInstall: () -> Unit,
-    onAbout: () -> Unit,
-) = Group("This app", quiet = true) {
+) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
     val release = update.release
     Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(3.dp)) {
         Text("OpsDesk VPN ${BuildConfig.VERSION_NAME}", style = Words.card)
@@ -726,13 +735,6 @@ private fun AppGroup(
             small = true,
         )
     }
-    SwitchRow(
-        "Install updates by itself",
-        "Install new versions of the app when it is not on the screen.",
-        autoUpdate,
-        onAutoUpdate,
-    )
-    Press("About this app", onAbout, kind = PressKind.LINK)
 }
 
 @Composable

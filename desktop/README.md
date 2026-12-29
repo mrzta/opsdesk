@@ -50,7 +50,8 @@ makes it the device's key. Each step is written to disk before it is done:
 | undecided | new key and old tunnel in turn, until one answers | goes on after every restart |
 | active | the old tunnel no longer starts with Windows | settings that do not work are taken back |
 
-**Everyday**: it starts with Windows, before sign-in; Disconnect is remembered. After 3 minutes without an answer it looks the server's name up again, and
+**Everyday**: it starts with Windows, before sign-in; Disconnect is remembered. **Quit** at the icon next to the clock disconnects too: adapter, DNS
+servers and rules are gone, and the PC has its own internet back. Closing the window leaves the VPN on, and an app that crashes lifts nothing. After 3 minutes without an answer it looks the server's name up again, and
 tries the address the server announced for a move. Windows restarts the service after a crash.
 
 ## Protection

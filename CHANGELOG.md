@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.4.2 (2026-12-29)
+
+- **Quit really quits, on Windows.** "Quit" at the icon next to the clock left the VPN on, with its adapter, its DNS servers and, with a dead server, the
+  internet on hold. Now it disconnects as well and gives the PC its own internet back. While the VPN is on nothing changes: a server that dies or an app
+  that crashes still lets nothing past.
+- **The app's version and its update are on the front page,** on Windows and on Android, also while no server answers. New versions come from GitHub.
+- **A dead server's address goes in every case** once a new server's file works; the window could keep looking for the old one.
+- **When the server's page does not answer inside the VPN,** the app says that this is why nothing goes out, and which button helps.
+
 ## 4.4.1 (2026-12-29)
 
 **For Windows: from an old server to a new one, also when the old one is dead.**

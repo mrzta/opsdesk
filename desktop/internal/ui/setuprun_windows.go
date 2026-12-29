@@ -574,6 +574,9 @@ func (r *setupRun) work(state *appState) {
 	if r.m.Kind == fromFile && !r.imported {
 		state.vpn.replaced = true // this window does that
 		ensure, conf, private, saved, replace := r.ensure(state), r.conf, r.private, state.settings.Address, r.replace
+		if h := state.win; saved == "" && h != nil && h.desk != nil {
+			saved = h.desk.Settings().Address // the window can know one that the rest of the app does not
+		}
 		go func() {
 			// After a fault the window must not stay on "working" with the VPN marked as changing.
 			defer safe.Catch(appLog, "vpn import", afterFault(state, func(err error) {

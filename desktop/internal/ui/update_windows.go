@@ -452,7 +452,8 @@ func deviceClient(ctx context.Context, settings core.Settings) (*core.Client, er
 	at := "https://" + net.JoinHostPort(serverInVPN(), "8090")
 	pin := probe.OwnCertificate(ctx, at)
 	if pin == "" {
-		return nil, errors.New("Your server's page does not answer inside the VPN. " + sentence(err.Error()))
+		return nil, errors.New("Your server's page does not answer inside the VPN, so nothing goes out yet. " +
+			"If you use no exit node, or this is not an " + brand.This.Name + " server, press \"Go out through your server\".")
 	}
 	return core.NewDevice(core.Settings{Address: at, PinSHA256: pin}, serverInVPN)
 }
