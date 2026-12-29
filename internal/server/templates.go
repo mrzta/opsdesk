@@ -24,6 +24,9 @@ type pageData struct {
 	PasskeysAt string
 	Client     string
 	Granted    bool
+	Person     string
+	Password   string
+	Server     string
 }
 
 //go:embed pages/*.html

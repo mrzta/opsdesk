@@ -128,6 +128,19 @@ func (s *Store) List() (all []Person, err error) {
 	return all, err
 }
 
+// Find is the person of that name, or ErrNobody.
+func (s *Store) Find(name string) (found Person, err error) {
+	err = s.change(func(f *file) (bool, error) {
+		p := f.find(Name(name))
+		if p == nil {
+			return false, ErrNobody
+		}
+		found = *p
+		return false, nil
+	})
+	return found, err
+}
+
 // Add makes a login. The password is shown once and not kept.
 func (s *Store) Add(name string) (password string, err error) {
 	if name = Name(name); !nameRe.MatchString(name) {

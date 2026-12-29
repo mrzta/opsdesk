@@ -19,7 +19,7 @@ Windows app, Android app, browser ──HTTPS──▶ opsdesk serve     the pag
 | `internal/root` | the root helper: the only code with rights. Fixed commands, every argument checked again, no shell, one lock for all changes |
 | `internal/server`, `internal/core` | HTTPS, sign-in and `/api/v1`; the operations behind it |
 | `frontend` | the server's web page (Preact) |
-| `desktop` | the Windows app (Go, WebView2, WireGuardNT) and its service, which makes the connection |
+| `desktop` | the Windows app (Go, a WinUI 3 window in C#, WireGuardNT) and its service, which makes the connection |
 | `android` | the Android app (Kotlin, WireGuard's own library) |
 
 Docker is the only way to run the server: `compose.yaml` gives it a network of its own, `compose.host.yaml` uses the host's, where WireGuard
@@ -61,6 +61,10 @@ seconds and WireGuard answers. After 75 silent seconds it counts as lost, and af
 A provider that forgot the key gets a new one by itself.
 
 ## Names
+
+The server can send mail through an account of the owner (`internal/core/mail_ops.go`, `internal/mail`): news of the owner's choice, at first none, and the link of an invitation. It only talks to a
+mail server over TLS with a certificate that fits, keeps an account only when a test mail went out with it, and sends a saved password to no other server than the one it was typed for.
+The link of a person makes the password when it is opened, so there is none in a mail or on the disk.
 
 Every device has a name, from what it is called on the page (`internal/core/names_ops.go`), and more can be added by hand. The server's DNS answers them, for the devices that ask it, and
 the owner chooses their ending (`internal/core/names_ending.go`); before that there are none. An ending that nobody else can have is never asked elsewhere, and in a real domain only the
@@ -112,6 +116,7 @@ the VPN, and the firewall lets only those devices into it, only to that network.
 | `people.json` | who may sign in to the apps, and what checks their password |
 | `network.json` | LAN access, exits and who uses which. A damaged one is refused, not read as "no exits" |
 | `vpn-providers.json` | the provider account (sealed) |
+| `mail.json` | the mail account (its password sealed), what there is news about, and the news that waits |
 | `dns-settings.json`, `dns/` | DNS, blocklists |
 | `history.db` | traffic and connections for each device (minutes 7 days, hours 90 days, days 2 years) |
 | `tls/` | the server's own certificate, which the apps know |
@@ -125,4 +130,6 @@ a backup of what is there, and puts that back when anything fails.
 
 `sh scripts/ci.sh` runs what GitHub runs: the screens' types and build, and the tests of the server. `scripts/test-image.sh` builds the image and really
 uses it: a new server's VPN, page, DNS, an exit, two attempts to leak, a restart, the host's network. A push to `main` with a new number in `.github/version`
-publishes the image and both apps.
+publishes the image and both apps, but only once all of these checks and the installed Windows trial have passed (`.github/workflows/release.yml`). The image that
+ran in the tests is the one that is published, last of all and just before the apps, and a number that is out never changes again (`packaging/go-live.sh`). The installer takes the compose
+files out of the image that it installs, so the two always fit.

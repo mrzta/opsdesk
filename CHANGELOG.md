@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.9.0 (2026-12-29)
+
+**Only the server needs this one.** The apps are the same, with the new address of the project in them.
+
+- **News by mail.** Under *Settings* on the web page you can set up a mail account of yours. The server then tells you when an exit node is gone or back, a device was added or its time is
+  up, somebody signed in to the page, or a new version is out. You choose which: at first it is none. The account is kept only when a test mail really went out, and always encrypted.
+- **Invitation links for people.** At a person, press the three dots and *Invitation link*. It works once, for as long as you choose, and shows them the server, their name and a new password.
+  Copy the link, or let the server send it by mail. The password is made when the link is opened, so it is in no mail.
+- **The one-time link of a device** can go out by mail too.
+- **Safer releases:** nothing is published before every test has passed, also the one that starts a real server; the newest server image is put in place last, and is the very one that ran in the tests.
+- **The installer always fits the version it installs:** it takes its files out of that version, no longer from the newest state of the project.
+- The project is now at `github.com/mrzta/opsdesk-vpn`. Everything that is installed finds its updates as before.
+
 ## 4.8.1 (2026-12-29)
 
 **Update the server first, then the apps.**

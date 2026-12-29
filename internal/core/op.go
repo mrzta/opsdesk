@@ -45,6 +45,7 @@ type OpContext struct {
 	People     *people.Store
 	Providers  *Providers
 	Updates    *updates.Service
+	Mail       *Mailbox
 
 	AppToken   *apptokens.Token // the app that asks; nil for a person
 	CallerIP   string
@@ -64,6 +65,7 @@ func NewOpContext(cfg config.Config, hc helper.Caller) OpContext {
 		Meta: NewMeta(cfg.Path("clients.json"), cached), Invites: invites.NewStore(cfg.Path("invites.json")), Cache: &Cache{},
 		Challenges: &passkey.Challenges{}, PCs: NewPCStore(cfg.Path("pc-vpn.json")), People: people.New(cfg.Path("people.json")),
 		Providers: NewProviders(cfg.Path("vpn-providers.json"), cfg.State), Updates: updates.New(cfg),
+		Mail: NewMailbox(cfg.Path("mail.json"), cfg.State),
 	}
 }
 

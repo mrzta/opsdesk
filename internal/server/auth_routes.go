@@ -58,6 +58,7 @@ func (s *Server) goTo(w http.ResponseWriter, r *http.Request, target string) {
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request, admin map[string]any, before auth.SessionData) string {
 	user, _ := admin["user"].(string)
 	sid, _ := s.Sessions.Create(r.UserAgent(), clientIP(r)) // when it is not saved, the next request asks again
+	core.SignedIn(s.opCtx(r), r.UserAgent())
 	s.CookieCodec.WriteCookie(w, auth.SessionData{SID: sid, User: user, Permanent: true, FP: auth.Fingerprint(admin), CSRF: auth.NewToken()})
 	if strings.HasPrefix(before.TwoFANext, "/app/") {
 		return before.TwoFANext

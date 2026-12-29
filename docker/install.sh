@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install OpsDesk VPN in Docker, or update it. Run as root on the server:
-#   curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk/main/docker/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/docker/install.sh | sh
 # A WireGuard server from an earlier host install of OpsDesk moves into the container, once:
 # same keys, devices, addresses and port, and connected devices stay connected. Nothing is
 # deleted; the old host service is only turned off, and turned on again if the container does
@@ -8,15 +8,18 @@
 # A new server gets its own network and published ports (compose.yaml). A server that is moved in
 # stays in the host's network (compose.host.yaml), so everything on its VPN address keeps answering.
 set -eu
-RAW=${OPSDESK_RAW:-https://raw.githubusercontent.com/mrzta/opsdesk/main}
+RAW=${OPSDESK_RAW:-https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main}
 DIR=${OPSDESK_DIR:-/opt/opsdesk}
-IMAGE=${OPSDESK_IMAGE:-ghcr.io/mrzta/opsdesk:latest}
 OLD_STATE=/var/lib/opsdesk-vpn
 UNITS="opsdesk-vpn.service opsdesk-vpn-dns.service opsdesk-vpn-firewall.service opsdesk-vpn-history.timer
   opsdesk-vpn-patch.timer opsdesk-vpn-cert-renew.timer opsdesk-vpn-dns-lists.timer"
 die() { printf '\n%s\n' "$*" >&2; exit 1; }
 again="Run the same line again; nothing is lost."
-get() { { curl -fsSL "$RAW/$1" -o "$2.new" && mv "$2.new" "$2"; } || die "The download failed. $again"; }
+# get takes a file out of the image that is installed, so that the two always fit. An older image has none: then the newest.
+get() {
+  { { docker run --rm --network none --entrypoint cat "$IMAGE" "/usr/lib/opsdesk-vpn/install/${1##*/}" > "$2.new" 2>/dev/null ||
+    curl -fsSL "$RAW/$1" -o "$2.new"; } && mv "$2.new" "$2"; } || die "The download failed. $again"
+}
 is_public() { # an address on the internet, not one of a home, office or provider network
   case "$1" in
     "" | 10.* | 127.* | 169.254.* | 192.168.* | 172.1[6-9].* | 172.2?.* | 172.3[01].* | 100.6[4-9].* | 100.[7-9]?.* | 100.1[01]?.* | 100.12[0-7].*) return 1 ;;
@@ -44,6 +47,13 @@ fi
 
 mkdir -p "$DIR"
 cd "$DIR"
+# The one that Docker will take too: from this line, from .env, or the newest.
+IMAGE=${OPSDESK_IMAGE:-$(sed -n 's/^OPSDESK_IMAGE=//p' .env 2>/dev/null | tail -n1 | sed "s/[[:space:]]#.*//; s/[\"'[:space:]]//g")}
+IMAGE=${IMAGE:-ghcr.io/mrzta/opsdesk:latest}
+if [ -z "${OPSDESK_IMAGE:-}" ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  echo "Downloading OpsDesk. This can take a few minutes ..."
+  docker pull -q "$IMAGE" >/dev/null || die "The download failed. $again"
+fi
 file=compose.yaml
 if [ -f compose.yaml ]; then
   ! grep -q '^ *network_mode: host' compose.yaml || file=compose.host.yaml
@@ -52,7 +62,7 @@ elif ls /etc/wireguard/*.conf >/dev/null 2>&1; then
 fi
 get "$file" compose.yaml
 if [ ! -f .env ]; then
-  curl -fsSL "$RAW/docker/env.example" -o .env.new || die "The download failed. $again"
+  get docker/env.example .env.new
   # The key for saved credentials as a Docker secret, outside the data volume and its copies. Only for a
   # new install: an existing one already has its key in the volume, and credentials sealed with it.
   if [ ! -d "$OLD_STATE" ] && ! ls /etc/wireguard/*.conf >/dev/null 2>&1; then
@@ -96,10 +106,6 @@ if [ "$file" = compose.yaml ] && grep -q '^WEB_IP=127.0.0.1$' .env &&
     sed -i '/^WEB_IP=127.0.0.1$/d' .env
     echo "The page now opens on this server's own address, so you can create your account."
   fi
-fi
-if [ -z "${OPSDESK_IMAGE:-}" ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-  echo "Downloading OpsDesk. This can take a few minutes ..."
-  docker compose --progress quiet pull || die "The download failed. $again"
 fi
 
 first="" moving=""
@@ -169,7 +175,7 @@ docker compose --progress quiet up -d || go_back "OpsDesk did not start (see abo
 wait_healthy
 if [ "$state" != healthy ]; then
   docker compose logs --tail 30 opsdesk >&2
-  go_back "OpsDesk did not start (see above). Run the same line again. Still not? Report it at https://github.com/mrzta/opsdesk/issues, without the link if you see one."
+  go_back "OpsDesk did not start (see above). Run the same line again. Still not? Report it at https://github.com/mrzta/opsdesk-vpn/issues, without the link if you see one."
 fi
 docker exec opsdesk rm -f /var/lib/opsdesk-vpn/.moving
 [ "$restore_env" = 0 ] || sed -i '/^OPSDESK_VPN_RESTORE_URL=/d' .env
@@ -220,7 +226,7 @@ else
   echo "2. Open it in the browser on your PC. The browser warns once, because the server made its own certificate:"
   echo "   choose Advanced, then Continue."
   echo "3. Make your account there, and then a person for yourself. You get a server, a name and a password for the app:"
-  echo "   https://github.com/mrzta/opsdesk/releases/latest"
+  echo "   https://github.com/mrzta/opsdesk-vpn/releases/latest"
   echo "Never send this link to anyone: whoever opens it first owns the server."
   echo
   if is_public "$web"; then

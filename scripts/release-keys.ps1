@@ -3,7 +3,7 @@
 # The keys stay in the folder OpsDesk-release-keys in your home folder: back it up, and never put it in the repository.
 # Run again, it uses the same keys. The public half of the Windows key goes into desktop/internal/update/pubkey.txt.
 $ErrorActionPreference = 'Stop'
-$repo = 'mrzta/opsdesk'
+$repo = 'mrzta/opsdesk-vpn'
 $keys = Join-Path $HOME 'OpsDesk-release-keys'
 $public = Join-Path $PSScriptRoot '..\desktop\internal\update\pubkey.txt'
 $openssl = Join-Path (Split-Path (Split-Path (Get-Command git).Source)) 'usr\bin\openssl.exe'

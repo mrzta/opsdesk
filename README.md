@@ -27,7 +27,7 @@ ssh root@203.0.113.25
 **2. Install OpsDesk.** Copy this line, right-click in the black window and press Enter:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk/main/docker/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/docker/install.sh | sh
 ```
 
 It asks to install Docker, the program that OpsDesk runs in. Press Enter. A lot of text follows, also a warning from Docker. That is normal.
@@ -50,7 +50,7 @@ click in the bar at the top, press Ctrl+V and Enter.
 **TCP 8090** and **UDP 51820**. Leave all other rules as they are, above all the one for port 22: that is your own way in. *(Is the server at home? Forward
 the UDP port in your router instead.)*
 
-**4. Your PC.** Open the [newest Windows version](https://github.com/mrzta/opsdesk/releases/latest) and download the file that ends in **`-x64.msi`**. You do not
+**4. Your PC.** Open the [newest Windows version](https://github.com/mrzta/opsdesk-vpn/releases/latest) and download the file that ends in **`-x64.msi`**. You do not
 need the others.
 
 - Your browser and Windows warn, because they do not know us yet. Go on only when the file is from this page: *Keep*, then **More info** and **Run anyway**.
@@ -61,9 +61,9 @@ need the others.
 *You see:* **Protected**. *Does it say that the server did not answer?* Open UDP 51820 too, as in step 3.
 
 **5. Somebody else?** Press **Person** again: everybody gets a name and a password of their own, for up to ten devices. They can connect and
-choose the exit, and nothing else.
+choose the exit, and nothing else. Are they not beside you? Press the three dots at the person, then **Invitation link**: it works once, and shows them their password.
 
-**6. Your Android phone.** On the phone, open the [Android versions](https://github.com/mrzta/opsdesk/releases?q=android). In the top one, download the file that ends
+**6. Your Android phone.** On the phone, open the [Android versions](https://github.com/mrzta/opsdesk-vpn/releases?q=android). In the top one, download the file that ends
 in **`.apk`** and open it.
 
 - Android asks whether your browser may install apps, and warns, because the app is not in the Play Store. On a Galaxy phone, turn Auto Blocker off for this, **and
@@ -106,6 +106,8 @@ not answer, its devices have no internet: nothing goes out another way, unless y
 - **Names instead of addresses:** choose an ending on the web page, like `vpn.example.com`, and your devices reach each other as `lenovo.vpn.example.com`. You can name a printer or a disk too. In the apps, **Your devices** lists them.
 - **Your network at home, from anywhere:** a Windows PC there can share the network it is on. In its app press **This network (LAN)** and switch it on, then allow it on
   the web page. Your other devices reach the printer or the disk there while that PC is on.
+- **Mail,** if you want: with a mail account of yours the server tells you when an exit node is gone or back, a device was added, somebody signed in to the page, or a
+  new version is out. You choose which, under *Settings*. Invitation links can go out by mail too, never a password.
 - **DNS:** ad blocking on every device, with block lists of your choice, and lookups that leave through the same exit as the rest.
 - **Windows:** nothing gets past the VPN while it is on, also when it drops; what it can not cover is in [desktop/README.md](desktop/README.md#protection).
 - **Android:** a widget, a Quick Settings tile, and Android Auto outside the VPN.
@@ -135,7 +137,7 @@ The apps update themselves. For the rest, sign in to your server as in step 1:
 | Remove it, but keep the server | `cd /opt/opsdesk && docker compose down -v`, then delete `/opt/opsdesk`, `/etc/opsdesk-vpn` and, if nothing else uses it, `/etc/wireguard` |
 
 **Back up** `/etc/wireguard`, `/etc/opsdesk-vpn`, `/opt/opsdesk` and the volume `opsdesk-state`: they hold every key, so keep the copy safe. To
-move to another server, put them there before the first start, or press *Download* at the backup in Settings and choose *Restore a backup here* in the new server's Settings. The account of Private Internet Access is not in it: add it again, with the same place.
+move to another server, put them there before the first start, or press *Download* at the backup in Settings and choose *Restore a backup here* in the new server's Settings. The accounts of Private Internet Access and of your mail are not in it: add them again, the first with the same place.
 
 ## Settings
 

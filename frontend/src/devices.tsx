@@ -5,6 +5,7 @@ import { CopyButton, Said, Switch, useAct } from "./act";
 import { call, fetchRaw, read } from "./api";
 import { type Device, type Links, rate } from "./data";
 import { failText } from "./crash";
+import { openInvite } from "./invite";
 import { Menu } from "./menu";
 import { ask } from "./modal";
 
@@ -125,40 +126,7 @@ function Qr({ d, why }: { d: Named; why?: string }) {
 }
 export const openQr = (d: Named, why?: string) => void ask<void>(d.display, () => <Qr d={d} why={why} />);
 
-function OneTimeLink({ d }: { d: Named }) {
-  const act = useAct();
-  const [url, setUrl] = useState("");
-  const [ttl, setTtl] = useState("24h");
-  async function make(e: Event) {
-    e.preventDefault();
-    const r = await act.run(() => call<{ token: string }>("invites.create", { name: d.name, ttl }), () => "");
-    if (r) setUrl(`${location.origin}/i/${r.token}`);
-  }
-  if (url)
-    return (
-      <div class="flow">
-        <p class="muted">Open this on the device, or send it to whoever uses it. It works once, and the page shows their QR code and file.</p>
-        <p class="mono box">{url}</p>
-        <div class="btn-row"><CopyButton text={url} label="Copy the link" primary /></div>
-      </div>
-    );
-  return (
-    <form class="form" onSubmit={make}>
-      <p class="muted">A link that sets up {d.display} once. A link you made before for it stops working.</p>
-      <Said act={act} />
-      <label class="field">
-        <span>Works for</span>
-        <select value={ttl} onChange={(e) => setTtl(e.currentTarget.value)}>
-          <option value="1h">1 hour</option>
-          <option value="24h">24 hours</option>
-          <option value="7d">7 days</option>
-        </select>
-      </label>
-      <div class="btn-row"><button class="btn" disabled={act.busy}>Make the link</button></div>
-    </form>
-  );
-}
-const openLink = (d: Named) => void ask<void>(`Link for ${d.display}`, () => <OneTimeLink d={d} />);
+const openLink = (d: Named) => openInvite({ name: d.name, display: d.display });
 
 /** Off here means the server refuses the device, which is not the same as disconnecting it. */
 function TurnOff({ d, reload, close }: { d: Device; reload: Reload; close: () => void }) {

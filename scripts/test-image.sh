@@ -5,7 +5,8 @@ set -eu
 cd "$(dirname "$0")/.."
 ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 STATE=/var/lib/opsdesk-vpn
-export OPSDESK_IMAGE=opsdesk:test OPSDESK_RAW="file://$PWD" OPSDESK_DIR=/opt/opsdesk
+# The installer has to take its files from the image: there is no other place for them here.
+export OPSDESK_IMAGE=opsdesk:test OPSDESK_RAW=file:///nowhere OPSDESK_DIR=/opt/opsdesk
 step() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAILED: $*" >&2; docker logs --tail 60 opsdesk >&2 || true; exit 1; }
 inside() { docker exec opsdesk "$@"; }
@@ -13,13 +14,18 @@ healthy() { (cd "$OPSDESK_DIR" && docker compose up -d --wait --wait-timeout 90)
 page() { "$@" curl -fsS -o /dev/null -m 10 --retry 3 --retry-all-errors --cacert "$OPSDESK_DIR/cert.pem" "$url"; }
 
 step "build"
-docker build -q --build-arg VERSION="$(cat .github/version)" --build-arg APP_FEED=https://github.com/mrzta/opsdesk -t "$OPSDESK_IMAGE" .
+# A release publishes this very image. One plain manifest: OpsDesk reads the version from its label.
+docker pull -q cgr.dev/chainguard/wolfi-base:latest
+base=$(docker image inspect -f '{{index .RepoDigests 0}}' cgr.dev/chainguard/wolfi-base:latest | sed 's/.*@//')
+BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker build -q --build-arg VERSION="$(cat .github/version)" --build-arg BASE_DIGEST="$base" \
+  --build-arg APP_FEED=https://github.com/mrzta/opsdesk-vpn -t "$OPSDESK_IMAGE" .
 echo "size: $(docker image inspect -f '{{.Size}}' "$OPSDESK_IMAGE" | numfmt --to=si)"
 sh packaging/scan-image.sh "$OPSDESK_IMAGE"
 
 step "install"
 sh docker/install.sh || fail "the installer"
 healthy
+for file in compose.yaml compose.secrets.yaml; do cmp "$file" "$OPSDESK_DIR/$file" || fail "$file is not the one of this version"; done
 inside cat $STATE/tls/cert.pem > "$OPSDESK_DIR/cert.pem"
 url=$(docker logs opsdesk 2>&1 | grep -o "https://$ip:8090/setup?token=[0-9a-f]\{48\}") || fail "no setup link"
 page || fail "the setup page, over HTTPS with the server's own certificate"
@@ -135,6 +141,27 @@ echo "$shown"
 echo "$shown" | grep -q "Password set for 'admin'" || fail "opsdesk-vpn-passwd"
 ! echo "$shown" | grep -q "$word" || fail "the password is shown while it is typed"
 [ "$(inside stat -c '%a %u' $STATE/admin.json)" = "600 10001" ] || fail "the owner of the admin account"
+
+step "the installer again, with an image from before it held these files"
+printf "FROM opsdesk:test\nRUN rm -r /usr/lib/opsdesk-vpn/install\n" | docker build -q -t opsdesk:before - >/dev/null
+OPSDESK_IMAGE=opsdesk:before OPSDESK_RAW="file://$PWD" sh docker/install.sh >/dev/null || fail "the installer with an older image"
+[ "$(docker inspect -f "{{.Config.Image}}" opsdesk)" = opsdesk:before ] || fail "it does not run the older image"
+healthy
+
+step "going live"
+for port in 5001 5002; do docker run -d --rm -p "127.0.0.1:$port:5000" --name "registry$port" registry:2 >/dev/null; done
+sleep 2
+at() { docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "localhost:$1"; }
+live() { sh packaging/go-live.sh "$1" "$2" localhost:5001/opsdesk localhost:5002/opsdesk || fail "going live as $2"; }
+live opsdesk:test 1.0.0
+first=$(at 5001/opsdesk:latest)
+[ -n "$first" ] && [ "$(at 5001/opsdesk:1.0.0)" = "$first" ] && [ "$(at 5002/opsdesk:latest)" = "$first" ] || fail "not the same image everywhere"
+live opsdesk:before 1.0.0
+[ "$(at 5001/opsdesk:latest)" = "$first" ] || fail "a version that is out was replaced"
+live opsdesk:before 1.0.1
+[ "$(at 5001/opsdesk:latest)" != "$first" ] && [ "$(at 5001/opsdesk:1.0.0)" = "$first" ] || fail "the next version"
+docker stop registry5001 registry5002 >/dev/null
+! sh packaging/go-live.sh opsdesk:test 1.0.0 localhost:5001/opsdesk 2>/dev/null || fail "went live although the registry does not answer"
 
 step "in the host's network, as on a server that was moved in"
 (cd "$OPSDESK_DIR" && docker compose down)

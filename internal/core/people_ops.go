@@ -86,6 +86,9 @@ func addPerson(_ context.Context, op OpContext, in nameInput) (any, error) {
 }
 
 func personPassword(_ context.Context, op OpContext, in nameInput) (any, error) {
+	if err := op.Invites.RevokePerson(people.Name(in.Name)); err != nil { // first: it would replace this password again
+		return nil, err
+	}
 	password, err := op.People.NewPassword(in.Name)
 	if err != nil {
 		return nil, personFailed(err)
@@ -103,7 +106,11 @@ type switchInput struct {
 // again are the devices that ended with it, and not one that was off already.
 func switchPerson(ctx context.Context, op OpContext, in switchInput) (any, error) {
 	name := people.Name(in.Name)
-	if err := op.People.Change(name, func(p *people.Person) error { p.Off = !in.On; return nil }); err != nil {
+	err := op.People.Change(name, func(p *people.Person) error { p.Off = !in.On; return nil })
+	if err == nil && !in.On {
+		err = op.Invites.RevokePerson(name)
+	}
+	if err != nil {
 		return nil, personFailed(err)
 	}
 	warnings, err := op.eachDevice(ctx, name, func(device string, e map[string]any) error {
@@ -130,7 +137,11 @@ func switchPerson(ctx context.Context, op OpContext, in switchInput) (any, error
 
 func removePerson(ctx context.Context, op OpContext, in nameInput) (any, error) {
 	name := people.Name(in.Name)
-	if err := op.People.Change(name, func(p *people.Person) error { p.Off = true; return nil }); err != nil {
+	err := op.People.Change(name, func(p *people.Person) error { p.Off = true; return nil })
+	if err == nil {
+		err = op.Invites.RevokePerson(name)
+	}
+	if err != nil {
 		return nil, personFailed(err)
 	}
 	warnings, err := op.eachDevice(ctx, name, func(device string, _ map[string]any) error {

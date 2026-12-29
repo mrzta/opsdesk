@@ -186,7 +186,7 @@ func addClient(ctx context.Context, op OpContext, in addInput) (any, error) {
 		"invite_id": "", "invite_token": "", "invite_created": 0, "invite_expires": 0,
 	}
 	if in.CreateInvite {
-		link, token, err := newInvite(op, name, invites.DefaultTTL)
+		link, token, err := newInvite(op, name, "", invites.DefaultTTL)
 		if err != nil {
 			return nil, err
 		}

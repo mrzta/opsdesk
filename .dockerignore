@@ -3,6 +3,8 @@
 !.github/version
 !LICENSE
 !cmd
+!compose*.yaml
+!docker/env.example
 !frontend
 !go.mod
 !go.sum

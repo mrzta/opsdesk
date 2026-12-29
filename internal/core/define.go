@@ -57,7 +57,7 @@ func NewRegistry() *Registry {
 	for _, register := range []func(*Registry){
 		RegisterClients, RegisterWebInterface, RegisterSecurity, RegisterDevices, RegisterInvites, RegisterPasskeys, RegisterPCs, RegisterPeople,
 		RegisterLinks, RegisterShares, RegisterNames, RegisterProviders, RegisterAppStatus, RegisterDNS, RegisterServer, RegisterNetwork, RegisterBackups,
-		RegisterUpdates, RegisterReports,
+		RegisterUpdates, RegisterReports, RegisterMail,
 	} {
 		register(r)
 	}
@@ -89,7 +89,11 @@ func (r *Registry) Execute(ctx context.Context, id string, op OpContext, input j
 	}
 	err = helperFailed(err)
 	if known, ok := err.(*OpError); ok {
-		log.Printf("op=%s code=%s status=%d: %s", id, known.Code, known.Status, known.Message)
+		said := known.Message
+		if known.private {
+			said = "(only told to who asked)"
+		}
+		log.Printf("op=%s code=%s status=%d: %s", id, known.Code, known.Status, said)
 	} else {
 		log.Printf("ERROR op=%s: %v", id, err)
 	}
@@ -287,12 +291,15 @@ func coerce(name, tp string, v any, fromQuery bool) (any, error) {
 	return v, nil
 }
 
-func fail(code, message string, status int) error { return &OpError{code, message, status} }
+func fail(code, message string, status int) error {
+	return &OpError{Code: code, Message: message, Status: status}
+}
 
 // OpError is a refusal: a code for programs, and a text for people.
 type OpError struct {
 	Code, Message string
-	Status        int // of HTTP
+	Status        int  // of HTTP
+	private       bool // its text can hold somebody's mail address: not for the log
 }
 
 func (e *OpError) Error() string { return e.Message }

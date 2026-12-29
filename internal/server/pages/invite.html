@@ -5,11 +5,28 @@
 {{if .Message}}
 <p>{{.Message}}</p>
 <p class="muted">Nothing else is shown from this link.</p>
+{{else if and .Granted .Person}}
+<p>Install the OpsDesk VPN app,
+  <a href="https://github.com/mrzta/opsdesk-vpn/releases/latest" rel="noreferrer">for Windows</a> (the file that ends in -x64.msi) or
+  <a href="https://github.com/mrzta/opsdesk-vpn/releases?q=android" rel="noreferrer">for Android</a> (the file that ends in .apk), and type these three in it:</p>
+<dl class="login">
+  <dt>Server</dt><dd>{{.Server}}</dd>
+  <dt>Name</dt><dd>{{.Person}}</dd>
+  <dt>Password</dt><dd>{{.Password}}</dd>
+</dl>
+<p><strong>Write the password down now, or take a photo.</strong> It is shown only this once, and the link is used up. Lost it? Ask for a new link.</p>
 {{else if .Granted}}
 <p>This is <strong>{{.Client}}</strong>'s VPN config for <strong>{{.Hostname}}</strong>. Scan it with the WireGuard app: <b>+</b>, then <b>Create from QR code</b>.</p>
 <img class="qr" src="/i/{{.Token}}/qr.svg" alt="QR code for {{.Client}}" width="300" height="300">
 <a class="button" href="/i/{{.Token}}/download">Download {{.Client}}.conf</a>
 <p class="muted">This link is used up. For ten minutes you can reload this page if the scan failed; after that, ask for a new link.</p>
+{{else if .Person}}
+<p>You are invited to use the VPN on <strong>{{.Hostname}}</strong>, as <strong>{{.Person}}</strong>. This link shows your password for the app. It works once, so open it when you are at the phone or PC that you want to use, or have a pen at hand.</p>
+<form method="post" action="/i/{{.Token}}/open">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button>Show my password</button>
+</form>
+<p class="muted">Whoever has it can use this VPN as you. A password that you had before stops working.</p>
 {{else}}
 <p>This link gives <strong>{{.Client}}</strong> access to the VPN on <strong>{{.Hostname}}</strong>. It works once.</p>
 <p>Install the WireGuard app first:
