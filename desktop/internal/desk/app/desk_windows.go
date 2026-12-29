@@ -631,7 +631,7 @@ func (d *Desk) onEngineGone() {
 // SetAddress saves an address chosen by the VPN setup and opens it when the page is ready.
 func (d *Desk) SetAddress(raw string) {
 	origin, err := address.Parse(raw)
-	if err != nil || origin == d.settings.Address {
+	if err != nil && raw != "" || origin == d.settings.Address {
 		return
 	}
 	d.settings.Address, d.settings.PinSHA256, d.settings.SignedIn = origin, "", false
