@@ -1,0 +1,106 @@
+# OpsDesk VPN for Windows
+
+The app for 64-bit Windows PCs: it connects this PC, disconnects it and chooses the exit node. Everything else is on the server's web page. It makes the
+connection itself, with WireGuard's own Windows library and signed driver; no cryptography is written here. "WireGuard" is a registered trademark of Jason A.
+Donenfeld; this app only uses it.
+
+## Install
+
+Run `OpsDesk-VPN-<version>-x64.msi`. Windows asks once for administrator rights, and warns about an unknown publisher, because the file has no
+code-signing certificate; `Get-FileHash` shows the SHA-256 to compare with `SHA256SUMS` beside it. It installs for everyone on the PC; the Windows
+user who ran it is the one who may use the VPN. Run it again to repair or remove. Removing asks whether the sign-in, settings and VPN profile go too.
+
+Without windows: `msiexec /i OpsDesk-VPN-<version>-x64.msi /qn`, with `STARTWITHWINDOWS=0`, `DESKTOPSHORTCUT=1` or
+`INSTALLPARENT="C:\Program Files\Tools\"` for the options; `msiexec /x … /qn` removes it and keeps the saved sign-in and profile.
+
+**Updates** come by themselves unless switched off: the app looks every hour, at your server and else at GitHub. It only takes a newer `.msi` whose
+signature matches the key built into the app (`internal/update/pubkey.txt`); the service checks a copy of its own once more and installs that. The VPN is
+away for some seconds, and nothing goes past it: the program that runs the installer holds the same rules until the new service has its own, or gives up
+after about six minutes. If it fails, Windows keeps the old version and the app says why.
+
+## Connect
+
+- **Type the server, then your name and your password.** Whoever runs the server makes them on its web page, under *People*. The app makes a device for
+  this PC and is on; the same PC gets its own device back after a new installation.
+- **Without a name and password**: a device on the server's page gives an address and a one-time code (15 minutes, one use). Here the app shows a check
+  code: compare it with the one that the server's installer showed. Or choose a WireGuard `.conf` file.
+- **Another server, or another person**: Settings, *Sign out*, then sign in again.
+- **A PC with the WireGuard app**: this app offers to take over the tunnel to the same server. Other tunnels are not touched, WireGuard stays installed.
+
+## Parts, and who may do what
+
+| Part | Runs as | May | May not |
+|---|---|---|---|
+| App (`internal/ui`, `internal/window`, `internal/desk`) and its window (`window`) | the signed-in user | show the window, talk to the server, ask the service | touch the driver, read the private key |
+| Service (`cmd/service`, `internal/vpn`) | Windows | tunnel, settings, keys, firewall, install a signed newer version | run anything it is told, talk to the server beyond "are you there" |
+| Server | its owner's | hold the public key, offer settings as fields | see the private key, send commands |
+
+- **Between app and service** is a pipe on this PC, for the user who installed it and administrators: one request each, at most 64 KiB, a fixed list
+  of operations, unknown fields refused, none for an address, script or command. The key is in `Program Files\OpsDesk VPN\data`, for Windows and administrators only.
+- **More traffic through the VPN** than was agreed to, less than now, or other DNS servers need a yes first.
+- **The window** is a program of its own in WinUI 3 (C#, `window`). The app starts it and tells it what to show; it answers with a fixed list of words. It
+  decides nothing, nobody else can reach the two pipes between them, and it ends with the app. If it can not open, the tray menu does it all.
+- **Signing in** never sends the password: app and server prove to each other that they know it, and both proofs cover the certificate that the app sees
+  (`internal/core/person.go`). So nobody can sit in between, although a new server's certificate is trusted by no one. The password is not kept.
+
+**A new key without losing the connection**: the server first takes the new key beside the old one, on a spare address; only a request from that address
+makes it the device's key. Each step is written to disk before it is done:
+
+| State | What happens | If it fails, or the PC restarts here |
+|---|---|---|
+| prepared | new key stored, old tunnel still running | forgotten; the server drops the key in 10 minutes |
+| testing | old stopped, new started, 30 seconds for an answer through it | old one started again |
+| confirming | the server is asked to confirm | the answer may be lost: undecided |
+| undecided | new key and old tunnel in turn, until one answers | goes on after every restart |
+| active | the old tunnel no longer starts with Windows | settings that do not work are taken back |
+
+**Everyday**: it starts with Windows, before sign-in; Disconnect is remembered. **Quit** at the icon next to the clock disconnects too: adapter, DNS
+servers and rules are gone, and the PC has its own internet back. Closing the window leaves the VPN on, and an app that crashes lifts nothing. After 3 minutes without an answer it looks the server's name up again, and
+tries the address the server announced for a move. Windows restarts the service after a crash.
+
+## Protection
+
+One set of Windows firewall rules (`internal/vpn/machine/rules.go` decides, `internal/vpn/firewall` holds a shortened copy of WireGuard's own). They
+hold while you want to be connected, so also when the VPN dropped. New rules are there before old ones go and before a running tunnel stops.
+
+| Rule | When | What |
+|---|---|---|
+| Nothing past the VPN | all traffic goes through it | also while it is down; devices at home stay in reach |
+| DNS | unless switched off | ports 53 and 853 only to the VPN's DNS servers, through the VPN; Windows' own DNS over HTTPS too. With all traffic also when the VPN has none |
+| IPv6 | with DNS, when all traffic goes through | refused everywhere, or only through the VPN when the server gives an address |
+| The VPN's networks | only some networks go through it | never over another connection |
+| The switch | off unless switched on | the devices at home are closed too; with only some networks: everything while it is down |
+| Straight to an exit node | from the choice on, also while it does not answer | the server's tunnel carries the VPN's own networks only: no internet, no DNS |
+
+- **Where the internet goes** is asked at the server before anything goes out (`internal/vpn/machine/exit.go`): on a first connection, with another
+  server, and when the settings start to carry all traffic, in one piece or many. Only "Your server", or an exit that only the server reaches, lets it out
+  there; a server that does not know the question does not.
+- **A file that never worked** is taken back after 30 seconds, so that a closed port does not take the internet away.
+- **Everything ends** with Disconnect, stopping the service and uninstalling. The rules belong to the service's process: nothing stays after a crash. At a
+  shutdown they hold until Windows ends that process.
+- **Windows refuses the rules**: nothing is shown as on, the menu says so, and it is tried again every second.
+- **Check for leaks** tries addresses that belong to nobody (192.0.2.53, 2001:db8::53), as an ordinary program. It asks no outside service.
+
+Not covered:
+
+- A browser with DNS over HTTPS of its own goes around the DNS rule, but inside the VPN. The server answers "does not exist" for
+  `use-application-dns.net`, so Firefox uses the system's DNS unless told otherwise.
+- Virtual machines, WSL and Hyper-V have their own way to the network, which these rules do not see.
+- While the service does not run there are no rules: the first seconds of a PC start, the moment after a crash, an installer you run yourself.
+- A strange Wi-Fi can offer a proxy at a private address, and a program may use it while the devices at home are in reach. Switch on "Close the home
+  network too" when you are not at home.
+- Names asked on the local network itself (mDNS, LLMNR) are not DNS. A Wi-Fi with a sign-in page needs Disconnect first.
+- Whoever can change files as the user who installs can swap the downloaded `.msi` before the question. Only a code-signing certificate closes this.
+
+## Build
+
+GitHub builds it (`.github/workflows/release.yml`). On a Windows PC with Git, the .NET 11 SDK and Visual Studio's C++ build tools:
+`powershell -File windows-build.ps1 desktop-vX.Y.Z C:\some\tools\folder`. That puts fixed, checked versions of Go and WiX 7 into the folder,
+installs nothing, and runs `build.sh`. The driver is the one that WireGuard's own Windows module pins; GitHub looks for a newer module every Monday.
+
+- `installer/app.wxs` is the source of the `.msi`. Never change its `UpgradeCode`: Windows knows the product by it. There is no `MajorUpgrade`: its own
+  `Upgrade` table and `RemoveExistingProducts` after `InstallInitialize` keep a failed update from losing the old version.
+- `installer/test.sh <file.msi> [published.msi]` tries it in Wine: install over the published version, start, the driver's signature, remove. Every version must pass.
+- With `SIGN_CMD` set, `build.sh` has that program sign the service, the app and the `.msi`.
+
+The licences of all parts are in `internal/payload/licenses` and under About.

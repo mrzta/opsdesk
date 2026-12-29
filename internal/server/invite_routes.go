@@ -1,0 +1,149 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/mrzta/opsdesk/internal/auth"
+	"github.com/mrzta/opsdesk/internal/core"
+	"github.com/mrzta/opsdesk/internal/invites"
+	"github.com/mrzta/opsdesk/internal/jsonstate"
+)
+
+// The public pages of a one-time link. Chat apps open links to show a preview, so GET /i/<token> gives nothing
+// away and uses nothing up; POST /i/<token>/open does, and lets this browser fetch the profile for ten minutes.
+
+// run executes an operation for a route of the server's own.
+func (s *Server) run(r *http.Request, id string, input map[string]any) (map[string]any, error) {
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return nil, err
+	}
+	found, err := s.Registry.Execute(r.Context(), id, s.opCtx(r), raw)
+	return jsonstate.Map(found), err
+}
+
+// link runs such an operation about the link of this request, or answers the request: thirty requests in ten minutes
+// for each address. Nobody can guess a token; this only keeps the log quiet when someone tries.
+func (s *Server) link(w http.ResponseWriter, r *http.Request, id string, input map[string]any) map[string]any {
+	if id != "invites.get_config" && !s.opens.Allow(clientIP(r)) {
+		w.Header().Set("Retry-After", "600")
+		s.renderTemplate(w, "invite.html", http.StatusTooManyRequests, pageData{Message: "Too many requests. Try again in a few minutes."})
+		return nil
+	}
+	input["token"] = r.PathValue("token")
+	found, err := s.run(r, id, input)
+	if err == nil {
+		return found
+	}
+	status := http.StatusInternalServerError
+	var known *core.OpError
+	if errors.As(err, &known) {
+		status = known.Status
+	}
+	s.httpError(w, r.URL.Path, status, "")
+	return nil
+}
+
+func (s *Server) invitePage(w http.ResponseWriter, r *http.Request, sd auth.SessionData, found map[string]any, granted bool) {
+	data := pageData{Token: r.PathValue("token"), Client: jsonstate.Text(found["client"]), Granted: granted}
+	if !granted {
+		data.Message = map[string]string{
+			"used":    "This link has already been used. Ask for a new one.",
+			"expired": "This link has expired. Ask for a new one.",
+			"revoked": "This link has been revoked. Ask for a new one.",
+		}[jsonstate.Text(found["state"])]
+	}
+	if !granted && data.Message == "" {
+		data.CSRF = s.withCSRF(w, sd)
+	}
+	s.renderTemplate(w, "invite.html", http.StatusOK, data)
+}
+
+func (s *Server) handleInvitePage(w http.ResponseWriter, r *http.Request) {
+	if found := s.link(w, r, "invites.lookup", map[string]any{}); found != nil {
+		sd := s.CookieCodec.ReadRequest(r)
+		opened := sd.Grants[jsonstate.Text(found["invite_id"])]
+		s.invitePage(w, r, sd, found, found["state"] == "used" && time.Now().Unix()-opened <= invites.GrantSecs)
+	}
+}
+
+func (s *Server) handleInviteOpen(w http.ResponseWriter, r *http.Request) {
+	found := s.link(w, r, "invites.open", map[string]any{"user_agent": r.UserAgent()})
+	if found == nil {
+		return
+	}
+	sd := s.CookieCodec.ReadRequest(r)
+	granted := found["granted"] == true
+	if granted {
+		grants := map[string]int64{jsonstate.Text(found["invite_id"]): jsonstate.Int(found["granted_at"])}
+		for id, at := range sd.Grants {
+			if time.Now().Unix()-at <= invites.GrantSecs {
+				grants[id] = at
+			}
+		}
+		sd.Grants = grants
+		s.CookieCodec.WriteCookie(w, sd)
+	}
+	s.invitePage(w, r, sd, found, granted)
+}
+
+// inviteProfile is the profile for a browser that opened the link, or nil once the refusal is written.
+func (s *Server) inviteProfile(w http.ResponseWriter, r *http.Request, logAs string) map[string]any {
+	found := s.link(w, r, "invites.lookup", map[string]any{})
+	if found == nil {
+		return nil
+	}
+	opened := s.CookieCodec.ReadRequest(r).Grants[jsonstate.Text(found["invite_id"])]
+	return s.link(w, r, "invites.get_config", map[string]any{"granted_at": opened, "log_as": logAs})
+}
+
+func (s *Server) handleInviteQR(w http.ResponseWriter, r *http.Request) {
+	if found := s.inviteProfile(w, r, ""); found != nil {
+		s.writeQR(w, r, found)
+	}
+}
+
+func (s *Server) handleInviteDownload(w http.ResponseWriter, r *http.Request) {
+	if found := s.inviteProfile(w, r, "invite_download"); found != nil {
+		writeProfile(w, found, `attachment; filename="`+jsonstate.Text(found["client"])+`.conf"`)
+	}
+}
+
+func (s *Server) writeQR(w http.ResponseWriter, r *http.Request, found map[string]any) {
+	svg := core.QRCode(jsonstate.Text(found["config"]))
+	if svg == nil {
+		s.httpError(w, r.URL.Path, http.StatusInternalServerError, "The QR code could not be made.")
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+	_, _ = w.Write(svg)
+}
+
+func writeProfile(w http.ResponseWriter, found map[string]any, disposition string) {
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", disposition)
+	_, _ = w.Write([]byte(jsonstate.Text(found["config"])))
+}
+
+// A device's own files, for whoever is signed in.
+
+func (s *Server) handleClientQR(w http.ResponseWriter, r *http.Request) {
+	found, err := s.run(r, "clients.get_config", map[string]any{"name": r.PathValue("name"), "log_as": "qr"})
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	s.writeQR(w, r, found)
+}
+
+func (s *Server) handleClientConfig(w http.ResponseWriter, r *http.Request) {
+	found, err := s.run(r, "clients.get_config", map[string]any{"name": r.PathValue("name"), "log_as": "download"})
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	writeProfile(w, found, attachment(jsonstate.Text(found["name"])+".conf"))
+}

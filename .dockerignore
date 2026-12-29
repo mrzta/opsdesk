@@ -1,0 +1,12 @@
+# Only what the Dockerfile copies.
+*
+!.github/version
+!LICENSE
+!cmd
+!frontend
+!go.mod
+!go.sum
+!internal
+!static
+frontend/node_modules
+static/app

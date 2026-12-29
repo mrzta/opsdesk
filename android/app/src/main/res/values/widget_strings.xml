@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_vpn_label">VPN</string>
+    <string name="widget_vpn_description">See and control this phone\'s VPN. Shows the exit node when the widget is wide.</string>
+    <string name="widget_vpn_off">Off</string>
+    <string name="widget_vpn_turn_on">Turn on</string>
+    <string name="widget_vpn_exit_placeholder">Out through this server</string>
+    <string name="widget_vpn_state_desc">VPN status. Tap to open OpsDesk VPN.</string>
+    <string name="widget_vpn_button_desc">Turn the VPN on or off.</string>
+    <string name="widget_vpn_exit_desc">Exit node. Tap to choose an exit node.</string>
+</resources>

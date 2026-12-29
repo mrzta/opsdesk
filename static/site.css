@@ -1,0 +1,35 @@
+/* The sign-in, setup and invitation pages, in the colours of the console (frontend/src/style.css). */
+:root {
+  color-scheme: light;
+  --page: #f3f3f3; --tint: #e6eef4; --card: #fff; --sunk: #f0f0f0; --line: #e0e0e0; --edge: #868686; --text: #1b1b1b; --soft: #5d5d5d;
+  --accent: #005fb8; --accent-hover: #1a6fc0; --on-accent: #fff; --bad: #c42b1c;
+}
+@media (prefers-color-scheme: dark) { :root {
+  color-scheme: dark;
+  --page: #202020; --tint: #1c2b33; --card: #2b2b2b; --sunk: #3a3a3a; --line: #424242; --edge: #9a9a9a; --text: #fff; --soft: #c5c5c5;
+  --accent: #60cdff; --accent-hover: #7dd6ff; --on-accent: #000; --bad: #ff99a4;
+} }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; background: linear-gradient(150deg, var(--tint), var(--page) 45%) fixed var(--page); color: var(--text); font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+main { width: min(100%, 400px); display: grid; gap: 14px; padding: 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); }
+h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 600; text-wrap: balance; }
+p { margin: 0; overflow-wrap: anywhere; }
+a { color: var(--accent); text-underline-offset: 2px; }
+code { font-family: "Cascadia Mono", ui-monospace, Consolas, monospace; font-size: 0.9em; }
+.muted { color: var(--soft); }
+.error { color: var(--bad); }
+form { display: grid; gap: 14px; }
+label { display: grid; gap: 5px; font-weight: 600; }
+input { font: inherit; font-weight: 400; min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-bottom-color: var(--edge); border-radius: 5px; background: var(--sunk); color: var(--text); }
+input:focus { outline: none; border-bottom: 2px solid var(--accent); padding-bottom: 5px; }
+button, .button { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 6px 18px; border: 1px solid transparent; border-radius: 5px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+button:hover:not(:disabled), .button:hover { background: var(--accent-hover); }
+button:disabled { opacity: 0.6; cursor: default; }
+button.secondary { border-color: var(--line); background: var(--sunk); color: var(--text); }
+button.secondary:hover:not(:disabled) { background: var(--line); }
+button[hidden] { display: none; }
+.or-line { display: flex; align-items: center; gap: 12px; color: var(--soft); font-size: 13px; }
+.or-line::before, .or-line::after { content: ""; height: 1px; flex: 1; background: var(--line); }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.qr { width: 100%; max-width: 300px; height: auto; justify-self: center; padding: 8px; border-radius: 8px; background: #fff; }
+@media (max-width: 600px) { input, button, .button { min-height: 44px; font-size: 16px; } }

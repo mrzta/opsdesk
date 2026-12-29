@@ -1,0 +1,1 @@
+build.sh puts app-license.txt and driver-license.txt here for one build and removes them again.

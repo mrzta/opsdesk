@@ -1,0 +1,156 @@
+# OpsDesk VPN
+
+**Your own VPN, on a server you rent or own.** One command sets it up; a Windows app and an Android app connect with one
+button. With a Private Internet Access account your devices go straight to an exit node in another country, and your own
+server never carries that traffic.
+
+**You need:** a server you rent (a VPS, the smallest one will do) and about 20 minutes. You don't have to know anything about servers. OpsDesk is free: no account
+with us, no cloud, and we get no data.
+
+## Set it up
+
+Have the e-mail from your hosting company ready. It has a **number** like `203.0.113.25`, the name `root` and a **password**. Can you still choose? Take
+Ubuntu 24.04, and a processor from Intel or AMD, not ARM. In the lines below, use your own number.
+
+**1. Sign in to your server.** On your PC press Start, type `Terminal` and press Enter. A black window opens. Type this and press Enter:
+
+```
+ssh root@203.0.113.25
+```
+
+- The first time it asks whether you want to continue. Type `yes` and press Enter.
+- Copy the password from the e-mail, right-click in the black window and press Enter. **You see nothing while you paste. That is normal.**
+- Some servers want a new password at once: paste the old one again, then type a new one twice.
+
+*You see:* a line that ends in `#`. You are on your server now.
+
+**2. Install OpsDesk.** Copy this line, right-click in the black window and press Enter:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk/main/docker/install.sh | sh
+```
+
+It asks to install Docker, the program that OpsDesk runs in. Press Enter. A lot of text follows, also a warning from Docker. That is normal.
+
+*You see:* **"The server is ready. This is your link:"** and a link. Leave this window open.
+
+- **Never send this link to anyone:** whoever opens it first owns the server. After step 3 it is of no more use.
+- *"curl: command not found"?* Run `apt update && apt install -y curl`, then the line again.
+- *Is your name on the server not root?* End the line with `| sudo sh`.
+
+**3. Make your account.** In the black window, drag with the mouse over the whole link, from `https` to the last letter, and press Ctrl+C. Open your browser,
+click in the bar at the top, press Ctrl+V and Enter.
+
+- The browser warns once, because your server made its own certificate: *Advanced*, then *Continue*.
+- Take a long password that you use nowhere else, and write it down: anyone on the internet can reach this page.
+- Then it asks for an **authenticator app** on your phone, like Google Authenticator. Scan the picture with it and type the 6 digits. Keep the recovery codes.
+- Now press **Person** at the top, and type your own first name. You get three things for the apps: a **server**, a **name** and a **password**. Leave that page open.
+
+*Does the page not open?* On the website of your hosting company, look for *Firewall*, *Security group* or *Network*. Let two things in, from everywhere:
+**TCP 8090** and **UDP 51820**. Leave all other rules as they are, above all the one for port 22: that is your own way in. *(Is the server at home? Forward
+the UDP port in your router instead.)*
+
+**4. Your PC.** Open the [newest Windows version](https://github.com/mrzta/opsdesk/releases/latest) and download the file that ends in **`-x64.msi`**. You do not
+need the others.
+
+- Your browser and Windows warn, because they do not know us yet. Go on only when the file is from this page: *Keep*, then **More info** and **Run anyway**.
+- Tick *I accept*, then Next, Install, Yes, Finish.
+- *Does Windows say that Smart App Control blocked it?* Leave that protection on, and see *Without our app* below.
+- Type the server and press **Next**. Then type the name and the password and press **Connect**.
+
+*You see:* **Protected**. *Does it say that the server did not answer?* Open UDP 51820 too, as in step 3.
+
+**5. Somebody else?** Press **Person** again: everybody gets a name and a password of their own, for up to ten devices. They can connect and
+choose the exit, and nothing else.
+
+**6. Your Android phone.** On the phone, open the [Android versions](https://github.com/mrzta/opsdesk/releases?q=android). In the top one, download the file that ends
+in **`.apk`** and open it.
+
+- Android asks whether your browser may install apps, and warns, because the app is not in the Play Store. On a Galaxy phone, turn Auto Blocker off for this, **and
+  on again afterwards**.
+- Open the app and type the same three: the server, the name and the password.
+- Android asks if the app may set up a VPN. Every VPN app gets this question. Choose OK.
+
+*You see:* **Connected**. Now let nothing slip past: open *Protection and settings*, *Open Android's VPN settings*, and turn on **Always-on VPN** and **Block
+connections without VPN**.
+
+**7. Hide it from your own server too, with Private Internet Access (if you want).** So far your server, and the company you rent it from, can see which sites you
+visit. With an account of [Private Internet Access](https://www.privateinternetaccess.com) your devices go straight there instead.
+
+- Open the web page of your server again: in the app under *Settings*, **Manage the server on its web page**.
+- Press **Add** next to *Exit Nodes*. Fill in the name (like `p1234567`), the password and a country.
+- Then press **Route all here** at it, or choose it on each device: **Going out through**, and the name that starts with *PIA*.
+
+*You see:* "Going out through PIA-…". If it stops working you have no internet until it is back, or until you press Disconnect. **After Disconnect nothing is protected.**
+
+**Without our app** (iPhone, iPad, Mac, Linux, or a PC that refuses it): on the web page press **Add device**, and use the code or the file in the free
+WireGuard app. That app can't go straight to
+Private Internet Access, so your server then still sees where you go.
+
+## Who sees your traffic
+
+| Your internet goes out through | Your server sees | The exit sees |
+|---|---|---|
+| **Private Internet Access**, in the Windows or Android app | which exit you chose, nothing you do | where you go, from your home address |
+| Private Internet Access, with the plain WireGuard app | where you go | where you go, from your server's address |
+| Another provider's WireGuard file, or another server of yours | where you go | where you go, from your server's address |
+| **Your server** (no exit chosen) | where you go, and so can the company you rent it from | |
+
+Your internet provider only sees that you use a VPN. Your server keeps, for up to two years, when each device was online and how much it
+used, never which sites; names that it looks up for you are asked at Quad9 unless you choose another DNS server. What websites receive over HTTPS stays between you and them. While an exit does
+not answer, its devices have no internet: nothing goes out another way, unless you allowed that for a device.
+
+## What else it does
+
+- **Devices:** add one with a QR code, a file or a one-time link; see who is connected; switch one off, or let it end by itself.
+- **DNS:** ad blocking on every device, and lookups that leave through the same exit as the rest.
+- **Windows:** nothing gets past the VPN while it is on, also when it drops; what it can not cover is in [desktop/README.md](desktop/README.md#protection).
+- **Android:** a widget, a Quick Settings tile, and Android Auto outside the VPN.
+- **People:** everybody gets a name and a password of their own for the apps. Switch somebody off, or remove them, and all their devices end at once.
+- **Your own account,** for the web page only, always needs a code from your phone as well. It can have passkeys, and shows which browsers are signed in.
+
+## Afterwards
+
+The apps update themselves. For the rest, sign in to your server as in step 1:
+
+| | |
+|---|---|
+| Update the server, about once a month | run the line from step 2 again. It also shows the check code again |
+| No internet, and the app waits for your server | restart the server on your hosting company's website. If you can't wait, press Disconnect, but then you are not protected |
+| Is it working? | the PC says **Protected**. Press **Protection**, then **Check for leaks** |
+| New phone or PC | step 4 or 6, with the same three. Then remove the old one on the web page |
+| Somebody forgot their password | on the web page, the three dots next to their name: **New password** |
+| Another server, or another person on this device | Settings, **Sign out**, then sign in again |
+| Forgot your own password for the web page | `docker exec -it opsdesk opsdesk-vpn-passwd` |
+| Lost the two-factor codes, or a passkey | `docker exec opsdesk opsdesk-vpn-passwd --disable-2fa`, or `--remove-passkeys` |
+| Turned the page off | `docker exec opsdesk opsdesk-vpn-passwd --web-on` |
+| Lost a phone | remove it on the web page, and make a new password for that person |
+| An update did something wrong | the installer goes back by itself when the new version does not start. By hand: put `OPSDESK_IMAGE=ghcr.io/mrzta/opsdesk:4.4.0`, or another version, into `/opt/opsdesk/.env`, then `cd /opt/opsdesk && docker compose up -d` |
+| See what goes on | `docker logs -f opsdesk` |
+| Change a setting | edit `/opt/opsdesk/.env`, then `cd /opt/opsdesk && docker compose up -d` |
+| Stop with it | first press Disconnect and uninstall the app on **every** device, or they wait for a server that is gone. Then delete the server on your hosting company's website |
+| Remove it, but keep the server | `cd /opt/opsdesk && docker compose down -v`, then delete `/opt/opsdesk`, `/etc/opsdesk-vpn` and, if nothing else uses it, `/etc/wireguard` |
+
+**Back up** `/etc/wireguard`, `/etc/opsdesk-vpn`, `/opt/opsdesk` and the volume `opsdesk-state`: they hold every key, so keep the copy safe. To
+move to another server, put them there before the first start, or press *Download* at the backup in Settings and choose *Restore a backup here* in the new server's Settings. The account of Private Internet Access is not in it: add it again, with the same place.
+
+## Settings
+
+All of them, with what they mean, are in [`docker/env.example`](docker/env.example). The ones you may want:
+
+- **Close the page to the internet:** `WEB_IP=127.0.0.1`. It then opens through the VPN only, and nobody new can sign in to the apps from outside, so
+  connect your devices first. Open is fine too: your account needs a code from your phone.
+- **A trusted certificate,** which passkeys need: put your own reverse proxy in front, and set `OPSDESK_TRUSTED_PROXY` to its address and
+  `OPSDESK_VPN_CANONICAL_URL` to the name in the browser. It must pass on `Host`, `X-Forwarded-For` and WebSocket upgrades, without buffering.
+- **The server itself on the VPN address,** for SSH for example: use [`compose.host.yaml`](compose.host.yaml) as `compose.yaml`. Devices then also stay
+  connected during an update. Port 53 on the VPN address must be free.
+
+## For developers
+
+One Go program is the whole server: `cmd/opsdesk` starts it, `internal/root` is the only part with rights, `internal/server` the page and
+its API, `frontend` the screens. `desktop` is the Windows app (Go) and `android` the Android app (Kotlin). `sh scripts/ci.sh` runs every
+check, as GitHub does before each release. How it fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+Ideas and bug reports are welcome as issues; security problems please [in private](SECURITY.md). Free to use for yourself or your
+organisation; open to read, but not to copy: see [LICENSE](LICENSE). [What changed](CHANGELOG.md). WireGuard is a registered trademark of Jason A.
+Donenfeld.

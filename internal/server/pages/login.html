@@ -1,0 +1,23 @@
+{{define "title"}}Sign in{{end}}
+{{define "scripts"}}{{if .Passkeys}}<script src="{{.Static "login.js"}}" defer></script>{{end}}{{end}}
+{{define "body"}}
+<h1>Sign in to {{.AppName}}</h1>
+<p>Your own private VPN</p>
+<p class="muted">{{.Hostname}}</p>
+{{if .NoAdmin}}<p class="error" role="alert">No account yet. Sign in to your server and run the line that installed OpsDesk again: it shows the link to create one.</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{if .Passkeys}}
+<button id="passkey-signin" type="button" class="passkey-button" hidden data-next="">Sign in with a passkey</button>
+<p id="passkey-error" class="error" role="alert" hidden></p>
+<div class="or-line" aria-hidden="true"><span>or</span></div>
+{{end}}
+<form method="post">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>User name
+    <input name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required{{if not .Passkeys}} autofocus{{end}}></label>
+  <label>Password
+    <input name="password" type="password" autocomplete="current-password" required></label>
+  <button{{if .Passkeys}} class="secondary"{{end}}>Sign in</button>
+</form>
+{{if .PasskeysAt}}<p class="muted">Have a passkey? It works at <a href="{{.PasskeysAt}}/login">{{.PasskeysAt}}</a>.</p>{{end}}
+{{end}}

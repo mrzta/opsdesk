@@ -1,0 +1,325 @@
+package ui
+
+import (
+	"encoding/binary"
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf16"
+
+	"wintray/brand"
+	"wintray/internal/core"
+	"wintray/internal/vpn/machine"
+	"wintray/internal/vpn/wire"
+	"wintray/internal/window"
+)
+
+const maxMenuRunes = 80
+
+// stripControl removes NUL and every other control character.
+func stripControl(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r == 0 || unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// MenuText makes text safe for a Win32 menu item: no control characters or NUL,
+// cut at about 80 characters, and "&" doubled so it is shown literally.
+func MenuText(s string) string {
+	clean := []rune(stripControl(s))
+	if len(clean) > maxMenuRunes {
+		clean = append(clean[:maxMenuRunes-1], '…')
+	}
+	return strings.ReplaceAll(string(clean), "&", "&&")
+}
+
+// CopyUTF16 copies text into a fixed UTF-16 array: always NUL-terminated, the
+// rest cleared, and a surrogate pair never cut in half.
+func CopyUTF16(dst []uint16, text string) {
+	clear(dst)
+	if len(dst) == 0 {
+		return
+	}
+	runes := make([]rune, 0, len(text))
+	for _, r := range text {
+		if r == 0 {
+			continue
+		}
+		runes = append(runes, r)
+	}
+	units := utf16.Encode(runes)
+	max := len(dst) - 1
+	if len(units) > max {
+		units = units[:max]
+		if n := len(units); n > 0 && units[n-1] >= 0xD800 && units[n-1] <= 0xDBFF {
+			units = units[:n-1]
+		}
+	}
+	copy(dst, units)
+	dst[len(units)] = 0
+}
+
+func UTF16Text(p []uint16) string {
+	for i, v := range p {
+		if v == 0 {
+			p = p[:i]
+			break
+		}
+	}
+	return string(utf16.Decode(p))
+}
+
+// TrayState is the icon key and tooltip for the current update.
+type TrayState struct {
+	Icon string
+	Tip  string
+}
+
+// TrayStateFor says about the VPN what the window says. The server has no say in it: a green icon while the VPN is off
+// would be taken for protection.
+func TrayStateFor(v window.VPNView) TrayState {
+	st := TrayState{Icon: "unknown", Tip: brand.This.Name + " VPN: " + v.Title}
+	switch v.Tone {
+	case "ok":
+		st.Icon = "healthy"
+	case "warn":
+		st.Icon = "warning"
+	case "bad":
+		st.Icon = "critical"
+	}
+	if v.State == "off" {
+		st.Tip = VPNOff.Title + ": websites see your home address"
+	}
+	return st
+}
+
+// VPNOff is said once when Windows starts and the VPN is set up but off.
+var VPNOff = Notification{Title: "VPN off", Body: "Websites see your home address. Click here to turn the VPN on."}
+
+// Notification is one tray balloon.
+type Notification struct {
+	Title string
+	Body  string
+}
+
+// OutageNote is what a notification says about this PC's own VPN: the sentence that the window shows too.
+func OutageNote(news outageNews, st *wire.Status) Notification {
+	if news == outageBack {
+		return Notification{Title: "VPN is back", Body: "This PC is connected again."}
+	}
+	note := Notification{Title: "VPN dropped: internet on hold", Body: machine.NoAnswer}
+	switch {
+	case st.Exit != "":
+		note.Title, note.Body = cut(st.Exit, 40)+" does not answer", machine.ExitSilent
+	case news != outageBlocked && st.Protection != nil && st.Protection.Partial:
+		note.Title, note.Body = "VPN dropped", machine.NoNetworks
+	}
+	return note
+}
+
+// InstallWait says what a downloaded update is waiting for, or "" when nothing is in its way.
+func InstallWait(question, exitNode, vpnChange bool) string {
+	switch {
+	case question:
+		return "the question this app is asking is answered"
+	case exitNode:
+		return "the exit node change has finished"
+	case vpnChange:
+		return "the VPN change has finished"
+	}
+	return ""
+}
+
+// QuietFor is how long nobody may have touched the PC before an update installs by itself.
+const QuietFor = 3 * time.Minute
+
+// InUse says whether an update nobody asked for has to wait: it closes the window and pauses the VPN.
+func InUse(asked, windowOpen bool, untouched time.Duration) bool {
+	return !asked && (windowOpen || untouched < QuietFor)
+}
+
+func statusWithLastKnown(status *core.Status, at time.Time, state string) string {
+	server := "unknown"
+	if status != nil && status.ServerName != "" {
+		server = status.ServerName
+	}
+	if status == nil {
+		return server + " — " + state
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	return fmt.Sprintf("%s — %s — Last known at %s", server, state, at.Format("15:04"))
+}
+
+// QuitLabel says that quitting switches the VPN off too.
+func QuitLabel(vpn *wire.Status) string {
+	if vpn != nil && vpn.Want {
+		return "Quit and disconnect"
+	}
+	return "Quit"
+}
+
+// StatusLine is the first, disabled menu line describing the connection.
+func StatusLine(u core.Update, last *core.Status) string {
+	s := u.Status
+	if s == nil {
+		s = last
+	}
+	server := "unknown"
+	label := "Status unknown"
+	if s != nil {
+		if s.ServerName != "" {
+			server = s.ServerName
+		}
+		if s.Health.Label != "" {
+			label = s.Health.Label
+		}
+	}
+	var text string
+	switch u.Link {
+	case core.Live:
+		if s == nil {
+			text = "unknown"
+		} else if what := Problem(s); what != "" {
+			text = server + " — " + what
+		} else {
+			text = server + " — " + label
+		}
+	case core.Offline:
+		text = statusWithLastKnown(s, u.At, "Offline")
+	case core.Refused:
+		text = statusWithLastKnown(s, u.At, "Sign in again")
+	case core.BadCert:
+		text = statusWithLastKnown(s, u.At, "Sign in again")
+	case core.Connecting:
+		if s == nil {
+			text = "unknown — Connecting"
+		} else {
+			text = server + " — " + label
+		}
+	default:
+		text = server + " — " + label
+	}
+	return MenuText(text)
+}
+
+func containsMissing(missing []string, part string) bool {
+	for _, v := range missing {
+		if v == part {
+			return true
+		}
+	}
+	return false
+}
+
+func StartupLabel(enabled bool) string {
+	if enabled {
+		return "✓ Start with Windows"
+	}
+	return "Start with Windows"
+}
+
+// CertPrompt asks about a server that shows another certificate than the one this PC knows. No is the default button.
+func CertPrompt(address, sha string) string {
+	address = stripControl(strings.TrimSpace(address))
+	if address == "" {
+		address = "the server address"
+	}
+	sha = stripControl(strings.TrimSpace(sha))
+	return address + " shows another certificate than before. Did you reinstall the server? If not, stop: choose No.\n\n" +
+		"If you did, its black window showed a new check code. Is it exactly this one?\n\n" + sha
+}
+
+func sameAddress(a, b string) bool {
+	norm := func(s string) string {
+		s = strings.TrimSpace(s)
+		s = strings.TrimRight(s, "/")
+		return strings.ToLower(s)
+	}
+	return norm(a) == norm(b)
+}
+
+// SelectIconImage picks the image for size from an .ico file and returns its
+// bytes and dimensions. It prefers an exact match, then the nearest larger
+// image, then the largest one available.
+func SelectIconImage(ico []byte, size int) (data []byte, w, h int, ok bool) {
+	if len(ico) < 6 || binary.LittleEndian.Uint16(ico[0:2]) != 0 || binary.LittleEndian.Uint16(ico[2:4]) != 1 {
+		return nil, 0, 0, false
+	}
+	count := int(binary.LittleEndian.Uint16(ico[4:6]))
+	if count < 1 || len(ico) < 6+16*count {
+		return nil, 0, 0, false
+	}
+	type entry struct {
+		w, h, bytes, off int
+	}
+	best := -1
+	bestScore := int(1 << 30)
+	for i := 0; i < count; i++ {
+		base := 6 + 16*i
+		ew := int(ico[base])
+		eh := int(ico[base+1])
+		if ew == 0 {
+			ew = 256
+		}
+		if eh == 0 {
+			eh = 256
+		}
+		nbytes := int(binary.LittleEndian.Uint32(ico[base+8 : base+12]))
+		off := int(binary.LittleEndian.Uint32(ico[base+12 : base+16]))
+		if off < 0 || nbytes < 0 || off+nbytes > len(ico) || nbytes == 0 {
+			continue
+		}
+		d := ew - size
+		if d < 0 {
+			d = -d
+		}
+		score := d*1000 + ew
+		if ew < size {
+			score += 500000
+		}
+		if score < bestScore {
+			bestScore = score
+			best = i
+		}
+	}
+	if best < 0 {
+		return nil, 0, 0, false
+	}
+	base := 6 + 16*best
+	ew := int(ico[base])
+	eh := int(ico[base+1])
+	if ew == 0 {
+		ew = 256
+	}
+	if eh == 0 {
+		eh = 256
+	}
+	nbytes := int(binary.LittleEndian.Uint32(ico[base+8 : base+12]))
+	off := int(binary.LittleEndian.Uint32(ico[base+12 : base+16]))
+	return ico[off : off+nbytes], ew, eh, true
+}
+
+// UpdateAnswer says in one line what a check for a new version of this app found.
+func UpdateAnswer(st *core.Status, err error, current string, newer func(string) bool) string {
+	switch {
+	case err != nil:
+		return "Could not check: " + sentence(err.Error())
+	case st == nil:
+		return "Could not check."
+	case st.TrayError != "":
+		return st.TrayError
+	case st.Tray == nil || st.Tray.Version == "":
+		return brand.This.Name + " does not know the newest version yet."
+	case newer(st.Tray.Version):
+		return "Version " + st.Tray.Version + " is available."
+	}
+	return "Up to date. " + current + " is the newest version."
+}

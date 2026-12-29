@@ -1,0 +1,169 @@
+# Changelog
+
+## 4.6.0 (2026-12-29)
+
+- **The Windows app has a new window, in WinUI 3,** like the other OpsDesk apps: light or dark like your Windows, and smaller on the screen. It connects,
+  disconnects and chooses the exit node, as before. The VPN and its protection are the same.
+- **Everything is in one window.** Questions, like the one before an old VPN is replaced, are a page of it now.
+- **The update is at the top, beside the version,** on every page.
+- **It no longer needs Microsoft Edge WebView2.** What it needs comes with it: the download is 24 MB, and the window takes about 65 MB.
+- **When the window has a fault, the reason is in the app's log,** and a click on the icon opens it again. The VPN is not affected.
+- **Every version is also tried as an update** over the one before, while that one is open and connected.
+
+## 4.5.1 (2026-12-29)
+
+- **The web page has a new look and an overview:** a menu on the left, what the server is doing now at the top, every person with their devices, and the exit nodes
+  beside them. Light or dark, like your system, also on a phone. The sign-in looks the same.
+- **Route all here:** one button sends every device through an exit node, or back through your server.
+- **Your server was set up again at the same address?** The Windows app says **Sign in again** and takes you there. It asked to compare a certificate and
+  then for a token, and never connected.
+- **After signing in again nothing of the server before is left.** The app kept using its old sign-in there.
+- **Setting up two-factor:** the QR code is square, where it was squashed, and the page stands in the middle, like the sign-in.
+
+## 4.5.0 (2026-12-29)
+
+**Update the server first, then the apps.** Devices that are connected stay connected.
+
+- **Sign in to the apps with a server, a name and a password.** No link to paste, no code to compare. You make the logins on the server's web page, under *People*: the
+  server makes up the password and shows it once. Switch somebody off, or remove them, and all their devices end at once. Your own account works on the web page only.
+- **The password is never sent, and nobody can sit in between.** App and server prove to each other that they know it, for the certificate that the app sees.
+- **The apps connect, disconnect and choose the exit node. Everything else is on the web page,** which the apps open in your browser. The page that was built into them
+  is gone, and with it about 7,000 lines of code.
+- **Your own account needs two-factor.** The next time you sign in, the page asks you to set it up, and opens nothing before that.
+- **The same PC or phone gets its own device back,** also after the app was installed again. Before, a second one with a number behind its name appeared.
+- **The installer's link is short and holds no key any more.** Open it in your browser. The server makes no "first device" by itself now.
+- **Sign out** switches the VPN off and deletes this PC's or phone's connection, for another server or another person.
+- **Uninstalling the Windows app switches the VPN off, and offers to remove the connection too.** What was kept started by itself after a new installation and held the
+  internet back, also for a server that was gone by then.
+- **A server that does not answer is called that after 15 seconds,** and one that dies while you are connected within half a minute instead of three. A button
+  disconnects and goes on to another server. The old connection is kept until the new one answers.
+- **For the page off the internet** there is only `WEB_IP=127.0.0.1` now, once your devices are connected; `OPSDESK_PRIVATE` is gone.
+- **This version of the phone app was tried installed,** against two real servers: a wrong password, a server that dies, another server, signing out and in again.
+
+## 4.4.2 (2026-12-29)
+
+- **Quit really quits, on Windows.** "Quit" at the icon next to the clock left the VPN on, with its adapter, its DNS servers and, with a dead server, the
+  internet on hold. Now it disconnects as well and gives the PC its own internet back. While the VPN is on nothing changes: a server that dies or an app
+  that crashes still lets nothing past.
+- **The app's version and its update are on the front page,** on Windows and on Android, also while no server answers. New versions come from GitHub.
+- **Type your server's name, sign in, and the VPN is on.** The Windows app makes the device for this PC itself, as the phone does. The first time it
+  shows your server's check code.
+- **One box to connect a PC:** your server's link or its name. The WireGuard file and the one-time code are under "Other ways to connect".
+- **With a VPN set up, the Windows app opens on the VPN page.** It opened on "Connect this PC", as if there was none.
+- **The menu at the icon next to the clock** offers the update too, and "Disconnect", where it meant deleting the sign-in, is called "Sign out".
+- **Every version is tried installed on a real Windows before it is published:** connecting, a server that dies, a crash, Quit, another server, uninstalling.
+- **A dead server's address goes in every case** once a new server's file works; the window could keep looking for the old one.
+- **When the server's page does not answer inside the VPN,** the app says that this is why nothing goes out, and which button helps.
+
+## 4.4.1 (2026-12-29)
+
+**For Windows: from an old server to a new one, also when the old one is dead.**
+
+- **Choosing the WireGuard file of another server works on a PC that has a VPN already.** The app never tried the new server: it waited a minute for the old
+  one, said "The server did not answer", and deleted the old connection. Now it asks whether the new one may take its place.
+- **The old connection is kept until the new server answers.** If it does not, everything is back as it was, with its exit node, on or off. That
+  goes for a new server's link too.
+- **Once the new server answers, the old one is forgotten,** also its address in the app, which then opens the new server's page by itself.
+
+## 4.4.0 (2026-12-28)
+
+**Update the server first, then the apps.** People from outside looked for leaks and tried it as beginners; what they found is fixed.
+
+- **With a Private Internet Access exit node, nothing goes through your server any more, not even in the first seconds.** The apps wait with the
+  internet closed until the exit node is there, and say what they wait for. Your server locks such a device out as well, also when you choose the exit node
+  on the page, and also after a backup came back.
+- **On Windows the protection also holds while the PC shuts down and while the app updates itself.** The update to 4.4.0 is still done by the old version:
+  do not use the internet during that minute. Your server can't make less of your traffic use the VPN without asking you, and "Protected" is only said
+  when names are protected too.
+- **A first connection that fails no longer takes your internet away.** The VPN goes off again, and the app names the port to open.
+- **The apps say plainly who sees your traffic,** and Windows shows which address websites see.
+- **Setting up is written for people who only have a new server:** the README, the installer and the apps say what to do next. The installer shows a check code to
+  compare on your phone, and the Windows app asks about it when you type an address instead of pasting the link.
+- **"Your server" can be chosen in the Windows window again** while an exit node is in use.
+- **The icon next to the clock shows whether the VPN is on,** not whether the server answers.
+- **A WireGuard file that lists all traffic in many pieces counts as all traffic,** and on Windows a file without a DNS server no longer lets names out to your
+  router: add a DNS line.
+- **"Devices reach each other" and "Access to the server's network" are really off when they are off.** Before, an ordinary installation in Docker let both
+  through all the same. If your devices should reach each other, or the printer beside a server at home, switch it on.
+- **Strangers can't knock the server over any more** with big or many requests, wrong passwords sent all at once, or a log that never stops growing.
+- **A backup can't bring commands along that would run on your server,** and it can be restored in Settings, also on a rented server. Before a backup goes out or
+  comes in, OpsDesk asks again who you are.
+- **An update that does not start goes back to the version from before.**
+- **The apps no longer send their log to your server.** It stays on the device; on Android "Copy diagnostics" has it.
+- **Gone, because no page and no app could reach it:** internal names, own domains with their certificates, the collection of logs, and device limits. A trusted
+  certificate still works through your own reverse proxy.
+
+## 4.3.0 (2026-12-28)
+
+- **The server is one Go program now.** It does the same with much less: the download is 42 MB instead of 73, it uses about 100 MB of memory, and a
+  restart takes 5 seconds. Update as always; your devices, keys, exits and settings stay, and you can go back to 4.2.0.
+- **A renewed certificate no longer restarts the server.**
+- **A damaged list of exit nodes lets nobody out.** The server now says so instead of taking it as "no exits".
+- **"This server uses its own DNS" works in Docker.** It never could before.
+- **Setting up:** the installer offers to install Docker, says what to do when a port is taken or the processor does not fit, and gives a server at
+  Amazon, Google, Oracle or Azure a link that opens. The first PC sends everything through the VPN.
+- **Settings shows where and when each browser signed in.**
+
+## 4.2.0 (2026-12-28)
+
+**Update the server first, then the apps.**
+
+- **Your server no longer sees where your traffic goes.** When you choose a Private Internet Access exit node in the Windows or Android app,
+  that device connects straight to it. Your server only makes the device's key known there; internet traffic and names never pass it.
+- **A device with an exit node never goes out through your server by accident.** Just after the server started, and for as long as an exit
+  node's connection could not be made, such a device used your server's internet instead. Now it gets none until its exit is there.
+- **While that exit node does not answer, nothing goes out** and the app connects again by itself. Disconnect gives the normal internet back.
+- **On Windows, nothing gets past the VPN while it is on,** with or without the kill switch. Before, a connection that was already open, or a
+  program that picks your normal network card, could go around it. The kill switch now also closes the network at home (printers and so on).
+- **Check for leaks** on Windows now also tries to get out over your normal network card.
+- **The Windows app opens on its own VPN screen:** one round on/off button, the exit node and protection. The admin pages are behind **Manage
+  the server**, with a bar on top that takes you back.
+- **The Windows app finds updates by itself again.** It looks every hour instead of once a day, and asks GitHub when your server cannot be
+  reached, so a broken connection no longer keeps the fix away.
+- **No sign-in to choose an exit node.** A device on the VPN chooses its own, and only its own, in both apps.
+- What still goes through your server, and says so in the app: **Your server** as the exit, an exit node from a WireGuard file, and any
+  device that uses the plain WireGuard app.
+- On Android, other apps cannot reach your home network while the phone is connected straight to an exit node. On Windows they can.
+
+## 4.1.1 (2026-12-28)
+
+- **A device can no longer turn itself off on the server.** The switch in the device list cut off the PC it was used on: no VPN, no names, and no
+  page left to turn it on again. It now points to Disconnect instead. For any other device it asks first and says what it does.
+- **Removing the device you are using, and changing the server's address or port,** warn that the VPN can stop.
+- **The Windows app says when your server does not answer,** and that Disconnect gives the normal internet back. The page has a button to the VPN
+  page while it loads or cannot be reached.
+- **The VPN service's log** has every Connect and Disconnect.
+
+## 4.1.0 (2026-12-28)
+
+- **You can turn the web interface off,** in Settings. Browsers then get no page and no sign-in form. The Windows and Android apps need
+  none of it: they sign in and do everything by themselves. **Update the Windows app first:** older ones look for the sign-in page.
+- **The Windows app no longer sends you to a browser.** Everything opens in its own window, or its sign-in does.
+- **Signing out works inside the apps.** It used to open a page of the server.
+
+## 4.0.1 (2026-12-28)
+
+- **The Windows app finds your server by itself.** When the VPN is on, it opens the server at the other end. It no longer asks for an
+  address that the connection already knows.
+- **A new first screen** for a PC with no VPN yet: the way your traffic goes, one box, and buttons for a WireGuard file or a one-time code.
+
+## 4.0.0 (2026-12-28)
+
+This version is only the VPN. **Before you update a server, export the passwords you keep in OpsDesk and arrange your backups somewhere
+else:** both features are gone, and so are the others in the list below. What they saved stays on the server's disk, but nothing opens it.
+
+- **One simple page.** Your devices with their live traffic, your exit nodes, and a Settings window. The Windows and Android apps show the same page.
+- **Exit nodes stay:** Private Internet Access with your own account, or the WireGuard file of any other provider or server. Servers you linked
+  as an exit node keep working; new ones are added with a WireGuard file.
+- **Gone from the server:** looking after servers, Docker and Proxmox, updates of other machines, the terminal, files, shared folders, backups,
+  passwords, the security check-up, sites online, service checks, alerts, Activity and Ask. A site you put online is no longer reachable.
+- **Gone from the Windows app:** letting OpsDesk manage the PC, Windows updates, alert notices and colour schemes. It is now the VPN, the exit node,
+  protection and the page.
+- **Gone from the Android app:** alert notifications and the screens for all of the above. The VPN page, exit nodes, widget and tile stay.
+- **A WireGuard file is enough.** The Windows app says the VPN is on as soon as your file connects. It no longer stops at two empty boxes for a
+  server address and a token; signing in to a server is a button for later.
+- Internal names, own domains and their certificates keep working. They have no button any more, only the API.
+- **Install this version by hand once** if your app does not update itself: the apps may be signed with new keys. On Android, remove the old
+  app first if the phone refuses the new one.
+
+Older versions: see this file's history on GitHub.

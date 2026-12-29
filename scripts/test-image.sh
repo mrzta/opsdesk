@@ -1,0 +1,141 @@
+#!/bin/sh
+# Build the image, install it with docker/install.sh, and look at what really runs: the rights, a restart, and a
+# device that uses the VPN. As root, on a machine that is thrown away afterwards (GitHub's runner).
+set -eu
+cd "$(dirname "$0")/.."
+ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+STATE=/var/lib/opsdesk-vpn
+export OPSDESK_IMAGE=opsdesk:test OPSDESK_RAW="file://$PWD" OPSDESK_DIR=/opt/opsdesk
+step() { printf '\n== %s\n' "$*"; }
+fail() { echo "FAILED: $*" >&2; docker logs --tail 60 opsdesk >&2 || true; exit 1; }
+inside() { docker exec opsdesk "$@"; }
+healthy() { (cd "$OPSDESK_DIR" && docker compose up -d --wait --wait-timeout 90) || fail "not healthy"; }
+page() { "$@" curl -fsS -o /dev/null -m 10 --retry 3 --retry-all-errors --cacert "$OPSDESK_DIR/cert.pem" "$url"; }
+
+step "build"
+docker build -q --build-arg VERSION="$(cat .github/version)" --build-arg APP_FEED=https://github.com/mrzta/opsdesk -t "$OPSDESK_IMAGE" .
+echo "size: $(docker image inspect -f '{{.Size}}' "$OPSDESK_IMAGE" | numfmt --to=si)"
+sh packaging/scan-image.sh "$OPSDESK_IMAGE"
+
+step "install"
+sh docker/install.sh || fail "the installer"
+healthy
+inside cat $STATE/tls/cert.pem > "$OPSDESK_DIR/cert.pem"
+url=$(docker logs opsdesk 2>&1 | grep -o "https://$ip:8090/setup?token=[0-9a-f]\{48\}") || fail "no setup link"
+page || fail "the setup page, over HTTPS with the server's own certificate"
+[ "$(inside opsdesk version)" = "$(cat .github/version)" ] || fail "version"
+found=$(inside find / -xdev \( -name 'python*' -o -name 'libpython*' -o -name '*.pyc' \))
+[ -z "$found" ] || fail "Python is in the image: $found"
+
+step "rights"
+pid=$(docker top opsdesk -eo pid,args | awk '/opsdesk serve$/ { print $1 }')
+status=$(tr -s '\t ' ' ' < "/proc/$pid/status")
+for want in "Uid: 10001 10001 10001 10001" "Gid: 10001 10001 10001 10001" "Groups: " "CapInh: 0\{16\}" "CapPrm: 0\{16\}" \
+  "CapEff: 0\{16\}" "CapBnd: 0\{16\}" "CapAmb: 0\{16\}" "NoNewPrivs: 1"; do
+  echo "$status" | grep -qx "$want" || fail "the web interface has not: $want"
+done
+[ "$(inside stat -c '%a %u:%g' /run/opsdesk /run/opsdesk/helper.sock | xargs)" = "750 0:10001 660 0:10001" ] || fail "the helper's socket"
+for tool in cat cp cut readlink rm sort stat stty sysctl tail test touch; do # for wg-quick, the installer and the manual
+  inside which $tool >/dev/null || fail "$tool is not in the image"
+done
+
+step "stop, and start again with the same data"
+before=$(inside sha256sum $STATE/tls/cert.pem $STATE/setup-token /run/opsdesk-master.key)
+began=$(date +%s)
+docker stop -t 30 opsdesk >/dev/null
+[ "$(docker inspect -f '{{.State.ExitCode}}' opsdesk)" = 0 ] && [ $(($(date +%s) - began)) -lt 25 ] || fail "stopping"
+healthy
+[ "$(inside sha256sum $STATE/tls/cert.pem $STATE/setup-token /run/opsdesk-master.key)" = "$before" ] || fail "the data changed"
+
+step "the VPN, as the installer makes it, and a device"
+modprobe wireguard
+inside opsdesk make-vpn "$ip" || fail "make-vpn"
+docker restart opsdesk >/dev/null
+healthy
+inside opsdesk helper add laptop full >/dev/null || fail "add"
+inside cat $STATE/tls/cert.pem > "$OPSDESK_DIR/cert.pem"
+
+server=$(inside cut -d' ' -f2 /run/opsdesk.bind)
+keys=/etc/wireguard # AppArmor lets wg read files nowhere else
+device() { # NAME: a network of its own, whose only way out is the VPN
+  inside opsdesk helper conf "$1" > "$keys/$1.txt"
+  ip netns add "$1"
+  ip link add "$1" type wireguard
+  grep -v -E '^(Address|DNS|MTU) ' "$keys/$1.txt" > "$keys/$1.wg"
+  wg setconf "$1" "$keys/$1.wg"
+  ip link set "$1" netns "$1"
+  ip -n "$1" address add "$(sed -n 's/^Address *= *\([0-9.]*\).*/\1/p' "$keys/$1.txt")/32" dev "$1"
+  ip -n "$1" link set "$1" up
+  ip -n "$1" route add default dev "$1"
+}
+device laptop
+url=https://$server:8090/
+page ip netns exec laptop || fail "the page through the VPN"
+ip netns exec laptop dig +time=5 "@$server" opsdesk-dns-check >/dev/null || fail "DNS through the VPN"
+
+step "an exit node"
+internet=198.51.100.7 # stands for the internet: this machine answers there, to the exit node and to the container
+ip address add $internet/32 dev lo
+key=$(wg genkey)
+wg genkey > $keys/exit.key
+ip link add exit type wireguard
+wg set exit listen-port 51999 private-key $keys/exit.key peer "$(echo "$key" | wg pubkey)" allowed-ips 10.77.0.2/32
+ip address add 10.77.0.1/24 dev exit
+ip link set exit up
+inside opsdesk helper add phone full >/dev/null || fail "add"
+device phone
+pc=$(sed -n 's/^Address *= *\([0-9.]*\).*/\1/p' $keys/laptop.txt)
+other() { ip netns exec phone ping -q -c 2 -W 2 "$pc" >/dev/null; }
+! other || fail "devices reach each other although that is off"
+inside opsdesk helper net-apply c2c=on >/dev/null
+other || fail "devices do not reach each other although that is on"
+inside opsdesk helper net-apply c2c=off >/dev/null
+! other || fail "devices still reach each other after it was switched off"
+home=$(ip -4 -o addr show docker0 | sed -n 's/.* inet \([0-9.]*\).*/\1/p') # an address of this machine that is not on the internet
+! ip netns exec phone ping -q -c 2 -W 2 "$home" >/dev/null || fail "a device reaches the server's own networks although that is off"
+reached() { ip netns exec phone ping -q -c 3 -W 3 $internet >/dev/null; }
+through() { wg show exit transfer | cut -f2; }
+reached || fail "a device without an exit reaches the internet"
+[ "$(through)" = 0 ] || fail "nobody chose the exit yet"
+echo "{\"key\":\"$key\",\"pub\":\"$(wg pubkey < $keys/exit.key)\",\"endpoint\":\"$ip:51999\",\"address\":\"10.77.0.2\",\"ask\":\"10.77.0.1\"}" |
+  docker exec -i opsdesk opsdesk helper provider-set away >/dev/null || fail "provider-set"
+inside opsdesk helper exit-set phone away >/dev/null || fail "exit-set"
+reached && [ "$(through)" -gt 300 ] || fail "the device does not go out through its exit"
+asks() { ip netns exec phone dig +time=2 +tries=1 "@$1" opsdesk-dns-check >/dev/null; }
+asks "$server" || fail "DNS for a device with an exit"
+inside opsdesk helper exit-direct phone away >/dev/null || fail "exit-direct"
+was=$(through)
+! reached && [ "$(through)" -lt $((was + 300)) ] || fail "LEAK: a device with its own link to an exit goes out here"
+if asks "$server" || asks 9.9.9.9; then fail "LEAK: names of a device with its own link to an exit are asked here"; fi
+page ip netns exec phone || fail "the page for a device with its own link to an exit"
+inside opsdesk helper exit-set phone away >/dev/null || fail "exit-set after exit-direct"
+reached || fail "the lock stays after another choice"
+ip link delete exit
+! reached || fail "LEAK: the exit is gone and the device goes out through this server"
+docker restart opsdesk >/dev/null
+healthy
+for _ in $(seq 60); do ! ip netns exec phone ping -q -c 1 -W 1 "$server" >/dev/null || back=1; [ -z "${back:-}" ] || break; done
+[ -n "${back:-}" ] || fail "the device did not come back after a restart"
+! reached || fail "LEAK: after a restart the device goes out through this server"
+
+step "the password"
+word="correct horse battery"
+shown=$( (sleep 3; echo "$word"; sleep 2; echo "$word"; sleep 2) | script -qec "docker exec -it opsdesk opsdesk-vpn-passwd" /dev/null) || true
+echo "$shown"
+echo "$shown" | grep -q "Password set for 'admin'" || fail "opsdesk-vpn-passwd"
+! echo "$shown" | grep -q "$word" || fail "the password is shown while it is typed"
+[ "$(inside stat -c '%a %u' $STATE/admin.json)" = "600 10001" ] || fail "the owner of the admin account"
+
+step "in the host's network, as on a server that was moved in"
+(cd "$OPSDESK_DIR" && docker compose down)
+cp compose.host.yaml "$OPSDESK_DIR/compose.yaml"
+healthy # with the VPN that is there already
+number=$(ip -o link show wg0 | cut -d: -f1)
+[ -n "$number" ] || fail "WireGuard is not in the host's network"
+docker restart opsdesk >/dev/null
+healthy
+[ "$(ip -o link show wg0 | cut -d: -f1)" = "$number" ] || fail "WireGuard was started again, so every device dropped"
+dig +time=5 "@$(inside cut -d' ' -f2 /run/opsdesk.bind)" opsdesk-dns-check >/dev/null || fail "DNS"
+iptables -S OPSDESK-FWD | grep -q -- "-i wg0 -o .* -j ACCEPT" || fail "the firewall rules"
+! iptables -S FORWARD | grep -q -- "-i wg0 -j DROP" || fail "everything is still held back"
+echo "the image works"

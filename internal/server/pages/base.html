@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f3f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#202020" media="(prefers-color-scheme: dark)">
+<meta name="robots" content="noindex, nofollow">
+<title>{{block "title" .}}Start{{end}} · {{.AppName}} · {{.Hostname}}</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="{{.Static "icon.svg"}}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{.Static "icon-180.png"}}">
+<link rel="stylesheet" href="{{.Static "site.css"}}">
+{{block "scripts" .}}{{end}}
+</head>
+<body>
+<main>
+{{block "body" .}}{{end}}
+</main>
+</body>
+</html>

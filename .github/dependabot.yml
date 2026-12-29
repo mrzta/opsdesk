@@ -1,0 +1,13 @@
+# Every Monday: is there a newer WireGuard for the Windows app? Then a pull request waits for a yes, and the checks test the
+# app with it. Merging it publishes nothing by itself.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /desktop
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: "golang.zx2c4.com/*"
+    groups:
+      wireguard:
+        patterns: ["golang.zx2c4.com/*"]

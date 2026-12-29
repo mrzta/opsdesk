@@ -1,0 +1,77 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/mrzta/opsdesk/internal/config"
+	"github.com/mrzta/opsdesk/internal/container"
+	"github.com/mrzta/opsdesk/internal/helper"
+	"github.com/mrzta/opsdesk/internal/logs"
+	"github.com/mrzta/opsdesk/internal/server"
+)
+
+// serve is the web interface. Told to stop, it finishes the requests and the work of the minute first.
+func serve(cfg config.Config) error {
+	if len(cfg.BindAddresses) == 0 {
+		return errors.New("OPSDESK_VPN_BIND is empty: set space-separated LAN/VPN addresses (0.0.0.0 is refused)")
+	}
+	srv := server.New(cfg, helper.SocketClient{})
+	secure, err := server.NewTLSConfig(cfg.TLSCertFile(), cfg.Path("tls/key.pem"))
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	web := &http.Server{
+		Handler: srv.Handler(), TLSConfig: secure,
+		ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10,
+		IdleTimeout: 75 * time.Second, // a page that is open asks again and again: no new connection each time
+	}
+	web.RegisterOnShutdown(srv.EndStreams)
+	failed, worked := make(chan error, len(cfg.BindAddresses)), make(chan struct{})
+	for _, host := range cfg.BindAddresses {
+		l, err := listen(net.JoinHostPort(host, strconv.Itoa(cfg.AppPort)))
+		if err != nil {
+			return err
+		}
+		go func() { failed <- web.ServeTLS(l, "", "") }()
+	}
+	go func() {
+		defer close(worked)
+		srv.RunJobs(ctx)
+	}()
+	logs.Notice("OpsDesk VPN %s started", cfg.Version)
+	select {
+	case <-ctx.Done():
+	case err = <-failed:
+		stop()
+	}
+	most, cancel := context.WithTimeout(context.Background(), container.AtMost)
+	defer cancel()
+	_ = web.Shutdown(most)
+	select {
+	case <-worked:
+	case <-most.Done():
+	}
+	logs.Notice("OpsDesk VPN stopped")
+	return err
+}
+
+// listen waits for an address that this machine does not have yet: the network can come up later than the container.
+func listen(address string) (net.Listener, error) {
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(500 * time.Millisecond) {
+		l, err := net.Listen("tcp", address)
+		if !errors.Is(err, syscall.EADDRNOTAVAIL) || time.Now().After(end) {
+			return l, err
+		}
+	}
+}
