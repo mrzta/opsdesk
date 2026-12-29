@@ -175,9 +175,11 @@ func TestNamesThatADeviceMayNotKnow(t *testing.T) {
 	if asked := strings.ToLower(u.names()); strings.Contains(asked, "lenovo.home") || strings.Contains(asked, "printer") || strings.Contains(asked, "lenovo. ") {
 		t.Error("the DNS server was asked for a hidden name:", asked)
 	}
+	u.mu.Lock()
 	if u.size == 0 || u.size > largest {
 		t.Error("the size of the answers:", u.size)
 	}
+	u.mu.Unlock()
 	// Two questions in one, an answer, and what is no question at all.
 	second := dnsmessage.Question{Name: dnsmessage.MustNewName("lenovo.home.lab."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}
 	response := question("example.com.", dnsmessage.TypeA)

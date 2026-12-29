@@ -7,7 +7,6 @@ import (
 	"log"
 	"mime/multipart"
 	"net/http"
-	"net/netip"
 	"os"
 	"runtime/debug"
 	"strings"
@@ -35,9 +34,7 @@ func (s *Server) RunJobs(ctx context.Context) {
 	for _, old := range []string{"spool", "logs.db", "logs.db-wal", "logs.db-shm"} { // of versions up to 4.3
 		_ = os.RemoveAll(s.Config.Path(old))
 	}
-	// The names that a device may not know, and what each may reach: at once, not only with the first minute.
-	go s.Hidden.Run(ctx, func() netip.Addr { return core.OwnAddress(ctx, s.OpContext) })
-	core.FollowNames(ctx, s.OpContext)
+	core.FollowNames(ctx, s.OpContext) // what each device may reach: at once, not only with the first minute
 	next := time.NewTimer(firstRun)
 	defer next.Stop()
 	for {

@@ -208,7 +208,7 @@ app.status?newest_app=true => 200 cb4c8155
 ! wait 61s && app.status?newest_app=true => 200 38108a92
 ! file updates.json {"server_url":"https://git.example","repo":"me/vpn","own_source":false} && updates.check {} => 200 38dd4829
 clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 8b50d53c
-! jobs && ! wait 1m && ! run 90s && ! fail off status && clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 51148c0e
+! jobs && ! wait 1m && ! run 90s && ! fail off status && clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 c864136d
 ! wait 24h && ! jobs && ! fail snapshot links-status && ! wait 1m && ! jobs => 30a8a084
 === logs
 client.report_error {"where":" page\n","message":"broke token=abc /i/code","stack":"at x\n at y","version":"4.2.0"} => 200 7c214f3d

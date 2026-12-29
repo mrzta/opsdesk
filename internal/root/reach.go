@@ -175,22 +175,21 @@ func (p *netPlan) inside() (in []string) {
 	return in
 }
 
-// applySix does the same on an old server whose VPN has an IPv6 network as well. There it is all or nothing: a device that may not reach
-// everything has no IPv6 here, and uses IPv4 instead.
+// applySix is for an old server whose VPN has an IPv6 network as well. A device with a rule has no IPv6 there: it uses IPv4, where the rule is.
 func (p *netPlan) applySix() {
 	if p.err != nil || p.server["SUBNET6"] == "" {
 		return
 	}
-	text, all := "*filter\n:"+fwdChain+" - [0:0]\n", true
+	text := "*filter\n:" + fwdChain + " - [0:0]\n"
+	none := text
 	for _, device := range p.here() {
-		if all = all && p.reachesAll(device); !p.reachesAll(device) || !p.reachesHome(device) {
-			if ip, err := netip.ParseAddr(p.devices[device].IP); err == nil {
-				text += fmt.Sprintf("-A %s -s %s -i %s -j DROP\n", fwdChain, p.ip6(ip), p.iface)
-			}
+		if ip, err := netip.ParseAddr(p.devices[device].IP); err == nil && !p.free(device) {
+			text += fmt.Sprintf("-A %s -s %s -i %s -j DROP\n", fwdChain, p.ip6(ip), p.iface)
 		}
 	}
-	if !all || !p.open() {
-		text += fmt.Sprintf("-A %s -i %s -o %[2]s -j DROP\n", fwdChain, p.iface)
+	if text == none { // no rule: as before there were any
+		p.try("ip6tables", "--wait", "-F", fwdChain)
+		return
 	}
 	p.must("ip6tables-restore", text+"COMMIT\n", "ip6tables-restore", "--noflush", "--wait")
 	for _, chain := range []string{"FORWARD", "INPUT"} {

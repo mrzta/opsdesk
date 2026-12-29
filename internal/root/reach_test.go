@@ -66,13 +66,12 @@ func TestWhoReachesWhom(t *testing.T) {
 			}
 		}
 	}
-	if got := k.through("filter FORWARD", packet{from: "10.8.0.9", to: nasIP, out: "wg0", port: "22"}); got != "DROP" {
-		t.Error("an address that is nobody's reaches a device:", got)
-	}
-
 	// The next one with its name, or its address, gets nothing of it.
 	c.mayReach(t, `{"phone":["*"],"nas":["guest"],"guest":["*"]}`)
 	k.must(t, c, "net-apply c2c=on")
+	if got := k.through("filter FORWARD", packet{from: "10.8.0.9", to: nasIP, out: "wg0", port: "22"}); got != "DROP" {
+		t.Error("an address that is nobody's reaches a device:", got)
+	}
 	k.must(t, c, "remove guest")
 	st := c.loadNet()
 	if _, there := st.Reach["guest"]; there || len(st.Reach["nas"]) != 0 {
@@ -241,5 +240,30 @@ func TestReachIsChecked(t *testing.T) {
 	c.mayReach(t, `{"phone":["-j ACCEPT","nas; reboot","0.0.0.0/0","@other","nas","nas"],"x -j ACCEPT":["*"]}`)
 	if got := c.loadNet().Reach; len(got) != 1 || !slices.Equal(got["phone"], []string{"nas"}) {
 		t.Error(got)
+	}
+}
+
+// An old server with an IPv6 network: without a rule nobody touches it, with one that device has none.
+func TestIPv6OfADeviceWithARule(t *testing.T) {
+	c, k := threeDevices(t)
+	six, inner := "", c.Stand
+	c.Stand = func(stdin string, argv []string) result {
+		if strings.HasPrefix(argv[0], "ip6tables") {
+			six += strings.Join(argv, " ") + "\n" + stdin
+			return result{}
+		}
+		return inner(stdin, argv)
+	}
+	c.mayReach(t, `{"phone":["?","nas"]}`)
+	if strings.Contains(six, "restore") || strings.Contains(six, "DROP") {
+		t.Error("changed without a rule:", six)
+	}
+	c.mayReach(t, `{"guest":["nas"]}`)
+	const guest = "-s fd11:5ee::a08:4 -i wg0 -j DROP" // the network is in the settings of these tests
+	if strings.Count(six, "-j DROP") != 1 || !strings.Contains(six, guest) {
+		t.Errorf("no %q in %s", guest, six)
+	}
+	if k.through("filter FORWARD", packet{from: guestIP, to: phoneIP, out: "wg0", port: "22"}) != "DROP" {
+		t.Error("and over IPv4")
 	}
 }

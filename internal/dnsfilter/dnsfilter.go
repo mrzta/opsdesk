@@ -52,10 +52,17 @@ func (f *Filter) Set(r *Rules) { f.rules.Store(r) }
 
 // Run answers on the server's own address in the VPN until ctx ends. An address that is not there yet is tried again.
 func (f *Filter) Run(ctx context.Context, at func() netip.Addr) {
+	said := ""
 	for {
-		ip := at()
-		if ip.IsValid() && f.open(ctx, ip) {
-			return
+		if ip := at(); ip.IsValid() {
+			err := f.open(ctx, ip)
+			if err == nil {
+				return
+			}
+			if err.Error() != said { // once, not every time
+				said = err.Error()
+				log.Printf("names: %v", err)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -65,7 +72,7 @@ func (f *Filter) Run(ctx context.Context, at func() netip.Addr) {
 	}
 }
 
-func (f *Filter) open(ctx context.Context, ip netip.Addr) bool {
+func (f *Filter) open(ctx context.Context, ip netip.Addr) error {
 	if f.ask == nil {
 		f.ask = func(slot int) string {
 			port := 53
@@ -94,12 +101,11 @@ func (f *Filter) open(ctx context.Context, ip netip.Addr) bool {
 				continue
 			}
 		}
-		log.Printf("names: %v", err)
 		end()
-		return false
+		return err
 	}
 	go func() { <-ctx.Done(); end() }()
-	return true
+	return nil
 }
 
 func (f *Filter) udp(l net.PacketConn, slot int) {
