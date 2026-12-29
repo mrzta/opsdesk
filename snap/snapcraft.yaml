@@ -1,0 +1,58 @@
+# The Ubuntu app as a snap. Build it with: snapcraft pack
+# grade "devel" keeps it out of the store's stable and candidate channels: it is the window only (desktop/gtk/demo). Once the VPN service
+# for Linux is in it, it becomes "stable" and needs the interfaces network-control and firewall-control, which the store has to allow.
+name: opsdesk-vpn
+title: OpsDesk VPN (preview)
+summary: Preview of the OpsDesk VPN window, without a VPN
+description: |
+  This is a preview of how OpsDesk VPN will look on Ubuntu. It shows made-up data.
+
+  It makes no VPN connection and protects nothing. Do not type a real password into it.
+
+  OpsDesk VPN is your own VPN, on a server you rent or own. The apps for Windows and Android are at
+  https://github.com/mrzta/opsdesk-vpn
+adopt-info: opsdesk-vpn
+base: core26
+grade: devel
+confinement: strict
+license: Proprietary
+website: https://github.com/mrzta/opsdesk-vpn
+source-code: https://github.com/mrzta/opsdesk-vpn
+issues: https://github.com/mrzta/opsdesk-vpn/issues
+icon: static/icon-512.png
+platforms:
+  amd64:
+
+apps:
+  opsdesk-vpn:
+    command: bin/opsdesk-demo
+    extensions: [gnome]
+    plugs: [network] # to look at an invitation
+    desktop: share/applications/uk.devops.opsdesk.desktop
+    environment:
+      # The binding opens GTK by its path and would not look into the GNOME snap.
+      PUREGOTK_LIB_FOLDER: $SNAP/gnome-platform/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
+
+parts:
+  opsdesk-vpn:
+    plugin: nil
+    source: .
+    build-packages: [golang-go, ca-certificates]
+    build-environment:
+      - GOTOOLCHAIN: go1.27.5 # as in .github/workflows/release.yml; Go checks what it downloads
+      - CGO_ENABLED: "0"
+    override-build: |
+      craftctl default
+      version=$(cat .github/version)
+      craftctl set version="$version"
+      cd desktop
+      mkdir -p "$CRAFT_PART_INSTALL/bin" "$CRAFT_PART_INSTALL/share/applications" "$CRAFT_PART_INSTALL/share/licenses"
+      flags="-s -w -X wintray/internal/core.Version=$version"
+      go build -trimpath -buildvcs=false -ldflags "$flags" -o "$CRAFT_PART_INSTALL/bin/opsdesk-window" ./gtk
+      go build -trimpath -buildvcs=false -ldflags "$flags" -o "$CRAFT_PART_INSTALL/bin/opsdesk-demo" ./gtk/demo
+      sed "s#@ICON@#\${SNAP}/meta/gui/icon.png#" gtk/uk.devops.opsdesk.desktop > "$CRAFT_PART_INSTALL/share/applications/uk.devops.opsdesk.desktop"
+      cp ../LICENSE "$CRAFT_PART_INSTALL/share/licenses/opsdesk-vpn"
+      cp "$(go env GOROOT)/LICENSE" "$CRAFT_PART_INSTALL/share/licenses/go"
+      for m in codeberg.org/puregotk/puregotk codeberg.org/puregotk/purego golang.org/x/net; do
+        install -m 644 "$(go list -m -f '{{.Dir}}' "$m")/LICENSE" "$CRAFT_PART_INSTALL/share/licenses/$(basename "$m")"
+      done

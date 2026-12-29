@@ -1,0 +1,1009 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- All pages of the window. A button names its action (window.go); every text that changes comes from the app. -->
+<interface>
+  <requires lib="gtk" version="4.22"/>
+  <requires lib="libadwaita" version="1.9"/>
+  <object class="AdwApplicationWindow" id="window">
+    <property name="title">OpsDesk VPN</property>
+    <property name="width-request">360</property>
+    <property name="height-request">480</property>
+    <child>
+      <object class="GtkShortcutController">
+        <property name="scope">managed</property>
+        <child>
+          <object class="GtkShortcut">
+            <property name="trigger">Escape</property>
+            <property name="action">action(win.escape)</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <property name="content">
+      <object class="AdwToastOverlay" id="toasts">
+        <property name="child">
+          <object class="AdwNavigationView" id="nav">
+            <child>
+              <object class="AdwNavigationPage" id="page_vpn">
+                <property name="tag">vpn</property>
+                <property name="title">OpsDesk VPN</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar">
+                        <property name="title-widget">
+                          <object class="AdwWindowTitle" id="bar">
+                            <property name="title">OpsDesk VPN</property>
+                          </object>
+                        </property>
+                        <child type="start">
+                          <object class="GtkButton" id="update">
+                            <property name="visible">False</property>
+                            <property name="action-name">win.send</property>
+                            <property name="action-target">'check_app_updates'</property>
+                          </object>
+                        </child>
+                        <child type="end">
+                          <object class="GtkButton" id="gear">
+                            <property name="icon-name">emblem-system-symbolic</property>
+                            <property name="tooltip-text">Settings</property>
+                            <property name="action-name">win.go</property>
+                            <property name="action-target">'settings'</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child type="top">
+                      <object class="AdwBanner" id="fault">
+                        <property name="use-markup">False</property>
+                      </object>
+                    </child>
+                    <property name="content">
+                      <object class="GtkScrolledWindow" id="scroller">
+                        <property name="hscrollbar-policy">never</property>
+                        <property name="child">
+                          <object class="AdwClamp">
+                            <property name="maximum-size">560</property>
+                            <property name="child">
+                              <object class="GtkBox">
+                                <property name="orientation">vertical</property>
+                                <property name="spacing">18</property>
+                                <property name="margin-top">12</property>
+                                <property name="margin-bottom">24</property>
+                                <property name="margin-start">12</property>
+                                <property name="margin-end">12</property>
+                                <child>
+                                  <object class="GtkLabel" id="news">
+                                    <property name="wrap">True</property>
+                                    <property name="visible">False</property>
+                                    <style>
+                                      <class name="dim-label"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkListBox" id="notices">
+                                    <property name="selection-mode">none</property>
+                                    <property name="visible">False</property>
+                                    <style>
+                                      <class name="boxed-list"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkStack" id="pages">
+                                    <property name="vhomogeneous">False</property>
+                                    <property name="vexpand">True</property>
+                                    <child>
+                                      <object class="GtkStackPage">
+                                        <property name="name">waiting</property>
+                                        <property name="child">
+                                          <object class="AdwSpinner"/>
+                                        </property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkStackPage">
+                                        <property name="name">ask</property>
+                                        <property name="child">
+                                          <object class="GtkBox">
+                                            <property name="orientation">vertical</property>
+                                            <property name="spacing">18</property>
+                                            <property name="valign">start</property>
+                                            <child>
+                                              <object class="GtkLabel" id="ask_heading">
+                                                <property name="label"/>
+                                                <property name="wrap">True</property>
+                                                <property name="wrap-mode">word-char</property>
+                                                <property name="justify">center</property>
+                                                <style>
+                                                  <class name="title-1"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkLabel" id="ask_text">
+                                                <property name="label"/>
+                                                <property name="wrap">True</property>
+                                                <property name="wrap-mode">word-char</property>
+                                                <property name="xalign">0</property>
+                                                <style>
+                                                  <class name="body"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkLabel" id="ask_problem">
+                                                <property name="label"/>
+                                                <property name="wrap">True</property>
+                                                <property name="wrap-mode">word-char</property>
+                                                <property name="xalign">0</property>
+                                                <style>
+                                                  <class name="error"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkListBox" id="ask_fields">
+                                                <property name="selection-mode">none</property>
+                                                <style>
+                                                  <class name="boxed-list"/>
+                                                </style>
+                                                <child>
+                                                  <object class="AdwEntryRow" id="ask_address">
+                                                    <property name="title">Server address</property>
+                                                  </object>
+                                                </child>
+                                                <child>
+                                                  <object class="AdwPasswordEntryRow" id="ask_code">
+                                                    <property name="title">One-time code or app token</property>
+                                                  </object>
+                                                </child>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkListBox" id="ask_steps">
+                                                <property name="selection-mode">none</property>
+                                                <style>
+                                                  <class name="boxed-list"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkLabel" id="ask_route">
+                                                <property name="label"/>
+                                                <property name="wrap">True</property>
+                                                <property name="wrap-mode">word-char</property>
+                                                <property name="xalign">0</property>
+                                                <style>
+                                                  <class name="body"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkButton" id="ask_details">
+                                                <property name="label"/>
+                                                <property name="halign">center</property>
+                                                <property name="action-name">win.answer</property>
+                                                <property name="action-target">''</property>
+                                                <style>
+                                                  <class name="pill"/>
+                                                  <class name="flat"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkLabel" id="ask_networks">
+                                                <property name="label"/>
+                                                <property name="wrap">True</property>
+                                                <property name="wrap-mode">word-char</property>
+                                                <property name="xalign">0</property>
+                                                <style>
+                                                  <class name="dim-label"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkListBox" id="ask_switches">
+                                                <property name="selection-mode">none</property>
+                                                <style>
+                                                  <class name="boxed-list"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkButton" id="ask_main">
+                                                <property name="label"/>
+                                                <property name="halign">center</property>
+                                                <property name="action-name">win.answer</property>
+                                                <property name="action-target">''</property>
+                                                <style>
+                                                  <class name="pill"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkButton" id="ask_second">
+                                                <property name="label"/>
+                                                <property name="halign">center</property>
+                                                <property name="action-name">win.answer</property>
+                                                <property name="action-target">''</property>
+                                                <style>
+                                                  <class name="pill"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkButton" id="ask_extra">
+                                                <property name="label"/>
+                                                <property name="halign">center</property>
+                                                <property name="action-name">win.answer</property>
+                                                <property name="action-target">''</property>
+                                                <style>
+                                                  <class name="pill"/>
+                                                  <class name="flat"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                          </object>
+                                        </property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkStackPage">
+                                        <property name="name">login</property>
+                                        <property name="child">
+                                          <object class="GtkBox">
+                                            <property name="orientation">vertical</property>
+                                            <property name="spacing">18</property>
+                                            <property name="valign">start</property>
+                                            <child>
+                                              <object class="GtkLabel" id="login_title">
+                                                <property name="label">Connect this PC</property>
+                                                <property name="wrap">True</property>
+                                                <property name="wrap-mode">word-char</property>
+                                                <property name="justify">center</property>
+                                                <style>
+                                                  <class name="title-1"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkLabel" id="login_note">
+                                                <property name="visible">False</property>
+                                                <property name="wrap">True</property>
+                                                <property name="wrap-mode">word-char</property>
+                                                <property name="xalign">0</property>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkListBox" id="login_fields">
+                                                <property name="selection-mode">none</property>
+                                                <style>
+                                                  <class name="boxed-list"/>
+                                                </style>
+                                                <child>
+                                                  <object class="AdwEntryRow" id="server_box">
+                                                    <property name="title">Invitation link or server address</property>
+                                                  </object>
+                                                </child>
+                                                <child>
+                                                  <object class="AdwEntryRow" id="name_box">
+                                                    <property name="title">Name</property>
+                                                  </object>
+                                                </child>
+                                                <child>
+                                                  <object class="AdwPasswordEntryRow" id="password_box">
+                                                    <property name="title">Password</property>
+                                                  </object>
+                                                </child>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkLabel" id="server_help">
+                                                <property name="label"/>
+                                                <property name="wrap">True</property>
+                                                <property name="wrap-mode">word-char</property>
+                                                <property name="xalign">0</property>
+                                                <style>
+                                                  <class name="dim-label"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkLabel" id="login_problem">
+                                                <property name="label"/>
+                                                <property name="wrap">True</property>
+                                                <property name="wrap-mode">word-char</property>
+                                                <property name="xalign">0</property>
+                                                <style>
+                                                  <class name="error"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkButton" id="login_go">
+                                                <property name="label"/>
+                                                <property name="halign">center</property>
+                                                <property name="action-name">win.login</property>
+                                                <style>
+                                                  <class name="pill"/>
+                                                  <class name="suggested-action"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkButton" id="login_back">
+                                                <property name="label"/>
+                                                <property name="halign">center</property>
+                                                <property name="action-name">win.send</property>
+                                                <property name="action-target">''</property>
+                                                <style>
+                                                  <class name="pill"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="AdwPreferencesGroup" id="other_ways">
+                                                <property name="title">No name and password?</property>
+                                                <child>
+                                                  <object class="AdwButtonRow">
+                                                    <property name="title">Use a WireGuard File</property>
+                                                    <property name="action-name">win.send</property>
+                                                    <property name="action-target">'import_conf'</property>
+                                                  </object>
+                                                </child>
+                                                <child>
+                                                  <object class="AdwButtonRow">
+                                                    <property name="title">Use a One-Time Code</property>
+                                                    <property name="action-name">win.send</property>
+                                                    <property name="action-target">'new_token'</property>
+                                                  </object>
+                                                </child>
+                                              </object>
+                                            </child>
+                                          </object>
+                                        </property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkStackPage">
+                                        <property name="name">vpn</property>
+                                        <property name="child">
+                                          <object class="GtkBox">
+                                            <property name="orientation">vertical</property>
+                                            <property name="spacing">18</property>
+                                            <property name="valign">start</property>
+                                            <child>
+                                              <object class="GtkButton" id="power">
+                                                <property name="halign">center</property>
+                                                <property name="margin-top">12</property>
+                                                <property name="action-name">win.power</property>
+                                                <property name="child">
+                                                  <object class="GtkBox">
+                                                    <property name="orientation">vertical</property>
+                                                    <property name="spacing">6</property>
+                                                    <property name="valign">center</property>
+                                                    <child>
+                                                      <object class="GtkStack" id="power_stack">
+                                                        <child>
+                                                          <object class="GtkStackPage">
+                                                            <property name="name">icon</property>
+                                                            <property name="child">
+                                                              <object class="GtkImage">
+                                                                <property name="icon-name">system-shutdown-symbolic</property>
+                                                                <property name="pixel-size">40</property>
+                                                              </object>
+                                                            </property>
+                                                          </object>
+                                                        </child>
+                                                        <child>
+                                                          <object class="GtkStackPage">
+                                                            <property name="name">turning</property>
+                                                            <property name="child">
+                                                              <object class="AdwSpinner"/>
+                                                            </property>
+                                                          </object>
+                                                        </child>
+                                                      </object>
+                                                    </child>
+                                                    <child>
+                                                      <object class="GtkLabel" id="power_word">
+                                                        <style>
+                                                          <class name="heading"/>
+                                                        </style>
+                                                      </object>
+                                                    </child>
+                                                  </object>
+                                                </property>
+                                                <style>
+                                                  <class name="power"/>
+                                                  <class name="circular"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkBox">
+                                                <property name="orientation">vertical</property>
+                                                <property name="spacing">6</property>
+                                                <child>
+                                                  <object class="GtkLabel" id="title">
+                                                    <property name="label"/>
+                                                    <property name="wrap">True</property>
+                                                    <property name="wrap-mode">word-char</property>
+                                                    <property name="justify">center</property>
+                                                    <style>
+                                                      <class name="title-1"/>
+                                                    </style>
+                                                  </object>
+                                                </child>
+                                                <child>
+                                                  <object class="GtkLabel" id="line">
+                                                    <property name="label"/>
+                                                    <property name="wrap">True</property>
+                                                    <property name="wrap-mode">word-char</property>
+                                                    <property name="justify">center</property>
+                                                    <style>
+                                                      <class name="dim-label"/>
+                                                    </style>
+                                                  </object>
+                                                </child>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkButton" id="primary">
+                                                <property name="label"/>
+                                                <property name="halign">center</property>
+                                                <property name="action-name">win.send</property>
+                                                <property name="action-target">''</property>
+                                                <style>
+                                                  <class name="pill"/>
+                                                  <class name="suggested-action"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkButton" id="secondary">
+                                                <property name="label"/>
+                                                <property name="halign">center</property>
+                                                <property name="action-name">win.send</property>
+                                                <property name="action-target">''</property>
+                                                <style>
+                                                  <class name="pill"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkListBox" id="facts">
+                                                <property name="selection-mode">none</property>
+                                                <style>
+                                                  <class name="boxed-list"/>
+                                                </style>
+                                                <child>
+                                                  <object class="AdwActionRow" id="exit_row">
+                                                    <property name="use-markup">False</property>
+                                                    <property name="title">Location</property>
+                                                    <property name="activatable">True</property>
+                                                    <property name="action-name">win.go</property>
+                                                    <property name="action-target">'exits'</property>
+                                                    <child type="suffix">
+                                                      <object class="GtkLabel" id="exit_now">
+                                                        <property name="ellipsize">end</property>
+                                                        <property name="xalign">1</property>
+                                                        <style>
+                                                          <class name="dim-label"/>
+                                                        </style>
+                                                      </object>
+                                                    </child>
+                                                    <child type="suffix">
+                                                      <object class="GtkImage">
+                                                        <property name="icon-name">go-next-symbolic</property>
+                                                        <property name="accessible-role">presentation</property>
+                                                      </object>
+                                                    </child>
+                                                  </object>
+                                                </child>
+                                                <child>
+                                                  <object class="AdwActionRow" id="guard_row">
+                                                    <property name="use-markup">False</property>
+                                                    <property name="title">Protection</property>
+                                                    <property name="activatable">True</property>
+                                                    <property name="action-name">win.go</property>
+                                                    <property name="action-target">'protection'</property>
+                                                    <child type="suffix">
+                                                      <object class="GtkLabel" id="guard">
+                                                        <property name="ellipsize">end</property>
+                                                        <property name="xalign">1</property>
+                                                        <style>
+                                                          <class name="dim-label"/>
+                                                        </style>
+                                                      </object>
+                                                    </child>
+                                                    <child type="suffix">
+                                                      <object class="GtkImage">
+                                                        <property name="icon-name">go-next-symbolic</property>
+                                                        <property name="accessible-role">presentation</property>
+                                                      </object>
+                                                    </child>
+                                                  </object>
+                                                </child>
+                                                <child>
+                                                  <object class="AdwActionRow" id="seen_row">
+                                                    <property name="use-markup">False</property>
+                                                    <property name="title">Your visible address</property>
+                                                    <child type="suffix">
+                                                      <object class="GtkLabel" id="seen_as">
+                                                        <property name="ellipsize">end</property>
+                                                        <property name="xalign">1</property>
+                                                        <style>
+                                                          <class name="dim-label"/>
+                                                        </style>
+                                                      </object>
+                                                    </child>
+                                                  </object>
+                                                </child>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkListBox" id="more">
+                                                <property name="selection-mode">none</property>
+                                                <style>
+                                                  <class name="boxed-list"/>
+                                                </style>
+                                                <child>
+                                                  <object class="AdwActionRow" id="names_row">
+                                                    <property name="use-markup">False</property>
+                                                    <property name="title">Your devices</property>
+                                                    <property name="activatable">True</property>
+                                                    <property name="action-name">win.go</property>
+                                                    <property name="action-target">'names'</property>
+                                                    <child type="suffix">
+                                                      <object class="GtkLabel" id="names_now">
+                                                        <property name="ellipsize">end</property>
+                                                        <property name="xalign">1</property>
+                                                        <style>
+                                                          <class name="dim-label"/>
+                                                        </style>
+                                                      </object>
+                                                    </child>
+                                                    <child type="suffix">
+                                                      <object class="GtkImage">
+                                                        <property name="icon-name">go-next-symbolic</property>
+                                                        <property name="accessible-role">presentation</property>
+                                                      </object>
+                                                    </child>
+                                                  </object>
+                                                </child>
+                                                <child>
+                                                  <object class="AdwActionRow" id="lan_row">
+                                                    <property name="use-markup">False</property>
+                                                    <property name="title">This network (LAN)</property>
+                                                    <property name="activatable">True</property>
+                                                    <property name="action-name">win.go</property>
+                                                    <property name="action-target">'lan'</property>
+                                                    <child type="suffix">
+                                                      <object class="GtkLabel" id="lan_now">
+                                                        <property name="ellipsize">end</property>
+                                                        <property name="xalign">1</property>
+                                                        <style>
+                                                          <class name="dim-label"/>
+                                                        </style>
+                                                      </object>
+                                                    </child>
+                                                    <child type="suffix">
+                                                      <object class="GtkImage">
+                                                        <property name="icon-name">go-next-symbolic</property>
+                                                        <property name="accessible-role">presentation</property>
+                                                      </object>
+                                                    </child>
+                                                  </object>
+                                                </child>
+                                                <child>
+                                                  <object class="AdwActionRow" id="data_row">
+                                                    <property name="use-markup">False</property>
+                                                    <property name="title">Data since connected</property>
+                                                    <child type="suffix">
+                                                      <object class="GtkLabel" id="data">
+                                                        <property name="ellipsize">end</property>
+                                                        <property name="xalign">1</property>
+                                                        <style>
+                                                          <class name="dim-label"/>
+                                                        </style>
+                                                      </object>
+                                                    </child>
+                                                  </object>
+                                                </child>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkLabel" id="once_text">
+                                                <property name="label"/>
+                                                <property name="wrap">True</property>
+                                                <property name="wrap-mode">word-char</property>
+                                                <property name="justify">center</property>
+                                                <style>
+                                                  <class name="dim-label"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkButton" id="once_button">
+                                                <property name="label"/>
+                                                <property name="halign">center</property>
+                                                <property name="action-name">win.send</property>
+                                                <property name="action-target">''</property>
+                                                <style>
+                                                  <class name="pill"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                          </object>
+                                        </property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                              </object>
+                            </property>
+                          </object>
+                        </property>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwNavigationPage" id="page_exits">
+                <property name="tag">exits</property>
+                <property name="title">Location</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar"/>
+                    </child>
+                    <property name="content">
+                      <object class="AdwPreferencesPage">
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="description">Websites see the address of what you choose here. It counts for this PC only.</property>
+                            <child>
+                              <object class="GtkListBox" id="exit_list">
+                                <property name="selection-mode">none</property>
+                                <style>
+                                  <class name="boxed-list"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="exits_why">
+                                <property name="label"/>
+                                <property name="wrap">True</property>
+                                <property name="wrap-mode">word-char</property>
+                                <property name="xalign">0</property>
+                                <property name="margin-top">12</property>
+                                <style>
+                                  <class name="dim-label"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="no_exits">
+                            <property name="description">There is no exit node yet. Whoever runs the server adds Private Internet Access on its web page, with their own account there. Then you choose it here.</property>
+                            <child>
+                              <object class="AdwButtonRow">
+                                <property name="title">Add One on the Web Page</property>
+                                <property name="action-name">win.send</property>
+                                <property name="action-target">'open_app'</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwNavigationPage" id="page_protection">
+                <property name="tag">protection</property>
+                <property name="title">Protection</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar"/>
+                    </child>
+                    <property name="content">
+                      <object class="AdwPreferencesPage">
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <child>
+                              <object class="AdwSwitchRow" id="dns_switch">
+                                <property name="use-markup">False</property>
+                                <property name="title">DNS leak protection</property>
+                                <property name="subtitle"/>
+                                <property name="action-name">win.set_dns</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="kill_switch">
+                                <property name="use-markup">False</property>
+                                <property name="title"/>
+                                <property name="subtitle"/>
+                                <property name="action-name">win.set_kill</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="always">
+                                <property name="label"/>
+                                <property name="wrap">True</property>
+                                <property name="wrap-mode">word-char</property>
+                                <property name="xalign">0</property>
+                                <property name="margin-top">12</property>
+                                <style>
+                                  <class name="dim-label"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title">Leaks</property>
+                            <child>
+                              <object class="AdwActionRow" id="leak_row">
+                                <property name="use-markup">False</property>
+                                <property name="title"/>
+                                <property name="subtitle"/>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwActionRow" id="leak_dns">
+                                <property name="use-markup">False</property>
+                                <property name="title">DNS</property>
+                                <property name="subtitle"/>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwActionRow" id="leak_ipv6">
+                                <property name="use-markup">False</property>
+                                <property name="title">IPv6</property>
+                                <property name="subtitle"/>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwActionRow" id="leak_other">
+                                <property name="use-markup">False</property>
+                                <property name="title">Other DNS servers</property>
+                                <property name="subtitle"/>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwButtonRow" id="leak_check">
+                                <property name="title">Check for Leaks</property>
+                                <property name="action-name">win.send</property>
+                                <property name="action-target">'check_leaks'</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwNavigationPage" id="page_names">
+                <property name="tag">names</property>
+                <property name="title">Your Devices</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar"/>
+                    </child>
+                    <property name="content">
+                      <object class="AdwPreferencesPage">
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <child>
+                              <object class="GtkListBox" id="names_list">
+                                <property name="selection-mode">none</property>
+                                <style>
+                                  <class name="boxed-list"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="names_note">
+                                <property name="label"/>
+                                <property name="wrap">True</property>
+                                <property name="wrap-mode">word-char</property>
+                                <property name="xalign">0</property>
+                                <property name="margin-top">12</property>
+                                <style>
+                                  <class name="dim-label"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwNavigationPage" id="page_lan">
+                <property name="tag">lan</property>
+                <property name="title">This Network</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar"/>
+                    </child>
+                    <property name="content">
+                      <object class="AdwPreferencesPage">
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <child>
+                              <object class="AdwActionRow" id="lan_state">
+                                <property name="use-markup">False</property>
+                                <property name="title"/>
+                                <property name="subtitle"/>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="lan_switch">
+                                <property name="use-markup">False</property>
+                                <property name="title">Share this network</property>
+                                <property name="subtitle"/>
+                                <property name="action-name">win.set_share</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwButtonRow" id="lan_ask">
+                                <property name="title">Open the Server's Web Page</property>
+                                <property name="action-name">win.send</property>
+                                <property name="action-target">'open_app'</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="lan_note">
+                                <property name="label"/>
+                                <property name="wrap">True</property>
+                                <property name="wrap-mode">word-char</property>
+                                <property name="xalign">0</property>
+                                <property name="margin-top">12</property>
+                                <style>
+                                  <class name="dim-label"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="description">Your other devices can then reach what is on this network, like a printer or a disk, from anywhere in the VPN and also with an exit node. They reach nothing else through this PC, and their internet does not go through it.</property>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwNavigationPage" id="page_settings">
+                <property name="tag">settings</property>
+                <property name="title">Settings</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar"/>
+                    </child>
+                    <property name="content">
+                      <object class="AdwPreferencesPage">
+                        <child>
+                          <object class="AdwPreferencesGroup" id="pc_group">
+                            <property name="title">This PC</property>
+                            <child>
+                              <object class="AdwSwitchRow" id="startup_switch">
+                                <property name="use-markup">False</property>
+                                <property name="title">Start when you sign in</property>
+                                <property name="subtitle">Opens quietly, without a window</property>
+                                <property name="action-name">win.set_startup</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="update_switch">
+                                <property name="use-markup">False</property>
+                                <property name="title">Install updates by itself</property>
+                                <property name="subtitle">When this PC is idle</property>
+                                <property name="action-name">win.set_auto_update</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title">Server</property>
+                            <child>
+                              <object class="AdwActionRow" id="server_row">
+                                <property name="use-markup">False</property>
+                                <property name="title"/>
+                                <property name="subtitle"/>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwButtonRow" id="web_page">
+                                <property name="title">Manage the Server on Its Web Page</property>
+                                <property name="action-name">win.send</property>
+                                <property name="action-target">'open_app'</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwButtonRow" id="new_token">
+                                <property name="title">Enter a New Token…</property>
+                                <property name="action-name">win.send</property>
+                                <property name="action-target">'new_token'</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwButtonRow" id="check_cert">
+                                <property name="title">Check the Certificate…</property>
+                                <property name="action-name">win.send</property>
+                                <property name="action-target">'check_cert'</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title">This App</property>
+                            <child>
+                              <object class="AdwActionRow" id="app_row">
+                                <property name="use-markup">False</property>
+                                <property name="title"/>
+                                <property name="subtitle"/>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwButtonRow">
+                                <property name="title">About</property>
+                                <property name="action-name">win.send</property>
+                                <property name="action-target">'about'</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="leave">
+                            <property name="description">Switches the VPN off and deletes this PC's connection, for another server or another person.</property>
+                            <child>
+                              <object class="AdwButtonRow" id="sign_out">
+                                <property name="title">Sign Out…</property>
+                                <property name="action-name">win.send</property>
+                                <property name="action-target">'disconnect_all'</property>
+                                <style>
+                                  <class name="destructive-action"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </property>
+  </object>
+</interface>

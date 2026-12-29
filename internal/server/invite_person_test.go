@@ -70,6 +70,9 @@ func TestAPersonIsInvited(t *testing.T) {
 	if word.MatchString(page) || !strings.Contains(page, "as <strong>anna</strong>") || password == "" || !strings.Contains(answer, "<dd>203.0.113.5</dd>") || strings.Contains(answer, ".conf") {
 		t.Fatalf("%s\n----\n%s", page, answer)
 	}
+	if !strings.Contains(answer, `href="opsdesk://join?name=anna&server=203.0.113.5"`) || strings.Contains(page, "opsdesk://") {
+		t.Errorf("the link into the app is wrong: %s", answer)
+	}
 	if !signsIn(password) || signsIn(first) {
 		t.Error("the new password does not count, or the old one still does")
 	}

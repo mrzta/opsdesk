@@ -27,6 +27,7 @@ type pageData struct {
 	Person     string
 	Password   string
 	Server     string
+	Join       template.URL
 }
 
 //go:embed pages/*.html

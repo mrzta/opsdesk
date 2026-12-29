@@ -3,7 +3,9 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -52,6 +54,9 @@ func (s *Server) invitePage(w http.ResponseWriter, r *http.Request, sd auth.Sess
 	data := pageData{
 		Token: r.PathValue("token"), Client: jsonstate.Text(found["client"]), Granted: granted,
 		Person: jsonstate.Text(found["person"]), Password: jsonstate.Text(found["password"]), Server: strings.TrimSuffix(r.Host, ":8090"), // as the apps take it
+	}
+	if granted && data.Person != "" { // never the password: other programs can see such a link (desktop/internal/desk/invitation reads it)
+		data.Join = template.URL("opsdesk://join?" + url.Values{"server": {data.Server}, "name": {data.Person}}.Encode()) //nolint:gosec // all of it is escaped
 	}
 	if !granted {
 		data.Message = map[string]string{

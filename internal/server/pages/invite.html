@@ -14,6 +14,7 @@
   <dt>Name</dt><dd>{{.Person}}</dd>
   <dt>Password</dt><dd>{{.Password}}</dd>
 </dl>
+<p>On Ubuntu with the app: <a href="{{.Join}}">open the app with the server and the name filled in</a>. Then you only type the password.</p>
 <p><strong>Write the password down now, or take a photo.</strong> It is shown only this once, and the link is used up. Lost it? Ask for a new link.</p>
 {{else if .Granted}}
 <p>This is <strong>{{.Client}}</strong>'s VPN config for <strong>{{.Hostname}}</strong>. Scan it with the WireGuard app: <b>+</b>, then <b>Create from QR code</b>.</p>

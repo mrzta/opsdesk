@@ -86,6 +86,30 @@ func OwnCertificate(ctx context.Context, origin string) string {
 	return pin
 }
 
+// Fingerprint is the SHA-256 of the certificate that answers at origin, or "". Nothing is sent, and it says nothing about who that is.
+func Fingerprint(ctx context.Context, origin string) string {
+	u, err := url.Parse(origin)
+	if err != nil {
+		return ""
+	}
+	at := u.Host
+	if u.Port() == "" {
+		at = net.JoinHostPort(u.Hostname(), "443")
+	}
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: Timeout}, Config: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true, ServerName: u.Hostname()}}
+	conn, err := d.DialContext(ctx, "tcp", at)
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	certs := conn.(*tls.Conn).ConnectionState().PeerCertificates
+	if len(certs) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(certs[0].Raw)
+	return hex.EncodeToString(sum[:])
+}
+
 func pinned(pin string) *http.Transport {
 	return &http.Transport{Proxy: nil, DisableKeepAlives: true, TLSClientConfig: &tls.Config{
 		MinVersion:         tls.VersionTLS12,

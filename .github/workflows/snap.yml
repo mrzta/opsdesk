@@ -1,0 +1,74 @@
+# Builds the Ubuntu app as a snap for every change to it, and tries it. From main it is published too, once for every version, as a release of
+# its own (linux-vX.Y.Z), under the same condition as the other apps: the repository variable RELEASE_HERE is "yes".
+# It is a pre-release while the snap is only a preview of the window (snap/snapcraft.yaml). The snap store is separate: desktop/gtk/README.md.
+name: snap
+on:
+  pull_request:
+    paths: &paths [desktop/gtk/**, desktop/internal/window/**, desktop/internal/desk/**, desktop/go.mod, snap/**, packaging/snap.sh, .github/workflows/snap.yml, .github/version]
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: snap-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - name: Tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libadwaita-1-0 shellcheck >/dev/null
+          shellcheck packaging/snap.sh
+          cd desktop && go vet ./gtk/... && go test ./gtk/... ./internal/window ./internal/desk/...
+      - run: sh packaging/snap.sh
+      - name: Install it
+        run: |
+          sudo snap install --dangerous dist/*.snap
+          snap list opsdesk-vpn
+      - uses: actions/upload-artifact@v7
+        with:
+          name: snap
+          path: dist/*.snap
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: snap
+          path: snap-built
+      - name: Release
+        run: |
+          set -euo pipefail
+          tag=linux-v$(cat .github/version)
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is there already"; exit 0; fi
+          cd snap-built
+          sha256sum -- *.snap > SHA256SUMS
+          gh release create "$tag" ./*.snap SHA256SUMS --title "OpsDesk VPN for Ubuntu ${tag#linux-v} (preview)" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --notes "**A preview of the window. It makes no VPN connection and protects nothing.** To look at it: \`sudo snap install --dangerous <the file that ends in .snap>\`. To check the download, compare its SHA-256 with SHA256SUMS."

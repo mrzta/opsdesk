@@ -1,0 +1,11 @@
+.power {
+  min-width: 128px;
+  min-height: 128px;
+  border: 4px solid alpha(currentColor, 0.25);
+}
+.power.ok { border-color: var(--success-color); }
+.power.warn { border-color: var(--warning-color); }
+.power.bad { border-color: var(--error-color); }
+.power.on.ok { background-color: var(--success-bg-color); color: var(--success-fg-color); }
+.power.on.warn { background-color: var(--warning-bg-color); color: var(--warning-fg-color); }
+.power.on.bad { background-color: var(--error-bg-color); color: var(--error-fg-color); }

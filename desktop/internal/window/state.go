@@ -80,6 +80,7 @@ type Login struct {
 	Name    string
 	Busy    bool
 	Problem string
+	Note    string // where the server and the name come from, when nobody typed them
 }
 
 // product is the brand's name; no other place spells it.
@@ -156,6 +157,7 @@ type LoginView struct {
 	Busy    bool   `json:"busy"`
 	Problem string `json:"problem"`
 	Back    bool   `json:"back"`
+	Note    string `json:"note"`
 }
 
 type ServerView struct {
@@ -826,7 +828,7 @@ func BuildView(in Input) View {
 	// A PC with nothing set up yet has only the page that connects it.
 	if there := in.VPN.There(); in.Login.Open || in.Seen && !there && (!in.HasToken || in.Settings.Address == "") {
 		l := in.Login
-		v.Login = &LoginView{Who: l.Who, Server: Clean(l.Server, 200), Name: Clean(l.Name, 100), Busy: l.Busy, Problem: Clean(l.Problem, 500), Back: l.Who || l.Open && there}
+		v.Login = &LoginView{Who: l.Who, Server: Clean(l.Server, 200), Name: Clean(l.Name, 100), Busy: l.Busy, Problem: Clean(l.Problem, 500), Note: Clean(l.Note, maxText), Back: l.Who || l.Open && there}
 	}
 	return v
 }
