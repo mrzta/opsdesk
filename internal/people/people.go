@@ -47,7 +47,16 @@ type Person struct {
 	Server  []byte `json:"server"` // to make the server's own proof with
 	Off     bool   `json:"off,omitempty"`
 	Created int64  `json:"created"`
-	Seen    int64  `json:"seen,omitempty"` // the last sign-in
+	Seen    int64  `json:"seen,omitempty"`  // the last sign-in
+	Reach   *Reach `json:"reach,omitempty"` // what their devices may reach here; nil: as the switches say
+}
+
+// Reach is a rule for what a device may reach besides the internet (internal/core/reach_ops.go).
+type Reach struct {
+	Mode    string   `json:"mode"`
+	Devices []string `json:"devices,omitempty"`
+	People  []string `json:"people,omitempty"`
+	LAN     bool     `json:"lan,omitempty"`
 }
 
 type file struct {

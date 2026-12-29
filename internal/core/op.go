@@ -15,6 +15,7 @@ import (
 	"github.com/mrzta/opsdesk/internal/apptokens"
 	"github.com/mrzta/opsdesk/internal/auth"
 	"github.com/mrzta/opsdesk/internal/config"
+	"github.com/mrzta/opsdesk/internal/dnsfilter"
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/history"
 	"github.com/mrzta/opsdesk/internal/invites"
@@ -46,6 +47,7 @@ type OpContext struct {
 	Providers  *Providers
 	Updates    *updates.Service
 	Mail       *Mailbox
+	Hidden     *dnsfilter.Filter
 
 	AppToken   *apptokens.Token // the app that asks; nil for a person
 	CallerIP   string
@@ -65,7 +67,7 @@ func NewOpContext(cfg config.Config, hc helper.Caller) OpContext {
 		Meta: NewMeta(cfg.Path("clients.json"), cached), Invites: invites.NewStore(cfg.Path("invites.json")), Cache: &Cache{},
 		Challenges: &passkey.Challenges{}, PCs: NewPCStore(cfg.Path("pc-vpn.json")), People: people.New(cfg.Path("people.json")),
 		Providers: NewProviders(cfg.Path("vpn-providers.json"), cfg.State), Updates: updates.New(cfg),
-		Mail: NewMailbox(cfg.Path("mail.json"), cfg.State),
+		Mail: NewMailbox(cfg.Path("mail.json"), cfg.State), Hidden: dnsfilter.New(),
 	}
 }
 

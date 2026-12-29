@@ -57,7 +57,7 @@ func NewRegistry() *Registry {
 	for _, register := range []func(*Registry){
 		RegisterClients, RegisterWebInterface, RegisterSecurity, RegisterDevices, RegisterInvites, RegisterPasskeys, RegisterPCs, RegisterPeople,
 		RegisterLinks, RegisterShares, RegisterNames, RegisterProviders, RegisterAppStatus, RegisterDNS, RegisterServer, RegisterNetwork, RegisterBackups,
-		RegisterUpdates, RegisterReports, RegisterMail,
+		RegisterUpdates, RegisterReports, RegisterMail, RegisterReach,
 	} {
 		register(r)
 	}

@@ -6,7 +6,6 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
-	"strings"
 )
 
 // A phone has one tunnel with two ends: its exit node and this server. Everything it sends has its address at the exit, also
@@ -102,12 +101,9 @@ func (p *netPlan) applyOutside(rulesThere bool) {
 func (p *netPlan) outsideRules() (fwd, nat []string) {
 	for _, device := range slices.Sorted(maps.Keys(p.out)) {
 		from := "-s " + p.out[device]
-		if p.st.LANAccess && p.lanCard() != "" {
+		if p.st.LANAccess && p.lanCard() != "" && p.reachesHome(device) {
 			to := fmt.Sprintf(" -o %s -d %s ", p.lanCard(), p.st.LANSubnet)
 			fwd, nat = append(fwd, from+" -i "+p.iface+to+"-j ACCEPT"), append(nat, from+to+"-j MASQUERADE")
-		}
-		if p.st.ClientToClient {
-			fwd = append(fwd, strings.Replace(p.eachOther(), "-i", from+" -i", 1))
 		}
 		fwd = append(fwd, fmt.Sprintf("%s -i %s -d %s/32 -j RETURN", from, p.iface, p.vpnIP()), from+" -i "+p.iface+" -j DROP")
 		nat = append(nat, from+" -o "+p.iface+" -j MASQUERADE") // another device answers this server

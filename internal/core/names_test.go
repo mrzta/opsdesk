@@ -21,9 +21,12 @@ type namesHelper struct {
 	given  map[string]any
 	each   string // the devices reach each other
 	shared bool   // the lenovo shares 192.168.1.0/24 with the pixel
+	broken bool   // the firewall can not be changed
+	did    []string
 }
 
 func (h *namesHelper) Call(_ context.Context, argv []string, body []byte) ([]byte, error) {
+	h.did = append(h.did, strings.Join(argv, " "))
 	switch argv[0] {
 	case "net-status":
 		return json.Marshal(map[string]any{"wg_subnet": "10.8.0.0/24", "own_names": h.own, "c2c_source": h.each, "ending": h.ending, "ending_alone": h.alone})
@@ -33,6 +36,9 @@ func (h *namesHelper) Call(_ context.Context, argv []string, body []byte) ([]byt
 		return []byte(`{"clients":[{"name":"LENOVO","ip":"10.8.0.2","enabled":true},{"name":"pixel","ip":"10.8.0.3","enabled":true},{"name":"LENOVO-2","ip":"10.8.0.4","enabled":true},` +
 			`{"name":"tv_box","ip":"10.8.0.5","enabled":true},{"name":"old","ip":"10.8.0.6","enabled":false}]}`), nil
 	case "names-set":
+		if h.broken {
+			return nil, errors.New("iptables failed")
+		}
 		h.given = nil
 		_ = json.Unmarshal(body, &h.given)
 		if ending, there := h.given["ending"].(string); there {
@@ -65,7 +71,8 @@ func TestNamesOfDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := func(v any) string { b, _ := json.Marshal(v); return string(b) }
-	if got := text(h.given); got != `{"groups":[["LENOVO","pixel","old"]],"names":{"anna-s-pixel-9":"10.8.0.3","lenovo":"10.8.0.2","lenovo-2":"10.8.0.4","old":"10.8.0.6","tv-box":"10.8.0.5"}}` {
+	if got := text(h.given); got != `{"names":{"anna-s-pixel-9":"10.8.0.3","lenovo":"10.8.0.2","lenovo-2":"10.8.0.4","old":"10.8.0.6","tv-box":"10.8.0.5"},`+
+		`"reach":{"LENOVO":["?","pixel","old"],"old":["?","LENOVO","pixel"],"pixel":["?","LENOVO","old"]}}` {
 		t.Error(got)
 	}
 

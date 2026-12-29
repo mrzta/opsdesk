@@ -153,12 +153,18 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 			if _, err := privateCIDR(lan); err != nil {
 				p.err = err
 			}
+			fwd = append(fwd, p.notBehind(l, lan)...)
 			for _, from := range p.reachedBy(l) {
 				fwd = append(fwd, fmt.Sprintf("%s -s %s -d %s -j ACCEPT", to, from, lan))
 			}
 		}
 		for _, device := range ways {
 			if l.Exit && p.ways[device] == l.Slot {
+				if l.Provider == "" { // what is at home there, too
+					for _, n := range notInternet {
+						fwd = append(fwd, p.notFor(device, l, n)...)
+					}
+				}
 				fwd = append(fwd, to+" -s "+p.devices[device].IP+" -j ACCEPT")
 			}
 		}
@@ -170,12 +176,9 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 		// The network of this server itself, and what a hosting company answers at 169.254.169.254, only when that is on.
 		does := map[bool]string{true: " -j ACCEPT", false: " -j DROP"}[p.st.LANAccess]
 		if host := hostAddress(); host.IsValid() { // the page, at the address that people know
-			port := os.Getenv("OPSDESK_VPN_PORT")
-			if !validPort(port) {
-				port = "8090"
-			}
-			fwd = append(fwd, fmt.Sprintf("%s -d %s/32 -p tcp --dport %s -j ACCEPT", out, host.Addr(), port))
+			fwd = append(fwd, fmt.Sprintf("%s -d %s/32 -p tcp --dport %s -j ACCEPT", out, host.Addr(), pagePort()))
 		}
+		fwd = append(fwd, p.notHome(card)...)
 		for _, n := range notInternet {
 			fwd = append(fwd, out+" -d "+n+does)
 		}
@@ -195,14 +198,9 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 			nat = append(nat, fmt.Sprintf("-s %s -o %s -d %s -j MASQUERADE", vpn, card, p.st.LANSubnet))
 		}
 	}
-	fwd = append(fwd, p.together()...)
+	fwd = append(fwd, p.between()...)
 	closed, hidden := p.outsideRules()
 	fwd, nat = append(fwd, closed...), append(nat, hidden...)
-	if p.st.ClientToClient || p.handmade().MatchString(readText(p.wgConf())) {
-		fwd = append(fwd, p.eachOther())
-	} else { // in a network of its own nothing else says no
-		fwd = append(fwd, strings.Replace(p.eachOther(), "ACCEPT", "DROP", 1))
-	}
 	if !vpn.IsValid() || !p.dnsOn() {
 		return fwd, nat, nil
 	}
@@ -215,8 +213,11 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 		return out
 	}
 	var public []string
-	for _, device := range ways {
-		port, from := exitPort+p.ways[device], "-s "+p.devices[device].IP+" "
+	for _, device := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(p.here(), ways)))) {
+		port, from := p.dnsPort(device), "-s "+p.devices[device].IP+" "
+		if port == 53 {
+			continue
+		}
 		dns = append(dns, to(port, from+"-d "+p.vpnIP()+" ")...)
 		public = append(public, to(port, from)...)
 	}
@@ -252,13 +253,24 @@ func (c *Call) applyNetwork(st *netState) error {
 	}
 	p.applyOutside(false)
 	p.try(iptables("", "-N "+fwdChain)...) // they may be there
+	p.try(iptables("", "-N "+inChain)...)
 	p.try(iptables("nat", "-N "+natChain)...)
 	p.try(iptables("nat", "-N "+dnsChain)...)
 	// The order keeps a device's internet and its DNS on the same way out. First the filter: it closes the exit a
 	// device leaves. Then its DNS moves, to a dnsmasq that already runs. Its internet follows last.
+	rules := func() string { return p.try(iptables("", "-S "+fwdChain)...).out }
+	before := rules()
 	p.setChain("filter", fwdChain, fwd)
+	if rules() != before && p.vpn().IsValid() { // what a device had open to another one ends with its right to it
+		p.forget(p.vpn().String(), "-d", p.vpn().String())
+	}
 	p.setChain("nat", natChain, nat)
 	p.atTop("", first, "-j "+fwdChain)
+	in := p.inside()
+	if p.setChain("filter", inChain, in); len(in) > 0 {
+		p.atTop("", "INPUT", "-i "+p.iface+" -j "+inChain)
+	}
+	p.applySix()
 	if len(p.noNames()) > 0 {
 		p.atTop("", "INPUT", "-i "+p.iface+" -j "+fwdChain)
 	}
@@ -435,7 +447,7 @@ func (c *Call) netStatus() map[string]any {
 	if c.handmade().MatchString(readText(c.wgConf())) {
 		source = "wg0.conf"
 	}
-	if st.ClientToClient && c.run(iptables("", "-C "+fwdChain+" "+c.eachOther())...).code == 0 {
+	if st.ClientToClient {
 		source = "app"
 	}
 	return map[string]any{

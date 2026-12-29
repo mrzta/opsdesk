@@ -1,0 +1,236 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/mrzta/opsdesk/internal/config"
+	"github.com/mrzta/opsdesk/internal/people"
+)
+
+// anna has the LENOVO, the pixel and an old one, bob the LENOVO-2, and the tv_box is nobody's.
+func reachWorld(t *testing.T) (OpContext, *namesHelper) {
+	t.Helper()
+	dir := t.TempDir()
+	h := &namesHelper{own: map[string]string{"printer": "192.168.1.20"}, ending: "home.lab", alone: true}
+	op := NewOpContext(config.Config{State: dir, ActionLog: filepath.Join(dir, "actions.log")}, h)
+	for _, name := range []string{"anna", "bob"} {
+		if _, err := op.People.Add(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for device, person := range map[string]string{"LENOVO": "anna", "pixel": "anna", "old": "anna", "LENOVO-2": "bob"} {
+		if err := op.Meta.Set(device, func(e map[string]any) { e["person"] = person }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return op, h
+}
+
+func (h *namesHelper) told(device string) string {
+	given, _ := h.given["reach"].(map[string]any)
+	list, there := given[device]
+	if !there {
+		return "-"
+	}
+	return strings.Join(texts(list), " ")
+}
+
+func TestReachIsOffByDefault(t *testing.T) {
+	ctx := context.Background()
+	op, h := reachWorld(t)
+	if err := op.tellNames(ctx, newNames{}); err != nil {
+		t.Fatal(err)
+	}
+	for device, want := range map[string]string{"LENOVO": "? pixel old", "LENOVO-2": "-", "tv_box": "-"} {
+		if got := h.told(device); got != want {
+			t.Errorf("%s: %q, not %q", device, got, want)
+		}
+	}
+	snap, _ := op.Snapshot(ctx)
+	clients := rows(snap["clients"])
+	known, _ := op.Meta.Devices(ctx, clients, false)
+	r, err := op.rules(ctx, clients, known)
+	if err != nil || r.row("pixel")["mode"] != "" || r.row("pixel")["from"] != "" {
+		t.Error(err, r.row("pixel"))
+	}
+}
+
+func TestRulesForDevicesAndPeople(t *testing.T) {
+	ctx := context.Background()
+	op, h := reachWorld(t)
+	device := func(in reachInput) {
+		t.Helper()
+		if _, err := reachDevice(ctx, op, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	person := func(in reachInput) {
+		t.Helper()
+		if _, err := reachPerson(ctx, op, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, want map[string]string) {
+		t.Helper()
+		for name, words := range want {
+			if got := h.told(name); got != words {
+				t.Errorf("%s: %s %q, not %q", when, name, got, words)
+			}
+		}
+	}
+	device(reachInput{Name: "tv_box", Mode: "none"})
+	check("a guest", map[string]string{"tv_box": "", "LENOVO": "? pixel old", "LENOVO-2": "-"})
+	device(reachInput{Name: "tv_box", Mode: "own", LAN: true}) // it is nobody's, so there are none
+	check("nobody's own", map[string]string{"tv_box": "@lan"})
+	device(reachInput{Name: "tv_box", Mode: "some", Devices: []string{"LENOVO"}, People: []string{" Bob "}})
+	check("chosen ones", map[string]string{"tv_box": "LENOVO LENOVO-2"})
+	person(reachInput{Name: "Anna", Mode: "none"})
+	check("a person", map[string]string{"pixel": "", "LENOVO": "", "old": "", "LENOVO-2": "-"})
+	device(reachInput{Name: "pixel", Mode: "all"})
+	check("a device of theirs with its own", map[string]string{"pixel": "* @lan", "LENOVO": ""})
+	person(reachInput{Name: "anna", Mode: "some", Devices: []string{"tv_box"}})
+	check("theirs, and one more", map[string]string{"LENOVO": "old pixel tv_box", "pixel": "* @lan"})
+	device(reachInput{Name: "pixel", Mode: ""})
+	person(reachInput{Name: "anna", Mode: ""})
+	device(reachInput{Name: "tv_box", Mode: ""})
+	check("all taken away again", map[string]string{"LENOVO": "? pixel old", "pixel": "? LENOVO old", "tv_box": "-"})
+
+	for what, in := range map[string]reachInput{
+		"no such device": {Name: "nobody", Mode: "none"}, "no such rule": {Name: "pixel", Mode: "most"}, "nothing chosen": {Name: "pixel", Mode: "some"},
+		"to no such device": {Name: "pixel", Mode: "some", Devices: []string{"nobody"}}, "to no such person": {Name: "pixel", Mode: "some", People: []string{"carl"}},
+	} {
+		if _, err := reachDevice(ctx, op, in); err == nil {
+			t.Error(what, "was taken")
+		}
+	}
+	if _, err := reachPerson(ctx, op, reachInput{Name: "carl", Mode: "none"}); err == nil {
+		t.Error("a rule for nobody")
+	}
+}
+
+// The page never shows a rule that the firewall does not have.
+func TestARuleThatCanNotBeKeptIsTakenBack(t *testing.T) {
+	ctx := context.Background()
+	op, h := reachWorld(t)
+	if _, err := reachDevice(ctx, op, reachInput{Name: "pixel", Mode: "own"}); err != nil {
+		t.Fatal(err)
+	}
+	h.broken = true
+	if _, err := reachDevice(ctx, op, reachInput{Name: "pixel", Mode: "none"}); err == nil || ownRule(op.Meta.Load()["pixel"]).Mode != "own" {
+		t.Error("the old rule is not back:", err, op.Meta.Load()["pixel"]["reach"])
+	}
+	if _, err := reachDevice(ctx, op, reachInput{Name: "LENOVO", Mode: "none"}); err == nil || op.Meta.Load()["LENOVO"]["reach"] != nil {
+		t.Error("a rule stays that is not kept:", err)
+	}
+	if _, err := reachPerson(ctx, op, reachInput{Name: "bob", Mode: "none"}); err == nil {
+		t.Error("no error")
+	} else if p, _ := op.People.Find("bob"); p.Reach != nil {
+		t.Error("the rule of a person stays")
+	}
+	if _, err := belongs(ctx, op, belongsInput{Name: "tv_box", Person: "bob"}); err == nil || op.Meta.Load()["tv_box"]["person"] != nil {
+		t.Error("it became bob's:", err)
+	}
+	// A new device with a rule: none at all, instead of one that reaches more than it may.
+	h.did = nil
+	if _, err := addClient(ctx, op, addInput{Name: "fresh", Profile: "full", Reach: "none"}); err == nil || !slices.Contains(h.did, "remove fresh") {
+		t.Error("it stays:", err, h.did)
+	}
+}
+
+func TestWhatFollowsTheRules(t *testing.T) {
+	ctx := context.Background()
+	op, h := reachWorld(t)
+	h.each, h.shared = "app", true // all devices reach each other, and the LENOVO shares its network with the pixel
+	seen := func(device string) string {
+		t.Helper()
+		op.dropState("net")
+		names, err := op.namesFor(ctx, device)
+		if err != nil {
+			t.Fatal(err)
+		}
+		networks, err := op.deviceNetworks(ctx, device)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, n := range names {
+			out = append(out, strings.TrimSuffix(str(n["name"]), ".home.lab"))
+		}
+		slices.Sort(out)
+		return strings.Join(append(out, networks[1:]...), " ")
+	}
+	if got := seen("pixel"); got != "lenovo lenovo-2 printer tv-box 192.168.0.0/23" {
+		t.Errorf("without a rule: %q", got)
+	}
+	for _, x := range []struct {
+		in   reachInput
+		want string
+	}{
+		{reachInput{Mode: "none"}, ""},
+		{reachInput{Mode: "some", Devices: []string{"tv_box"}}, "lenovo printer tv-box 192.168.0.0/23"}, // the own ones are always in it
+		{reachInput{Mode: "all"}, "lenovo lenovo-2 printer tv-box 192.168.0.0/23"},
+	} {
+		x.in.Name = "pixel"
+		if _, err := reachDevice(ctx, op, x.in); err != nil {
+			t.Fatal(err)
+		}
+		if got := seen("pixel"); got != x.want {
+			t.Errorf("%s: %q, not %q", x.in.Mode, got, x.want)
+		}
+	}
+}
+
+// Whoever is gone is taken out of every rule: a later one with that name is somebody else.
+func TestRulesForgetWhoIsGone(t *testing.T) {
+	ctx := context.Background()
+	op, h := reachWorld(t)
+	rule := &people.Reach{Mode: "some", Devices: []string{"tv_box", "gone"}, People: []string{"bob", "carl"}}
+	if err := op.Meta.Set("pixel", func(e map[string]any) { setRule(e, rule) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := op.People.Change("bob", func(p *people.Person) error { p.Reach = rule; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := op.tellNames(ctx, newNames{}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := op.People.Find("bob")
+	for what, got := range map[string]*people.Reach{"pixel": ownRule(op.Meta.Load()["pixel"]), "bob": p.Reach} {
+		if text, _ := json.Marshal(got); string(text) != `{"mode":"some","devices":["tv_box"],"people":["bob"]}` {
+			t.Errorf("%s: %s", what, text)
+		}
+	}
+	if got := h.told("LENOVO-2"); got != "tv_box" {
+		t.Errorf("bob: %q", got)
+	}
+}
+
+func TestWhoseADeviceIs(t *testing.T) {
+	ctx := context.Background()
+	op, h := reachWorld(t)
+	if err := op.Meta.Set("pixel", func(e map[string]any) { e["machine"] = "m1" }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := belongs(ctx, op, belongsInput{Name: "tv_box", Person: "Anna"}); err != nil || h.told("tv_box") != "? LENOVO pixel old" || h.told("LENOVO") != "? pixel tv_box old" {
+		t.Error(err, h.told("tv_box"), h.told("LENOVO"))
+	}
+	if _, err := belongs(ctx, op, belongsInput{Name: "tv_box"}); err != nil || h.told("tv_box") != "-" {
+		t.Error(err, h.told("tv_box"))
+	}
+	if _, err := belongs(ctx, op, belongsInput{Name: "pixel", Person: "bob"}); err == nil {
+		t.Error("a phone on which anna signed in became bob's")
+	}
+	if err := op.People.Change("bob", func(p *people.Person) error { p.Off = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, person := range []string{"bob", "carl"} {
+		if _, err := belongs(ctx, op, belongsInput{Name: "tv_box", Person: person}); err == nil {
+			t.Error("given to", person)
+		}
+	}
+}

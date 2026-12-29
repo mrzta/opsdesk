@@ -13,8 +13,8 @@ import (
 )
 
 // Names for the devices and for what is behind them, like lenovo.home.example. The owner of the server chooses the ending, and none is
-// assumed: before that there are no names. The web interface says which there are and which devices belong to one person; here they are
-// checked, answered by the devices' DNS, and the firewall lets a person's own devices reach each other.
+// assumed: before that there are no names. The web interface says which there are and what each device may reach (reach.go); here they are
+// checked and answered by the devices' DNS.
 
 const namesMost = 2000
 
@@ -95,15 +95,15 @@ func goodNames(names map[string]string) error {
 	return nil
 }
 
-// cmdNamesSet takes all of it from stdin: {"names": {NAME: ADDRESS}, "own": {NAME: ADDRESS}, "groups": [[DEVICE, ...]], "ending": TEXT,
-// "alone": BOOL}. Without "own" the names that a person wrote stay, and without "ending" that stays.
+// cmdNamesSet takes all of it from stdin: {"names": {NAME: ADDRESS}, "own": {NAME: ADDRESS}, "reach": {DEVICE: [DEVICE, ...]}, "ending": TEXT,
+// "alone": BOOL}. What is not given stays as it is.
 func (c *Call) cmdNamesSet([]string) error {
 	var given struct {
-		Names  map[string]string  `json:"names"`
-		Own    *map[string]string `json:"own"`
-		Groups [][]string         `json:"groups"`
-		Ending *string            `json:"ending"`
-		Alone  bool               `json:"alone"`
+		Names  map[string]string   `json:"names"`
+		Own    *map[string]string  `json:"own"`
+		Reach  map[string][]string `json:"reach"`
+		Ending *string             `json:"ending"`
+		Alone  bool                `json:"alone"`
 	}
 	if err := json.NewDecoder(io.LimitReader(c.in, 512<<10)).Decode(&given); err != nil {
 		return err
@@ -124,22 +124,16 @@ func (c *Call) cmdNamesSet([]string) error {
 	if err := goodNames(st.OwnNames); err != nil {
 		return err
 	}
-	all, err := c.devices()
+	st.Names = given.Names
+	reach, err := c.goodReach(given.Reach)
 	if err != nil {
 		return err
 	}
-	st.Names, st.Groups = given.Names, nil
-	for _, g := range given.Groups {
-		g = slices.DeleteFunc(slices.Clone(g), func(name string) bool {
-			return !slices.ContainsFunc(all, func(d device) bool { return d.Name == name }) // just removed
-		})
-		if slices.Sort(g); len(slices.Compact(g)) > 1 {
-			st.Groups = append(st.Groups, slices.Compact(g))
-		}
+	if reach != nil {
+		st.Reach = reach
 	}
-	slices.SortFunc(st.Groups, slices.Compare)
 	switch {
-	case !slices.EqualFunc(st.Groups, old.Groups, slices.Equal):
+	case !maps.EqualFunc(st.Reach, old.Reach, slices.Equal) || st.hasNames() != old.hasNames(): // the rules come before the names
 		err = c.changeNet(st, nil)
 	case !maps.Equal(st.Names, old.Names) || !maps.Equal(st.OwnNames, old.OwnNames) || st.Ending != old.Ending || st.EndingAlone != old.EndingAlone:
 		err = c.saveNet(st)
@@ -151,24 +145,4 @@ func (c *Call) cmdNamesSet([]string) error {
 		return err
 	}
 	return c.answer(map[string]any{"ok": true})
-}
-
-// together are the rules that let the devices of one person reach each other.
-func (p *netPlan) together() (fwd []string) {
-	for _, group := range p.st.Groups {
-		for _, a := range group {
-			for _, b := range group {
-				from, to := p.devices[a], p.devices[b]
-				if a == b || !from.Enabled || !to.Enabled || from.IP == "" || to.IP == "" {
-					continue
-				}
-				for _, ip := range []string{from.IP, p.out[a]} {
-					if ip != "" {
-						fwd = append(fwd, fmt.Sprintf("-s %s -d %s -i %s -o %s -j ACCEPT", ip, to.IP, p.iface, p.iface))
-					}
-				}
-			}
-		}
-	}
-	return fwd
 }

@@ -75,11 +75,11 @@ func TestOwnDevicesReachEachOther(t *testing.T) {
 	k.must(t, c, "exit-direct phone uk "+outside)
 	k.must(t, c, "exit-direct nas uk")
 	k.guard = []string{phoneIP, nasIP}
-	together := `{"names":{},"groups":[["phone","nas","gone"],["phone"]]}`
+	together := `{"names":{},"reach":{"phone":["nas","gone"],"nas":["phone"]}}`
 	if err := c.told(t, "names-set", together); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.loadNet().Groups; len(got) != 1 || !slices.Equal(got[0], []string{"nas", "phone"}) {
+	if got := c.loadNet().Reach; len(got) != 2 || !slices.Equal(got["phone"], []string{"nas"}) {
 		t.Fatal(got)
 	}
 	for _, x := range []struct {
@@ -106,8 +106,8 @@ func TestOwnDevicesReachEachOther(t *testing.T) {
 		t.Error("another choice of exit, and they no longer reach each other")
 	}
 	k.must(t, c, "remove nas")
-	if reaches(phoneIP, nasIP) || len(c.loadNet().Groups[0]) != 1 {
-		t.Error("removed, and still reached:", c.loadNet().Groups)
+	if got := c.loadNet().Reach; reaches(phoneIP, nasIP) || len(got) != 1 || len(got["phone"]) != 0 {
+		t.Error("removed, and still reached:", got)
 	}
 	if len(k.leaked) > 0 {
 		t.Error(k.leaked)
