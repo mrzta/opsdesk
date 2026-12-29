@@ -158,3 +158,14 @@ func (s *Store) Open(token, ip, agent string) (opened bool, err error) {
 	})
 	return opened, err
 }
+
+// GiveBack makes a link that was used up good again: what it was for did not come of it.
+func (s *Store) GiveBack(id string) error {
+	return s.change(func(links map[string]*Record) bool {
+		r := links[id]
+		if r != nil {
+			r.UsedAt, r.UsedIP, r.UsedAgent = 0, "", ""
+		}
+		return r != nil
+	})
+}

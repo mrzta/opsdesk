@@ -111,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 		"POST /pc/join":                           s.handlePCJoin,
 		"POST /api/v1/people/hello":               s.handlePersonHello,
 		"POST /api/v1/people/login":               s.handlePersonLogin,
+		"POST /api/v1/people/join":                s.handlePersonJoin,
 		"GET /api/agent/vpn/settings":             s.pcRoute(pcSettings),
 		"POST /api/agent/vpn/prepare":             s.pcRoute(pcPrepare),
 		"POST /api/agent/vpn/confirm":             s.pcRoute(pcConfirm),
@@ -423,7 +424,7 @@ func sentCSRF(r *http.Request) string {
 
 // isPersonPath is signing in to the apps: that has no cookie, and so nothing that another page could misuse.
 func isPersonPath(path string) bool {
-	return path == "/api/v1/people/hello" || path == "/api/v1/people/login"
+	return path == "/api/v1/people/hello" || path == "/api/v1/people/login" || path == "/api/v1/people/join"
 }
 
 func isPublicPath(path string) bool {

@@ -262,25 +262,6 @@ object PhoneLogic {
         )
     }
 
-    /** Turns a picked .conf file name into a client name the server accepts. */
-    fun validateImportName(rawName: String, fallback: String = "phone"): String {
-        val base = rawName.substringAfterLast('/').substringAfterLast('\\')
-            .removeSuffix(".conf").removeSuffix(".CONF")
-        val cleaned = base.lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9._-]+"), "-")
-            .trim('-', '.', '_')
-            .take(15)
-            .trim('-', '.', '_')
-        val safeFallback = fallback.lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9._-]+"), "-")
-            .trim('-', '.', '_')
-            .take(15)
-            .trim('-', '.', '_')
-            .takeIf { it.isNotEmpty() && it.any { c -> c.isLetter() } && it != "server" }
-            ?: "phone"
-        return if (cleaned.isNotEmpty() && cleaned.any { it.isLetter() } && cleaned != "server") cleaned else safeFallback
-    }
-
     /** Parses the result of `links.list`. */
     fun parseLinks(result: JSONObject): LinksSnapshot {
         val nodesArray = result.optJSONArray("nodes")

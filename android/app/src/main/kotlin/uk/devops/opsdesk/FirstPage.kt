@@ -46,13 +46,14 @@ import androidx.compose.ui.unit.sp
 
 /** The name of the app, with the way to the settings of this phone beside it. */
 @Composable
-internal fun FirstTop(onSettings: () -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+internal fun FirstTop(onSettings: () -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Logo(30.dp)
     Text("OpsDesk VPN", Modifier.weight(1f).semantics { heading() }, style = Words.window.copy(fontWeight = FontWeight.SemiBold))
     SignButton(Signs.settings, "Settings of this phone", onSettings)
 }
 
 @Composable
-private fun SignButton(sign: ImageVector, label: String, onClick: () -> Unit) = Box(
+internal fun SignButton(sign: ImageVector, label: String, onClick: () -> Unit) = Box(
     Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
         .semantics { contentDescription = label },
     Alignment.Center,

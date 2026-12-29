@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -426,27 +425,24 @@ func mailInvite(ctx context.Context, op OpContext, in mailInviteInput) (any, err
 	if x.Host == "" {
 		return nil, fail("not_found", "Set up the mail account first, under Settings.", 404)
 	}
-	at, err := url.Parse(strings.TrimRight(strings.TrimSpace(in.Address), "/"))
-	if err != nil || at.Scheme != "https" || at.Host == "" || at.User != nil || at.Path != "" || at.RawQuery != "" || at.Fragment != "" || strings.ContainsAny(at.Host, " \r\n\t") {
-		return nil, badMail("The address of the page is like https://203.0.113.5:8090.")
+	link, err := op.linkOf(in.Address, in.Token)
+	if err != nil {
+		return nil, badMail(err.Error())
 	}
 	to, err := mail.Address(in.To)
 	if err != nil {
 		return nil, badMail(err.Error())
 	}
-	rec, err := inviteOf(op, in.Token)
+	rec, err := activeInvite(op, in.Token)
 	if err != nil {
 		return nil, err
 	}
-	if rec.State() != "active" {
-		return nil, fail("not_found", "This link does not work any more. Make a new one.", 404)
-	}
 	what := "a device: " + rec.Client + ". Open the link on that device."
 	if rec.Person != "" {
-		what = "you, as " + rec.Person + ". Open the link when you are at the phone or PC that you want to use."
+		what = "you, as " + rec.Person + ". Do you have the OpsDesk VPN app on Android or Ubuntu? Then paste the link there. Else open it when you are at the phone or PC that you want to use."
 	}
 	until := time.Unix(rec.Expires, 0).UTC().Format("2 January 2006, 15:04 MST")
-	text := "You are invited to a private VPN. This link sets it up for " + what + "\n\n" + at.String() + "/i/" + in.Token + "\n\nIt works once, until " + until +
+	text := "You are invited to a private VPN. This link sets it up for " + what + "\n\n" + link + "\n\nIt works once, until " + until +
 		". Do not pass it on: whoever opens it first gets the access.\n\nThe browser may warn that it does not know this server: many private servers made their own certificate. " +
 		"Not sure that this mail is real? Ask the person who invited you before you open it.\n"
 	a, err := op.Mail.unsealed(x.Account)

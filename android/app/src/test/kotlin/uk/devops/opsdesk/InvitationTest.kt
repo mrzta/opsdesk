@@ -7,6 +7,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +24,7 @@ class InvitationTest {
     private val pin = Tls.fingerprint(held.certificate)
     private val server = MockWebServer()
     private lateinit var link: Invitation.Link
+    private val hash = pin.replace(":", "").lowercase() // as the server writes it into the link
     private var answer: (RecordedRequest) -> MockResponse = { MockResponse().setResponseCode(500) }
 
     @Before
@@ -82,6 +84,8 @@ class InvitationTest {
             assertThrows(text, ApiError::class.java) { Invitation.read("https://vpn.example.com/i/$text") }
         }
         assertThrows(ApiError::class.java) { Invitation.read("https://x@vpn.example.com/i/$good") }
+        assertEquals(pin, Invitation.read("https://vpn.example.com/i/$good#cert=$hash")?.cert)
+        for (other in listOf("", "#", "#cert=", "#cert=0", "#x")) assertNull(other, Invitation.read("https://vpn.example.com/i/$good$other")?.cert)
     }
 
     @Test
@@ -89,6 +93,40 @@ class InvitationTest {
         assertEquals(pin, assertThrows(UntrustedCertificate::class.java) { Invitation.look(link, null) }.sha256)
         assertThrows(UntrustedCertificate::class.java) { Invitation.open(link, "AA:BB") }
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `the certificate that the link names needs no question, and no other one will do`() {
+        answer = { MockResponse().setBody("to use the VPN on <strong>home</strong>, as <strong>anna</strong>. This link shows") }
+        assertEquals(Invitation.Found(person = "anna", pin = pin), Invitation.look(link.copy(cert = pin), null))
+        val asked = server.requestCount
+        val said = assertThrows(ApiError::class.java) { Invitation.look(link.copy(cert = "AA:BB"), null) }
+        assertTrue(said.message, said !is UntrustedCertificate && "posing" in said.message.orEmpty())
+        assertEquals("nothing was sent", asked, server.requestCount)
+    }
+
+    @Test
+    fun `the link alone gives this phone its device`() {
+        var sent = JSONObject()
+        answer = {
+            assertEquals("POST /api/v1/people/join", "${it.method} ${it.path}")
+            sent = JSONObject(it.body.readUtf8())
+            MockResponse().setBody("""{"ok":true,"result":{"device":"pixel","person":"anna","config":"[Interface]"}}""")
+        }
+        val got = Invitation.enter(link, Invitation.Found(person = "anna", pin = pin), "Pixel", "android-id")!!
+        assertEquals(listOf("anna", "pixel", "[Interface]", Server(link.origin, pin)), listOf(got.person, got.device, got.settings, got.server))
+        // The same as when the person signs in: so it is the same device again.
+        assertEquals(listOf(good, "Pixel", Person.machineOf("anna", "android-id")), listOf("token", "device", "machine").map(sent::getString))
+        assertNull(Invitation.enter(link, Invitation.Found(device = "tablet", pin = pin), "Pixel", "x")!!.person)
+
+        // Servers from before this do not know the way, and then it goes as in a browser. A real no is one.
+        for ((status, text) in listOf(400 to """{"ok":false,"error":{"code":"bad_request","message":"CSRF token missing or invalid"}}""",
+            404 to """{"ok":false,"error":{"code":"not_found","message":"Not found."}}""", 401 to """{"error":"login required"}""")) {
+            answer = { MockResponse().setResponseCode(status).setBody(text) }
+            assertNull("$status", Invitation.enter(link, Invitation.Found(person = "anna", pin = pin), "Pixel", "x"))
+        }
+        answer = { MockResponse().setResponseCode(410).setBody("""{"ok":false,"error":{"code":"ended","message":"This invitation has expired. Ask for a new one."}}""") }
+        assertTrue("expired" in assertThrows(ApiError::class.java) { Invitation.enter(link, Invitation.Found(person = "anna", pin = pin), "Pixel", "x") }.message.orEmpty())
     }
 
     @Test
@@ -100,9 +138,9 @@ class InvitationTest {
             }
         }
         page(200, "to use the VPN on <strong>home</strong>, as <strong>anna</strong>. This link shows")
-        assertEquals(Invitation.Found(person = "anna"), Invitation.look(link, pin))
+        assertEquals(Invitation.Found(person = "anna", pin = pin), Invitation.look(link, pin))
         page(200, "This link gives <strong>pc &amp; &#34;co&#34;</strong> access to the VPN")
-        assertEquals(Invitation.Found(device = "pc & \"co\""), Invitation.look(link, pin))
+        assertEquals(Invitation.Found(device = "pc & \"co\"", pin = pin), Invitation.look(link, pin))
         for ((status, text, says) in listOf(
             Triple(200, "This link has already been used. Ask for a new one.", "already been used"),
             Triple(200, "This link has expired. Ask for a new one.", "expired"),

@@ -5,7 +5,7 @@ import { CopyButton, Said, useAct } from "./act";
 import { call } from "./api";
 import type { Device, Links, Person } from "./data";
 import { DeviceRow } from "./devices";
-import { Invite, openInvite } from "./invite";
+import { APPS, Invite, openInvite, PhoneCode } from "./invite";
 import { Menu } from "./menu";
 import { ask } from "./modal";
 import { openReach, reachText } from "./reach";
@@ -85,20 +85,23 @@ function PersonHead({ p, reload }: { p: Person; reload: Reload }) {
   );
 }
 
-const APPS = "https://github.com/mrzta/opsdesk-vpn/releases/latest";
-
 /** Somebody's devices make themselves, when the app signs in. */
 function Another({ p, close }: { p: Person; close: () => void }) {
   const [fresh, setFresh] = useState(false);
+  const [code, setCode] = useState(false);
+  if (code) return <PhoneCode name={p.name} />;
   if (fresh) return <NewPassword p={p} close={close} />;
   return (
     <div class="flow">
-      <p>Install the app on it, <a href={APPS} target="_blank" rel="noreferrer">for Windows, Android or Ubuntu</a>, and type the same three as before. It is in this list then, up to ten for each person.</p>
+      <p><strong>An Android phone:</strong> it scans a code, and is connected.</p>
+      <div class="btn-row"><button type="button" class="btn" onClick={() => setCode(true)}>Show the code</button></div>
+      <p class="muted">An invitation that you sent {p.name} before ends then.</p>
+      <p><strong>A PC:</strong> install the app on it, <a href={APPS} target="_blank" rel="noreferrer">for Windows or Ubuntu</a>, and type the same three as before. Up to ten devices for each person.</p>
       <p>Server</p><p class="mono box">{SERVER}</p>
       <p>Name</p><p class="mono box">{p.name}</p>
       <p class="muted">The password was shown once, when it was made.</p>
       <div class="btn-row">
-        <button type="button" class="btn" onClick={close}>Done</button>
+        <button type="button" class="btn secondary" onClick={close}>Done</button>
         <button type="button" class="btn secondary" onClick={() => setFresh(true)}>Password forgotten</button>
       </div>
     </div>
@@ -113,12 +116,13 @@ function Login({ name, password, close }: { name: string; password: string; clos
   if (invite) return <Invite who={{ name, display: name, person: true }} />;
   return (
     <div class="flow">
-      <p>These three are typed in the app, on Windows, Android or Ubuntu. The password is shown only now, so copy it or write it down.</p>
+      <PhoneCode name={name} />
+      <p><strong>On a PC:</strong> type these three in the app. The password is shown only now, so copy it or write it down.</p>
       <p>Server</p><p class="mono box">{SERVER}</p>
       <p>Name</p><p class="mono box">{name}</p>
       <p>Password</p><p class="mono box">{password}</p>
       <div class="btn-row">
-        <CopyButton text={`Server: ${SERVER}\nName: ${name}\nPassword: ${password}`} label="Copy all three" primary />
+        <CopyButton text={`Server: ${SERVER}\nName: ${name}\nPassword: ${password}`} label="Copy all three" />
         <button type="button" class="btn secondary" onClick={() => setInvite(true)}>Invite by mail or link</button>
         <button type="button" class="btn secondary" onClick={close}>Done</button>
       </div>

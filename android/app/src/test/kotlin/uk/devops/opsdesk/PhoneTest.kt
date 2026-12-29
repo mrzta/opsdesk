@@ -186,14 +186,6 @@ class PhoneTest {
     }
 
     @Test
-    fun validatesImportedNames() {
-        assertEquals("pixel-9-pro", PhoneLogic.validateImportName("Pixel 9 Pro.conf"))
-        assertEquals("phone", PhoneLogic.validateImportName("12345.conf"))
-        assertEquals("phone", PhoneLogic.validateImportName("server.conf"))
-        assertTrue(PhoneLogic.validateImportName("very-long-device-name-for-testing.conf").length <= 15)
-    }
-
-    @Test
     fun evaluatesLeaksHonestly() {
         val fullCfg = ConfigSummary(TrafficMode.FULL, listOf("10.8.0.1"), listOf("0.0.0.0/0", "::/0"), true, true, true, null, null, 1)
         val off = PhoneLogic.evaluateLeaks(false, fullCfg, emptyList(), false, false, false, false, false, 1000L)

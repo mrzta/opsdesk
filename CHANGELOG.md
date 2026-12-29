@@ -1,11 +1,21 @@
 # Changelog
 
-## 4.11.2 (2026-12-29)
+## 4.12.0 (2026-12-29)
 
-**Only the server is different.** The apps are the same as 4.11.1.
+**Update the server first, then the apps.** The apps for Windows and Ubuntu are the same as 4.11.1.
 
-- **Invite somebody by mail without a detour.** On the web page, press the three dots at a person and *Invite by mail or link*. Does the server have no mail account yet? Then *Set up mail* is
-  right there, and the link that you just made stays. The account is still under *Settings*, *Mail*, too.
+- **Scan a code, and the phone is connected.** The web page shows it when you add a person, and at *Invite by mail or link*. In the Android app press *Scan the code*: nobody types a server, a name
+  or a password. It works once.
+- **The code and the invitation link are the same thing,** so the link can also be sent and pasted. Both say which certificate your server has, so the app does not have to ask about it, and does
+  not go on when another server answers.
+- **One button to begin with: Add person.** Their phones and PCs then come by themselves. What our app does not run on, like an iPhone or a router, is behind the three dots beside it.
+- **In the Android app an invitation leaves the password alone.** Only when it is opened in a browser there is a new one.
+- **The Android app begins with an empty page:** the logo and one button. *Enter it by hand* is below it, for a phone whose camera does not work. It asks for the camera only when you scan, looks for
+  the code on the phone itself, and keeps no picture.
+- **The Android app looks more like the one for Windows,** with the same logo, also as its icon.
+- **Gone from the Android app: setting it up with a WireGuard file.** A phone that was set up with one stays as it is. For an iPhone and everything else the web page still has the file and the
+  code for the WireGuard app.
+- **Set up mail right where you invite somebody.** Does the server have no mail account yet? Then *Set up mail* is in the window of the invitation, and the link that you just made stays.
 
 ## 4.11.1 (2026-12-29)
 

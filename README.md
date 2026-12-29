@@ -44,7 +44,7 @@ click in the bar at the top, press Ctrl+V and Enter.
 - The browser warns once, because your server made its own certificate: *Advanced*, then *Continue*.
 - Take a long password that you use nowhere else, and write it down: anyone on the internet can reach this page.
 - Then it asks for an **authenticator app** on your phone, like Google Authenticator. Scan the picture with it and type the 6 digits. Keep the recovery codes.
-- Now press **Person** at the top, and type your own first name. You get three things for the apps: a **server**, a **name** and a **password**. Leave that page open.
+- Now press **Add person** at the top, and type your own first name. You get a **code** for a phone, and three things for a PC: a **server**, a **name** and a **password**. Leave that page open.
 
 *Does the page not open?* On the website of your hosting company, look for *Firewall*, *Security group* or *Network*. Let two things in, from everywhere:
 **TCP 8090** and **UDP 51820**. Leave all other rules as they are, above all the one for port 22: that is your own way in. *(Is the server at home? Forward
@@ -62,15 +62,16 @@ need the others.
 
 *You see:* **Protected**. *Does it say that the server did not answer?* Open UDP 51820 too, as in step 3.
 
-**5. Somebody else?** Press **Person** again: everybody gets a name and a password of their own, for up to ten devices. They can connect and
-choose the exit, and nothing else. Are they not beside you? Press the three dots at the person, then **Invite by mail or link**: the link works once, and shows them their password.
-On Android and Ubuntu they can also paste that link into the app, where it asks for the server.
+**5. Somebody else?** Press **Add person** again: everybody gets a name and a password of their own, for up to ten devices. They can connect and
+choose the exit, and nothing else. Are they not beside you? Press the three dots at the person, then **Invite by mail or link**: it works once. On Android and Ubuntu
+they paste that link into the app, and are connected. In a browser it shows them a password.
 
 **6. Your Android phone.** On the phone, open the [newest version](https://github.com/mrzta/opsdesk-vpn/releases/latest), download the file that ends in **`.apk`** and open it.
 
 - Android asks whether your browser may install apps, and warns, because the app is not in the Play Store. On a Galaxy phone, turn Auto Blocker off for this, **and
   on again afterwards**.
-- Open the app and type the same three: the server, the name and the password.
+- Open the app, press **Scan the code** and point the phone at the code of step 3. *Is that page closed?* Press **Device** beside your name, then **Show the code**. *Does the camera not
+  work?* Press **Enter it by hand** and type the server, the name and the password.
 - Android asks if the app may set up a VPN. Every VPN app gets this question. Choose OK.
 
 *You see:* **Connected**. Now let nothing slip past: open *Protection and settings*, *Open Android's VPN settings*, and turn on **Always-on VPN** and **Block
@@ -85,7 +86,7 @@ visit. With an account of [Private Internet Access](https://www.privateinterneta
 
 *You see:* "Going out through PIA-…". If it stops working you have no internet until it is back, or until you press Disconnect. **After Disconnect nothing is protected.**
 
-**Without our app** (iPhone, iPad, Mac, another Linux, or a PC that refuses it): on the web page press **Add device**, and use the code or the file in the free
+**Without our app** (iPhone, iPad, Mac, another Linux, or a PC that refuses it): on the web page press the three dots beside **Add person**, then **iPhone, router or other device without our app**, and use the code or the file in the free
 WireGuard app. That app can't go straight to
 Private Internet Access, so your server then still sees where you go.
 
@@ -127,7 +128,7 @@ The apps update themselves. For the rest, sign in to your server as in step 1:
 | Update the server, about once a month | run the line from step 2 again. It also shows the check code again |
 | No internet, and the app waits for your server | restart the server on your hosting company's website. If you can't wait, press Disconnect, but then you are not protected |
 | Is it working? | the PC says **Protected**. Press **Protection**, then **Check for leaks** |
-| New phone or PC | step 4 or 6, with the same three. Then remove the old one on the web page |
+| New phone or PC | step 6 with a new code, or step 4 with the same three. Then remove the old one on the web page |
 | Somebody forgot their password | on the web page, the three dots next to their name: **New password** |
 | Another server, or another person on this device | Settings, **Sign out**, then sign in again |
 | Forgot your own password for the web page | `docker exec -it opsdesk opsdesk-vpn-passwd` |

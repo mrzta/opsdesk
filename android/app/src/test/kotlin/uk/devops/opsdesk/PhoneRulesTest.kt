@@ -130,15 +130,6 @@ class PhoneRulesTest {
     }
 
     @Test
-    fun `import name handles strange and overlong fallback values`() {
-        assertEquals("phone", PhoneLogic.validateImportName("server.conf"))
-        assertEquals("phone", PhoneLogic.validateImportName("12345.conf"))
-        assertEquals("pixel-9", PhoneLogic.validateImportName("Pixel 9.conf"))
-        assertEquals("phone", PhoneLogic.validateImportName("server.conf", "!!!!!!!!!!!!!!!!"))
-        assertTrue(PhoneLogic.validateImportName("very-long-device-name-for-testing.conf").length <= 15)
-    }
-
-    @Test
     fun `set exit answer ignores wrong and overlong names`() {
         val answer = PhoneLogic.parseSetExitResult(
             JSONObject("""{"device":{"bad":true},"node":["wrong"],"new_config":"yes"}"""),

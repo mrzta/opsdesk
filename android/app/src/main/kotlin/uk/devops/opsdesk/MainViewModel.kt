@@ -15,6 +15,8 @@ import kotlinx.coroutines.withContext
 data class Login(
     /** Somebody asked for it, also when this phone has a VPN. */
     val open: Boolean = false,
+    /** By hand: without the camera. */
+    val typing: Boolean = false,
     /** As it was typed. */
     val server: String = "",
     /** The server is there: now who. */
@@ -27,7 +29,9 @@ data class Login(
 )
 
 /** A question about a one-time link: about the certificate [own] that nobody vouches for, or else whether the link may be used up for [whom]. */
-class Invited(val link: Invitation.Link, val pin: String?, val own: String? = null, val whom: String = "")
+class Invited(val link: Invitation.Link, val found: Invitation.Found? = null, val own: String? = null) {
+    val whom get() = found?.run { person.ifEmpty { device } }.orEmpty()
+}
 
 data class Ui(
     val login: Login = Login(),
@@ -104,7 +108,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun opened(link: String) {
         val now = state.value
         if (now.login.busy || now.replace || now.got != null || !Invitation.isJoin(link)) return
-        state.update { it.copy(settings = false, invited = null, login = Login(open = true)) }
+        state.update { it.copy(settings = false, invited = null, login = Login(open = true, typing = true)) }
         fill(link)
     }
 
@@ -117,15 +121,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** What the camera read: only the link of an invitation. Anything else that is on a wall stays there. */
+    fun scanned(text: String) {
+        val link = try {
+            Invitation.read(text)
+        } catch (e: ApiError) {
+            login { it.copy(problem = e.message) }
+            return
+        }
+        if (link == null) login { it.copy(problem = NO_INVITATION) } else find(text)
+    }
+
+    fun type(on: Boolean) = login { Login(open = it.open, typing = on) }
+
     /** Asks about the one-time link without using it up. [pin] is a certificate that somebody here said yes to. */
     private fun look(link: Invitation.Link, pin: String?) {
         login { it.copy(busy = true) }
         viewModelScope.launch {
             try {
                 val found = withContext(Dispatchers.IO) { Invitation.look(link, pin) }
-                ask(Invited(link, pin, whom = found.person.ifEmpty { found.device }))
+                ask(Invited(link, found))
             } catch (e: ApiError) {
-                if (e is UntrustedCertificate && pin == null) ask(Invited(link, null, own = e.sha256)) else login { it.copy(busy = false, problem = why(e)) }
+                if (e is UntrustedCertificate && pin == null) ask(Invited(link, own = e.sha256)) else login { it.copy(busy = false, problem = why(e)) }
             }
         }
     }
@@ -136,13 +153,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun answer(yes: Boolean) {
         val asked = state.value.invited ?: return
         state.update { it.copy(invited = null) }
-        if (yes) if (asked.own != null) look(asked.link, asked.own) else join(asked.link, asked.pin)
+        if (yes) if (asked.found == null) look(asked.link, asked.own) else join(asked.link, asked.found)
     }
 
-    private fun join(link: Invitation.Link, pin: String?) {
+    private fun join(link: Invitation.Link, found: Invitation.Found) {
         login { it.copy(busy = true, problem = null) }
         viewModelScope.launch {
             try {
+                val device = withContext(Dispatchers.IO) { Invitation.enter(link, found, Person.phoneName(home), Person.machine(home)) }
+                if (device != null) {
+                    take(device)
+                    return@launch
+                }
+                val pin = found.pin
                 val got = withContext(Dispatchers.IO) { Invitation.open(link, pin) }
                 if (got.settings.isNotEmpty()) {
                     take(SignedIn(Server(link.origin, pin), null, got.device, got.settings))
@@ -217,18 +240,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         state.value = Ui(connect = true)
     }
 
-    /** A WireGuard file, which knows of no server page. */
-    suspend fun useFile(name: String, settings: String) {
-        withContext(Dispatchers.IO) { home.vpn.setUp(name, settings) }
-        state.value = Ui(connect = true)
-    }
-
     fun connected() = state.update { it.copy(connect = false) }
 
     fun linkOpened() = state.update { it.copy(link = null) }
 
-    /** One step back: to the server, or to the VPN that is here. */
-    fun back() = login { if (it.who) it.copy(who = false, busy = false, problem = null) else Login() }
+    /** One step back: to the server, to the first page, or to the VPN that is here. */
+    fun back() = login { if (it.who) it.copy(who = false, busy = false, problem = null) else if (it.typing) Login(open = it.open) else Login() }
 
     /** For another server: nothing may be on hold for the old one meanwhile. */
     fun otherServer() {
@@ -260,6 +277,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val HELD = "This phone's VPN is on, but its server does not answer, so nothing gets out. Disconnect first, then try again."
+        const val NO_INVITATION = "That is not the code of an invitation. Whoever runs your server shows it on its web page: Invite by mail or link."
         const val LINK = "That link is for your browser, which opens it now. Make your account there, then add a person under People. The server, " +
             "name and password that you get there are for this page."
     }

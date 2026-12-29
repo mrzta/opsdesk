@@ -56,6 +56,9 @@ object Person {
 
     private fun hex(data: ByteArray): String = data.joinToString("") { "%02x".format(it) }
 
+    /** What the server knows this phone by, so that [who] gets the same device back. It is another one for each person. */
+    fun machineOf(who: String, machine: String): String = hex(sha256("opsdesk-device\n$who\n$machine".toByteArray()).copyOf(16))
+
     /** Blocks. [machine] is always the same for this phone; only a hash of it is sent. */
     fun signIn(api: Api, name: String, password: String, device: String, machine: String): SignedIn {
         val bound = api.pin?.replace(":", "")?.lowercase() ?: "trusted"
@@ -66,7 +69,7 @@ object Person {
             val hello = Hello(o.optString("id"), o.optString("salt"), o.optInt("rounds"), o.optString("nonce"))
             val (proof, want) = prove(who, password, nonce, hello, bound)
             val sent = JSONObject().put("name", who).put("id", hello.id).put("proof", Base64.getEncoder().encodeToString(proof)).put("device", device)
-                .put("machine", hex(sha256("opsdesk-device\n$who\n$machine".toByteArray()).copyOf(16)))
+                .put("machine", machineOf(who, machine))
             api.post("/api/v1/people/login", sent).also {
                 val own = try {
                     Base64.getDecoder().decode(it.optString("proof"))

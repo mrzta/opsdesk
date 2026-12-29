@@ -41,6 +41,24 @@ func (s *Server) handlePersonHello(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": h})
 }
 
+// handlePersonJoin takes the link of an invitation from an app, pasted or scanned. That is all the app needs.
+func (s *Server) handlePersonJoin(w http.ResponseWriter, r *http.Request) {
+	if !s.opens.Allow(clientIP(r)) {
+		w.Header().Set("Retry-After", "600")
+		writeV1Error(w, http.StatusTooManyRequests, "rate_limited", "Too many tries. Try again in ten minutes.")
+		return
+	}
+	var in struct{ Token, Device, Machine string }
+	_ = json.NewDecoder(r.Body).Decode(&in) // what is none has no token, and is not found
+	found, err := core.Join(r.Context(), s.opCtx(r), in.Token, in.Device, logs.Cut(in.Machine, 100), r.UserAgent())
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	s.Fresh()
+	writeResult(w, found)
+}
+
 func (s *Server) handlePersonLogin(w http.ResponseWriter, r *http.Request) {
 	in, op := personBody(r), s.opCtx(r)
 	from, whom := "person:"+op.CallerIP, "person-name:"+people.Name(in.Name)

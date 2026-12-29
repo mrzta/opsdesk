@@ -22,6 +22,7 @@
 <p class="muted">This link is used up. For ten minutes you can reload this page if the scan failed; after that, ask for a new link.</p>
 {{else if .Person}}
 <p>You are invited to use the VPN on <strong>{{.Hostname}}</strong>, as <strong>{{.Person}}</strong>. This link shows your password for the app. It works once, so open it when you are at the phone or PC that you want to use, or have a pen at hand.</p>
+<p>Do you have the OpsDesk VPN app on Android or Ubuntu already? Then you need no password: do not press the button. On Android, press <strong>Scan the code</strong> in the app and point it at the code that you got. Or paste this link where the app asks for the server.</p>
 <form method="post" action="/i/{{.Token}}/open">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <button>Show my password</button>

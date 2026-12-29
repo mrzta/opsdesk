@@ -37,7 +37,8 @@ class Api(val base: String, val pin: String?) {
 
     fun get(path: String): JSONObject = result(send("GET", path))
 
-    fun post(path: String, input: JSONObject): JSONObject = result(send("POST", path, input.toString()))
+    /** [once]: it must never be sent a second time by itself. */
+    fun post(path: String, input: JSONObject, once: Boolean = false): JSONObject = result(send("POST", path, input.toString(), once))
 
     private fun result(a: Answer): JSONObject {
         if (a.status == 401) throw SignedOut()
@@ -58,7 +59,7 @@ class Api(val base: String, val pin: String?) {
 
     private fun notOpsDesk() = ApiError("There is no OpsDesk server at $base.")
 
-    private fun send(method: String, path: String, body: String? = null): Answer {
+    private fun send(method: String, path: String, body: String? = null, once: Boolean = false): Answer {
         val conn = Tls.open(base + path, pin)
         try {
             conn.requestMethod = method
@@ -66,7 +67,9 @@ class Api(val base: String, val pin: String?) {
             if (body != null) {
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
-                conn.outputStream.use { it.write(body.toByteArray()) }
+                val bytes = body.toByteArray()
+                if (once) conn.setFixedLengthStreamingMode(bytes.size)
+                conn.outputStream.use { it.write(bytes) }
             }
             val status = conn.responseCode
             val location = conn.getHeaderField("Location")

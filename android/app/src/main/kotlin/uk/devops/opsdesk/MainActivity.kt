@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -16,7 +15,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -35,12 +33,6 @@ import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val model: MainViewModel by viewModels()
-
-    // Here and not on the page: the page is taken down while the app is locked, and its answer would be lost.
-    private var vpnFile by mutableStateOf<Uri?>(null)
-    private val vpnFilePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) vpnFile = it
-    }
 
     private val gate by lazy { Unlock.gate(this) }
     private val unlock = UnlockAsk(this)
@@ -98,7 +90,6 @@ class MainActivity : ComponentActivity() {
                     web = { app.store.address?.let(::openInBrowser) }, signOut = { model.signOut() }, otherServer = model::otherServer,
                     settings = { model.settings(true) }, connected = model::connected,
                     unlock = UnlockHost(gate.on, ::toggleLock),
-                    vpnFile = VpnFileHost({ vpnFile }, { vpnFile = null }, { vpnFilePicker.launch(arrayOf("*/*")) }),
                 )
             }
             ParityTheme {
@@ -120,7 +111,6 @@ class MainActivity : ComponentActivity() {
 
     /** The other way in, also without a screen lock: the connection here goes, and with it all there was to see. */
     private fun usePassword() {
-        vpnFile = null
         wantsExit = false
         model.signOut {
             said = ""

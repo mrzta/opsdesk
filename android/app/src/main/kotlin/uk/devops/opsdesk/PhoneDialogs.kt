@@ -1,27 +1,7 @@
 package uk.devops.opsdesk
 
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-
-/** Holds a parsed WireGuard .conf file while the user confirms its name. */
-internal data class PendingImport(
-    val suggestedName: String,
-    val settings: String,
-    val summary: ConfigSummary,
-)
-
-private val NAME_KEYS = KeyboardOptions(
-    capitalization = KeyboardCapitalization.None,
-    autoCorrectEnabled = false,
-    imeAction = ImeAction.Done,
-)
 
 /** For the widget: the list of the page in a window of its own. */
 @Composable
@@ -45,36 +25,6 @@ internal fun ExitPickerDialog(
         Quiet(if (busy) "Checking exit nodes…" else "No exit nodes available.")
     } else {
         ExitRows(ParityLogic.exitRows(options, TrafficMode.UNKNOWN), !busy, onSelect)
-    }
-}
-
-@Composable
-internal fun ImportConfirmDialog(
-    pending: PendingImport,
-    replacing: String?,
-    onConfirm: (String) -> Unit,
-    onClose: () -> Unit,
-) {
-    var name by rememberSaveable(pending.suggestedName) { mutableStateOf(pending.suggestedName) }
-    val use = { if (name.isNotBlank()) onConfirm(PhoneLogic.validateImportName(name, pending.suggestedName)) }
-    OwnWindow(
-        "Import a WireGuard file",
-        onClose,
-        buttons = {
-            Presses { side ->
-                Press("Cancel", onClose, side)
-                Press("Use this file", use, side, PressKind.MAIN, enabled = name.isNotBlank())
-            }
-        },
-    ) {
-        Text(
-            if (replacing != null) "This replaces $replacing on this phone." else "This sets up the VPN on this phone using the file you chose.",
-            style = Words.text,
-        )
-        Field("Device name", name, { name = it.take(15) }, NAME_KEYS, onDone = use)
-        KeyValue("Traffic", pending.summary.trafficLabel)
-        if (pending.summary.traffic == TrafficMode.SPLIT) Quiet("Websites still see this phone's normal address.")
-        if (pending.summary.dnsServers.isNotEmpty()) KeyValue("DNS", pending.summary.dnsServers.joinToString(", "))
     }
 }
 

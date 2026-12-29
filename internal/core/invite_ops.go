@@ -3,6 +3,8 @@ package core
 import (
 	"cmp"
 	"context"
+	"errors"
+	"net/url"
 	"strings"
 
 	"github.com/mrzta/opsdesk/internal/invites"
@@ -17,6 +19,8 @@ func RegisterInvites(r *Registry) {
 		"name:str, invite_id:str, token:str, ttl:str, ttl_label:str, created:int, expires:int", createInvite)
 	define(r, "people.invite", ModeWrite, "Create a one-time link that gives a person a new password for the apps. Their old one works until it is opened.",
 		"invalid_name not_found", "name:str, invite_id:str, token:str, ttl:str, ttl_label:str, created:int, expires:int", invitePerson)
+	define(r, "invites.link", ModeWrite, "The whole link of a token, and the same as a QR code. address is where whoever gets it opens this server's page.",
+		"invalid_input not_found", "link:str, svg:str", inviteLink)
 	define(r, "invites.lookup", ModeRead, "Look up a public invite link's metadata and state without consuming it.",
 		"not_found", "invite_id:str, client:str, person:str, state:str, created:int, expires:int", lookupInvite)
 	define(r, "invites.open", ModeWrite, "Redeem an active one-time invite link, marking it used.",
@@ -79,6 +83,96 @@ func inviteOf(op OpContext, token string) (*invites.Record, error) {
 		return nil, fail("not_found", "Invite link not found.", 404)
 	}
 	return rec, nil
+}
+
+// linkOf is the link of a token, to open, to paste and to scan. What stands after # is sent to no server: it tells the app which certificate is this
+// server's own, so that nobody has to compare it (Invitation.kt).
+func (o OpContext) linkOf(address, token string) (string, error) {
+	at, err := url.Parse(strings.TrimRight(strings.TrimSpace(address), "/"))
+	if err != nil || at.Scheme != "https" || at.Host == "" || at.User != nil || at.Path != "" || at.RawQuery != "" || at.Fragment != "" || strings.ContainsAny(at.Host, " \r\n\t") {
+		return "", errors.New("The address of the page is like https://203.0.113.5:8090.")
+	}
+	link := at.String() + "/i/" + token
+	if cert := o.CertHash(); cert != "" {
+		link += "#cert=" + cert
+	}
+	return link, nil
+}
+
+// activeInvite is the link of a token that still works.
+func activeInvite(op OpContext, token string) (*invites.Record, error) {
+	rec, err := inviteOf(op, token)
+	if err == nil && rec.State() != "active" {
+		return nil, fail("not_found", "This link does not work any more. Make a new one.", 404)
+	}
+	return rec, err
+}
+
+type linkInput struct {
+	Token   string `json:"token"`
+	Address string `json:"address"`
+}
+
+func inviteLink(_ context.Context, op OpContext, in linkInput) (any, error) {
+	if _, err := activeInvite(op, in.Token); err != nil {
+		return nil, err
+	}
+	link, err := op.linkOf(in.Address, in.Token)
+	if err != nil {
+		return nil, fail("invalid_input", err.Error(), 400)
+	}
+	return map[string]any{"link": link, "svg": string(QRCode(link))}, nil
+}
+
+// Join uses a link up for the phone or PC that an app runs on, and is the settings of its device. It needs nothing else, and the password of a person stays
+// as it is: that is new only when the link is opened in a browser.
+func Join(ctx context.Context, op OpContext, token, wanted, machine, agent string) (map[string]any, error) {
+	rec, err := inviteOf(op, token)
+	if err != nil {
+		return nil, err
+	}
+	ended := func(state string) error {
+		why := map[string]string{"used": "already been used", "expired": "expired"}[state]
+		return fail("ended", "This invitation has "+cmp.Or(why, "been revoked")+". Ask for a new one.", 410)
+	}
+	if state := rec.State(); state != "active" {
+		return nil, ended(state)
+	}
+	var p people.Person
+	if rec.Person != "" {
+		if p, err = op.People.Find(rec.Person); err != nil || p.Off {
+			return nil, ended("revoked") // they are gone, and so is what the link was for
+		}
+	}
+	if opened, err := op.Invites.Open(token, op.CallerIP, agent); err != nil {
+		return nil, err
+	} else if !opened {
+		return nil, ended("used")
+	}
+	var out map[string]any
+	if rec.Person != "" {
+		out, err = PersonDevice(ctx, op, &p, wanted, machine)
+	} else {
+		out, err = op.inviteDevice(ctx, rec)
+	}
+	if err != nil { // the link is not used up for nothing
+		return nil, errors.Join(err, op.Invites.GiveBack(rec.ID))
+	}
+	op.logFor("invite_open", cmp.Or(rec.Client, rec.Person), "", field{Key: "invite", Value: rec.ID})
+	out["person"] = rec.Person
+	return out, nil
+}
+
+// inviteDevice is the settings of the device that a link is for.
+func (o OpContext) inviteDevice(ctx context.Context, rec *invites.Record) (map[string]any, error) {
+	conf, err := o.helperText(ctx, "conf", rec.Client)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.Contains(conf, "PrivateKey") { // the device made its own key: there is nothing to hand out
+		return nil, fail("forbidden", "This invite no longer works.", 403)
+	}
+	return map[string]any{"device": rec.Client, "config": conf}, nil
 }
 
 type tokenInput struct {
@@ -146,15 +240,12 @@ func inviteConfig(ctx context.Context, op OpContext, in inviteConfigInput) (any,
 	if age := op.now() - in.GrantedAt; age < 0 || age > invites.GrantSecs || rec.State() != "used" || rec.Client == "" {
 		return nil, fail("forbidden", "Invite access has expired.", 403)
 	}
-	conf, err := op.helperText(ctx, "conf", rec.Client)
+	found, err := op.inviteDevice(ctx, rec)
 	if err != nil {
 		return nil, err
-	}
-	if !strings.Contains(conf, "PrivateKey") { // the device made its own key: there is nothing to hand out
-		return nil, fail("forbidden", "This invite no longer works.", 403)
 	}
 	if in.LogAs != "" {
 		op.logFor(in.LogAs, rec.Client, "", field{Key: "invite", Value: rec.ID})
 	}
-	return map[string]any{"invite_id": rec.ID, "client": rec.Client, "config": conf}, nil
+	return map[string]any{"invite_id": rec.ID, "client": rec.Client, "config": found["config"]}, nil
 }

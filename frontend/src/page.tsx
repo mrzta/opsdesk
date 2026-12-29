@@ -6,6 +6,7 @@ import { type Session, signOut } from "./api";
 import { type Device, type Links, rate, readDevices, readHost, readLinks, readPeople, usePoll } from "./data";
 import { openAdd, openShare } from "./devices";
 import { Exits, exitNodes, Unused } from "./exits";
+import { Menu } from "./menu";
 import { openAddPerson, People } from "./people";
 import { Settings } from "./settings";
 
@@ -75,8 +76,9 @@ export function Page({ me, onReach }: { me: Session; onReach: (error: string) =>
           </div>
           {(both || at === "people") && (
             <>
-              <button type="button" class={people.data?.length ? "btn secondary" : "btn"} onClick={() => openAddPerson(reload)}><Plus size={16} aria-hidden="true" />Person</button>
-              <button type="button" class={people.data?.length ? "btn" : "btn secondary"} onClick={() => openAdd(reload)}><Plus size={16} aria-hidden="true" />Add device</button>
+              {/* One way for everybody: a person, whose devices come by themselves. The other one is for what our app does not run on. */}
+              <button type="button" class="btn" onClick={() => openAddPerson(reload)}><Plus size={16} aria-hidden="true" />Add person</button>
+              <Menu label="Other ways to add something" items={[{ text: "iPhone, router or other device without our app", run: () => openAdd(reload) }]} />
             </>
           )}
         </header>

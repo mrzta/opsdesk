@@ -49,7 +49,7 @@ object ParityLogic {
     fun headline(phone: PhoneVpn, nowMs: Long, applying: Boolean = false): Fact {
         val seconds = (nowMs - phone.connectedSinceMs) / 1000L
         return when {
-            phone.client == null -> Fact("Not set up", "Use this app for the VPN to protect this phone, or import a WireGuard file.")
+            phone.client == null -> Fact("Not set up", "Scan the code of your invitation to protect this phone.")
             phone.busy && applying -> Fact("Reconnecting…", "Putting the settings for the new exit node in place.")
             phone.busy && phone.on -> Fact("Switching off…", "Disconnecting the VPN.")
             phone.busy -> Fact("Connecting…", "Contacting your server. This can take a few seconds.")

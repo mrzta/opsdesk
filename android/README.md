@@ -1,6 +1,6 @@
 # OpsDesk VPN for Android
 
-It connects the phone to one OpsDesk server: type the server, your name and your password. After that it switches the VPN on and off, chooses the exit node,
+It connects the phone to one OpsDesk server: scan the code that the server's web page shows. After that it switches the VPN on and off, chooses the exit node,
 and shows its protection and the check for leaks. Everything else is on the server's web page. It also has a widget and a Quick Settings tile. WireGuard is the
 official `com.wireguard.android:tunnel` library. What must never leak, and how, is in [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
 
@@ -15,9 +15,15 @@ takes one that is signed with the same key.
 
 ## Invitations
 
-The one-time link of an invitation (`https://…/i/…`) can be pasted instead of the server. The app asks the server about it, which does not use it up, and asks the person first when
-nobody vouches for the certificate. Then it uses the link up, shows the password once and connects. The page of the invitation also has a link
-`opsdesk://join?server=…&name=…`, which opens the app with both filled in; it has no password, and no server is asked before the person presses Next (`Invitation.kt`).
+The code on the server's web page is the one-time link of an invitation, `https://…/i/<token>#cert=<sha256>`, so scanning (`Scan.kt`) and pasting are the same (`Invitation.kt`):
+
+- The app asks the server about the link, which does not use it up, and then the person. What stands after `#` is the server's own certificate. No other one will do, and nothing is sent to a
+  server that has another. Without it the person is asked.
+- Then `/api/v1/people/join` uses the link up and gives this phone its device: no name, no password, and the password of the person stays. A server from before 4.12 does not know that:
+  there the app goes the way of a browser, which makes a new password and shows it once.
+- The camera is CameraX and the reader is ZXing, both in the app: nothing is asked of Google's services, and no picture is kept.
+
+The page of the invitation also has a link `opsdesk://join?server=…&name=…`, which opens the app with both filled in; it has no password, and no server is asked before the person presses Next.
 
 Not there, compared with Windows and Ubuntu: sharing the network that the phone is on.
 

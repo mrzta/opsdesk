@@ -6,17 +6,20 @@ import java.net.URISyntaxException
 import java.net.URLDecoder
 import java.net.URLEncoder
 import javax.net.ssl.SSLException
+import org.json.JSONObject
 
 /**
  * The links of an invitation, read as on Ubuntu (desktop/internal/desk/invitation). The page of an invitation opens this app with
  * opsdesk://join?server=vpn.example.com&name=anna. Any app can make such a link and others can see it, so it never has a password and only
- * fills in what a person could type. The one-time link itself, https://vpn.example.com:8090/i/<token>, can be pasted: whoever has it can use it up.
+ * fills in what a person could type. The one-time link itself, https://vpn.example.com:8090/i/<token>#cert=<sha256>, can be scanned as a QR code or pasted:
+ * it is all that this phone needs, and whoever has it can use it up.
  */
 object Invitation {
-    data class Link(val origin: String, val token: String)
+    /** [cert] is the server's own certificate, as the link says it: whoever shows the code knows that server. */
+    data class Link(val origin: String, val token: String, val cert: String? = null)
 
-    /** What the server says about a link that still works. One of the two is set. */
-    data class Found(val person: String = "", val device: String = "")
+    /** What the server says about a link that still works. One of the two is set. [pin] is the certificate that it has to have from now on. */
+    data class Found(val person: String = "", val device: String = "", val pin: String? = null)
 
     /** What the link gave: the password of a person, or the WireGuard settings of a device. No data class: it must not get into a text by accident. */
     class Opened(val person: String = "", val password: String = "", val device: String = "", val settings: String = "")
@@ -29,11 +32,13 @@ object Invitation {
     private const val OTHER = "The server gave an answer that this app does not know."
     private const val SILENT = "The server did not answer. Check your internet connection and try again."
     private const val UNSURE = "The server did not answer in time. The link may be used up now: if it does not work again, ask for a new one."
+    private const val POSING = "The server that answers is not the one that made this invitation. Someone may be posing as it, so nothing was sent. Ask for a new invitation."
     private const val UNSAFE = "A secure connection to the server could not be made."
 
     private val PERSON = Regex("[a-z0-9][a-z0-9._-]{0,31}") // as the server has them (internal/people)
     private val PLACE = Regex("(https://)?[^/?#@\\s]+/?", RegexOption.IGNORE_CASE)
     private val TOKEN = Regex("[A-Za-z0-9_-]{43}") // 32 bytes (internal/auth)
+    private val CERT = Regex("cert=([0-9A-Fa-f]{64})")
     private val FOR_WHOM = Regex(", as <strong>([^<]{1,100})</strong>")
     private val FOR_WHAT = Regex("This link gives <strong>([^<]{1,100})</strong> access")
     private val ENDED = Regex("This link has (already been used|expired|been revoked)\\.")
@@ -67,7 +72,7 @@ object Invitation {
         return address to name
     }
 
-    /** The one-time link in what was pasted, or null when it is something else. A mail can break it into lines. */
+    /** The one-time link in what was pasted or scanned, or null when it is something else. A mail can break it into lines. */
     fun read(text: String): Link? {
         val uri = try {
             URI(text.filterNot(Char::isWhitespace))
@@ -80,16 +85,42 @@ object Invitation {
         val origin = Address.normalize("https://${uri.rawAuthority}") ?: throw ApiError(WRONG)
         val token = path.removePrefix("/i/").removeSuffix("/")
         if (!TOKEN.matches(token)) throw ApiError(CUT)
-        return Link(origin, token)
+        val cert = uri.rawFragment?.let(CERT::matchEntire)?.groupValues?.get(1)?.uppercase()?.chunked(2)?.joinToString(":")
+        return Link(origin, token, cert)
     }
 
     /**
-     * Asks the server about the link, which does not use it up. [pin] is a certificate that the person agreed to; without it the link is not
-     * sent to a server that nobody vouches for. Blocks.
+     * Asks the server about the link, which does not use it up. [pin] is a certificate that the person agreed to; without it the link is only
+     * sent to a server that Android trusts, or that has the certificate which the link names. Blocks.
      */
-    fun look(link: Link, pin: String?): Found = Visit(link, pin).look().second
+    fun look(link: Link, pin: String?): Found = try {
+        Visit(link, pin).look().second.copy(pin = pin)
+    } catch (e: UntrustedCertificate) {
+        if (pin != null || link.cert == null) throw e
+        if (e.sha256 != link.cert) throw ApiError(POSING)
+        Visit(link, link.cert).look().second.copy(pin = link.cert)
+    }
 
-    /** Uses the link up. After it the link is worth nothing, so the caller has to keep what it gives. Blocks. */
+    /**
+     * Uses the link up for this phone, and is its device: no name, no password. Null when the server is older than this and knows only [open].
+     * Blocks. [machine] is always the same for this phone, as in [Person.signIn].
+     */
+    fun enter(link: Link, found: Found, device: String, machine: String): SignedIn? {
+        val asked = JSONObject().put("token", link.token).put("device", device).put("machine", Person.machineOf(found.person, machine))
+        val got = try {
+            Api(link.origin, found.pin).post("/api/v1/people/join", asked, once = true)
+        } catch (_: SignedOut) {
+            return null
+        } catch (e: ApiError) {
+            if (e.code in OLDER) return null // a link that is not known is told by [open] too
+            throw e
+        }
+        return SignedIn(Server(link.origin, found.pin), found.person.ifEmpty { null }, got.optString("device"), got.optString("config"))
+    }
+
+    private val OLDER = setOf("not_found", "bad_request")
+
+    /** The same on an older server, as in a browser, which gives a person a new password. After it the link is worth nothing, so the caller has to keep what it gives. Blocks. */
     fun open(link: Link, pin: String?): Opened {
         val visit = Visit(link, pin)
         val (page, found) = visit.look()

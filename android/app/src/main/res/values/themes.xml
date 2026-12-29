@@ -3,5 +3,4 @@
         <item name="android:windowBackground">@color/page</item>
     </style>
     <color name="page">#F3F3F3</color>
-    <color name="brand">#005FB8</color>
 </resources>

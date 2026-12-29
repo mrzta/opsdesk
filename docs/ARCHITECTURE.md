@@ -66,7 +66,7 @@ A provider that forgot the key gets a new one by itself.
 
 The server can send mail through an account of the owner (`internal/core/mail_ops.go`, `internal/mail`): news of the owner's choice, at first none, and the link of an invitation. It only talks to a
 mail server over TLS with a certificate that fits, keeps an account only when a test mail went out with it, and sends a saved password to no other server than the one it was typed for.
-The link of a person makes the password when it is opened, so there is none in a mail or on the disk.
+The link of a person makes the password when it is opened in a browser, so there is none in a mail or on the disk.
 
 What a device may reach besides the internet is a rule of the owner, for the device or for its person (`internal/core/reach_ops.go`); without one the switches count. The root helper gets it as a
 list for each device (`names-set`) and makes the firewall of it (`internal/root/reach.go`): who may begin a connection to whom, the networks behind a PC and behind the server, and what is asked of
@@ -101,6 +101,9 @@ the VPN, and the firewall lets only those devices into it, only to that network.
 - **People** sign in to the apps with a name and a password that the server made up (16 letters, `people.json`). It is never sent and not kept: both sides prove
   that they know it (SCRAM with SHA-256), and the proofs cover the certificate that the app sees. That gives a device and no session: the page and its API know
   nothing of them. Each PC and phone is recognised by a hash of its own number and gets its device back after a new installation.
+- **An invitation** is one link that works once, up to seven days, of which only the hash is kept. The web page shows it as a code to scan as well. An app that has it gets a device for that person
+  (`people/join`, `internal/core/invite_ops.go`), or the settings of the device it was made for, and no password is made or changed. If that fails the link still counts. In a browser it gives a
+  new password. After `#` the link names the server's own certificate, which no browser sends anywhere: who shows the code or sends the link vouches for the server.
 - One admin account (Argon2id), which opens nothing before it has two-factor codes; passkeys if you want; five wrong passwords lock an address out, each time for longer. A new
   password signs everybody out. A backup asks again for the password and code, or a passkey, when that is more than ten minutes
   ago: before it is downloaded, and before one replaces what is here.

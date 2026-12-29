@@ -6,10 +6,8 @@ import android.content.ClipboardManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.net.VpnService
 import android.os.Build
-import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,8 +52,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import java.io.ByteArrayOutputStream
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -64,13 +60,9 @@ import kotlinx.coroutines.withContext
 /** What the pages need from the app. */
 class PhoneHost(
     val vpn: Vpn, val updater: Updater, val server: () -> Server?, val person: () -> String?, val web: () -> Unit, val signOut: () -> Unit,
-    val otherServer: () -> Unit, val settings: () -> Unit, val connected: () -> Unit, val unlock: UnlockHost, val vpnFile: VpnFileHost,
+    val otherServer: () -> Unit, val settings: () -> Unit, val connected: () -> Unit, val unlock: UnlockHost,
 )
 
-/** The VPN file that was picked. It waits in the window until this page is there to read it, also behind the lock. */
-class VpnFileHost(val picked: () -> Uri?, val taken: () -> Unit, val pick: () -> Unit)
-
-private const val MAX_CONF_BYTES = 64 * 1024
 private const val LOOK_INTERVAL_MS = 2_000L
 private const val CLOCK_INTERVAL_MS = 5_000L
 private const val EXITS_INTERVAL_MS = 30_000L
@@ -611,46 +603,4 @@ private fun openSettings(context: Context, page: Intent): Boolean = try {
     true
 } catch (_: ActivityNotFoundException) {
     false
-}
-
-internal fun readWireGuardFile(context: Context, uri: Uri): Result<PendingImport> {
-    val name = runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        }
-    }.getOrNull().orEmpty().ifBlank { "phone.conf" }
-
-    val bytes = try {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            val out = ByteArrayOutputStream()
-            val buf = ByteArray(4096)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                out.write(buf, 0, n)
-                if (out.size() > MAX_CONF_BYTES) {
-                    return Result.failure(IOException("That file is too large to be a WireGuard configuration."))
-                }
-            }
-            out.toByteArray()
-        } ?: return Result.failure(IOException("Could not open that file."))
-    } catch (_: SecurityException) {
-        return Result.failure(IOException("Android did not allow reading that file."))
-    } catch (_: IOException) {
-        return Result.failure(IOException("Could not read that file."))
-    }
-
-    val text = bytes.toString(Charsets.UTF_8)
-    return try {
-        Vpn.parse(text)
-        Result.success(
-            PendingImport(
-                suggestedName = PhoneLogic.validateImportName(name),
-                settings = text,
-                summary = PhoneLogic.parseConfigSummary(text),
-            ),
-        )
-    } catch (e: ApiError) {
-        Result.failure(e)
-    }
 }

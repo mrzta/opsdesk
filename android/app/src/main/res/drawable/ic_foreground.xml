@@ -1,9 +1,9 @@
+<!-- The shield with the keyhole, as in static/icon.svg: the keyhole is cut out, so one colour shows it too. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M54,28 L76,36 V53 C76,67 67,77 54,82 C41,77 32,67 32,53 V36 Z" />
-    <path android:strokeColor="#5B8DEF" android:strokeWidth="6"
-        android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M44,55 L51,62 L64,47" />
+    <group android:scaleX="0.17" android:scaleY="0.17" android:translateX="10.48" android:translateY="9.12">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+            android:pathData="M256,104 L392,156 v100 c0,88 -58,140 -136,168 c-78,-28 -136,-80 -136,-168 V156 Z M238.2,275 A34,34 0 1 1 273.8,275 L282,336 H230 Z" />
+    </group>
 </vector>

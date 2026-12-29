@@ -75,7 +75,7 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
       <Menu label={`More for ${d.display}`} items={[
         { text: "Name and access", run: () => openDetails(d, reload) },
         { text: "What it may reach", run: () => openReach({ device: d }, reload) },
-        { text: "One-time link", run: () => openLink(d) },
+        { text: "Code or link that works once", run: () => openLink(d) },
         { text: "Code for the Windows app", run: () => openPcCode(d) },
         !!d.share && { text: d.share.state === "on" ? "Shared network" : "Share its network", run: () => openShare(d, reload) },
         { text: "Remove", danger: true, run: () => openRemove(d, reload) },
@@ -301,8 +301,9 @@ function Add({ reload, close }: { reload: Reload; close: () => void }) {
   }
   return (
     <form class="form" onSubmit={add}>
+      <p class="muted">Only for what the OpsDesk VPN app does not run on: an iPhone, a Mac, a router. It gets a code and a file for the WireGuard app. For an Android phone or a PC, add a person instead.</p>
       <Said act={act} />
-      <label class="field"><span>Name</span><input autoFocus required maxLength={40} placeholder="My phone" autoComplete="off" value={typed} onInput={(e) => setTyped(e.currentTarget.value)} /></label>
+      <label class="field"><span>Name</span><input autoFocus required maxLength={40} placeholder="Anna's iPhone" autoComplete="off" value={typed} onInput={(e) => setTyped(e.currentTarget.value)} /></label>
       <fieldset class="choices">
         <legend>What goes through the VPN?</legend>
         <label><input type="radio" name="profile" checked={profile === "full"} onChange={() => setProfile("full")} /><span><strong>Everything</strong><small>All its internet traffic. Needed to use an exit node.</small></span></label>
@@ -337,4 +338,4 @@ function Add({ reload, close }: { reload: Reload; close: () => void }) {
     </form>
   );
 }
-export const openAdd = (reload: Reload) => void ask<void>("Add a device", (close) => <Add reload={reload} close={() => close()} />);
+export const openAdd = (reload: Reload) => void ask<void>("Add a device without our app", (close) => <Add reload={reload} close={() => close()} />);

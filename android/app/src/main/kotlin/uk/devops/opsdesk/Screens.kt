@@ -1,14 +1,16 @@
 package uk.devops.opsdesk
 
-import android.content.ActivityNotFoundException
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -20,14 +22,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,14 +38,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Three pages: the one that connects this phone, the VPN, and the settings of this phone. */
 @Composable
-fun App(ui: Ui, phone: PhoneVpn, host: PhoneHost, model: MainViewModel, leave: () -> Unit) = Surface(Modifier.fillMaxSize()) {
+fun App(ui: Ui, phone: PhoneVpn, host: PhoneHost, model: MainViewModel, leave: () -> Unit) = Mica {
     Column(Modifier.safeDrawingPadding()) {
         val fill = Modifier.weight(1f).fillMaxWidth()
         if (ui.settings) {
@@ -54,7 +52,7 @@ fun App(ui: Ui, phone: PhoneVpn, host: PhoneHost, model: MainViewModel, leave: (
             BackRow("Back") { model.settings(false) }
             PhonePage(host, settings = true, connect = false, fill)
         } else if (phone.client == null || ui.login.open) {
-            BackHandler { if (ui.login.busy) Unit else if (ui.login.who || phone.client != null) model.back() else leave() }
+            BackHandler { if (ui.login.busy) Unit else if (ui.login.who || ui.login.typing || phone.client != null) model.back() else leave() }
             LoginPage(ui.login, phone.client, host, model, fill)
         } else {
             BackHandler { leave() }
@@ -103,7 +101,7 @@ private fun PasswordOnce(server: String, got: Invitation.Opened, onNoted: () -> 
     {},
     buttons = { Press("I wrote it down", onNoted, Modifier.fillMaxWidth(), PressKind.MAIN) },
 ) {
-    Text("You need these three to connect another phone or a PC. The password is shown only now.", style = Words.text)
+    Text("You need these three for a PC, or to type them on another phone. The password is shown only now.", style = Words.text)
     KeyValue("Server", server.removePrefix("https://").removeSuffix(":${Address.DEFAULT_PORT}"))
     KeyValue("Name", got.person)
     KeyValue("Password", got.password)
@@ -124,27 +122,77 @@ internal fun BackRow(label: String, onClick: () -> Unit) = Column {
 private fun keys(type: KeyboardType, action: ImeAction) =
     KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type, imeAction = action)
 
-/** First the server, then the name and the password. [client] is the VPN that is here already. */
+/** The page of a phone that has no server yet: the camera, or else by hand. [client] is the VPN that is here already. */
 @Composable
-private fun LoginPage(login: Login, client: String?, host: PhoneHost, model: MainViewModel, modifier: Modifier) = Box(modifier.imePadding(), Alignment.TopCenter) {
+private fun LoginPage(login: Login, client: String?, host: PhoneHost, model: MainViewModel, modifier: Modifier) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val camera = remember { hasCamera(context) }
+    var scanning by rememberSaveable { mutableStateOf(false) }
+    val typing = login.who || login.typing || !camera
+    Box(modifier) {
+        when {
+            typing -> TypePage(login, if (camera) "Scan the code instead" else if (client != null) "Cancel" else "", host, model)
+            scanning -> ScanPage(
+                onFound = {
+                    scanning = false
+                    model.scanned(it)
+                },
+                onType = {
+                    scanning = false
+                    model.type(true)
+                },
+                onClose = { scanning = false },
+            )
+            else -> {
+                val update by host.updater.ui.collectAsStateWithLifecycle()
+                StartPage(
+                    problem = login.problem,
+                    busy = login.busy,
+                    back = client != null,
+                    onSettings = host.settings,
+                    onScan = { scanning = true },
+                    onType = { model.type(true) },
+                    onBack = model::back,
+                    news = if (update.release == null) null else ({ Panel { AppVersion(host.updater) } }),
+                )
+            }
+        }
+    }
+}
+
+/** Nothing but the logo and one button. [news] is there when this app itself has a new version. */
+@Composable
+internal fun StartPage(
+    problem: String?, busy: Boolean, back: Boolean, onSettings: () -> Unit, onScan: () -> Unit, onType: () -> Unit, onBack: () -> Unit,
+    news: (@Composable () -> Unit)? = null,
+) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val tall = maxHeight
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = tall), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.End) { SignButton(Signs.settings, "Settings of this phone", onSettings) }
+        Spacer(Modifier.weight(1f))
+        Column(Modifier.widthIn(max = 400.dp).fillMaxWidth().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Logo(104.dp)
+            Text("OpsDesk VPN", Modifier.padding(top = 24.dp).semantics { heading() }, textAlign = TextAlign.Center, style = Words.status)
+            Spacer(Modifier.height(48.dp))
+            BigPress(if (busy) "One moment…" else "Scan the code", Signs.scan, busy, onScan)
+            Press("Enter it by hand", onType, Modifier.padding(top = 8.dp), PressKind.LINK, enabled = !busy)
+            if (back) Press("Cancel", onBack, kind = PressKind.LINK, enabled = !busy)
+        }
+        Column(Modifier.widthIn(max = 460.dp).padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.spacedBy(12.dp)) {
+            problem?.let { Notice(Tone.BAD, "Not done", it) }
+            news?.invoke()
+        }
+        Spacer(Modifier.weight(1.2f))
+    }
+}
+
+/** By hand: the link of the invitation or the server, then the name and the password. [other] is the way back, "" when there is none. */
+@Composable
+private fun TypePage(login: Login, other: String, host: PhoneHost, model: MainViewModel) = Box(Modifier.fillMaxSize().imePadding(), Alignment.TopCenter) {
     var server by rememberSaveable(login.server) { mutableStateOf(login.server) }
     var name by rememberSaveable(login.name) { mutableStateOf(login.name) }
     var password by remember { mutableStateOf("") } // not kept anywhere
     var shown by remember { mutableStateOf(false) }
-    var file by remember { mutableStateOf<PendingImport?>(null) }
-    var problem by remember(login) { mutableStateOf(login.problem) }
-
-    val picked = host.vpnFile.picked()
-    LaunchedEffect(picked) {
-        if (picked == null) return@LaunchedEffect
-        withContext(Dispatchers.IO) { readWireGuardFile(context, picked) }.onSuccess { file = it }.onFailure {
-            problem = it.message ?: "Could not read that file."
-            host.vpnFile.taken()
-        }
-    }
-
     Column(
         Modifier.widthIn(max = 460.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         Arrangement.spacedBy(12.dp),
@@ -154,49 +202,22 @@ private fun LoginPage(login: Login, client: String?, host: PhoneHost, model: Mai
         Panel {
             if (!login.who) {
                 val next = { if (server.isNotBlank()) model.find(server) }
-                Field("Server", server, { server = it }, keys(KeyboardType.Uri, ImeAction.Go), enabled = !login.busy, onDone = next)
+                Field("Invitation link or server", server, { server = it }, keys(KeyboardType.Uri, ImeAction.Go), enabled = !login.busy, onDone = next)
                 Quiet("Paste the link of your invitation. No link? Type the address of the server, like vpn.example.com. Whoever runs it gives you that, with your name and password.")
                 login.note?.let { Notice(null, "From an invitation", it) }
-                problem?.let { Notice(Tone.BAD, "Not done", it) }
+                login.problem?.let { Notice(Tone.BAD, "Not done", it) }
                 Press(if (login.busy) "Looking for the server…" else "Next", next, Modifier.fillMaxWidth(), PressKind.MAIN, server.isNotBlank(), login.busy)
-                if (client != null) Press("Cancel", model::back, Modifier.fillMaxWidth(), enabled = !login.busy)
+                if (other.isNotEmpty()) Press(other, model::back, Modifier.fillMaxWidth(), enabled = !login.busy)
             } else {
                 val go = { model.signIn(name, password) }
                 Quiet("Server: ${login.server}")
                 Field("Name", name, { name = it }, keys(KeyboardType.Text, ImeAction.Next), enabled = !login.busy)
                 Field("Password", password, { password = it }, keys(KeyboardType.Password, ImeAction.Go), enabled = !login.busy, hidden = !shown, onDone = go)
                 Press(if (shown) "Hide the password" else "Show the password", { shown = !shown }, kind = PressKind.LINK)
-                problem?.let { Notice(Tone.BAD, "Not done", it) }
+                login.problem?.let { Notice(Tone.BAD, "Not done", it) }
                 Press(if (login.busy) "Connecting…" else "Connect", go, Modifier.fillMaxWidth(), PressKind.MAIN, busy = login.busy)
                 Press("Another server", model::back, Modifier.fillMaxWidth(), enabled = !login.busy)
             }
         }
-        if (!login.who && !login.busy) {
-            Press("No name and password? Use a WireGuard file", {
-                try {
-                    host.vpnFile.pick()
-                } catch (_: ActivityNotFoundException) {
-                    problem = "There is no app on this phone to choose a file with."
-                }
-            }, kind = PressKind.LINK)
-        }
-        Panel { AppVersion(host.updater) }
-    }
-
-    file?.let { found ->
-        val done = {
-            file = null
-            host.vpnFile.taken()
-        }
-        ImportConfirmDialog(found, client, onConfirm = { chosen ->
-            done()
-            scope.launch {
-                try {
-                    model.useFile(chosen, found.settings)
-                } catch (e: ApiError) {
-                    problem = e.message ?: "The VPN file could not be used."
-                }
-            }
-        }, onClose = done)
     }
 }

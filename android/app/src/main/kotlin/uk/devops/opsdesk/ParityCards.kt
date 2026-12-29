@@ -26,16 +26,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -81,6 +90,11 @@ internal object Signs {
     val settings = sign("M4 7h9", "M17 7h3", "M15 5v4", "M4 17h3", "M11 17h9", "M9 15v4")
     val close = sign("M6 6l12 12", "M18 6L6 18")
     val check = sign("M5 12.5l4.5 4.5L19 7.5")
+    val say = sign("M12 11v6", "M12 7v0.1")
+    val warn = sign("M12 6.5v7", "M12 17.4v0.1")
+
+    /** The corners of a frame, with a code in it. */
+    val scan = sign("M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8", "M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8", "M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16", "M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16", "M8.5 8.5h2v2h-2z", "M13.5 8.5h2v2h-2z", "M8.5 13.5h2v2h-2z", "M13.5 13.5h2v2h-2z")
 
     private fun sign(vararg paths: String): ImageVector {
         val drawing = ImageVector.Builder(
@@ -194,17 +208,28 @@ internal fun Notice(tone: Tone?, title: String, text: String, button: String = "
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) { append(title) }
-                    append("  ")
-                    append(text)
-                },
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = Words.small,
-            )
-            if (button.isNotEmpty()) Press(button, onClick, small = true)
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
+            val sign = when (tone) {
+                Tone.OK -> Signs.check
+                Tone.BAD -> Signs.close
+                Tone.WARN -> Signs.warn
+                else -> Signs.say
+            }
+            Box(Modifier.size(20.dp).background(if (tone == null) MaterialTheme.colorScheme.primary else ink, CircleShape), Alignment.Center) {
+                Icon(sign, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.surfaceContainer)
+            }
+            Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) {
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(title) }
+                        append("  ")
+                        append(text)
+                    },
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = Words.small,
+                )
+                if (button.isNotEmpty()) Press(button, onClick, small = true)
+            }
         }
     }
 }
@@ -282,12 +307,17 @@ internal fun Field(
     onDone: (() -> Unit)? = null,
 ) = Column(modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
     val colours = MaterialTheme.colorScheme
+    var here by remember { mutableStateOf(false) }
     // The field itself says its name to a screen reader.
     Text(label, Modifier.clearAndSetSemantics {}, color = colours.onSurfaceVariant, style = Words.small.copy(fontWeight = FontWeight.SemiBold))
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }.onFocusChanged { here = it.isFocused }.clip(MaterialTheme.shapes.small).drawWithContent {
+            drawContent()
+            val thick = (if (here) 2.dp else 1.dp).toPx()
+            drawRect(if (here) colours.secondary else colours.outline, Offset(0f, size.height - thick), Size(size.width, thick))
+        },
         enabled = enabled,
         textStyle = Words.input,
         singleLine = true,
@@ -299,8 +329,9 @@ internal fun Field(
             focusedContainerColor = colours.surfaceDim,
             unfocusedContainerColor = colours.surfaceDim,
             disabledContainerColor = colours.surfaceDim,
-            focusedBorderColor = colours.secondary,
-            unfocusedBorderColor = colours.outline,
+            focusedBorderColor = colours.outlineVariant,
+            unfocusedBorderColor = colours.outlineVariant,
+            disabledBorderColor = colours.outlineVariant,
         ),
     )
 }
