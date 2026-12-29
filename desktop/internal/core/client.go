@@ -34,7 +34,7 @@ var (
 
 // ErrRefused means the server answered 401: the token is unknown, revoked or expired.
 // There is no point trying again with the same token.
-var ErrRefused = errors.New("The server no longer accepts this app: its sign-in was ended or ran out, or two-factor sign-in was turned off. On the server's page press the name of this PC and then \"Connect with the Windows app\", and type the one-time code here.")
+var ErrRefused = errors.New("The server no longer accepts this app: its sign-in was ended or ran out, or two-factor sign-in was turned off. On the server's page press the three dots at this PC and then \"Code for the Windows app\", and type the one-time code here.")
 
 // CertError means the server's certificate was not trusted. SHA256 is the leaf
 // certificate's fingerprint ("AA:BB:..") so a person can compare it before pinning.

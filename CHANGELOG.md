@@ -1,7 +1,10 @@
 # Changelog
 
-## 4.5.1 (not published yet)
+## 4.5.1 (2026-12-29)
 
+- **The web page has a new look and an overview:** a menu on the left, what the server is doing now at the top, every person with their devices, and the exit nodes
+  beside them. Light or dark, like your system, also on a phone. The sign-in looks the same.
+- **Route all here:** one button sends every device through an exit node, or back through your server.
 - **Your server was set up again at the same address?** The Windows app says **Sign in again** and takes you there. It asked to compare a certificate and
   then for a token, and never connected.
 - **After signing in again nothing of the server before is left.** The app kept using its old sign-in there.

@@ -17,8 +17,6 @@ export type Device = {
   rate_down: number;
   today_h: string;
   month_h: string;
-  spark: number[];
-  spark_peak_h: string;
   expiry: { state: string; label: string };
   /** The page is open on this device, through the VPN. */
   this_device?: boolean;
@@ -70,6 +68,8 @@ export function usePoll<T>(load: () => Promise<T>, secs: number) {
 }
 
 export const readDevices = () => read<{ clients: Device[] }>("clients.list", { with_spark: false }).then((r) => r.clients);
+/** The address that devices connect to. */
+export const readHost = () => read<{ settings: { host: string } }>("server.settings").then((r) => r.settings.host);
 export type Person = {
   name: string;
   on: boolean;
