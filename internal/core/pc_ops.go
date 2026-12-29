@@ -75,6 +75,10 @@ func PCPrepare(ctx context.Context, op OpContext, device, key string) (map[strin
 
 // PCConfirm makes the new key the PC's only one, once it answered through the new tunnel.
 func PCConfirm(ctx context.Context, op OpContext, device, key, tokenID string) error {
+	// Said before it happens: whoever looks at the devices in between must not take this PC for another one, without its person and its rule.
+	if err := op.Meta.Set(device, func(e map[string]any) { e["next_pubkey"] = key }); err != nil {
+		return err
+	}
 	if _, err := op.pcHelper(ctx, "client-key-confirm", device, key, op.CallerIP); err != nil {
 		op.logFor("pc_key_confirm", device, "refused: "+err.Error())
 		return err
@@ -87,7 +91,7 @@ func PCConfirm(ctx context.Context, op OpContext, device, key, tokenID string) e
 	if err != nil {
 		log.Printf("cannot revoke the earlier app tokens of %s: %v", device, err)
 	}
-	if err := op.Meta.Set(device, func(e map[string]any) { e["pubkey"] = key }); err != nil {
+	if err := op.Meta.Set(device, func(e map[string]any) { e["pubkey"] = key; delete(e, "next_pubkey") }); err != nil {
 		return err
 	}
 	op.dropState()

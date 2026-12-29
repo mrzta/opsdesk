@@ -29,6 +29,9 @@ type appStatusInput struct {
 func AppStatus(ctx context.Context, op OpContext, newest bool) map[string]any {
 	shared := op.Cache.Get("app_status", 4*time.Second, func() (map[string]any, error) { return sharedStatus(ctx, op), nil })
 	out := maps.Clone(shared)
+	if op.AppToken != nil {
+		op.onlyReached(ctx, op.AppToken.Device, out)
+	}
 	out["me"] = aboutMe(ctx, op)
 	if newest {
 		delete(out, "tray")
@@ -41,6 +44,45 @@ func AppStatus(ctx context.Context, op OpContext, newest bool) map[string]any {
 		}
 	}
 	return out
+}
+
+// onlyReached takes the devices out that a device with a rule may not reach: it is not told that they are there.
+func (o OpContext) onlyReached(ctx context.Context, device string, out map[string]any) {
+	may := func(string) bool { return false }
+	snap, err := o.Snapshot(ctx)
+	if err == nil {
+		clients := rows(snap["clients"])
+		known, _ := o.Meta.Devices(ctx, clients, false)
+		var r *rules
+		if r, err = o.rules(ctx, clients, known); err == nil {
+			if r.of(device) == nil {
+				return
+			}
+			may = func(other string) bool { return other == device || r.may(device, other) }
+		}
+	}
+	if err != nil {
+		log.Printf("app status: cannot read the rules: %v", err)
+	}
+	devices := []map[string]any{}
+	for _, d := range rows(out["devices"]) {
+		if may(str(d["id"])) {
+			devices = append(devices, d)
+		}
+	}
+	exits, _ := out["exits"].(map[string]any)
+	nodes, using := []map[string]any{}, map[string]any{}
+	for _, n := range rows(exits["nodes"]) {
+		if truthy(n["exit"]) || may(str(n["name"])) {
+			nodes = append(nodes, n)
+		}
+	}
+	for name, exit := range dict(exits["devices"]) {
+		if may(name) {
+			using[name] = exit
+		}
+	}
+	out["devices"], out["exits"] = devices, map[string]any{"nodes": nodes, "devices": using}
 }
 
 func aboutMe(ctx context.Context, op OpContext) map[string]any {

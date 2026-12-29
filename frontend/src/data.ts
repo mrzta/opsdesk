@@ -3,6 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { read } from "./api";
 import { failText } from "./crash";
 
+/** What may be reached besides the internet. No mode: no rule, so the switches in Settings count. */
+export type Rule = { mode: "" | "none" | "own" | "some" | "all"; devices: string[]; people: string[]; lan: boolean };
+
 export type Device = {
   name: string;
   display: string;
@@ -22,6 +25,12 @@ export type Device = {
   expiry: { state: string; label: string };
   /** The network that this PC offers to the other devices. */
   share?: { net: string; state: "asked" | "on" | "refused"; all: boolean };
+  /** Whose it is; "": nobody's. */
+  person: string;
+  /** Somebody signed in with the app on it. */
+  by_app: boolean;
+  /** The rule that counts for it: its own, or that of its person. */
+  reach: Rule & { from: "" | "device" | "person" };
   /** The page is open on this device, through the VPN. */
   this_device?: boolean;
 };
@@ -88,6 +97,7 @@ export type Person = {
   on: boolean;
   created: number;
   seen: number;
+  reach: Rule;
   devices: { name: string; display: string; state: Device["state"]; state_text: string }[];
 };
 export const readPeople = () => read<{ people: Person[] }>("people.list").then((r) => r.people);

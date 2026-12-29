@@ -237,7 +237,7 @@ func TestNetworkOrder(t *testing.T) {
 	}
 	c, st := netCall(t)
 	bin, answers, calls := c.Tools[0], t.TempDir(), filepath.Join(t.TempDir(), "calls")
-	for _, name := range []string{"ip", "wg", "iptables", "iptables-restore", "conntrack"} {
+	for _, name := range []string{"ip", "wg", "iptables", "iptables-restore", "ip6tables", "ip6tables-restore", "conntrack"} {
 		script := `#!/bin/sh
 PATH=/usr/bin:/bin
 echo "` + name + ` $*" >> ` + calls + `

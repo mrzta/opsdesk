@@ -82,7 +82,7 @@ func (c *Call) endNewKeys() error {
 		return err
 	}
 	err := c.syncWireGuard()
-	if st := c.loadNet(); len(st.Exits) > 0 { // their addresses are free again
+	if st := c.loadNet(); len(st.Exits)+len(st.Reach) > 0 { // their addresses are free again
 		err = cmp.Or(err, c.applyNetwork(st))
 	}
 	return err
@@ -194,7 +194,7 @@ func (c *Call) cmdKeyPrepare(args []string) error {
 		if err := c.saveNewKeys(keys); err != nil {
 			return err
 		}
-		if st := c.loadNet(); st.Exits[d.Name] != "" { // closed before the key is let in: this address goes out nowhere
+		if st := c.loadNet(); st.Exits[d.Name] != "" || len(st.Reach) > 0 { // its rules are there before the key is let in
 			return c.applyNetwork(st)
 		}
 		return nil

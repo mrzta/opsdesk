@@ -9,6 +9,7 @@ import (
 
 	"github.com/mrzta/opsdesk/internal/apptokens"
 	"github.com/mrzta/opsdesk/internal/invites"
+	"github.com/mrzta/opsdesk/internal/people"
 )
 
 // What the admin does with a device.
@@ -154,6 +155,8 @@ type addInput struct {
 	Expiry       string `json:"expiry" def:"never"`
 	At           string `json:"at" def:""`
 	CreateInvite bool   `json:"create_invite" def:"false"`
+	Person       string `json:"person" def:""` // whose it is
+	Reach        string `json:"reach" def:""`  // what it may reach: none, own or all; empty: as its person, else as the switches say
 }
 
 func addClient(ctx context.Context, op OpContext, in addInput) (any, error) {
@@ -169,6 +172,16 @@ func addClient(ctx context.Context, op OpContext, in addInput) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var whose people.Person
+	if in.Person != "" {
+		if whose, err = op.People.Find(in.Person); err != nil {
+			return nil, personFailed(err)
+		}
+	}
+	rule, err := op.chosen(ctx, reachInput{Mode: in.Reach})
+	if err != nil {
+		return nil, err
+	}
 	if err := op.tell(ctx, "add", "add", name, field{Key: "profile", Value: in.Profile}); err != nil {
 		return nil, couldNot("add", name, err)
 	}
@@ -180,7 +193,25 @@ func addClient(ctx context.Context, op OpContext, in addInput) (any, error) {
 			return nil, err
 		}
 	}
-	op.followNames(ctx)
+	if whose.Name != "" || rule != nil {
+		err := op.Meta.Set(name, func(e map[string]any) {
+			if setRule(e, rule); whose.Name != "" {
+				e["person"] = whose.Name
+			}
+		})
+		if err == nil {
+			err = op.tellNames(ctx, newNames{})
+		}
+		if err != nil { // it would reach more than it may
+			_, _ = removeClient(ctx, op, removeInput{Name: name, Confirm: name})
+			return nil, helperFailed(err)
+		}
+		if op.logRule(name, rule); whose.Name != "" {
+			op.shareAgain(ctx, whose.Name)
+		}
+	} else {
+		op.followNames(ctx)
+	}
 	out := map[string]any{
 		"name": name, "profile": in.Profile, "expires": expires,
 		"invite_id": "", "invite_token": "", "invite_created": 0, "invite_expires": 0,

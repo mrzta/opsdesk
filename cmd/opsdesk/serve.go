@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/container"
+	"github.com/mrzta/opsdesk/internal/core"
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/logs"
 	"github.com/mrzta/opsdesk/internal/server"
@@ -45,6 +47,7 @@ func serve(cfg config.Config) error {
 		}
 		go func() { failed <- web.ServeTLS(l, "", "") }()
 	}
+	go srv.Hidden.Run(ctx, func() netip.Addr { return core.OwnAddress(ctx, srv.OpContext) })
 	go func() {
 		defer close(worked)
 		srv.RunJobs(ctx)

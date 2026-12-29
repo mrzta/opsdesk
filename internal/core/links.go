@@ -399,21 +399,21 @@ func (o OpContext) deviceNetworks(ctx context.Context, device string) ([]string,
 	if err != nil {
 		return nil, unknown
 	}
-	links, err := linksList(ctx, o)
+	snap, err := o.Snapshot(ctx)
+	if err != nil {
+		return nil, helperFailed(err)
+	}
+	clients := rows(snap["clients"])
+	known, _ := o.Meta.Devices(ctx, clients, false)
+	r, err := o.rules(ctx, clients, known)
 	if err != nil {
 		return nil, err
 	}
-	var lans []string
-	for _, n := range rows(links["nodes"]) {
-		who, only := n["for"].([]any) // no list: everybody
-		if n["name"] != device && (!only || slices.Contains(who, any(device))) {
-			lans = append(lans, texts(n["lans"])...)
-		}
+	links, err := o.linksStatus(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if truthy(st["lan_access"]) && truthy(st["lan_subnet"]) {
-		lans = append(lans, str(st["lan_subnet"]))
-	}
-	slices.Sort(lans)
+	lans := r.networks(device, st, links)
 	out := []string{vpn.Masked().String()}
 	for _, lan := range lans {
 		n, err := netip.ParsePrefix(lan)

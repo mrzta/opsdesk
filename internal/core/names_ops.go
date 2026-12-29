@@ -89,8 +89,10 @@ type newNames struct {
 	alone  bool
 }
 
-// tellNames gives the server's DNS the names, and its firewall who belongs together. Doing it twice changes nothing.
+// tellNames gives the server's DNS the names, and its firewall what each device may reach. Doing it twice changes nothing.
 func (o OpContext) tellNames(ctx context.Context, change newNames) error {
+	o.Meta.telling.Lock()
+	defer o.Meta.telling.Unlock()
 	snap, err := o.Snapshot(ctx)
 	if err != nil {
 		return err
@@ -108,29 +110,34 @@ func (o OpContext) tellNames(ctx context.Context, change newNames) error {
 		ending = *change.ending
 		given["ending"], given["alone"] = ending, change.alone
 	}
-	hosts, names, groups := hostNames(clients, known, own, ending, o.serverHost(ctx)), map[string]string{}, map[string][]string{}
+	r, err := o.rules(ctx, clients, known)
+	if err == nil {
+		err = o.forgetGone(r)
+	}
+	if err != nil {
+		return err
+	}
+	hosts, names, reach := hostNames(clients, known, own, ending, o.serverHost(ctx)), map[string]string{}, map[string][]string{}
 	for _, c := range clients {
 		device := str(c["name"])
 		if ip := str(c["ip"]); ip != "" {
 			names[hosts[device]] = ip
 		}
-		if person := str(known[device]["person"]); person != "" {
-			groups[person] = append(groups[person], device)
+		if words := r.words(device); words != nil {
+			reach[device] = words
 		}
 	}
-	together := [][]string{}
-	for _, person := range slices.Sorted(maps.Keys(groups)) {
-		if len(groups[person]) > 1 {
-			together = append(together, groups[person])
-		}
-	}
-	given["names"], given["groups"] = names, together
+	given["names"], given["reach"] = names, reach
+	was := o.Hidden.Rules()
+	o.hideNames(ctx, r, names, own, ending)
 	body, err := json.Marshal(given)
 	if err != nil {
 		return err
 	}
 	if _, err = o.helperTold(ctx, body, "names-set"); err == nil {
 		o.dropState("net")
+	} else {
+		o.Hidden.Set(was)
 	}
 	return err
 }
@@ -140,6 +147,18 @@ func (o OpContext) followNames(ctx context.Context) {
 	if err := o.tellNames(ctx, newNames{}); err != nil {
 		log.Printf("the names of the devices did not follow: %v", err)
 	}
+}
+
+// FollowNames is that for a server that has just started.
+func FollowNames(ctx context.Context, op OpContext) { op.followNames(ctx) }
+
+// OwnAddress is the address of this server in the VPN, if there is one.
+func OwnAddress(ctx context.Context, op OpContext) netip.Addr {
+	vpn, err := netip.ParsePrefix(str(op.netStatus(ctx)["wg_subnet"]))
+	if err != nil {
+		return netip.Addr{}
+	}
+	return vpn.Masked().Addr().Next()
 }
 
 // namesNow is what the page shows of it.
@@ -242,8 +261,7 @@ func removeName(ctx context.Context, op OpContext, in nameInput) (any, error) {
 	return op.namesNow(ctx)
 }
 
-// namesFor are the names that a device can use: its person's other devices, all of them when devices reach each other, and
-// what was added by hand in a network that it reaches.
+// namesFor are the names that a device can use: of the devices that it may reach, and what was added by hand in a network that it reaches.
 func (o OpContext) namesFor(ctx context.Context, device string) ([]map[string]any, error) {
 	snap, err := o.Snapshot(ctx)
 	if err != nil {
@@ -251,6 +269,10 @@ func (o OpContext) namesFor(ctx context.Context, device string) ([]map[string]an
 	}
 	st, clients := o.netStatus(ctx), rows(snap["clients"])
 	known, _ := o.Meta.Devices(ctx, clients, false)
+	r, err := o.rules(ctx, clients, known)
+	if err != nil {
+		return nil, err
+	}
 	own, person, ending := ownNames(st), str(known[device]["person"]), str(st["ending"])
 	hosts, out := hostNames(clients, known, own, ending, o.serverHost(ctx)), []map[string]any{}
 	full := func(name string) string { // without an ending there is only the address
@@ -262,7 +284,7 @@ func (o OpContext) namesFor(ctx context.Context, device string) ([]map[string]an
 	reached := map[string]bool{}
 	for _, c := range clients {
 		name, e := str(c["name"]), known[str(c["name"])]
-		if name == device || !truthy(c["enabled"]) || str(c["ip"]) == "" || !truthy(st["client_to_client"]) && (person == "" || str(e["person"]) != person) {
+		if name == device || !truthy(c["enabled"]) || str(c["ip"]) == "" || !r.may(device, name) {
 			continue
 		}
 		reached[str(c["ip"])] = true

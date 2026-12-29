@@ -81,6 +81,24 @@ func (p *netPlan) atTop(table, chain, rule string) {
 	}
 }
 
+// first keeps a jump of ours the very first rule of a chain, also when somebody put one above it. There is never a moment without it.
+func (p *netPlan) first(chain, rule string) {
+	at, line := 0, 0
+	for text := range strings.Lines(p.try(iptables("", "-S "+chain)...).out) {
+		if one, is := strings.CutPrefix(strings.TrimSpace(text), "-A "+chain+" "); is {
+			if line++; one == rule && at == 0 {
+				at = line
+			}
+		}
+	}
+	if at == 1 {
+		return
+	}
+	if p.ipt("", "-I "+chain+" 1 "+rule); at > 1 {
+		p.ipt("", fmt.Sprintf("-D %s %d", chain, at+1))
+	}
+}
+
 // setChain makes a chain hold exactly these rules. In one step, so that devices are never without them; where that is
 // refused, the new ones go in above the old.
 func (p *netPlan) setChain(table, chain string, rules []string) {
@@ -153,12 +171,18 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 			if _, err := privateCIDR(lan); err != nil {
 				p.err = err
 			}
+			fwd = append(fwd, p.notBehind(l, lan)...)
 			for _, from := range p.reachedBy(l) {
 				fwd = append(fwd, fmt.Sprintf("%s -s %s -d %s -j ACCEPT", to, from, lan))
 			}
 		}
 		for _, device := range ways {
 			if l.Exit && p.ways[device] == l.Slot {
+				if l.Provider == "" { // what is at home there, too
+					for _, n := range notInternet {
+						fwd = append(fwd, p.notFor(device, l, n)...)
+					}
+				}
 				fwd = append(fwd, to+" -s "+p.devices[device].IP+" -j ACCEPT")
 			}
 		}
@@ -170,12 +194,9 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 		// The network of this server itself, and what a hosting company answers at 169.254.169.254, only when that is on.
 		does := map[bool]string{true: " -j ACCEPT", false: " -j DROP"}[p.st.LANAccess]
 		if host := hostAddress(); host.IsValid() { // the page, at the address that people know
-			port := os.Getenv("OPSDESK_VPN_PORT")
-			if !validPort(port) {
-				port = "8090"
-			}
-			fwd = append(fwd, fmt.Sprintf("%s -d %s/32 -p tcp --dport %s -j ACCEPT", out, host.Addr(), port))
+			fwd = append(fwd, fmt.Sprintf("%s -d %s/32 -p tcp --dport %s -j ACCEPT", out, host.Addr(), pagePort()))
 		}
+		fwd = append(fwd, p.notHome(card)...)
 		for _, n := range notInternet {
 			fwd = append(fwd, out+" -d "+n+does)
 		}
@@ -195,14 +216,10 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 			nat = append(nat, fmt.Sprintf("-s %s -o %s -d %s -j MASQUERADE", vpn, card, p.st.LANSubnet))
 		}
 	}
-	fwd = append(fwd, p.together()...)
+	fwd = append(fwd, p.between()...)
 	closed, hidden := p.outsideRules()
 	fwd, nat = append(fwd, closed...), append(nat, hidden...)
-	if p.st.ClientToClient || p.handmade().MatchString(readText(p.wgConf())) {
-		fwd = append(fwd, p.eachOther())
-	} else { // in a network of its own nothing else says no
-		fwd = append(fwd, strings.Replace(p.eachOther(), "ACCEPT", "DROP", 1))
-	}
+	fwd = append(fwd, p.nothingElse()...)
 	if !vpn.IsValid() || !p.dnsOn() {
 		return fwd, nat, nil
 	}
@@ -215,10 +232,17 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 		return out
 	}
 	var public []string
-	for _, device := range ways {
-		port, from := exitPort+p.ways[device], "-s "+p.devices[device].IP+" "
+	for _, device := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(p.here(), ways)))) {
+		port, from := p.dnsPort(device), "-s "+p.devices[device].IP+" "
+		if port == 53 {
+			continue
+		}
 		dns = append(dns, to(port, from+"-d "+p.vpnIP()+" ")...)
 		public = append(public, to(port, from)...)
+		if ip := p.trying[device]; ip != "" && p.hides(device) {
+			public = append(public, to(port, "-s "+ip+" ")...)
+			dns = append(dns, to(port, "-s "+ip+" -d "+p.vpnIP()+" ")...)
+		}
 	}
 	for _, n := range append([]string{vpn.String()}, notInternet...) {
 		dns = append(dns, "-d "+n+" -j RETURN")
@@ -252,16 +276,25 @@ func (c *Call) applyNetwork(st *netState) error {
 	}
 	p.applyOutside(false)
 	p.try(iptables("", "-N "+fwdChain)...) // they may be there
+	p.try(iptables("", "-N "+inChain)...)
 	p.try(iptables("nat", "-N "+natChain)...)
 	p.try(iptables("nat", "-N "+dnsChain)...)
 	// The order keeps a device's internet and its DNS on the same way out. First the filter: it closes the exit a
 	// device leaves. Then its DNS moves, to a dnsmasq that already runs. Its internet follows last.
+	rules := func() string { return p.try(iptables("", "-S "+fwdChain)...).out }
+	before := rules()
 	p.setChain("filter", fwdChain, fwd)
-	p.setChain("nat", natChain, nat)
-	p.atTop("", first, "-j "+fwdChain)
-	if len(p.noNames()) > 0 {
-		p.atTop("", "INPUT", "-i "+p.iface+" -j "+fwdChain)
+	if after := rules(); after != before && p.vpn().IsValid() {
+		p.endOld(before, after)
 	}
+	p.setChain("nat", natChain, nat)
+	p.first(first, "-j "+fwdChain)
+	in := p.inside()
+	if p.setChain("filter", inChain, in); len(in) > 0 {
+		p.first("INPUT", "-i "+p.iface+" -j "+inChain)
+	}
+	p.try(iptables("", "-D INPUT -i "+p.iface+" -j "+fwdChain)...) // of versions up to 4.9
+	p.applySix()
 	p.atTop("nat", "POSTROUTING", "-j "+natChain)
 	if p.err != nil {
 		return p.err
@@ -435,7 +468,7 @@ func (c *Call) netStatus() map[string]any {
 	if c.handmade().MatchString(readText(c.wgConf())) {
 		source = "wg0.conf"
 	}
-	if st.ClientToClient && c.run(iptables("", "-C "+fwdChain+" "+c.eachOther())...).code == 0 {
+	if st.ClientToClient {
 		source = "app"
 	}
 	return map[string]any{

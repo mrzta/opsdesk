@@ -91,6 +91,10 @@ func clientRows(ctx context.Context, op OpContext, withSpark bool, at float64) (
 			hosts[device] = host + "." + ending
 		}
 	}
+	reach, err := op.rules(ctx, clients, known)
+	if err != nil {
+		return nil, err
+	}
 	dns := byKey(rows(op.dnsBypass(ctx)["clients"]), "name")
 	peers := byKey(rows(snap["peers"]), "pubkey")
 	liveRates := op.rates(rows(snap["peers"]))
@@ -128,6 +132,7 @@ func clientRows(ctx context.Context, op OpContext, withSpark bool, at float64) (
 			"lan_only": e["tunnel"] == "split", "other_dns": dnsState == "other", "is_new": created != 0 && age >= -300 && age < 86400,
 			"key_age_days": int64(0), "key_age_text": "key age unknown", "never_stale": enabled && last == 0 && created != 0 && age > 7*86400,
 			"old_key": enabled && created != 0 && age > 180*86400, "this_device": asksFrom(op, c), "host": hosts[name],
+			"person": str(e["person"]), "by_app": str(e["machine"]) != "", "reach": reach.row(name),
 		}
 		if f, there := offerOf(e); there {
 			row["share"] = f.row()
