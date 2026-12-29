@@ -4,6 +4,8 @@ import (
 	"errors"
 	"maps"
 	"time"
+
+	"wintray/internal/vpn/wire"
 )
 
 // namesState is what Windows' own list of names has from this app.
@@ -12,14 +14,29 @@ type namesState struct {
 	known   bool // what is there; not after a start: a crash can have left some
 	next    time.Time
 	problem string
+	ask     string // an ending that the person has to agree to first
 }
 
-// setNames takes the names of the person's other devices from the server. They were checked: none of the internet's.
-func (m *Machine) setNames(names map[string]string) error {
-	if maps.Equal(names, m.s.Names) {
+// setNames takes the names of the person's other devices from the server. They were checked. With an ending that is also a public
+// domain they wait for the person's yes, and so nobody can move a website of the internet unseen.
+func (m *Machine) setNames(names map[string]string, ending string, agreed bool) error {
+	next := m.s
+	public := false
+	if len(names) > 0 {
+		public, _ = wire.Ending(ending)
+	}
+	switch {
+	case public && agreed:
+		next.Ending = ending
+	case public && ending != m.s.Ending:
+		m.names.ask, names = ending, nil
+	}
+	if len(names) > 0 || !public {
+		m.names.ask = ""
+	}
+	if maps.Equal(names, m.s.Names) && next.Ending == m.s.Ending {
 		return nil
 	}
-	next := m.s
 	next.Names = maps.Clone(names)
 	if err := m.Store.Save(next); err != nil {
 		m.Log("the state could not be saved: %v", err)
@@ -45,5 +62,5 @@ func (m *Machine) tendNames() {
 		m.names.problem, m.names.next = err.Error(), m.Now().Add(time.Minute)
 		return
 	}
-	m.names = namesState{there: maps.Clone(want), known: true}
+	m.names = namesState{there: maps.Clone(want), known: true, ask: m.names.ask}
 }

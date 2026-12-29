@@ -98,7 +98,7 @@ func aboutMe(ctx context.Context, op OpContext) map[string]any {
 	}
 	me["lan"] = op.sharing(ctx, tok.Device)
 	if names, err := op.namesFor(ctx, tok.Device); err == nil {
-		me["names"] = names
+		me["names"], me["ending"] = names, str(op.netStatus(ctx)["ending"])
 	}
 	me["can_set_exit"] = tok.Scope == "exit" || op.Accounts.TOTPEnabled()
 	return me

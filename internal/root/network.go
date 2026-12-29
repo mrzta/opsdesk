@@ -442,7 +442,7 @@ func (c *Call) netStatus() map[string]any {
 		"lan_access": st.LANAccess, "lan_subnet": st.LANSubnet, "default_lan_subnet": c.privateLAN(),
 		"client_to_client": st.ClientToClient || source != "off", "c2c_source": source, // whose rule it is
 		"lan_dev": c.lanCard(), "lan_ip": c.lanAddress(), "wg_subnet": c.vpn(), "split_clients": c.splitDevices(st.LANSubnet),
-		"own_names": maps.Clone(st.OwnNames),
+		"own_names": maps.Clone(st.OwnNames), "ending": st.Ending, "ending_alone": st.EndingAlone,
 	}
 }
 

@@ -37,7 +37,7 @@ func withNames(old []byte, names map[string]string) ([]byte, error) {
 		return nil, errors.New("Windows' list of names has a form that this app does not know")
 	}
 	begin, end := hostsMarks()
-	ours := regexp.MustCompile(`^` + regexp.QuoteMeta(begin) + `(\r?\n[0-9.]+ [a-z0-9-]+\.internal)*(\r?\n)?`)
+	ours := regexp.MustCompile(`^` + regexp.QuoteMeta(begin) + `(\r?\n[0-9.]+ [a-z0-9.-]+)*(\r?\n)?`)
 	rest := slices.Clone(old)
 	for {
 		i := bytes.Index(rest, []byte(begin))

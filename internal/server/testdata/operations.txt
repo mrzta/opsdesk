@@ -1,11 +1,11 @@
 # operations_test.go says how to read this and how to record it again.
 === auth=none
-GET /api/health && GET /api/v1 => 200 200 cae02d57
+GET /api/health && GET /api/v1 => 200 200 d58cf71a
 GET /api/v1/session => 200 6eef4bd9
 web_interface.get && web_interface.get?bogus=1 && web_interface.get {} => 200 400 200 56585dd7
 ! with X-CSRF-Token: wrong && web_interface.get {} => 400 eef8f1f8
 ! with && does.not.exist {} => 404 8709b56e
-clients.add && clients.list?with_spark=false&now=1798459300.5 && clients.list?now=x && clients.add [1] => 405 200 400 400 98862145
+clients.add && clients.list?with_spark=false&now=1798459300.5 && clients.list?now=x && clients.add [1] => 405 200 400 400 3f0c3758
 security.view => 200 97fc36e7
 web_interface.get && web_interface.set {"on":false} => 200 400 86f279a1
 app_tokens.list => 200 1a4c6ad1
@@ -81,16 +81,16 @@ logs.send {"app":"windows","lines":[]} => 200 9fc0ad1b
 clients.disable {"name":"nas"} => 403 ffa85821
 GET /api/agent/vpn/settings => 403 804ee82e
 ! with Authorization: Bearer <token 2> | Cookie: none && app.status && app.set_exit {"exit":""} => 200 403 2f9e21b9
-! from 10.8.0.2 && app.status => 200 fa0efd66
+! from 10.8.0.2 && app.status => 200 1721d1f4
 ! wait 61s && app.set_exit {"exit":""} && app.set_exit {"exit":"nowhere"} => 200 404 8cc5c2e8
 links.set_exit {"device":"phone"} => 403 ffa85821
 ! with && ! from 192.0.2.7 && app_tokens.revoke {"id":"tok-00000000"} && app_tokens.revoke {"id":"<id 1>"} && app_tokens.list => 404 200 200 ecff650d
 === devices
 clients.add {"name":"a b","profile":"full"} && clients.add {"name":"tv","profile":"x"} && clients.add {"name":"tv","profile":"full","expiry":"2d"} => 400 400 400 bf704be1
-clients.add {"name":"tv","profile":"full","expiry":"at","at":"soon"} && clients.add {"name":" tv ","profile":"full"} => 400 200 056166ca
-clients.add {"name":"tablet-2","profile":"split","expiry":"7d"} && clients.add {"name":"phone","profile":"full","expiry":"at","at":"2031-05-06T07:08","create_invite":true} => 200 200 56b1b944
+clients.add {"name":"tv","profile":"full","expiry":"at","at":"soon"} && clients.add {"name":" tv ","profile":"full"} => 400 200 8947b08a
+clients.add {"name":"tablet-2","profile":"split","expiry":"7d"} && clients.add {"name":"phone","profile":"full","expiry":"at","at":"2031-05-06T07:08","create_invite":true} => 200 200 b2135d87
 ! file clients.json {"version":1,"clients":{"phone":{"tunnel":"split","source":"set","type":"tablet","type_source":"set","note":"a, \"b\"","owner":"Sam","monthly_cap_bytes":5,"pubkey":"PUB1"},"nas":{"tunnel":"split","type":"server","note":"=1+1"}},"places":{"203.0.113.5":"The office"}} => 3f647926
-clients.list?with_spark=false && clients.rename {"name":"phone","display_name":" My\n phone "} && clients.rename {"name":"phone","display_name":"phone"} => 200 200 200 cfc9eb9a
+clients.list?with_spark=false && clients.rename {"name":"phone","display_name":" My\n phone "} && clients.rename {"name":"phone","display_name":"phone"} => 200 200 200 470f6f12
 clients.sheet_live?name=phone && clients.sheet_live?name=phone && clients.sheet_live?name=nas && clients.get_config?name=phone && clients.get_config?name=phone&log_as=download => 200 200 200 200 200 17f84d93
 clients.set_lan_access {"name":"nas","enabled":true} && clients.set_lan_access {"name":"phone","enabled":true} => 400 400 0c73823c
 ! helper net-status {"lan_access":true,"lan_subnet":"192.168.1.0/24","c2c_source":"app","split_clients":[{"name":"nas","has_lan":false},{"name":"tv","has_lan":true}]} => e3b0c442
@@ -99,8 +99,8 @@ clients.set_expiry {"name":"phone","expiry":"at","at":"2031-05-06 07:08:09"} && 
 clients.set_expiry {"name":"nas","expiry":"at","at":"2021-05-06T07:08"} && clients.enable {"name":"nas"} && clients.enable {"name":"nas","expiry":"never"} => 200 400 200 48ba3b78
 clients.enable {"name":"nas"} => 200 b91817e5
 ! from 10.8.0.2 && clients.disable {"name":"phone"} => 409 73e4948f
-! from 192.0.2.7 && clients.disable {"name":"phone"} && clients.remove {"name":"phone","confirm":"x"} && clients.remove {"name":"phone","confirm":"phone"} => 200 400 200 e8c340d1
-clients.remove {"name":"nas","confirm":"nas"} => 200 dbdff16a
+! from 192.0.2.7 && clients.disable {"name":"phone"} && clients.remove {"name":"phone","confirm":"x"} && clients.remove {"name":"phone","confirm":"phone"} => 200 400 200 a0038de8
+clients.remove {"name":"nas","confirm":"nas"} => 200 e95125ae
 === the helper refuses
 ! fail add on off remove conf net-status && clients.add {"name":"tv","profile":"full"} && clients.enable {"name":"phone"} && clients.disable {"name":"phone"} => 502 502 502 cfe8833d
 clients.remove {"name":"phone","confirm":"phone"} && clients.get_config?name=phone && clients.set_lan_access {"name":"nas","enabled":true} && clients.sheet_live?name=phone => 502 404 502 200 fc216a3e
@@ -109,13 +109,13 @@ clients.remove {"name":"phone","confirm":"phone"} && clients.get_config?name=pho
 GET /api/v1/files/clients/phone/qr.svg => 409 f92f7252
 # Traffic of the past days: totals, the small chart, reconnects, and a rate from the samples.
 === history
-! jobs => 2139eca4
+! jobs => 4e9ccdaa
 ! sql DELETE FROM samples; INSERT INTO samples VALUES (1798459020,'phone',100,200,1798459000,0),(1798459080,'phone',400,500,1798459060,1),(1798459140,'phone',60400,120500,1798459140,1),(1798400000,'nas',1,1,1798390000,0) => 61f6a531
 ! sql INSERT INTO hourly VALUES ('phone',1798459200,5000000,900000000),('phone',1798452000,1,1),('phone',1798100000,1000,3000),('nas',1798455600,2048,0) => 5cc8e67c
 ! sql INSERT INTO events (ts,type,client) VALUES (1798420000,'client_offline','phone'),(1798423600,'client_online','phone'),(1798459080,'client_online','phone') => 1193c61e
-clients.list && clients.sheet_live?name=phone => 200 200 721e149b
+clients.list && clients.sheet_live?name=phone => 200 200 57f877f0
 ! helper snapshot {"clients":[{"name":"phone","pubkey":"PUB1","ip":"10.8.0.2","enabled":true}],"peers":[{"pubkey":"PUB1","endpoint":"[2001:db8::1]:51000","handshake":1798459140,"rx":1252048,"tx":2500010}]} => e3b0c442
-! wait 10s && clients.sheet_live?name=phone && clients.list?with_spark=false => 200 200 40faa55b
+! wait 10s && clients.sheet_live?name=phone && clients.list?with_spark=false => 200 200 1853997d
 === invites
 invites.create {"name":"nobody"} && invites.create {"name":"phone","ttl":"9y"} && invites.lookup {"token":"<token 1>"} && invites.create {"name":"phone","ttl":"1h"} => 404 200 200 200 79c8ddbb
 invites.lookup {"token":"<token 1>"} && invites.get_config {"token":"<token 2>"} && invites.open {"token":"<token 2>"} => 200 403 404 a2fbf075
@@ -144,9 +144,9 @@ links.provider_places && links.list => 200 200 cf1de677
 ! helper info {"vpn_subnet":"10.8.0.0/24"} && links.set_exit {"device":"nobody","node":"office"} && links.set_exit {"device":"phone","node":"office","fallback":"x"} => 404 400 d9da87d3
 links.set_exit {"device":"phone","node":"office","fallback":true} && links.set_exit {"device":"nas","node":"PIA-UK-London","fallback":false} && links.list => 200 200 200 7db6e57a
 app.status && app.set_exit {"exit":"office"} => 200 403 55b9e792
-! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | Cookie: none && GET /api/v1/device && POST /api/v1/device/exit {} && POST /api/v1/device/exit {"exit":"nowhere"} => 200 400 404 cfa650b2
+! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | Cookie: none && GET /api/v1/device && POST /api/v1/device/exit {} && POST /api/v1/device/exit {"exit":"nowhere"} => 200 400 404 a26ea01d
 POST /api/v1/device/exit {"exit":"PIA-UK-London"} && POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"x"} => 200 400 67fb8616
-POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} && GET /api/v1/device => 200 200 6a255532
+POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} && GET /api/v1/device => 200 200 3dee48e2
 POST /api/v1/device/exit {"exit":"office","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} && POST /api/v1/device/exit {"exit":""} => 200 200 1be17ca7
 ! from 10.8.0.3 && GET /api/v1/device && POST /api/v1/device/exit {"exit":""} => 403 403 2e239ac1
 ! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | X-Forwarded-For: 10.8.0.2 && GET /api/v1/device => 403 dc2b7aaa
@@ -155,7 +155,7 @@ POST /api/v1/device/exit {"exit":"office","public_key":"AAECAwQFBgcICQoLDA0ODxAR
 ! helper links-status {"nodes":[{"name":"phone","exit":true,"lost":0},{"name":"PIA-UK-London","provider":"pia","exit":true,"lost":130},{"name":"office","exit":true,"lost":130}],"exits":{"nas":"phone"},"fallback":["nas"],"dns":{"nas":{"state":"down"},"a":{"state":"device"},"b":{"state":"off"},"c":{"state":"ipv6"}},"lans":[{"net":"192.168.5.0/24"}]} => e3b0c442
 links.list && links.set_exit {"device":"phone","node":"office"} => 200 400 d2b442c6
 ! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | Cookie: none && POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 200 990cacde
-GET /api/v1/device => 200 485bacc7
+GET /api/v1/device => 200 68d1106e
 ! from 192.0.2.7 && ! with && ! fail client-allowed && links.set_exit {"device":"nas","node":"office"} => 400 cec87224
 ! fail exit-set && links.set_exit {"device":"nas","node":""} => 400 dee3caf2
 ! fail provider-remove && links.provider_remove {"name":"office"} => 200 9354ca47
@@ -168,11 +168,11 @@ links.provider_add {"kind":"pia","username":"p1","password":"pia-secret","place"
 ! helper links-status {"nodes":[]} && ! fail links-status && links.list => 502 8c920645
 app.status => 200 279d80ad
 === dns
-network.summary => 200 7b24e206
+network.summary => 200 3e8bcf8f
 dns.server_save {"part":"upstreams","upstreams":["9.9.9.9"]} && dns.server_save {"part":"blocking","blocking":true,"lists":["https://example.org/l"]} => 200 200 f13000da
 dns.server_save {"part":"allow"} && dns.server_save {"part":"x"} => 200 400 374023da
 ! fail dns-server-save dns-status dns-server-status server-dns-status status net-status && dns.server_save {"part":"allow"} => 502 ea598ed8
-network.summary => 200 87cf6918
+network.summary => 200 569b414c
 === server
 server.settings && server.setup {"host":" vpn.example.net ","lan_interface":"eth0","subnet":"10.9.0.0/24"} => 200 200 315963c5
 server.settings_save {"host":"vpn.example.net ","port":"51820","keepalive":"25"} => 200 4ed0f468
@@ -206,8 +206,8 @@ app.status?newest_app=true => 200 cb4c8155
 ! wait 61s && app.status?newest_app=true => 200 38108a92
 ! file updates.json {"server_url":"https://git.example","repo":"me/vpn","own_source":false} && updates.check {} => 200 38dd4829
 clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 8b50d53c
-! jobs && ! wait 1m && ! run 90s && ! fail off status && clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 0af6465c
-! wait 24h && ! jobs && ! fail snapshot links-status && ! wait 1m && ! jobs => 4b790d94
+! jobs && ! wait 1m && ! run 90s && ! fail off status && clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 87aa7d12
+! wait 24h && ! jobs && ! fail snapshot links-status && ! wait 1m && ! jobs => d47435c2
 === logs
 client.report_error {"where":" page\n","message":"broke token=abc /i/code","stack":"at x\n at y","version":"4.2.0"} => 200 7c214f3d
 client.report_error {"where":"","message":"","app":"app"} && client.report_error {"where":"x"} => 200 400 eef34431

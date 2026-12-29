@@ -87,13 +87,16 @@ device phone
 pc=$(sed -n 's/^Address *= *\([0-9.]*\).*/\1/p' $keys/laptop.txt)
 other() { ip netns exec phone ping -q -c 2 -W 2 "$pc" >/dev/null; }
 ! other || fail "devices reach each other although that is off"
-echo "{\"names\":{\"laptop\":\"$pc\"},\"own\":{\"printer\":\"192.168.77.20\"},\"groups\":[[\"laptop\",\"phone\"]]}" | docker exec -i opsdesk opsdesk helper names-set >/dev/null || fail "names-set"
+echo "{\"ending\":\"vpn.example.com\",\"names\":{\"laptop\":\"$pc\"},\"own\":{\"printer\":\"192.168.77.20\"},\"groups\":[[\"laptop\",\"phone\"]]}" | docker exec -i opsdesk opsdesk helper names-set >/dev/null || fail "names-set"
 other || fail "the devices of one person do not reach each other"
 name() { ip netns exec phone dig +short +time=5 "@$server" "$1"; }
-[ "$(name laptop.internal)" = "$pc" ] && [ "$(name printer.internal)" = 192.168.77.20 ] && [ -z "$(name nobody.internal)" ] || fail "the names of the devices"
+[ "$(name laptop.vpn.example.com)" = "$pc" ] && [ "$(name printer.vpn.example.com)" = 192.168.77.20 ] && [ -z "$(name nobody.vpn.example.com)" ] || fail "the names of the devices"
 echo '{"names":{},"groups":[]}' | docker exec -i opsdesk opsdesk helper names-set >/dev/null
 ! other || fail "the devices still reach each other"
-[ -z "$(name laptop.internal)" ] && [ "$(name printer.internal)" = 192.168.77.20 ] || fail "a name that is gone is still answered"
+[ -z "$(name laptop.vpn.example.com)" ] && [ "$(name printer.vpn.example.com)" = 192.168.77.20 ] || fail "a name that is gone is still answered"
+[ -n "$(name example.com)" ] || fail "the rest of the domain is not asked in the public DNS"
+echo '{"ending":"home.lab","alone":true,"names":{"laptop":"10.9.9.9"}}' | docker exec -i opsdesk opsdesk helper names-set >/dev/null
+[ "$(name laptop.home.lab)" = 10.9.9.9 ] && [ -z "$(name laptop.vpn.example.com)" ] || fail "another ending"
 inside opsdesk helper net-apply c2c=on >/dev/null
 other || fail "devices do not reach each other although that is on"
 inside opsdesk helper net-apply c2c=off >/dev/null

@@ -11,13 +11,18 @@ object FirstLogic {
     private const val SERVER = "It and the company you rent it from can see which sites you visit"
 
     /** The other devices in a few words. */
-    fun others(all: List<OtherDevice>): String = if (all.isEmpty()) "None yet" else all.singleOrNull()?.name ?: "${all.size}, by name"
+    fun others(all: List<OtherDevice>): String = when {
+        all.isEmpty() -> "None yet"
+        all.first().name.isEmpty() -> "${all.size}, by address"
+        else -> all.singleOrNull()?.name ?: "${all.size}, by name"
+    }
 
     /** What other apps on this phone can use. With an exit node of its own the names are asked there, and it does not know these. */
-    fun toUse(one: OtherDevice, direct: Boolean): String = if (direct) one.address else one.name
+    fun toUse(one: OtherDevice, direct: Boolean): String = if (direct || one.name.isEmpty()) one.address else one.name
 
     fun howToUse(all: List<OtherDevice>, direct: Boolean): String = when {
         all.isEmpty() -> "Sign in with your name on another phone or PC, and it is here."
+        all.first().name.isEmpty() -> "Tap one to copy its address. They have no names yet: the server's owner chooses what names end in on its web page, under Settings."
         direct -> "Tap one to copy its address. While this phone goes straight to an exit node, other apps don't know the names, only the addresses."
         else -> "Tap one to copy its name. Use it wherever an address is asked for. A device answers while it is on and connected."
     }

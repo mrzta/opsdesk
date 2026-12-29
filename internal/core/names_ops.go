@@ -12,17 +12,16 @@ import (
 	"strings"
 )
 
-// Every device has a name that the others can use instead of its address: lenovo.internal. It comes from what the device is
-// called on the page. More names can be added by hand, for a printer or a disk in a shared network. The server's DNS answers
+// Every device has a name that the others can use instead of its address: lenovo, and the ending that the owner chose (names_ending.go).
+// It comes from what the device is called on the page. More names can be added by hand, for a printer or a disk in a shared network. The server's DNS answers
 // them (internal/root/names.go); an app that goes straight to an exit node, where names are asked, gets them as a list.
-
-const zone = "internal"
 
 // RegisterNames registers the names that are added by hand.
 func RegisterNames(r *Registry) {
-	shape := "names:list[dict[str, Any]], ending:str"
+	shape := "names:list[dict[str, Any]], ending:str, alone:bool, clashes:list[dict[str, str]]"
 	define(r, "names.list", ModeRead, "List the names that were added by hand, for devices behind the VPN.", "", shape, listNames)
-	define(r, "names.set", ModeWrite, "Give a private address a name, or change it.", "invalid_name invalid_address name_taken helper_failed", shape, setName)
+	define(r, "names.ending", ModeWrite, "Choose what all names end in, like vpn.example.com. Empty: there are no names.", "invalid_ending helper_failed", shape, setEnding)
+	define(r, "names.set", ModeWrite, "Give a private address a name, or change it.", "no_ending invalid_name invalid_address name_taken helper_failed", shape, setName)
 	define(r, "names.remove", ModeWrite, "Remove a name that was added by hand.", "not_found helper_failed", shape, removeName)
 }
 
@@ -38,9 +37,12 @@ func label(text string) string {
 }
 
 // hostNames gives each device its name: what it is called, else its short name, else that with a number. The older device
-// keeps a name that two want.
-func hostNames(clients []map[string]any, known map[string]map[string]any, own map[string]string) map[string]string {
+// keeps a name that two want. server is the address that devices connect to: no device may take that name from them.
+func hostNames(clients []map[string]any, known map[string]map[string]any, own map[string]string, ending, server string) map[string]string {
 	out, taken := map[string]string{}, map[string]bool{"localhost": true}
+	if name, ours := strings.CutSuffix(strings.ToLower(server), "."+ending); ours {
+		taken[name] = true
+	}
 	for name := range own {
 		taken[name] = true
 	}
@@ -71,22 +73,42 @@ func ownNames(st map[string]any) map[string]string {
 	return out
 }
 
-// tellNames gives the server's DNS the names, and its firewall who belongs together. own: what was added by hand, nil for as
-// it is. Doing it twice changes nothing.
-func (o OpContext) tellNames(ctx context.Context, own map[string]string) error {
+// serverHost is the address that devices connect to, or "".
+func (o OpContext) serverHost(ctx context.Context) string {
+	settings, err := o.helperJSON(ctx, "server-settings")
+	if err != nil {
+		return ""
+	}
+	return str(settings["host"])
+}
+
+// newNames is what changes besides the devices: what was added by hand, or the ending.
+type newNames struct {
+	own    map[string]string // nil: as it is
+	ending *string           // nil: as it is
+	alone  bool
+}
+
+// tellNames gives the server's DNS the names, and its firewall who belongs together. Doing it twice changes nothing.
+func (o OpContext) tellNames(ctx context.Context, change newNames) error {
 	snap, err := o.Snapshot(ctx)
 	if err != nil {
 		return err
 	}
 	clients := rows(snap["clients"])
 	known, _ := o.Meta.Devices(ctx, clients, false)
-	given := map[string]any{}
+	given, st := map[string]any{}, o.netStatus(ctx)
+	own, ending := change.own, str(st["ending"])
 	if own != nil {
 		given["own"] = own
 	} else {
-		own = ownNames(o.netStatus(ctx))
+		own = ownNames(st)
 	}
-	hosts, names, groups := hostNames(clients, known, own), map[string]string{}, map[string][]string{}
+	if change.ending != nil {
+		ending = *change.ending
+		given["ending"], given["alone"] = ending, change.alone
+	}
+	hosts, names, groups := hostNames(clients, known, own, ending, o.serverHost(ctx)), map[string]string{}, map[string][]string{}
 	for _, c := range clients {
 		device := str(c["name"])
 		if ip := str(c["ip"]); ip != "" {
@@ -115,21 +137,53 @@ func (o OpContext) tellNames(ctx context.Context, own map[string]string) error {
 
 // followNames is that after a change of the devices. When it does not work, the next minute does it.
 func (o OpContext) followNames(ctx context.Context) {
-	if err := o.tellNames(ctx, nil); err != nil {
+	if err := o.tellNames(ctx, newNames{}); err != nil {
 		log.Printf("the names of the devices did not follow: %v", err)
 	}
 }
 
-func namesOut(own map[string]string) map[string]any {
-	out := []map[string]any{}
+// namesNow is what the page shows of it.
+func (o OpContext) namesNow(ctx context.Context) (map[string]any, error) {
+	o.dropState("net")
+	st := o.netStatus(ctx)
+	own, ending, alone, out, full := ownNames(st), str(st["ending"]), truthy(st["ending_alone"]), []map[string]any{}, []string{}
 	for _, name := range slices.Sorted(maps.Keys(own)) {
 		out = append(out, map[string]any{"name": name, "address": own[name]})
+		full = append(full, name+"."+ending)
 	}
-	return map[string]any{"names": out, "ending": zone}
+	twice := []clash{}
+	if ending != "" && !alone {
+		snap, err := o.Snapshot(ctx)
+		if err != nil {
+			return nil, helperFailed(err)
+		}
+		clients := rows(snap["clients"])
+		known, _ := o.Meta.Devices(ctx, clients, false)
+		for _, host := range hostNames(clients, known, own, ending, o.serverHost(ctx)) {
+			full = append(full, host+"."+ending)
+		}
+		slices.Sort(full)
+		twice = clashes(ctx, slices.Compact(full), publicDNS)
+	}
+	return map[string]any{"names": out, "ending": ending, "alone": alone, "clashes": twice}, nil
 }
 
-func listNames(ctx context.Context, op OpContext, _ noInput) (any, error) {
-	return namesOut(ownNames(op.netStatus(ctx))), nil
+func listNames(ctx context.Context, op OpContext, _ noInput) (any, error) { return op.namesNow(ctx) }
+
+type endingInput struct {
+	Ending string `json:"ending"`
+}
+
+func setEnding(ctx context.Context, op OpContext, in endingInput) (any, error) {
+	ending, alone, err := goodEnding(in.Ending)
+	if err != nil {
+		return nil, err
+	}
+	if err := op.tellNames(ctx, newNames{ending: &ending, alone: alone}); err != nil {
+		return nil, helperFailed(err)
+	}
+	op.Log("names_ending", "ok", field{Key: "ending", Value: shown(ending, "(none)")})
+	return op.namesNow(ctx)
 }
 
 type nameSetInput struct {
@@ -138,7 +192,12 @@ type nameSetInput struct {
 }
 
 func setName(ctx context.Context, op OpContext, in nameSetInput) (any, error) {
-	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(in.Name)), "."+zone)
+	st := op.netStatus(ctx)
+	ending := str(st["ending"])
+	if ending == "" {
+		return nil, fail("no_ending", "Choose first what the names end in.", 409)
+	}
+	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(in.Name)), "."+ending)
 	if !labelRe.MatchString(name) || name == "localhost" {
 		return nil, fail("invalid_name", "Use letters, digits and hyphens, like printer.", 400)
 	}
@@ -150,22 +209,24 @@ func setName(ctx context.Context, op OpContext, in nameSetInput) (any, error) {
 	if err != nil {
 		return nil, helperFailed(err)
 	}
-	own := ownNames(op.netStatus(ctx))
-	clients := rows(snap["clients"])
+	own, clients := ownNames(st), rows(snap["clients"])
 	known, _ := op.Meta.Devices(ctx, clients, false)
 	if own[name] == "" {
-		for device, host := range hostNames(clients, known, own) {
+		if server := op.serverHost(ctx); strings.EqualFold(name+"."+ending, server) {
+			return nil, fail("name_taken", server+" is the address of this server.", 409)
+		}
+		for device, host := range hostNames(clients, known, own, ending, "") {
 			if host == name {
 				return nil, fail("name_taken", shown(known[device]["display_name"], device)+" has this name already.", 409)
 			}
 		}
 	}
 	own[name] = address.String()
-	if err := op.tellNames(ctx, own); err != nil {
+	if err := op.tellNames(ctx, newNames{own: own}); err != nil {
 		return nil, helperFailed(err)
 	}
 	op.logFor("name_set", name, "ok", field{Key: "address", Value: own[name]})
-	return namesOut(own), nil
+	return op.namesNow(ctx)
 }
 
 func removeName(ctx context.Context, op OpContext, in nameInput) (any, error) {
@@ -174,11 +235,11 @@ func removeName(ctx context.Context, op OpContext, in nameInput) (any, error) {
 		return nil, fail("not_found", "There is no such name.", 404)
 	}
 	delete(own, in.Name)
-	if err := op.tellNames(ctx, own); err != nil {
+	if err := op.tellNames(ctx, newNames{own: own}); err != nil {
 		return nil, helperFailed(err)
 	}
 	op.logFor("name_remove", in.Name, "ok")
-	return namesOut(own), nil
+	return op.namesNow(ctx)
 }
 
 // namesFor are the names that a device can use: its person's other devices, all of them when devices reach each other, and
@@ -190,8 +251,14 @@ func (o OpContext) namesFor(ctx context.Context, device string) ([]map[string]an
 	}
 	st, clients := o.netStatus(ctx), rows(snap["clients"])
 	known, _ := o.Meta.Devices(ctx, clients, false)
-	own, person := ownNames(st), str(known[device]["person"])
-	hosts, out := hostNames(clients, known, own), []map[string]any{}
+	own, person, ending := ownNames(st), str(known[device]["person"]), str(st["ending"])
+	hosts, out := hostNames(clients, known, own, ending, o.serverHost(ctx)), []map[string]any{}
+	full := func(name string) string { // without an ending there is only the address
+		if ending == "" {
+			return ""
+		}
+		return name + "." + ending
+	}
 	reached := map[string]bool{}
 	for _, c := range clients {
 		name, e := str(c["name"]), known[str(c["name"])]
@@ -200,7 +267,10 @@ func (o OpContext) namesFor(ctx context.Context, device string) ([]map[string]an
 		}
 		reached[str(c["ip"])] = true
 		called, _ := strings.CutSuffix(shown(e["display_name"], name), " ("+person+")")
-		out = append(out, map[string]any{"name": hosts[name] + "." + zone, "address": c["ip"], "device": called})
+		out = append(out, map[string]any{"name": full(hosts[name]), "address": c["ip"], "device": called})
+	}
+	if ending == "" {
+		return out, nil
 	}
 	networks, err := o.deviceNetworks(ctx, device)
 	if err != nil {
@@ -217,7 +287,7 @@ func (o OpContext) namesFor(ctx context.Context, device string) ([]map[string]an
 		in := func(text string) bool { n, err := netip.ParsePrefix(text); return err == nil && n.Contains(address) }
 		// The first is the VPN itself: there only who is reached counts.
 		if vpn := in(networks[0]); vpn && reached[own[name]] || !vpn && slices.ContainsFunc(networks[1:], in) {
-			out = append(out, map[string]any{"name": name + "." + zone, "address": own[name], "device": ""})
+			out = append(out, map[string]any{"name": full(name), "address": own[name], "device": ""})
 		}
 	}
 	return out, nil

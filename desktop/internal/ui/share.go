@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 
@@ -43,18 +44,24 @@ func nextShareStep(lan *core.LAN, vpn *wire.Status) (s shareStep) {
 }
 
 // newNames are the names that the service does not have yet, and whether there are other ones than it has.
-func newNames(s *core.Status, live bool, vpn *wire.Status) (names map[string]string, other bool) {
+func newNames(s *core.Status, live bool, vpn *wire.Status) (names map[string]string, ending string, other bool) {
 	if !live || s == nil || s.Me.Names == nil || vpn == nil || vpn.Phase != "active" {
-		return nil, false
+		return nil, "", false
 	}
-	names = map[string]string{}
+	names, ending = map[string]string{}, namesEnd(s)
 	for _, n := range s.Me.Names {
-		if wire.GoodNames(map[string]string{n.Name: n.Address}) == nil { // one that is wrong does not cost the others
+		if n.Name != "" && wire.GoodNames(map[string]string{n.Name: n.Address}, ending) == nil { // one that is wrong does not cost the others
 			names[n.Name] = n.Address
 		}
 	}
-	return names, !maps.Equal(names, vpn.Names)
+	if len(names) > 0 && vpn.NamesAsk == ending {
+		return names, ending, false // the person has not said yes yet
+	}
+	return names, ending, !maps.Equal(names, vpn.Names)
 }
+
+// namesEnd is what the names end in. A server of version 4.8.0 had one ending and did not say it.
+func namesEnd(s *core.Status) string { return cmp.Or(s.Me.Ending, "internal") }
 
 // newNetworks are those behind the server that changed since this PC connected to its exit node; nil: none did.
 func newNetworks(s *core.Status, live bool, vpn *wire.Status) []string {
