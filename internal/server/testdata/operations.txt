@@ -1,11 +1,11 @@
 # operations_test.go says how to read this and how to record it again.
 === auth=none
-GET /api/health && GET /api/v1 => 200 200 7b0eaa1d
+GET /api/health && GET /api/v1 => 200 200 05f87ca9
 GET /api/v1/session => 200 6eef4bd9
 web_interface.get && web_interface.get?bogus=1 && web_interface.get {} => 200 400 200 56585dd7
 ! with X-CSRF-Token: wrong && web_interface.get {} => 400 eef8f1f8
 ! with && does.not.exist {} => 404 8709b56e
-clients.add && clients.list?with_spark=false&now=1798459300.5 && clients.list?now=x && clients.add [1] => 405 200 400 400 3f0c3758
+clients.add && clients.list?with_spark=false&now=1798459300.5 && clients.list?now=x && clients.add [1] => 405 200 400 400 c4007d1e
 security.view => 200 97fc36e7
 web_interface.get && web_interface.set {"on":false} => 200 400 86f279a1
 app_tokens.list => 200 1a4c6ad1
@@ -87,10 +87,10 @@ links.set_exit {"device":"phone"} => 403 ffa85821
 ! with && ! from 192.0.2.7 && app_tokens.revoke {"id":"tok-00000000"} && app_tokens.revoke {"id":"<id 1>"} && app_tokens.list => 404 200 200 ecff650d
 === devices
 clients.add {"name":"a b","profile":"full"} && clients.add {"name":"tv","profile":"x"} && clients.add {"name":"tv","profile":"full","expiry":"2d"} => 400 400 400 bf704be1
-clients.add {"name":"tv","profile":"full","expiry":"at","at":"soon"} && clients.add {"name":" tv ","profile":"full"} => 400 200 8947b08a
-clients.add {"name":"tablet-2","profile":"split","expiry":"7d"} && clients.add {"name":"phone","profile":"full","expiry":"at","at":"2031-05-06T07:08","create_invite":true} => 200 200 b2135d87
+clients.add {"name":"tv","profile":"full","expiry":"at","at":"soon"} && clients.add {"name":" tv ","profile":"full"} => 400 200 516b3d71
+clients.add {"name":"tablet-2","profile":"split","expiry":"7d"} && clients.add {"name":"phone","profile":"full","expiry":"at","at":"2031-05-06T07:08","create_invite":true} => 200 200 f30a7992
 ! file clients.json {"version":1,"clients":{"phone":{"tunnel":"split","source":"set","type":"tablet","type_source":"set","note":"a, \"b\"","owner":"Sam","monthly_cap_bytes":5,"pubkey":"PUB1"},"nas":{"tunnel":"split","type":"server","note":"=1+1"}},"places":{"203.0.113.5":"The office"}} => 3f647926
-clients.list?with_spark=false && clients.rename {"name":"phone","display_name":" My\n phone "} && clients.rename {"name":"phone","display_name":"phone"} => 200 200 200 470f6f12
+clients.list?with_spark=false && clients.rename {"name":"phone","display_name":" My\n phone "} && clients.rename {"name":"phone","display_name":"phone"} => 200 200 200 1a472775
 clients.sheet_live?name=phone && clients.sheet_live?name=phone && clients.sheet_live?name=nas && clients.get_config?name=phone && clients.get_config?name=phone&log_as=download => 200 200 200 200 200 17f84d93
 clients.set_lan_access {"name":"nas","enabled":true} && clients.set_lan_access {"name":"phone","enabled":true} => 400 400 0c73823c
 ! helper net-status {"lan_access":true,"lan_subnet":"192.168.1.0/24","c2c_source":"app","split_clients":[{"name":"nas","has_lan":false},{"name":"tv","has_lan":true}]} => e3b0c442
@@ -99,23 +99,23 @@ clients.set_expiry {"name":"phone","expiry":"at","at":"2031-05-06 07:08:09"} && 
 clients.set_expiry {"name":"nas","expiry":"at","at":"2021-05-06T07:08"} && clients.enable {"name":"nas"} && clients.enable {"name":"nas","expiry":"never"} => 200 400 200 48ba3b78
 clients.enable {"name":"nas"} => 200 b91817e5
 ! from 10.8.0.2 && clients.disable {"name":"phone"} => 409 73e4948f
-! from 192.0.2.7 && clients.disable {"name":"phone"} && clients.remove {"name":"phone","confirm":"x"} && clients.remove {"name":"phone","confirm":"phone"} => 200 400 200 a0038de8
-clients.remove {"name":"nas","confirm":"nas"} => 200 e95125ae
+! from 192.0.2.7 && clients.disable {"name":"phone"} && clients.remove {"name":"phone","confirm":"x"} && clients.remove {"name":"phone","confirm":"phone"} => 200 400 200 a88b69e9
+clients.remove {"name":"nas","confirm":"nas"} => 200 65fc46f6
 === the helper refuses
 ! fail add on off remove conf net-status && clients.add {"name":"tv","profile":"full"} && clients.enable {"name":"phone"} && clients.disable {"name":"phone"} => 502 502 502 cfe8833d
-clients.remove {"name":"phone","confirm":"phone"} && clients.get_config?name=phone && clients.set_lan_access {"name":"nas","enabled":true} && clients.sheet_live?name=phone => 502 404 502 200 fc216a3e
+clients.remove {"name":"phone","confirm":"phone"} && clients.get_config?name=phone && clients.set_lan_access {"name":"nas","enabled":true} && clients.sheet_live?name=phone => 502 404 502 200 a8d3da38
 ! fail snapshot net-apply && ! wait 5s && clients.list && clients.sheet_live?name=nas => 502 502 32e7cf26
 ! fail && ! helper conf "[Interface]\nAddress = 10.8.0.2/24\n" && clients.get_config?name=phone => 409 f92f7252
 GET /api/v1/files/clients/phone/qr.svg => 409 f92f7252
 # Traffic of the past days: totals, the small chart, reconnects, and a rate from the samples.
 === history
-! jobs => 4e9ccdaa
+! jobs => e5eef52e
 ! sql DELETE FROM samples; INSERT INTO samples VALUES (1798459020,'phone',100,200,1798459000,0),(1798459080,'phone',400,500,1798459060,1),(1798459140,'phone',60400,120500,1798459140,1),(1798400000,'nas',1,1,1798390000,0) => 61f6a531
 ! sql INSERT INTO hourly VALUES ('phone',1798459200,5000000,900000000),('phone',1798452000,1,1),('phone',1798100000,1000,3000),('nas',1798455600,2048,0) => 5cc8e67c
 ! sql INSERT INTO events (ts,type,client) VALUES (1798420000,'client_offline','phone'),(1798423600,'client_online','phone'),(1798459080,'client_online','phone') => 1193c61e
-clients.list && clients.sheet_live?name=phone => 200 200 57f877f0
+clients.list && clients.sheet_live?name=phone => 200 200 dc176235
 ! helper snapshot {"clients":[{"name":"phone","pubkey":"PUB1","ip":"10.8.0.2","enabled":true}],"peers":[{"pubkey":"PUB1","endpoint":"[2001:db8::1]:51000","handshake":1798459140,"rx":1252048,"tx":2500010}]} => e3b0c442
-! wait 10s && clients.sheet_live?name=phone && clients.list?with_spark=false => 200 200 1853997d
+! wait 10s && clients.sheet_live?name=phone && clients.list?with_spark=false => 200 200 8c296356
 === invites
 invites.create {"name":"nobody"} && invites.create {"name":"phone","ttl":"9y"} && invites.lookup {"token":"<token 1>"} && invites.create {"name":"phone","ttl":"1h"} => 404 200 200 200 13749b28
 invites.lookup {"token":"<token 1>"} && invites.get_config {"token":"<token 2>"} && invites.open {"token":"<token 2>"} => 200 403 404 ea7be1ed
@@ -208,8 +208,8 @@ app.status?newest_app=true => 200 cb4c8155
 ! wait 61s && app.status?newest_app=true => 200 38108a92
 ! file updates.json {"server_url":"https://git.example","repo":"me/vpn","own_source":false} && updates.check {} => 200 38dd4829
 clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 8b50d53c
-! jobs && ! wait 1m && ! run 90s && ! fail off status && clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 87aa7d12
-! wait 24h && ! jobs && ! fail snapshot links-status && ! wait 1m && ! jobs => d47435c2
+! jobs && ! wait 1m && ! run 90s && ! fail off status && clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 51148c0e
+! wait 24h && ! jobs && ! fail snapshot links-status && ! wait 1m && ! jobs => 30a8a084
 === logs
 client.report_error {"where":" page\n","message":"broke token=abc /i/code","stack":"at x\n at y","version":"4.2.0"} => 200 7c214f3d
 client.report_error {"where":"","message":"","app":"app"} && client.report_error {"where":"x"} => 200 400 eef34431

@@ -93,7 +93,7 @@ function Network() {
       )}
       {lan && (
         <div class="line">
-          <span><strong>All devices reach each other</strong><small>{lan.c2c_source === "wg0.conf" ? "Set by hand in the server's WireGuard file" : lan.client_to_client ? "Also those of different people" : "Only the devices of the same person do"}</small></span>
+          <span><strong>All devices reach each other</strong><small>{lan.c2c_source === "wg0.conf" ? "Set by hand in the server's WireGuard file" : lan.client_to_client ? "Also those of different people. A rule for a device or a person goes before this" : "Only the devices of the same person do. A rule for a device or a person goes before this"}</small></span>
           <Switch on={lan.client_to_client} label="All devices reach each other" busy={act.busy || lan.c2c_source === "wg0.conf"} onChange={(on) => void apply({ client_to_client: on })} />
         </div>
       )}

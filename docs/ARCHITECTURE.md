@@ -66,6 +66,11 @@ The server can send mail through an account of the owner (`internal/core/mail_op
 mail server over TLS with a certificate that fits, keeps an account only when a test mail went out with it, and sends a saved password to no other server than the one it was typed for.
 The link of a person makes the password when it is opened, so there is none in a mail or on the disk.
 
+What a device may reach besides the internet is a rule of the owner, for the device or for its person (`internal/core/reach_ops.go`); without one the switches count. The root helper gets it as a
+list for each device (`names-set`) and makes the firewall of it (`internal/root/reach.go`): who may begin a connection to whom, the networks behind a PC and behind the server, and what is asked of
+the server itself. dnsmasq answers everybody the same, so the questions of a device with a rule go to a small filter first (`internal/dnsfilter`, in the web interface), which knows the names that this
+device may hear of. One port for each exit: the firewall alone decides through which exit a question leaves. Without the filter such a device has no names, never those of the others.
+
 Every device has a name, from what it is called on the page (`internal/core/names_ops.go`), and more can be added by hand. The server's DNS answers them, for the devices that ask it, and
 the owner chooses their ending (`internal/core/names_ending.go`); before that there are none. An ending that nobody else can have is never asked elsewhere, and in a real domain only the
 exact names are answered here (`internal/root/names.go`). Each device hears with its status which names it can use: its person's other devices, and what is in a
@@ -113,7 +118,7 @@ the VPN, and the firewall lets only those devices into it, only to that network.
 | `/var/lib/opsdesk-vpn` (volume `opsdesk-state`) | below; the web interface's files are its own, the root helper's are root's |
 | `admin.json`, `sessions.json`, `app-tokens.json`, `invites.json` | sign-in; of tokens, sessions and links only the hash |
 | `clients.json` | what is known of each device: kind, tunnel, notes, whose it is, when it ends |
-| `people.json` | who may sign in to the apps, and what checks their password |
+| `people.json` | who may sign in to the apps, what checks their password, and what their devices may reach |
 | `network.json` | LAN access, exits and who uses which. A damaged one is refused, not read as "no exits" |
 | `vpn-providers.json` | the provider account (sealed) |
 | `mail.json` | the mail account (its password sealed), what there is news about, and the news that waits |
