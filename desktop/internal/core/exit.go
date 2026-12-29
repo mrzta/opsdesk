@@ -55,17 +55,42 @@ func (c *Client) DirectExit(ctx context.Context, exit, publicKey string) (*wire.
 }
 
 func (c *Client) setExit(ctx context.Context, ask map[string]string) (newConfig bool, address string, direct *wire.Exit, err error) {
-	body, err := json.Marshal(ask)
-	if err != nil {
-		return false, "", nil, err
-	}
 	path := "/api/v1/ops/app.set_exit"
 	if c.device {
 		path = "/api/v1/device/exit"
 	}
+	var out struct {
+		NewConfig bool       `json:"new_config"`
+		Address   string     `json:"address"`
+		Direct    *wire.Exit `json:"direct"`
+	}
+	if err := c.change(ctx, path, ask, &out); err != nil {
+		return false, "", nil, err
+	}
+	if ip, err := netip.ParseAddr(out.Address); err == nil {
+		address = ip.String()
+	}
+	return out.NewConfig, address, out.Direct, nil
+}
+
+// ShareLAN offers the network that this PC is on to the other devices; "" ends it. The key is this PC's for the way there.
+func (c *Client) ShareLAN(ctx context.Context, network, publicKey string) (*LAN, error) {
+	var out LAN
+	if err := c.change(ctx, "/api/v1/device/lan", map[string]string{"net": network, "public_key": publicKey}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// change sends one change, once, and reads the answer.
+func (c *Client) change(ctx context.Context, path string, ask map[string]string, into any) error {
+	body, err := json.Marshal(ask)
+	if err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, strings.NewReader(string(body)))
 	if err != nil {
-		return false, "", nil, c.safe(err)
+		return c.safe(err)
 	}
 	c.sign(req)
 	req.Header.Set("Content-Type", "application/json")
@@ -75,38 +100,34 @@ func (c *Client) setExit(ctx context.Context, ask map[string]string) (newConfig 
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return false, "", nil, c.mapNetError(err)
+		return c.mapNetError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
 		if c.device {
-			return false, "", nil, errOldServer
+			return errOldServer
 		}
-		return false, "", nil, ErrRefused
+		return ErrRefused
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	var env struct {
-		OK     bool `json:"ok"`
-		Result struct {
-			NewConfig bool       `json:"new_config"`
-			Address   string     `json:"address"`
-			Direct    *wire.Exit `json:"direct"`
-		} `json:"result"`
-		Error *struct {
+		OK     bool            `json:"ok"`
+		Result json.RawMessage `json:"result"`
+		Error  *struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
 	if err != nil || json.Unmarshal(raw, &env) != nil {
-		return false, "", nil, c.safeText(fmtHTTPStatus(resp.StatusCode))
+		return c.safeText(fmtHTTPStatus(resp.StatusCode))
 	}
 	if resp.StatusCode != http.StatusOK || !env.OK {
 		if env.Error != nil && env.Error.Message != "" {
-			return false, "", nil, c.safeText(env.Error.Message[:min(len(env.Error.Message), 200)])
+			return c.safeText(env.Error.Message[:min(len(env.Error.Message), 200)])
 		}
-		return false, "", nil, errors.New(brand.This.Name + " did not confirm the change.")
+		return errors.New(brand.This.Name + " did not confirm the change.")
 	}
-	if ip, err := netip.ParseAddr(env.Result.Address); err == nil {
-		address = ip.String()
+	if json.Unmarshal(env.Result, into) != nil {
+		return c.safeText(fmtHTTPStatus(resp.StatusCode))
 	}
-	return env.Result.NewConfig, address, env.Result.Direct, nil
+	return nil
 }

@@ -234,5 +234,5 @@ func widerText(list []string) string {
 
 // WiderPrompt is that question for a change while the VPN runs, such as another exit node.
 func WiderPrompt(list []string) string {
-	return widerText(list) + "\n\nAllow this? If you did not expect it, choose No and nothing changes."
+	return widerText(list) + "\n\nIf you did not expect this, do not allow it. Then nothing changes."
 }

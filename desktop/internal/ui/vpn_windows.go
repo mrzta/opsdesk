@@ -74,6 +74,24 @@ func ask(r wire.Request) (wire.Response, error) {
 	return out, err
 }
 
+// vpnHost is the server's address inside the VPN for one request. While this app's VPN is only being made anew, as when the exit node
+// changes, it waits: nobody outside knows this PC, and names can't be looked up then. "" when there is no VPN of this app.
+func vpnHost(ctx context.Context) string {
+	for {
+		if host := serverInVPN(); host != "" {
+			return host
+		}
+		if out, err := ask(wire.Request{Op: wire.OpStatus}); err != nil || !out.Status.There() || !out.Status.Want {
+			return ""
+		}
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
 type openFileName struct {
 	Size            uint32
 	Owner, Instance uintptr
@@ -146,6 +164,7 @@ func runVPN(state *appState) {
 				exitReady(state)
 				seenVPN(state)
 				tendExit(state)
+				tendShare(state)
 				if sync {
 					syncVPN(state)
 				}
@@ -201,9 +220,9 @@ func syncVPN(state *appState) {
 				return
 			}
 			state.vpn.asking = true // the box lets later looks run: they must not open another
-			answer := messageBoxText(WiderPrompt(out.Wider), vpnTitle, MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)
+			yes := askBox(WiderPrompt(out.Wider), "The server wants to change what the VPN carries", "Allow", "Do not allow", true)
 			state.vpn.asking = false
-			if answer != IDYES {
+			if !yes {
 				state.vpn.declined = asked
 				if state.vpn.news != "" {
 					state.vpn.news = ""
@@ -215,7 +234,7 @@ func syncVPN(state *appState) {
 				// The person said yes: when it does not happen they must hear why.
 				if _, err := ask(wire.Request{Op: wire.OpApply, Settings: &reply.Settings, Widen: true}); err != nil {
 					appLog("vpn: the wider settings were not used: %v", err)
-					post(state, func() { messageBoxText(err.Error(), vpnTitle, MB_OK|MB_ICONWARNING) })
+					post(state, func() { tellBox(err.Error(), vpnTitle) })
 				}
 			})
 		})
@@ -439,7 +458,7 @@ func exitReady(state *appState) {
 func vpnRequest(state *appState, r wire.Request) {
 	go func() {
 		defer safe.Catch(appLog, "vpn request", afterFault(state, func(err error) {
-			messageBoxText(err.Error(), vpnTitle, MB_OK|MB_ICONWARNING)
+			tellBox(err.Error(), vpnTitle)
 		}))
 		out, err := ask(r)
 		if out.Status != nil { // the next menu shows it already
@@ -450,7 +469,7 @@ func vpnRequest(state *appState, r wire.Request) {
 			})
 		}
 		if err != nil {
-			post(state, func() { messageBoxText(err.Error(), vpnTitle, MB_OK|MB_ICONWARNING) })
+			post(state, func() { tellBox(err.Error(), vpnTitle) })
 		}
 	}()
 }
@@ -478,7 +497,7 @@ func setKillSwitch(state *appState, on bool) {
 	if p.Kill == on {
 		return
 	}
-	if on && messageBoxText(KillPrompt(p), vpnTitle, MB_YESNO|MB_DEFBUTTON2) != IDYES {
+	if on && !askBox(KillPrompt(p), vpnTitle, "Switch it on", "Cancel", true) {
 		return
 	}
 	vpnRequest(state, wire.Request{Op: wire.OpBlock, On: on})
@@ -520,7 +539,7 @@ func openInstalledApps() {
 }
 
 func showAbout(state *appState) {
-	if messageBoxText(AboutText(state.status), "About "+brand.This.Full, MB_YESNO) != IDYES {
+	if !askBox(AboutText(state.status), "About "+brand.This.Full, "Show the licences", "OK", true) {
 		return
 	}
 	dir, system := dataDir(), windowsDir()
@@ -535,7 +554,7 @@ func showAbout(state *appState) {
 	}
 	if err != nil {
 		appLog("about: the licences could not be shown: %v", err)
-		messageBoxText("The licences could not be opened.", "About "+brand.This.Full, MB_OK|MB_ICONWARNING)
+		tellBox("The licences could not be opened.", "About "+brand.This.Full)
 	}
 }
 

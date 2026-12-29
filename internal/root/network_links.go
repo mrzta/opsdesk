@@ -170,6 +170,7 @@ type netPlan struct {
 	links   []*link
 	exits   map[string]string // device: its exit. One that is off or gone stays chosen, and blocked
 	ways    map[string]int    // device: the slot of the exit it goes out through; 0: no way out, neither internet nor DNS
+	out     map[string]string // device: its address at its exit, from which it reaches the networks here
 	spare   []string          // the addresses on which new keys are tried, for devices with an exit
 	home    []string          // devices that go out here meanwhile: they may, and their exit does not answer
 	seen    linksSeen
@@ -180,7 +181,7 @@ func (c *Call) planNet(st *netState) (*netPlan, error) {
 	all, err1 := c.devices()
 	links, err2 := c.activeLinks(st)
 	exits, err3 := c.exitChoices(st)
-	p := &netPlan{Call: c, st: st, devices: map[string]device{}, links: links, exits: exits, ways: map[string]int{}, home: []string{}}
+	p := &netPlan{Call: c, st: st, devices: map[string]device{}, links: links, exits: exits, ways: map[string]int{}, home: []string{}, out: c.outside(st)}
 	for _, d := range all {
 		p.devices[d.Name] = d
 	}
@@ -272,8 +273,9 @@ func (p *netPlan) applyLinks() {
 }
 
 func (p *netPlan) joinNode(l *link) {
+	known := false
 	for _, peer := range strings.Fields(p.try("wg", "show", l.card(), "peers").out) {
-		if peer != l.Pub {
+		if known = known || peer == l.Pub; peer != l.Pub {
 			p.try("wg", "set", l.card(), "peer", peer, "remove")
 		}
 	}
@@ -281,8 +283,11 @@ func (p *netPlan) joinNode(l *link) {
 		return
 	}
 	key, _ := p.linkKeys(l.Slot)
-	p.wg(key+"\n", "set", l.card(), "listen-port", l.table(), "private-key", "/dev/stdin", "peer", l.Pub,
-		"allowed-ips", everything, "endpoint", l.IP+":"+l.table(), "persistent-keepalive", "20")
+	set := []string{"set", l.card(), "listen-port", l.table(), "private-key", "/dev/stdin", "peer", l.Pub, "allowed-ips", everything, "persistent-keepalive", "20"}
+	if !known { // later WireGuard knows it itself, also when the node had to take another port
+		set = append(set, "endpoint", l.IP+":"+l.table())
+	}
+	p.wg(key+"\n", set...)
 	p.ip("-4", "addr", "replace", l.at(1)+"/30", "dev", l.card())
 }
 
@@ -343,10 +348,10 @@ func (p *netPlan) applyExits() {
 	families, want, moved := []string{"-4", "-6"}, map[string][]string{}, []string{}
 	for _, d := range slices.Sorted(maps.Keys(p.ways)) { // closed routing tables, then who uses them
 		table := strconv.Itoa(linkTable + p.ways[d])
-		for i, ip := range []string{p.devices[d].IP, p.devices[d].IP6} {
-			if ip != "" {
-				p.ip(families[i], "route", "replace", "unreachable", "default", "metric", "4000", "table", table)
-				want[families[i]] = append(want[families[i]], rule(ip, table))
+		for i, ip := range []string{p.devices[d].IP, p.devices[d].IP6, p.out[d]} {
+			if family := families[i%2]; ip != "" {
+				p.ip(family, "route", "replace", "unreachable", "default", "metric", "4000", "table", table)
+				want[family] = append(want[family], rule(ip, table))
 			}
 		}
 	}
@@ -482,11 +487,16 @@ func (c *Call) cmdLinksStatus([]string) error {
 	}
 	nodes, devices, may := []any{}, append([]string{}, slices.Sorted(maps.Keys(p.exits))...), []string{}
 	for _, l := range p.links {
-		nodes = append(nodes, map[string]any{
+		node := map[string]any{
 			"name": l.Name, "exit": l.Exit, "provider": l.Provider, "place": l.Place, "lans": append([]string{}, l.LANs...),
 			"alive": p.seen.alive(l), "lost": p.seen.lost(l),
 			"devices": slices.DeleteFunc(slices.Clone(devices), func(d string) bool { return p.exits[d] != l.Name }),
-		})
+		}
+		if l.Provider == "" { // what the node needs for its side of the link
+			node["for"], node["endpoint"], node["address"] = l.For, c.vpnIP()+":"+l.table(), l.at(2)
+			node["public_key"] = strings.TrimSpace(p.try("wg", "show", l.card(), "public-key").out)
+		}
+		nodes = append(nodes, node)
 	}
 	for _, d := range devices {
 		if slices.Contains(p.st.ExitHome, d) {
@@ -547,7 +557,7 @@ func (c *Call) nodeNamed(name string) error {
 	return err
 }
 
-// cmdLinkSet is what a node offers from now on: NODE {"pub", "exit", "lans"}. Offering nothing removes it.
+// cmdLinkSet is what a node offers from now on: NODE {"pub", "exit", "lans", "for"}. Offering nothing removes it.
 func (c *Call) cmdLinkSet(args []string) error {
 	if len(args) != 2 {
 		return die("usage: link-set NODE JSON")
@@ -561,9 +571,18 @@ func (c *Call) cmdLinkSet(args []string) error {
 	}
 	l := st.Links[args[0]]
 	if l == nil {
-		return die("prepare the link first")
+		l = &link{Slot: st.freeSlot()}
 	}
-	l.Pub, l.Exit, l.LANs = cmp.Or(offer.Pub, l.Pub), offer.Exit, []string{}
+	l.Pub, l.Exit, l.LANs, l.For = cmp.Or(offer.Pub, l.Pub), offer.Exit, []string{}, nil
+	if offer.For != nil {
+		l.For = []string{}
+	}
+	for _, name := range offer.For {
+		if err := c.nodeNamed(name); err != nil {
+			return err
+		}
+		l.For = append(l.For, name)
+	}
 	for _, text := range offer.LANs {
 		n, err := privateCIDR(text)
 		if err != nil {
@@ -572,19 +591,45 @@ func (c *Call) cmdLinkSet(args []string) error {
 		if n.Overlaps(c.vpn()) {
 			return die("that network is the VPN's own")
 		}
+		for name, other := range st.Links {
+			if name != args[0] && slices.ContainsFunc(other.LANs, func(lan string) bool { o, ok := parseNet(lan); return ok && o.Overlaps(n) }) {
+				return die("%s shares a network with the same addresses", name)
+			}
+		}
+		if slices.ContainsFunc(c.ownNetworks(), n.Overlaps) {
+			return die("this server is on a network with the same addresses, %s, so it can't be told apart", n)
+		}
 		l.LANs = append(l.LANs, n.String())
 	}
 	offers := l.Exit || len(l.LANs) > 0
 	if offers && !keyRe.MatchString(l.Pub) {
 		return die("bad public key")
 	}
-	if !offers {
+	switch {
+	case !offers && st.Links[args[0]] == nil:
+		return c.cmdLinksStatus(nil)
+	case !offers:
 		return c.removeLink(st, args[0])
+	case l.Slot > linkMax:
+		return die("no room for another link")
 	}
+	if st.Links == nil {
+		st.Links = map[string]*link{}
+	}
+	st.Links[args[0]] = l
 	if !l.Exit {
 		st.leaveExit(args[0])
 	}
 	return c.changeLinks(st)
+}
+
+// freeSlot is the first one that no link has.
+func (st *netState) freeSlot() int {
+	slot := 1
+	for used := slices.Collect(maps.Values(st.Links)); slices.ContainsFunc(used, func(o *link) bool { return o.Slot == slot }); {
+		slot++
+	}
+	return slot
 }
 
 // changeLinks applies a change and answers with how the links are now.
@@ -650,10 +695,7 @@ func (c *Call) cmdProviderSet(args []string) error {
 	if old := st.Links[name]; old != nil {
 		l.Slot = old.Slot
 	} else {
-		for used := slices.Collect(maps.Values(st.Links)); slices.ContainsFunc(used, func(o *link) bool { return o.Slot == l.Slot }); {
-			l.Slot++
-		}
-		if l.Slot > linkMax {
+		if l.Slot = st.freeSlot(); l.Slot > linkMax {
 			return die("no room for another exit")
 		}
 		if given.Key == "" {
@@ -721,19 +763,28 @@ func (c *Call) cmdExitSet(args []string) error {
 	if len(args) < 1 || len(args) > 3 || len(args) == 3 && args[2] != "home" && args[2] != "block" {
 		return die("usage: exit-set DEVICE [NODE [home|block]]")
 	}
-	return c.setExit(args, false)
+	return c.setExit(args, false, "")
 }
 
-// cmdExitDirect: the device has its own connection to this exit: DEVICE NODE. From then on none of its internet and
+// cmdExitDirect: the device has its own connection to this exit: DEVICE NODE [ADDRESS]. With one tunnel for this server and
+// the exit, ADDRESS is the one it has there. From then on none of its internet and
 // none of its DNS leaves here, whatever happens to that exit, until exit-set says where it goes.
 func (c *Call) cmdExitDirect(args []string) error {
-	if len(args) != 2 {
-		return die("usage: exit-direct DEVICE NODE")
+	if len(args) != 2 && len(args) != 3 {
+		return die("usage: exit-direct DEVICE NODE [ADDRESS]")
 	}
-	return c.setExit(append(args, "block"), true)
+	outside := ""
+	if len(args) == 3 {
+		n, ok := parseNet(args[2])
+		if !ok || !n.Addr().Is4() || !n.IsSingleIP() {
+			return die("bad address %s", quoted(args[2]))
+		}
+		outside = n.Addr().String()
+	}
+	return c.setExit([]string{args[0], args[1], "block"}, true, outside)
 }
 
-func (c *Call) setExit(args []string, direct bool) error {
+func (c *Call) setExit(args []string, direct bool, outside string) error {
 	st, device := c.loadNet(), args[0]
 	if err := c.nodeNamed(device); err != nil {
 		return err
@@ -762,6 +813,14 @@ func (c *Call) setExit(args []string, direct bool) error {
 	st.Direct = slices.DeleteFunc(st.Direct, func(d string) bool { return exits[d] == "" || d == device })
 	if direct {
 		st.Direct = append(st.Direct, device)
+	}
+	// An address has one device: the last that got it.
+	maps.DeleteFunc(st.Outside, func(d, ip string) bool { return d == device || ip == outside || !slices.Contains(st.Direct, d) })
+	if outside != "" {
+		if st.Outside == nil {
+			st.Outside = map[string]string{}
+		}
+		st.Outside[device] = outside
 	}
 	return c.changeLinks(st)
 }

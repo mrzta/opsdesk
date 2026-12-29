@@ -17,7 +17,8 @@ import org.json.JSONObject
 
 /**
  * An exit node this phone connects to by itself: the internet goes straight there, and the server never carries it.
- * Android gives an app one tunnel, so it has two ends: the exit node for everything, and the server for itself alone.
+ * Android gives an app one tunnel, so it has two ends: the exit node for everything, and the server for itself and the
+ * networks behind it, like the one at home that a PC shares.
  *
  * Without a key there is no connection to it yet: it was just chosen, or without a name it is not even known where the
  * internet goes. Until then everything goes to an end that nobody has, and only the server itself is reached.
@@ -28,11 +29,12 @@ data class DirectExit(
     val endpoint: String = "",
     val address: String = "",
     val dns: List<String> = emptyList(),
+    val networks: List<String> = emptyList(),
 ) {
     val held: Boolean get() = publicKey.isEmpty()
 
     fun json(): String = JSONObject().put("name", name).put("public_key", publicKey).put("endpoint", endpoint)
-        .put("address", address).put("dns", JSONArray(dns)).toString()
+        .put("address", address).put("dns", JSONArray(dns)).put("networks", JSONArray(networks)).toString()
 
     /** The [settings] of the server with this exit node in front. Android sends from the first address by itself. */
     fun into(settings: String): String {
@@ -62,18 +64,22 @@ data class DirectExit(
         }
         val server = serverOf(mine)
         val all = "AllowedIPs = 0.0.0.0/0, ::/0" // IPv6 goes in as well and ends there: it must not go around the VPN
-        val end = if (held) listOf("PublicKey = $NOBODY", all) else listOf("PublicKey = $publicKey", "Endpoint = $endpoint", all, "PersistentKeepalive = 25")
+        // The names are asked at the exit, also when a network behind the server has the same addresses.
+        val names = dns.joinToString("") { ", $it/32" }
+        val end = if (held) listOf("PublicKey = $NOBODY", all) else listOf("PublicKey = $publicKey", "Endpoint = $endpoint", all + names, "PersistentKeepalive = 25")
         val addresses = listOf(address, mine).filter { it.isNotEmpty() }.joinToString(", ") { "$it/32" }.ifEmpty { any }
         return (
             listOf("[Interface]") + own + "Address = $addresses" +
                 "DNS = ${if (held) NOWHERE else dns.joinToString(", ")}" +
                 "[Peer]" + end +
-                if (server.isEmpty()) emptyList() else listOf("[Peer]") + peer + "AllowedIPs = $server/32"
+                if (server.isEmpty()) emptyList() else listOf("[Peer]") + peer + "AllowedIPs = ${(listOf("$server/32") + networks).joinToString(", ")}"
             ).joinToString("\n")
     }
 
     companion object {
         private val IPV4 = Regex("""(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}""")
+        /** Only addresses of home and office networks: the internet never goes to the server. */
+        private val HOME = Regex("""(10(\.\d{1,3}){3}/([89]|[12]\d|3[0-2])|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}/(1[2-9]|2\d|3[0-2])|192\.168(\.\d{1,3}){2}/(1[6-9]|2\d|3[0-2]))""")
         private val KEY = Regex("[A-Za-z0-9+/]{43}=")
 
         /** "OpsDesk VPN: nobody has this key", and an address that belongs to nobody: without an answer Android asks no other DNS server. */
@@ -85,7 +91,10 @@ data class DirectExit(
             if (o == null) return null
             val dns = o.optJSONArray("dns")
             val servers = (0 until (dns?.length() ?: 0)).map { dns?.optString(it).orEmpty() }
-            val exit = DirectExit(o.optString("name"), o.optString("public_key"), o.optString("endpoint"), o.optString("address"), servers)
+            val behind = o.optJSONArray("networks")
+            val networks = (0 until (behind?.length() ?: 0)).map { behind?.optString(it).orEmpty() }
+                .filter { HOME.matches(it) && IPV4.matches(it.substringBefore('/')) }
+            val exit = DirectExit(o.optString("name"), o.optString("public_key"), o.optString("endpoint"), o.optString("address"), servers, networks)
             val port = exit.endpoint.substringAfter(':', "").toIntOrNull() ?: 0
             val good = exit.name.isNotEmpty() && KEY.matches(exit.publicKey) && IPV4.matches(exit.endpoint.substringBefore(':')) &&
                 port in 1..65_535 && IPV4.matches(exit.address) && servers.isNotEmpty() && servers.all(IPV4::matches)
@@ -221,10 +230,13 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
             if (before.isEmpty() && given !in direct) go(null) // chosen, or only the server reaches that exit node
         }
         // One the server still carries although this phone can go there itself, one it no longer carries although this
-        // phone does not know that, or one that was just chosen or stopped answering.
+        // phone does not know that, or one that was just chosen or stopped answering. Or there are other networks behind the
+        // server than when this phone connected, like one that a PC shares since then.
         val known = link.straight()?.name.orEmpty()
+        val networks = strings(me, "networks")
+        val other = networks.isNotEmpty() && networks != link.straight()?.networks
         val make = given.takeIf { it in direct } ?: before.takeIf { it.isNotEmpty() && known.isEmpty() }
-            ?: known.takeIf { it.isNotEmpty() && link.straightLost() }
+            ?: known.takeIf { it.isNotEmpty() && (link.straightLost() || other && it == before) }
         val now = System.nanoTime() / 1_000_000
         if (make != null && (lastTry == 0L || now - lastTry > if (link.straight()?.held != false) HELD_AGAIN_MS else AGAIN_MS)) {
             lastTry = now
@@ -244,7 +256,7 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
         val client = link.phone.value.client.orEmpty()
         val full = mine != null || link.phone.value.traffic != TrafficMode.SPLIT
         return JSONObject().put("nodes", JSONArray(nodes)).put("exits", JSONObject().put(client, mine?.name.orEmpty().ifEmpty { given }))
-            .put("devices", JSONArray(listOf(JSONObject().put("name", client).put("full", full))))
+            .put("devices", JSONArray(listOf(JSONObject().put("name", client).put("full", full)))).put("names", me.optJSONArray("names"))
     }
 
     override fun change(op: String, input: JSONObject): JSONObject {
@@ -271,7 +283,7 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
     /** Tells the server; true when this phone now connects to [node] by itself. */
     private fun straight(node: String): Boolean {
         val body = JSONObject().put("exit", node)
-        if (node.isNotEmpty()) body.put("public_key", publicKey(settings("")))
+        if (node.isNotEmpty()) body.put("public_key", publicKey(settings(""))).put("one_tunnel", true)
         val answer = ask("POST", "/api/v1/device/exit", body.toString()).optJSONObject("direct") ?: return false
         val exit = DirectExit.parse(answer)?.takeIf { it.name == node } ?: throw ApiError("The server's answer about $node can't be used.", "exit")
         go(exit)

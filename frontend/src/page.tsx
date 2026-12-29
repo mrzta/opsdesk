@@ -1,10 +1,10 @@
 // The console: a pane on the left, and one page beside it. The overview has it all; the others have one part each.
-import { Globe, LayoutGrid, LogOut, Menu as Lines, Plus, Settings as Gear, Users } from "lucide-preact";
+import { Globe, LayoutGrid, LogOut, Menu as Lines, Network, Plus, Settings as Gear, Users } from "lucide-preact";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Session, signOut } from "./api";
 import { type Device, type Links, rate, readDevices, readHost, readLinks, readPeople, usePoll } from "./data";
-import { openAdd } from "./devices";
+import { openAdd, openShare } from "./devices";
 import { Exits, exitNodes, Unused } from "./exits";
 import { openAddPerson, People } from "./people";
 import { Settings } from "./settings";
@@ -83,6 +83,13 @@ export function Page({ me, onReach }: { me: Session; onReach: (error: string) =>
         {[devices.error, links.error, people.error].filter((e, i, all) => e && all.indexOf(e) === i).map((e) => <p class="error" role="alert" key={e}>{e}</p>)}
         {both && <Stats host={host} online={online} devices={list} people={people.data?.length ?? 0} links={links.data} />}
         {both && links.data && <Unused links={links.data} devices={list} reload={reload} />}
+        {at !== "settings" && list.filter((d) => d.share?.state === "asked").map((d) => (
+          <div class="info" role="status" key={d.name}>
+            <Network size={18} aria-hidden="true" />
+            <p><strong>{d.display}</strong> wants to share the network it is on, {d.share!.net}, with other devices.</p>
+            <button type="button" class="btn" onClick={() => openShare(d, reload)}>Answer</button>
+          </div>
+        ))}
         {at === "settings" ? <Settings /> : (
           <div class={both ? "columns" : "columns one"}>
             {at !== "exits" && <People {...shared} loading={!devices.data && !devices.error} />}

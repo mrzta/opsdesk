@@ -210,6 +210,8 @@ func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, m
 		_, _ = removeClient(ctx, op, removeInput{Name: name, Confirm: name})
 		return nil, err
 	}
+	op.shareAgain(ctx, p.Name)
+	op.followNames(ctx)
 	return op.personIn(ctx, p, name)
 }
 

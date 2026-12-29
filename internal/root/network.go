@@ -17,6 +17,7 @@ import (
 
 var networkCommands = map[string]command{
 	"net-status":      {run: (*Call).cmdNetStatus},
+	"names-set":       {run: (*Call).cmdNamesSet, changes: true},
 	"net-apply":       {run: (*Call).cmdNetApply, changes: true},
 	"client-allowed":  {run: (*Call).cmdClientAllowed, changes: true},
 	"links-status":    {run: (*Call).cmdLinksStatus},
@@ -115,8 +116,27 @@ func (p *netPlan) noNames() []string {
 		if slices.Contains(p.st.Direct, device) {
 			out = append(out, p.devices[device].IP)
 		}
+		if ip := p.out[device]; ip != "" {
+			out = append(out, ip)
+		}
 	}
 	return out
+}
+
+// reachedBy is who may use the LANs of a node: the whole VPN, or the addresses of the devices it is for.
+func (p *netPlan) reachedBy(l *link) (from []string) {
+	if l.For == nil {
+		return append([]string{p.vpn().String()}, slices.Sorted(maps.Values(p.out))...)
+	}
+	for _, name := range l.For {
+		if d, ok := p.devices[name]; ok && d.IP != "" {
+			from = append(from, d.IP)
+		}
+		if ip := p.out[name]; ip != "" {
+			from = append(from, ip)
+		}
+	}
+	return from
 }
 
 // rules are what our chains hold.
@@ -133,7 +153,9 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 			if _, err := privateCIDR(lan); err != nil {
 				p.err = err
 			}
-			fwd = append(fwd, fmt.Sprintf("%s -s %s -d %s -j ACCEPT", to, vpn, lan))
+			for _, from := range p.reachedBy(l) {
+				fwd = append(fwd, fmt.Sprintf("%s -s %s -d %s -j ACCEPT", to, from, lan))
+			}
 		}
 		for _, device := range ways {
 			if l.Exit && p.ways[device] == l.Slot {
@@ -173,6 +195,9 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 			nat = append(nat, fmt.Sprintf("-s %s -o %s -d %s -j MASQUERADE", vpn, card, p.st.LANSubnet))
 		}
 	}
+	fwd = append(fwd, p.together()...)
+	closed, hidden := p.outsideRules()
+	fwd, nat = append(fwd, closed...), append(nat, hidden...)
 	if p.st.ClientToClient || p.handmade().MatchString(readText(p.wgConf())) {
 		fwd = append(fwd, p.eachOther())
 	} else { // in a network of its own nothing else says no
@@ -225,6 +250,7 @@ func (c *Call) applyNetwork(st *netState) error {
 	if p.try(iptables("", "-S "+first)...).code != 0 {
 		first = "FORWARD"
 	}
+	p.applyOutside(false)
 	p.try(iptables("", "-N "+fwdChain)...) // they may be there
 	p.try(iptables("nat", "-N "+natChain)...)
 	p.try(iptables("nat", "-N "+dnsChain)...)
@@ -240,6 +266,7 @@ func (c *Call) applyNetwork(st *netState) error {
 	if p.err != nil {
 		return p.err
 	}
+	p.applyOutside(true)
 	p.applyLinks()
 	// Each step is done, also when one before it failed: a device whose link or DNS can't be made must not get this
 	// server's instead.
@@ -415,6 +442,7 @@ func (c *Call) netStatus() map[string]any {
 		"lan_access": st.LANAccess, "lan_subnet": st.LANSubnet, "default_lan_subnet": c.privateLAN(),
 		"client_to_client": st.ClientToClient || source != "off", "c2c_source": source, // whose rule it is
 		"lan_dev": c.lanCard(), "lan_ip": c.lanAddress(), "wg_subnet": c.vpn(), "split_clients": c.splitDevices(st.LANSubnet),
+		"own_names": maps.Clone(st.OwnNames),
 	}
 }
 

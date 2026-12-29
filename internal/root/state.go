@@ -19,10 +19,14 @@ type netState struct {
 	LANAccess      bool              `json:"lan_access"`
 	LANSubnet      string            `json:"lan_subnet"`
 	ClientToClient bool              `json:"client_to_client"`
-	Links          map[string]*link  `json:"links,omitempty"`       // who offers their internet or LAN
-	Exits          map[string]string `json:"exits,omitempty"`       // device: the exit it goes out through
-	ExitHome       []string          `json:"exit_home,omitempty"`   // devices that may go out here while their exit is down
-	Direct         []string          `json:"exit_direct,omitempty"` // devices that connect to their exit by themselves
+	Links          map[string]*link  `json:"links,omitempty"`        // who offers their internet or LAN
+	Exits          map[string]string `json:"exits,omitempty"`        // device: the exit it goes out through
+	ExitHome       []string          `json:"exit_home,omitempty"`    // devices that may go out here while their exit is down
+	Direct         []string          `json:"exit_direct,omitempty"`  // devices that connect to their exit by themselves
+	Names          map[string]string `json:"names,omitempty"`        // of the devices: name, address
+	OwnNames       map[string]string `json:"own_names,omitempty"`    // those that a person wrote
+	Groups         [][]string        `json:"groups,omitempty"`       // devices that reach each other: one person's
+	Outside        map[string]string `json:"exit_address,omitempty"` // and with one tunnel for both ends: their address there
 }
 
 // link is a tunnel to a node that offers something: a device of this VPN, or a public VPN provider.
@@ -31,6 +35,7 @@ type link struct {
 	Pub      string   `json:"pub"`
 	Exit     bool     `json:"exit"`
 	LANs     []string `json:"lans"`
+	For      []string `json:"for"` // the devices that may reach these LANs; null: all of them, an empty list: nobody
 	Provider string   `json:"provider,omitempty"`
 	Place    string   `json:"place,omitempty"`
 	Endpoint string   `json:"endpoint,omitempty"`

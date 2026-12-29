@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -65,7 +67,7 @@ func TestDeviceClient(t *testing.T) {
 	})
 	host, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
 	// example.com is in the test certificate; the connection itself must go to the address in the VPN.
-	c, err := NewDevice(Settings{Address: "https://example.com:" + port, PinSHA256: pin}, func() string { return host })
+	c, err := NewDevice(Settings{Address: "https://example.com:" + port, PinSHA256: pin}, func(context.Context) string { return host })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,5 +90,61 @@ func TestDeviceClient(t *testing.T) {
 		if _, err := c.Check(ctx); err == nil || errors.Is(err, ErrRefused) {
 			t.Errorf("%d: %v", bad, err)
 		}
+	}
+}
+
+// While the VPN is made anew for another exit node, the app waits for it. It looks for the server nowhere else, and says nothing
+// of it; only a server that stays away is told, in words that people know.
+func TestTheVPNIsAwayForAMoment(t *testing.T) {
+	was := devicePoll
+	devicePoll = 200 * time.Millisecond
+	defer func() { devicePoll = was }()
+	srv, pin := startTLS(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"ok":true,"result":{"me":{"device":"pc"}}}`)
+	})
+	host, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	var away atomic.Bool
+	c, err := NewDevice(Settings{Address: "https://example.com:" + port, PinSHA256: pin}, func(ctx context.Context) string {
+		for away.Load() && ctx.Err() == nil {
+			time.Sleep(5 * time.Millisecond)
+		}
+		return host
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.http.Transport.(*http.Transport).DisableKeepAlives = true
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out := make(chan Update, 100)
+	go c.Run(ctx, out)
+	next := func() Update {
+		select {
+		case u := <-out:
+			return u
+		case <-ctx.Done():
+			t.Fatal("nothing is said any more")
+			return Update{}
+		}
+	}
+	for next().Link != Live {
+	}
+	away.Store(true)
+	time.AfterFunc(devicePoll*3/2, func() { away.Store(false) })
+	for range 4 {
+		if u := next(); u.Link != Live {
+			t.Fatalf("a moment without the VPN, and it says: %+v", u)
+		}
+	}
+	away.Store(true)
+	u := next()
+	for u.Link == Live {
+		u = next()
+	}
+	if u.Link != Offline || u.Why != NoAnswer || u.Detail == "" || u.Status == nil || strings.Contains(u.Detail, "lookup") {
+		t.Fatalf("%+v", u)
+	}
+	away.Store(false)
+	for next().Link != Live {
 	}
 }

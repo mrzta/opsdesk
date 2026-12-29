@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdh"
 	"crypto/ecdsa"
@@ -29,6 +30,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -89,7 +91,7 @@ const annasPassword = "ABCD-EFGH-JKMN-PQRS"
 func aPage(t *testing.T, file wire.Request, inside *netstack.Net, at string) (asked func() []string, end func()) {
 	var mu sync.Mutex
 	var devices []string
-	s, certificate := file.Settings, ""
+	s, certificate, outside := file.Settings, "", ownAddress(t)
 	conf := fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s\nDNS = %s\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 5\n",
 		file.PrivateKey, s.Addresses[0], s.DNS[0], s.Server.PublicKey, s.Server.Endpoint)
 	sum := func(key []byte, text string) []byte {
@@ -134,7 +136,12 @@ func aPage(t *testing.T, file wire.Request, inside *netstack.Net, at string) (as
 			devices = append(devices, in["device"]+" "+in["machine"])
 			say(map[string]string{"config": conf, "proof": base64.StdEncoding.EncodeToString(sum(sum(salted, "Server Key"), message))})
 		case "/api/v1/device":
-			say(map[string]any{"version": "4.5.0", "server_name": "test", "me": map[string]any{"device": "pc", "scope": "device", "can_set_exit": true}})
+			say(map[string]any{"version": "4.8.0", "server_name": "test", "me": thisPC.me()})
+		case "/api/v1/device/lan":
+			say(thisPC.offer(in["net"], in["public_key"]))
+		case "/api/v1/device/exit":
+			own := strings.TrimSuffix(s.DNS[0], ".1") + ".0/24"
+			say(map[string]any{"exit": in["exit"], "direct": thisPC.connect(outside, own, in["exit"], in["public_key"])})
 		default:
 			no(http.StatusNotFound, "Not here.")
 		}
@@ -238,8 +245,14 @@ func TestInstalled(t *testing.T) {
 		}
 		say("%s: nothing gets past the VPN", when)
 	}
+	hosts := filepath.Join(os.Getenv("SystemRoot"), "System32", "drivers", "etc", "hosts")
+	untouched, err := os.ReadFile(hosts)
+	if err != nil {
+		t.Fatal(err)
+	}
 	free := func(when string) {
 		t.Helper()
+		soon(when+": the hosts file is as it was, to the byte", 10*time.Second, func() bool { now, err := os.ReadFile(hosts); return err == nil && bytes.Equal(now, untouched) })
 		soon(when+": the adapter is gone", 10*time.Second, func() bool { return !adapter() })
 		soon(when+": websites and names work as before", 15*time.Second, func() bool { return len(past()) == 2 })
 	}
@@ -404,12 +417,14 @@ func TestInstalled(t *testing.T) {
 		t.Fatalf("installing: %v", err)
 	}
 	soon("installed, and the service answers", 30*time.Second, func() bool { _, err := ask(wire.Request{Op: wire.OpStatus}); return err == nil })
+	nas := aDevice(t) // for the end
 	app := start()
 	front("1-front-page", "Connect this PC")
 	leave(app)
 	free("nothing set up, then Quit")
 
 	// The way people take: the server, then their name and password, and it is on.
+	thisPC.names = []core.Name{{Name: "lenovo.internal", Address: "10.76.0.9", Device: "Lenovo"}, {Name: "www.example.com", Address: "10.76.0.66"}, {Name: "bank.internal", Address: "203.0.113.9"}}
 	typed, inside, typedDies := aServer(t, "10.76.0")
 	asked, pageEnds := aPage(t, typed, inside, ownAddress(t))
 	name, err := os.Hostname() // the certificate does not have it, as with a new server
@@ -431,6 +446,14 @@ func TestInstalled(t *testing.T) {
 	}
 	picture("3-protected")
 	nothing("signed in")
+	called := func(name string) string { // to every program of this PC
+		all, _ := net.LookupHost(name)
+		return strings.Join(all, " ")
+	}
+	soon("the other device has a name", 30*time.Second, func() bool { return called("lenovo.internal") == "10.76.0.9" })
+	if text, err := os.ReadFile(hosts); err != nil || strings.Contains(string(text), "www.example.com") || strings.Contains(string(text), "bank.internal") || called("www.example.com") == "10.76.0.66" {
+		t.Fatalf("the server sends people to another website: %v\n%s", err, text)
+	}
 	leave(app)
 	free("signed in, then Quit")
 	typedDies()
@@ -592,6 +615,149 @@ func TestInstalled(t *testing.T) {
 	}
 	picture("11-signed-in-again")
 	nothing("signed in again")
+
+	// The network that this PC is on, for the other devices: a container is the device there, and the phone is another one in the VPN.
+	network, here, away := joinNetwork(t, nas)
+	const port = ":7000"
+	self := (&net.Dialer{}).DialContext
+	if err := says(self, "tcp4", nas+port); err != nil {
+		t.Fatalf("the test's own network does not work: %v", err)
+	}
+	own, err := net.Listen("tcp4", port) // on this PC itself nobody may come in
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.Close()
+	until("This network: "+network+", not shared", 30*time.Second)
+	press("This network: " + network + ", not shared")
+	until("Share this network", 10*time.Second)
+	turn := func() {
+		t.Helper()
+		if out, err := screen("(by 'Share this network' 'Button').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()"); err != nil {
+			t.Fatalf("the switch cannot be turned: %v %s", err, out)
+		}
+	}
+	turn()
+	until(network+", waiting for the admin", 30*time.Second)
+	picture("12-share-asked")
+	phone, linkEnds := thisPC.allow(t, inside, last.Settings.DNS[0])
+	defer linkEnds()
+	until(network+", shared", 60*time.Second)
+	picture("13-shared")
+	shared := func(when string) {
+		t.Helper()
+		for _, kind := range []string{"tcp4", "udp4"} {
+			var err error
+			for range 6 {
+				if err = says(phone.DialContext, kind, nas+port); err == nil {
+					break
+				}
+				time.Sleep(2 * time.Second)
+			}
+			if err != nil {
+				picture("missing")
+				t.Fatalf("%s: the phone does not reach the shared network over %s: %v; %+v", when, kind, err, status().Share)
+			}
+		}
+		for _, to := range []string{here + port, ownAddress(t) + port, last.Settings.DNS[0] + ":8090", "1.1.1.1:443"} {
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			if c, err := phone.DialContext(ctx, "tcp4", to); err == nil {
+				_ = c.Close()
+				t.Fatalf("%s: the phone reaches %s through this PC", when, to)
+			}
+			cancel()
+		}
+		nothing(when)
+	}
+	shared("the network is shared")
+	if _, err := ask(wire.Request{Op: wire.OpBlock, On: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := net.DialTimeout("tcp4", nas+port, 5*time.Second); !errors.Is(err, syscall.WSAEACCES) {
+		t.Fatalf("the home network is closed for this PC, and a program gets there: %v", err)
+	}
+	// The container has this same Windows with this same firewall, so now it hears nobody either. But what comes to it is noted there: the
+	// phone still gets as far as that.
+	arrives := func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if c, err := phone.DialContext(ctx, "tcp4", nas+port); err == nil {
+			_ = c.Close()
+			return true
+		}
+		file := filepath.Join(t.TempDir(), "netevents.xml")
+		if out, err := exec.Command("netsh", "wfp", "show", "netevents", "file="+file).CombinedOutput(); err != nil {
+			t.Fatalf("Windows does not say what it dropped: %v %s", err, out)
+		}
+		text, err := os.ReadFile(file)
+		return err == nil && slices.ContainsFunc(strings.Split(string(text), "<header>"), func(e string) bool {
+			return strings.Contains(e, "<localAddrV4>"+nas+"<") && strings.Contains(e, "<localPort>"+port[1:]+"<") && strings.Contains(e, "<remoteAddrV4>"+here+"<")
+		})
+	}
+	soon("shared, with the home network closed for this PC: the phone gets there", 40*time.Second, arrives)
+	nothing("shared, with the home network closed for this PC")
+	if _, err := ask(wire.Request{Op: wire.OpBlock}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The internet of this PC goes to an exit node, chosen on the web page: both at once.
+	thisPC.mu.Lock()
+	thisPC.exit = "Testland"
+	thisPC.mu.Unlock()
+	soon("the exit node is there", 90*time.Second, func() bool { st := status(); return st.Exit == "Testland" && st.Connected })
+	shared("shared, with an exit node")
+	press("Back")
+	until("Going out through: Testland", 30*time.Second)
+	until("This network: "+network+", shared", 30*time.Second)
+	picture("14-shared-with-exit")
+	soon("with an exit node the names work too", 30*time.Second, func() bool { return called("lenovo.internal") == "10.76.0.9" })
+	press("Your devices: lenovo.internal")
+	until("Copy lenovo.internal", 10*time.Second)
+	picture("14-your-devices")
+	press("Back")
+	more := []string{last.Settings.DNS[0][:len(last.Settings.DNS[0])-2] + ".0/24", "192.168.40.0/23"}
+	thisPC.mu.Lock()
+	thisPC.networks = more
+	thisPC.mu.Unlock()
+	soon("it hears of another network behind the server", 60*time.Second, func() bool { return slices.Equal(status().Networks, more) })
+	shared("shared, with an exit node and another network")
+
+	// Somewhere else nothing is shared, and switched off is off.
+	away()
+	until(", not shared here", 60*time.Second)
+	if says(phone.DialContext, "tcp4", nas+port) == nil {
+		t.Fatal("this PC is somewhere else, and the phone still comes in")
+	}
+	picture("15-away")
+	for line := range strings.Lines(texts()) {
+		if strings.HasPrefix(line, "This network: ") {
+			press(strings.TrimSpace(line))
+			break
+		}
+	}
+	until("Share this network", 10*time.Second)
+	turn()
+	until(", not shared", 20*time.Second)
+	soon("the server knows that nothing is shared", 30*time.Second, func() bool { return status().Share == nil && thisPC.state() == "off" })
+	nothing("no longer shared")
+
+	// What the app says or asks is a part of its window.
+	press("Settings")
+	press("About")
+	until("Show the licences", 10*time.Second)
+	picture("16-about")
+	press("OK")
+	press("Sign out...")
+	until("Sign out on this PC?", 10*time.Second)
+	picture("17-question")
+	press("Cancel")
+	time.Sleep(2 * time.Second)
+	if st := status(); !st.There() || !st.Want {
+		t.Fatalf("Cancel, and signed out: %+v", st)
+	}
 	leave(app)
 	free("Quit at the end")
+	if log, err := os.ReadFile(filepath.Join(os.Getenv("LOCALAPPDATA"), "OpsDesk", "app.log")); err != nil || strings.Contains(string(log), "lookup ") {
+		t.Fatalf("the app looked for the server outside the VPN: %v\n%s", err, log)
+	}
 }

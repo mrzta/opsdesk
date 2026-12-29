@@ -1,5 +1,24 @@
 # Changelog
 
+## 4.8.0 (2026-12-29)
+
+**Update the server first, then the apps.** Devices that are connected stay connected.
+
+- **Your devices have names.** Type `lenovo.internal` instead of an address, for example in Remote Desktop. The name comes from what the device is called on the web page.
+- **It works with an exit node too.** The Windows app writes the names of your other devices into Windows' hosts file while the VPN is on, so nobody is asked for them. It takes
+  only names that end in `.internal`, for addresses of private networks, and removes them again on Disconnect, Quit and uninstalling.
+- **Names for things without the app:** on the web page, under *Settings*, give the printer in a shared network a name, like `printer.internal`.
+- **The devices of one person reach each other.** Until now that was off, or on for everybody. Devices of different people still don't, unless you switch that on.
+- **No false alarm while the exit node changes.** The Windows app said "Exit nodes not available" with a line of program text for some seconds, although the change had worked.
+- **Your devices** in both apps lists them, to copy. On a phone that goes straight to an exit node it gives the addresses: other apps on it can't know the names there.
+- **Share the network a PC is on.** In the Windows app press **This network (LAN)** and switch it on; then you allow it on the server's web page, for that person's own
+  devices or for everybody. Your phone then reaches the printer or the disk at home from anywhere, also while it uses an exit node.
+- **Only that network opens, and only while the PC is on it.** Nobody gets to the PC itself, to its other networks or to the internet through it, and on another Wi-Fi
+  the sharing pauses by itself, even when that has the same addresses.
+- **The front page of the Windows app shows the network this PC is on,** like 192.168.1.0/24, and whether it is shared.
+- **The Android app has the look of the Windows app,** light or dark like your phone.
+- **No old Windows boxes any more:** what the app says or asks is a part of its window, with buttons that say what they do. Choosing another exit node asks nothing.
+
 ## 4.6.0 (2026-12-29)
 
 - **The Windows app has a new window, in WinUI 3,** like the other OpsDesk apps: light or dark like your Windows, and smaller on the screen. It connects,

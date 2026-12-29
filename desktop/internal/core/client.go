@@ -116,9 +116,9 @@ type Client struct {
 }
 
 // NewDevice makes a client for this PC itself, without a token: it sees and changes this PC's own exit node.
-// inVPN gives the server's address inside the VPN: only there the server can tell which device is asking. The
+// inVPN gives the server's address inside the VPN, and may wait for it: only there the server can tell which device is asking. The
 // certificate is checked for the saved address, as always.
-func NewDevice(s Settings, inVPN func() string) (*Client, error) {
+func NewDevice(s Settings, inVPN func(context.Context) string) (*Client, error) {
 	c, err := New(s, "device")
 	if err != nil {
 		return nil, err
@@ -128,7 +128,11 @@ func NewDevice(s Settings, inVPN func() string) (*Client, error) {
 	tr := c.http.Transport.(*http.Transport)
 	dial := tr.DialContext
 	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		if host := inVPN(); host != "" {
+		host := inVPN(ctx)
+		if err := ctx.Err(); err != nil {
+			return nil, err // it is not looked for anywhere else meanwhile
+		}
+		if host != "" {
 			if _, port, err := net.SplitHostPort(address); err == nil {
 				address = net.JoinHostPort(host, port)
 			}
@@ -482,14 +486,18 @@ var (
 	devicePoll       = 10 * time.Second
 )
 
-// runDevice looks at this PC's own state every few seconds, until ctx ends.
+// NoAnswer is said when the server can not be asked. What exactly went wrong is for the log.
+const NoAnswer = "Your server does not answer right now. The app tries again by itself."
+
+// runDevice looks at this PC's own state every few seconds, until ctx ends. One look that fails is not told yet: the VPN is
+// made anew when the exit node changes, and the network can be away for a moment.
 func (c *Client) runDevice(ctx context.Context, out chan<- Update) {
 	var last *Status
 	var lastAt time.Time
 	if !c.emit(ctx, out, Update{Link: Connecting, Why: "Connecting"}) {
 		return
 	}
-	for {
+	for failed := false; ; {
 		one, cancel := context.WithTimeout(ctx, devicePoll)
 		st, err := c.Check(one)
 		cancel()
@@ -498,10 +506,20 @@ func (c *Client) runDevice(ctx context.Context, out chan<- Update) {
 		}
 		u := Update{Link: Live, Status: st, At: time.Now()}
 		var ce *CertError
-		if err == nil {
+		var ne net.Error
+		silent := errors.As(err, &ne) || errors.Is(err, context.DeadlineExceeded)
+		if silent && !failed && last != nil {
+			if failed = true; !sleepCtx(ctx, devicePoll/5) {
+				return
+			}
+			continue
+		}
+		if failed = err != nil; !failed {
 			last, lastAt = st, u.At
-		} else if u = (Update{Link: Offline, Status: last, At: lastAt, Why: err.Error()}); errors.As(err, &ce) {
+		} else if u = (Update{Link: Offline, Status: last, At: lastAt, Why: err.Error(), Detail: err.Error()}); errors.As(err, &ce) {
 			u.Link, u.CertSHA256 = BadCert, ce.SHA256
+		} else if silent {
+			u.Why = NoAnswer
 		}
 		if !c.emit(ctx, out, u) || !sleepCtx(ctx, devicePoll) {
 			return

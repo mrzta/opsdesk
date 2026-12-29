@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,7 +36,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -82,10 +80,9 @@ internal fun BackRow(label: String, onClick: () -> Unit) = Column {
         Arrangement.spacedBy(6.dp),
         Alignment.CenterVertically,
     ) {
-        Icon(Signs.back, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.secondary)
-        Text(label, color = MaterialTheme.colorScheme.secondary, style = Words.text.copy(fontWeight = FontWeight.SemiBold))
+        Icon(Signs.back, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+        Text(label, style = Words.text)
     }
-    HorizontalDivider()
 }
 
 private fun keys(type: KeyboardType, action: ImeAction) =
@@ -118,25 +115,26 @@ private fun LoginPage(login: Login, client: String?, host: PhoneHost, model: Mai
     ) {
         FirstTop(host.settings)
         Text("Connect this phone", Modifier.padding(top = 12.dp).semantics { heading() }, style = Words.page)
-        if (!login.who) {
-            val next = { if (server.isNotBlank()) model.find(server) }
-            Field("Server", server, { server = it }, keys(KeyboardType.Uri, ImeAction.Go), enabled = !login.busy, onDone = next)
-            Quiet("The address of your own server, like vpn.example.com. Whoever runs it gives you this, with your name and password.")
-            problem?.let { Notice(Tone.BAD, "Not done", it) }
-            Press(if (login.busy) "Looking for the server…" else "Next", next, Modifier.fillMaxWidth(), PressKind.MAIN, server.isNotBlank(), login.busy)
-            if (client != null) Press("Cancel", model::back, Modifier.fillMaxWidth(), enabled = !login.busy)
-        } else {
-            val go = { model.signIn(name, password) }
-            Quiet("Server: ${login.server}")
-            Field("Name", name, { name = it }, keys(KeyboardType.Text, ImeAction.Next), enabled = !login.busy)
-            Field("Password", password, { password = it }, keys(KeyboardType.Password, ImeAction.Go), enabled = !login.busy, hidden = !shown, onDone = go)
-            Press(if (shown) "Hide the password" else "Show the password", { shown = !shown }, kind = PressKind.LINK)
-            problem?.let { Notice(Tone.BAD, "Not done", it) }
-            Press(if (login.busy) "Connecting…" else "Connect", go, Modifier.fillMaxWidth(), PressKind.MAIN, busy = login.busy)
-            Press("Another server", model::back, Modifier.fillMaxWidth(), enabled = !login.busy)
+        Panel {
+            if (!login.who) {
+                val next = { if (server.isNotBlank()) model.find(server) }
+                Field("Server", server, { server = it }, keys(KeyboardType.Uri, ImeAction.Go), enabled = !login.busy, onDone = next)
+                Quiet("The address of your own server, like vpn.example.com. Whoever runs it gives you this, with your name and password.")
+                problem?.let { Notice(Tone.BAD, "Not done", it) }
+                Press(if (login.busy) "Looking for the server…" else "Next", next, Modifier.fillMaxWidth(), PressKind.MAIN, server.isNotBlank(), login.busy)
+                if (client != null) Press("Cancel", model::back, Modifier.fillMaxWidth(), enabled = !login.busy)
+            } else {
+                val go = { model.signIn(name, password) }
+                Quiet("Server: ${login.server}")
+                Field("Name", name, { name = it }, keys(KeyboardType.Text, ImeAction.Next), enabled = !login.busy)
+                Field("Password", password, { password = it }, keys(KeyboardType.Password, ImeAction.Go), enabled = !login.busy, hidden = !shown, onDone = go)
+                Press(if (shown) "Hide the password" else "Show the password", { shown = !shown }, kind = PressKind.LINK)
+                problem?.let { Notice(Tone.BAD, "Not done", it) }
+                Press(if (login.busy) "Connecting…" else "Connect", go, Modifier.fillMaxWidth(), PressKind.MAIN, busy = login.busy)
+                Press("Another server", model::back, Modifier.fillMaxWidth(), enabled = !login.busy)
+            }
         }
         if (!login.who && !login.busy) {
-            HorizontalDivider()
             Press("No name and password? Use a WireGuard file", {
                 try {
                     host.vpnFile.pick()
@@ -145,8 +143,7 @@ private fun LoginPage(login: Login, client: String?, host: PhoneHost, model: Mai
                 }
             }, kind = PressKind.LINK)
         }
-        HorizontalDivider()
-        AppVersion(host.updater)
+        Panel { AppVersion(host.updater) }
     }
 
     file?.let { found ->

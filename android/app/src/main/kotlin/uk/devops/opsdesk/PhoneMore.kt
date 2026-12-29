@@ -43,7 +43,7 @@ object PhoneMoreLogic {
 
 /** What to pass on when something is wrong. It holds no key, cookie or password. */
 @Composable
-fun PhoneMoreCard(onCopy: () -> Unit, onShare: () -> Unit) = Group("Diagnostics", quiet = true) {
+fun PhoneMoreCard(onCopy: () -> Unit, onShare: () -> Unit) = Group("Diagnostics") {
     Quiet("The state of the app and the VPN as text, without keys or passwords.")
     Presses { side ->
         Press("Copy", onCopy, side, small = true)

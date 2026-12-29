@@ -58,6 +58,30 @@ makes it the device's key. Each step is written to disk before it is done:
 servers and rules are gone, and the PC has its own internet back. Closing the window leaves the VPN on, and an app that crashes lifts nothing. After 3 minutes without an answer it looks the server's name up again, and
 tries the address the server announced for a move. Windows restarts the service after a crash.
 
+## Share the network this PC is on
+
+The front page shows that network and whether it is shared; behind it is the switch. The server's owner has to allow it, for the same person's devices or for
+everybody.
+
+- **Nothing in Windows is opened for it**: no route, no address translation, no forwarding. The server sends what is for that network through a WireGuard link of its own
+  inside the VPN. It ends in a small network stack (`internal/vpn/share`), which makes the same connection from this PC. That runs in a process of its own: whatever
+  others send there, the service and its firewall rules are not touched.
+- **Out of reach through it**: this PC itself, its other networks, and the internet. The internet of the other devices never goes through this PC.
+- **Only on that network**: the service knows it by its addresses and by its router's hardware address, which never leaves this PC. Anywhere else, and while
+  disconnected, the way is closed.
+- **With an exit node** both work at once, and also while "Close the home network too" is on: that closes the network for the programs of this PC.
+- TCP, UDP and ping pass. Finding devices by broadcast (the printer appears by itself) does not: use the address, like `192.168.1.20`.
+
+## The names of your other devices
+
+*Your devices* on the front page lists them. The service writes them into Windows' hosts file (`internal/vpn/win/hosts_windows.go`), in a part of its own, so no DNS server is asked:
+not the exit node, which does not know them, and not your server.
+
+- **Only names that end in `.internal`**, with addresses of private networks. A server can not send anybody to another website with them.
+- **Only while the VPN is wanted.** Disconnect, Quit, uninstalling and the next start after a crash take them away; everything else in the file stays as it was, to the byte.
+- **A program that guards the hosts file** can refuse the change. Then the page says so, and the addresses work.
+- A device answers only what it allows itself: Remote Desktop has to be switched on there, for example.
+
 ## Protection
 
 One set of Windows firewall rules (`internal/vpn/machine/rules.go` decides, `internal/vpn/firewall` holds a shortened copy of WireGuard's own). They

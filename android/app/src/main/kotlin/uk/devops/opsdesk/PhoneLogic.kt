@@ -47,6 +47,9 @@ data class ExitDevice(val name: String, val full: Boolean)
 
 data class ExitDns(val ok: Boolean, val text: String)
 
+/** Another device, or a thing in a network, with what it can be called instead of its [address]. */
+data class OtherDevice(val name: String, val address: String, val device: String)
+
 data class LinksSnapshot(
     val nodes: List<ExitNode>,
     val exits: Map<String, String>,
@@ -54,6 +57,8 @@ data class LinksSnapshot(
     val home: Set<String>,
     val dns: Map<String, ExitDns>,
     val devices: List<ExitDevice>,
+    /** What this phone reaches by name; null: the server is from before there were any. */
+    val others: List<OtherDevice>? = null,
 ) {
     /** Only nodes that offer themselves as exit nodes. */
     val exitNodes: List<ExitNode> get() = nodes
@@ -350,8 +355,19 @@ object PhoneLogic {
             }
         }
 
-        return LinksSnapshot(nodes, exits, fallback, home, dns, devices)
+        val others = result.optJSONArray("names")?.let { list ->
+            (0 until list.length()).mapNotNull { i ->
+                val o = list.optJSONObject(i) ?: return@mapNotNull null
+                OtherDevice(serverString(o, "name"), serverString(o, "address"), serverName(serverString(o, "device")))
+                    .takeIf { OUR_NAME.matches(it.name) && ADDRESS.matches(it.address) }
+            }
+        }
+
+        return LinksSnapshot(nodes, exits, fallback, home, dns, devices, others)
     }
+
+    private val OUR_NAME = Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.internal")
+    private val ADDRESS = Regex("\\d{1,3}(\\.\\d{1,3}){3}")
 
     private fun stringSet(obj: JSONObject, key: String): Set<String> {
         val arr = obj.optJSONArray(key) ?: return emptySet()

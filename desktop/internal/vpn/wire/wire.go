@@ -102,14 +102,17 @@ func (e *Exit) Validate() error {
 
 // Request is one message to the service.
 type Request struct {
-	Op         string    `json:"op"`
-	Settings   *Settings `json:"settings,omitempty"`
-	On         bool      `json:"on,omitempty"`          // block, leaks
-	Widen      bool      `json:"widen,omitempty"`       // the person agreed to more traffic or other DNS
-	PrivateKey string    `json:"private_key,omitempty"` // import only: from the person's own .conf
-	Replace    bool      `json:"replace,omitempty"`     // import only: the person agreed that it takes the place of the VPN that is here
-	Package    *Package  `json:"package,omitempty"`     // install_update only
-	Exit       *Exit     `json:"exit,omitempty"`        // exit only; none: out through the server; only a name: hold everything until it is made
+	Op         string            `json:"op"`
+	Settings   *Settings         `json:"settings,omitempty"`
+	On         bool              `json:"on,omitempty"`          // block, leaks
+	Widen      bool              `json:"widen,omitempty"`       // the person agreed to more traffic or other DNS
+	PrivateKey string            `json:"private_key,omitempty"` // import only: from the person's own .conf
+	Replace    bool              `json:"replace,omitempty"`     // import only: the person agreed that it takes the place of the VPN that is here
+	Package    *Package          `json:"package,omitempty"`     // install_update only
+	Names      map[string]string `json:"names,omitempty"`       // names only: all of them, like lenovo.internal, with their addresses
+	Networks   []string          `json:"networks,omitempty"`    // networks only: what the server carries beside the exit node
+	Link       *ShareLink        `json:"link,omitempty"`        // share only: the server's answer; none: the network this PC is on, from now on
+	Exit       *Exit             `json:"exit,omitempty"`        // exit only; none: out through the server; only a name: hold everything until it is made
 }
 
 // Package is a downloaded installer of this app. It is the one path the service takes: it only
@@ -122,22 +125,78 @@ type Package struct {
 
 // Operations.
 const (
-	OpStatus  = "status"
-	OpNewKey  = "new_key" // make a key, answer the public half
-	OpSwitch  = "switch"  // try that key with these settings
-	OpConfirm = "confirm" // the server accepted the new key
-	OpRefuse  = "refuse"  // the server did not
-	OpApply   = "apply"   // the server's settings changed
-	OpImport  = "import"  // a .conf the person chose
-	OpUp      = "up"
-	OpDown    = "down"
-	OpBlock   = "block"    // the kill switch
-	OpLeaks   = "leaks"    // DNS leak protection
-	OpExitKey = "exit_key" // make a key for the exit node, answer the public half
-	OpExit    = "exit"     // connect straight to an exit node with that key, or no longer
-	OpInstall = "install_update"
-	OpForget  = "forget" // uninstall with "remove my data": the tunnel, key and settings
+	OpStatus   = "status"
+	OpNewKey   = "new_key" // make a key, answer the public half
+	OpSwitch   = "switch"  // try that key with these settings
+	OpConfirm  = "confirm" // the server accepted the new key
+	OpRefuse   = "refuse"  // the server did not
+	OpApply    = "apply"   // the server's settings changed
+	OpImport   = "import"  // a .conf the person chose
+	OpUp       = "up"
+	OpDown     = "down"
+	OpBlock    = "block"    // the kill switch
+	OpLeaks    = "leaks"    // DNS leak protection
+	OpExitKey  = "exit_key" // make a key for the exit node, answer the public half
+	OpExit     = "exit"     // connect straight to an exit node with that key, or no longer
+	OpNetworks = "networks" // other networks behind the server than before
+	OpNames    = "names"    // the names of the person's other devices
+	OpShare    = "share"    // let other devices reach the network this PC is on, or no longer
+	OpInstall  = "install_update"
+	OpForget   = "forget" // uninstall with "remove my data": the tunnel, key and settings
 )
+
+// ShareLink is the server's side of the way to a shared network. It runs inside the VPN.
+type ShareLink struct {
+	PublicKey string `json:"public_key"`
+	Endpoint  string `json:"endpoint"`
+	Address   string `json:"address"` // this PC's on it
+}
+
+// Validate says what is wrong, or nil.
+func (l *ShareLink) Validate() error {
+	at, err := netip.ParseAddrPort(l.Endpoint)
+	own, err2 := netip.ParseAddr(l.Address)
+	if err != nil || err2 != nil || !own.Is4() || !Private(at.Addr().String()+"/32") || at.Port() == 0 {
+		return errors.New("the server's address for the shared network is not valid")
+	}
+	return Key(l.PublicKey)
+}
+
+var ourName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.internal$`)
+
+// GoodNames refuses names that could send anybody somewhere else: only the ending for private networks, only private addresses.
+func GoodNames(names map[string]string) error {
+	if len(names) > 500 {
+		return errors.New("the server has too many names")
+	}
+	for name, address := range names {
+		if ip, err := netip.ParseAddr(address); err != nil || !ip.Is4() || !ip.IsPrivate() || !ourName.MatchString(name) {
+			return errors.New("the server gave a name that is not one of a private network")
+		}
+	}
+	return nil
+}
+
+// Shareable says why a network can not be shared, or nil. The server has the same rule.
+func Shareable(network string) error {
+	n, err := netip.ParsePrefix(network)
+	if err != nil {
+		return errors.New("This PC is not on a home or office network now.")
+	}
+	if n != n.Masked() || !n.Addr().Is4() || !n.Addr().IsPrivate() || n.Bits() < 16 || n.Bits() > 30 {
+		return errors.New("Only an ordinary home or office network can be shared, like 192.168.1.0/24.")
+	}
+	return nil
+}
+
+// ShareStatus is the network that this PC shares, or offers to.
+type ShareStatus struct {
+	Net    string     `json:"net"`
+	Key    string     `json:"key"`            // this PC's public one for it
+	Link   *ShareLink `json:"link,omitempty"` // nil: not allowed yet, as far as the service was told
+	Active bool       `json:"active"`         // the server is there
+	Away   bool       `json:"away"`           // this PC is on another network now
+}
 
 // Protection is what was chosen and what the service really has in place. They differ while
 // disconnected and when Windows refused the rules.
@@ -177,6 +236,12 @@ type Status struct {
 	Exit     string `json:"exit,omitempty"`      // the exit node this PC connects to by itself
 	ExitLost bool   `json:"exit_lost,omitempty"` // it does not answer or was just chosen: the server has to make the key known
 	Waiting  bool   `json:"waiting,omitempty"`   // the server has not said yet where the internet goes, so nothing goes out
+
+	Networks     []string          `json:"networks,omitempty"`      // that the server carries beside the exit node
+	Names        map[string]string `json:"names,omitempty"`         // of the other devices, as the service was told
+	NamesProblem string            `json:"names_problem,omitempty"` // why Windows does not know them
+	LAN          string            `json:"lan,omitempty"`           // the network this PC is on, like 192.168.1.0/24
+	Share        *ShareStatus      `json:"share,omitempty"`         // nil: it shares none
 
 	Protection *Protection `json:"protection,omitempty"` // nil: a service from before there was any
 }

@@ -104,6 +104,9 @@ type dnsApplied struct {
 // applyDNS writes the configuration from what is saved, has dnsmasq check it, and restarts it when it changed. When
 // that fails, the files before are back and dnsmasq runs with them.
 func (c *Call) applyDNS(restart bool) (dnsApplied, error) {
+	if err := c.tellNames(c.loadNet()); err != nil {
+		return dnsApplied{}, err
+	}
 	st := c.dnsSettings()
 	names, counts := c.listed(st)
 	blocklist := c.renderBlocklist(st, names)

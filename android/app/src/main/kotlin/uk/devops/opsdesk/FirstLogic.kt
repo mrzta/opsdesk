@@ -10,6 +10,18 @@ object FirstLogic {
     private const val DIRECT = "Straight from this phone, not through your server. The provider sees this phone's address and the sites you visit"
     private const val SERVER = "It and the company you rent it from can see which sites you visit"
 
+    /** The other devices in a few words. */
+    fun others(all: List<OtherDevice>): String = if (all.isEmpty()) "None yet" else all.singleOrNull()?.name ?: "${all.size}, by name"
+
+    /** What other apps on this phone can use. With an exit node of its own the names are asked there, and it does not know these. */
+    fun toUse(one: OtherDevice, direct: Boolean): String = if (direct) one.address else one.name
+
+    fun howToUse(all: List<OtherDevice>, direct: Boolean): String = when {
+        all.isEmpty() -> "Sign in with your name on another phone or PC, and it is here."
+        direct -> "Tap one to copy its address. While this phone goes straight to an exit node, other apps don't know the names, only the addresses."
+        else -> "Tap one to copy its name. Use it wherever an address is asked for. A device answers while it is on and connected."
+    }
+
     fun words(phone: PhoneVpn, nowMs: Long, applying: Boolean = false): FirstWords {
         val tone = ParityLogic.tone(phone, applying)
         val (title, line) = ParityLogic.headline(phone, nowMs, applying)

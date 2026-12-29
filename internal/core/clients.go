@@ -84,6 +84,7 @@ func clientRows(ctx context.Context, op OpContext, withSpark bool, at float64) (
 	hourly, lastOff, onlineStarts := hist.Hourly(hour0), hist.LastOffline(now-7*86400), hist.OnlineStarts(now-7*86400)
 	connections, slowRates := hist.Connections(today), hist.RecentRates(now-150)
 	known, places := op.Meta.Devices(ctx, clients, len(clients) <= 50)
+	hosts := hostNames(clients, known, ownNames(op.netStatus(ctx)))
 	dns := byKey(rows(op.dnsBypass(ctx)["clients"]), "name")
 	peers := byKey(rows(snap["peers"]), "pubkey")
 	liveRates := op.rates(rows(snap["peers"]))
@@ -120,7 +121,10 @@ func clientRows(ctx context.Context, op OpContext, withSpark bool, at float64) (
 			"expired_disabled": !enabled && expiry["state"] == "expired", "dns_state": dnsState, "dns_label": dnsLabel, "dns_config": texts(dns[name]["dns"]),
 			"lan_only": e["tunnel"] == "split", "other_dns": dnsState == "other", "is_new": created != 0 && age >= -300 && age < 86400,
 			"key_age_days": int64(0), "key_age_text": "key age unknown", "never_stale": enabled && last == 0 && created != 0 && age > 7*86400,
-			"old_key": enabled && created != 0 && age > 180*86400, "this_device": asksFrom(op, c),
+			"old_key": enabled && created != 0 && age > 180*86400, "this_device": asksFrom(op, c), "host": hosts[name] + "." + zone,
+		}
+		if f, there := offerOf(e); there {
+			row["share"] = f.row()
 		}
 		if p != nil {
 			row["rx"], row["tx"] = humanBytes(rx), humanBytes(tx)
