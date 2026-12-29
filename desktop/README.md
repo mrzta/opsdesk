@@ -21,7 +21,8 @@ after about six minutes. If it fails, Windows keeps the old version and the app 
 
 - **A new server**: open the link its installer showed, or paste it into the app. For a typed address the app shows a check code: compare it with the one
   the installer showed.
-- **A PC for a server that runs**: **Add a device** on the page gives an address and a one-time code (15 minutes, one use). If the PC cannot open that
+- **A PC for a server that runs**: type its name or number, compare the check code, and sign in. The app makes a device for this PC and is on. Or without
+  signing in there: **Add a device** on the page gives an address and a one-time code (15 minutes, one use). If the PC cannot open that
   address, import the WireGuard `.conf` instead.
 - **A PC with the WireGuard app**: this app offers to take over the tunnel to the same server. Other tunnels are not touched, WireGuard stays installed.
 
@@ -37,7 +38,7 @@ after about six minutes. If it fails, Windows keeps the old version and the app 
   of operations, unknown fields refused, none for an address, script or command. The key is in `Program Files\OpsDesk VPN\data`, for Windows and administrators only.
 - **More traffic through the VPN** than was agreed to, less than now, or other DNS servers need a yes first.
 - **The window** has two WebView2 views: the server's page (the files of `frontend/desktop/`, also in the Android app) and this PC's VPN, on a private
-  origin of its own. One fixed word opens the other view; no VPN data or command crosses. Without WebView2 the tray menu does it all.
+  origin of its own. One fixed word opens the other view. The settings of a new device cross once, when the app asked for them right after a sign-in to a server that was typed. Without WebView2 the tray menu does it all.
 
 **A new key without losing the connection**: the server first takes the new key beside the old one, on a spare address; only a request from that address
 makes it the device's key. Each step is written to disk before it is done:
@@ -50,7 +51,8 @@ makes it the device's key. Each step is written to disk before it is done:
 | undecided | new key and old tunnel in turn, until one answers | goes on after every restart |
 | active | the old tunnel no longer starts with Windows | settings that do not work are taken back |
 
-**Everyday**: it starts with Windows, before sign-in; Disconnect is remembered. After 3 minutes without an answer it looks the server's name up again, and
+**Everyday**: it starts with Windows, before sign-in; Disconnect is remembered. **Quit** at the icon next to the clock disconnects too: adapter, DNS
+servers and rules are gone, and the PC has its own internet back. Closing the window leaves the VPN on, and an app that crashes lifts nothing. After 3 minutes without an answer it looks the server's name up again, and
 tries the address the server announced for a move. Windows restarts the service after a crash.
 
 ## Protection

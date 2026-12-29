@@ -87,7 +87,6 @@ func (c *Controller) listen() bool {
 		{c.view, webview.ViewAddNavigation, c.navigationStarting},
 		{c.view, webview.ViewAddNavigationDone, c.navigationCompleted},
 		{c.view, webview.ViewAddFrameNav, c.frameNavigationStarting},
-		{c.view, webview.ViewAddHistoryChanged, c.historyChanged},
 		{c.view, webview.ViewAddPermission, c.permissionRequested},
 		{c.view, webview.ViewAddProcessFailed, c.processFailed},
 		{c.view, webview.ViewAddMessage, c.messageReceived},
@@ -215,6 +214,15 @@ func (c *Controller) runLater(f func()) {
 	f()
 }
 
+// startShown gives the start page all it shows. The page asks while it still loads, when nothing reaches it yet, so it
+// gets it once it is there as well.
+func (c *Controller) startShown() {
+	c.postStartState()
+	if c.onStart && c.opts.OnOther != nil {
+		c.opts.OnOther("state")
+	}
+}
+
 func (c *Controller) postStartState() {
 	if c.closed || !c.ready || c.view == 0 || !c.onStart || c.startState == "" {
 		return
@@ -226,9 +234,9 @@ func (c *Controller) postStartState() {
 	runtime.KeepAlive(p)
 }
 
-// PostDesktop sends text to the app's own page, and only while that page is the one shown.
+// PostDesktop sends text to the app's own page or the start page, and only while one of them is shown.
 func (c *Controller) PostDesktop(text string) {
-	if c.closed || !c.ready || c.view == 0 || !c.onDesktop {
+	if c.closed || !c.ready || c.view == 0 || !c.onDesktop && !c.onStart {
 		return
 	}
 	p := webview.UTF16(text)

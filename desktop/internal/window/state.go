@@ -165,7 +165,8 @@ type AppView struct {
 	Version  string `json:"version"`
 	Newer    string `json:"newer"` // the version that can be installed
 	Text     string `json:"text"`
-	Off      string `json:"off"` // why it does not update itself
+	News     bool   `json:"news"` // the text says more than that it looks by itself
+	Off      string `json:"off"`  // why it does not update itself
 	Checking bool   `json:"checking"`
 	Busy     bool   `json:"busy"` // the new version is on its way
 }
@@ -564,7 +565,9 @@ func buildApp(in Input) AppView {
 		v.Text = "Version " + v.Newer + " is available."
 	default:
 		v.Text = "New versions are looked for every hour."
+		return v
 	}
+	v.News = v.Off == ""
 	return v
 }
 

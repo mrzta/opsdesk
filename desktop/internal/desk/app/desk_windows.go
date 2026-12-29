@@ -29,10 +29,10 @@ type Options struct {
 	Logf         func(format string, a ...any)
 	OnBridge     func(bridge.Message)
 	OnMode       func(mode Mode, line string)
-	OnPlace      func()
 	OnAddress    func(origin, pin string)
 	OnCode       func(code, origin string)  // the VPN of a new server; origin is "" when its page is not open here
-	OnOther      func(way string)           // "code" or "file": the start page's two other ways in
+	OnSignedIn   func(origin, pin string)   // somebody typed this server's name, and is signed in to it now
+	OnOther      func(what string)          // the start page's two other ways in, "code" and "file", and "state", "check" and "install" for the app's update
 	Pin          func(origin string) string // SHA-256 of the certificate the person accepted for it, or ""
 	RunLater     func(func())
 	OnZoom       func(factor float64)
@@ -59,6 +59,7 @@ type Desk struct {
 	signedIn     bool
 	link         link.Link // of a new server, until someone is signed in to it. Never saved
 	offer        offer
+	typed        bool      // the person typed a server's name, not a link, and nobody was signed in to it yet
 	findAt       time.Time // when Find may look again
 }
 
@@ -110,7 +111,6 @@ func (d *Desk) controllerOptions() ControllerOptions {
 		OnGone:         d.onEngineGone,
 		OnRenderFailed: d.onRenderFailed,
 		OnBridge:       d.handleBridge,
-		OnPlaceChanged: d.onPlaceChanged,
 		RunLater:       d.opts.RunLater,
 		DataDir:        d.opts.DataDir,
 		OnZoom:         d.opts.OnZoom,
@@ -274,7 +274,7 @@ func (d *Desk) onConnect(raw string) {
 		d.opts.OnCode(raw, "")
 		return
 	}
-	d.offer = offer{}
+	d.offer, d.typed = offer{}, !link.Is(raw)
 	gen := d.probeGen.Add(1)
 	var origins []string
 	var err error
@@ -310,6 +310,7 @@ func (d *Desk) onConnect(raw string) {
 // onCancel is "Change address", or the no to a certificate: a link without a fingerprint is of no more use then.
 func (d *Desk) onCancel() {
 	d.probeGen.Add(1)
+	d.typed = false
 	if d.offer != (offer{}) {
 		d.offer, d.link = offer{}, link.Link{}
 	}
@@ -527,7 +528,10 @@ func (d *Desk) handleBridge(msg bridge.Message) {
 			if code != "" && d.opts.OnCode != nil {
 				d.opts.OnCode(code, d.settings.Address)
 			}
+		} else if msg.On && d.typed && d.opts.OnSignedIn != nil {
+			d.opts.OnSignedIn(d.settings.Address, d.settings.PinSHA256)
 		}
+		d.typed = d.typed && !msg.On
 		if msg.On && !d.settings.SignedIn {
 			d.settings.SignedIn = true
 			if err := d.saveSettings(); err != nil {
@@ -575,12 +579,6 @@ func (d *Desk) onStreamOffline(down bool) {
 	d.streamAway = false
 	if d.mode == ModeOffline {
 		d.setMode(ModeReady, "")
-	}
-}
-
-func (d *Desk) onPlaceChanged() {
-	if d.opts.OnPlace != nil {
-		d.opts.OnPlace()
 	}
 }
 
@@ -702,7 +700,7 @@ func (d *Desk) GoPlace(place string) {
 	}
 }
 
-// PostDesktop sends text (update state, host flag) to the full app page.
+// PostDesktop sends text (update state, host flag) to the full app page or the start page.
 func (d *Desk) PostDesktop(text string) {
 	if d.ctrl != nil {
 		d.ctrl.PostDesktop(text)

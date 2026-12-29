@@ -494,7 +494,14 @@ func showSimpleMenu(state *appState) {
 		flags |= MF_DISABLED | MF_GRAYED
 	}
 	appendMenuItem(menu, flags, uintptr(connectID), connectLabel)
-	appendMenuItem(menu, MF_STRING, 9003, "Quit")
+	if u := &state.upd; u.with.Off() == "" {
+		label := "Check for updates"
+		if rel := u.newest(state.status); rel != nil && u.with.Newer(rel.Version) && !u.behind {
+			label = "Install version " + MenuText(rel.Version)
+		}
+		appendMenuItem(menu, MF_STRING, 9020, label)
+	}
+	appendMenuItem(menu, MF_STRING, 9003, QuitLabel(state.vpn.status))
 	var p point
 	getCursor.Call(uintptr(unsafe.Pointer(&p)))
 	setForeground.Call(state.hwnd)
@@ -557,8 +564,8 @@ func showFullMenu(state *appState, why string) {
 	}
 	updateMenu(state, menu)
 	appendMenuItem(menu, MF_STRING, 9010, "About")
-	appendMenuItem(menu, MF_STRING, 9002, "Disconnect")
-	appendMenuItem(menu, MF_STRING, 9003, "Quit")
+	appendMenuItem(menu, MF_STRING, 9002, "Sign out...")
+	appendMenuItem(menu, MF_STRING, 9003, QuitLabel(state.vpn.status))
 
 	var p point
 	getCursor.Call(uintptr(unsafe.Pointer(&p)))
@@ -594,7 +601,7 @@ func handleMenuCommand(state *appState, command int, exits []ExitChoice) {
 	case 9002:
 		disconnect(state)
 	case 9003:
-		postQuit.Call(0)
+		quit(state)
 	case 9004:
 		if err := setStartup(state, !startupEnabled(state.settings)); err != nil {
 			messageBoxText(err.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
@@ -693,10 +700,20 @@ func trustCertificate(state *appState, sha string) error {
 	return nil
 }
 
+// quit switches the VPN off as well: after it nothing of this app is at work any more, not the adapter, not its DNS servers
+// and no hold on the internet.
+func quit(state *appState) {
+	if err := letGo(ask); err != nil {
+		messageBoxText("The VPN could not be switched off, so the app stays open. "+sentence(err.Error()), vpnTitle, MB_OK|MB_ICONWARNING)
+		return
+	}
+	postQuit.Call(0)
+}
+
 func disconnect(state *appState) {
 	answer := messageBoxText(
-		"Disconnect "+brand.This.Name+"?\n\nThe token and the sign-in of this app are deleted on this PC. Revoke the app token under Settings, Security too.",
-		"Disconnect",
+		"Sign out of "+brand.This.Name+"?\n\nThe token and the sign-in of this app are deleted on this PC. Revoke the app token under Settings, Security too.",
+		"Sign out",
 		MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING,
 	)
 	if answer != IDYES {
@@ -704,7 +721,7 @@ func disconnect(state *appState) {
 	}
 	if state.settings.Address != "" {
 		if err := state.vault.Delete(state.settings.Address); err != nil {
-			messageBoxText(err.Error(), "Disconnect", MB_OK|MB_ICONWARNING)
+			messageBoxText(err.Error(), "Sign out", MB_OK|MB_ICONWARNING)
 			return
 		}
 	}
@@ -713,7 +730,7 @@ func disconnect(state *appState) {
 	_ = os.Remove(filepath.Join(dataDir(), "alerts.json")) // a list that versions before 4.0 kept
 	state.settings = core.Settings{NoAutoUpdate: state.settings.NoAutoUpdate, FailedUpdate: state.settings.FailedUpdate, NoStartup: state.settings.NoStartup, NoVPNSetup: state.settings.NoVPNSetup}
 	if err := core.SaveSettings(state.settings); err != nil {
-		messageBoxText(err.Error(), "Disconnect", MB_OK|MB_ICONWARNING)
+		messageBoxText(err.Error(), "Sign out", MB_OK|MB_ICONWARNING)
 	}
 	state.status = nil
 	state.update = core.Update{Link: core.Connecting}

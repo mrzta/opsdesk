@@ -64,7 +64,9 @@ a { color: inherit; }
 .page { height: 100%; overflow-y: auto; padding: 14px 24px 24px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .page > * { flex: none; width: 100%; max-width: 520px; }
 
-.top { display: flex; align-items: center; justify-content: space-between; font-size: 16px; }
+.top { display: flex; align-items: center; gap: 10px; font-size: 16px; }
+.top p { flex: 1; min-width: 0; margin: 0; }
+.top .version { font-size: 13px; color: var(--soft); }
 .icon-btn {
   display: grid; place-items: center; flex: none; width: 40px; height: 40px;
   border: 0; border-radius: 50%; background: none; color: var(--soft);

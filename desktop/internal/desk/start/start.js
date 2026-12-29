@@ -9,7 +9,20 @@
   const change = document.getElementById("change");
   const trust = document.getElementById("trust");
   const hint = document.getElementById("hint");
+  const install = document.getElementById("install");
+  const check = document.getElementById("check");
   let busy = false;
+
+  // The app's own version: always here, also while no server answers.
+  function showApp(app) {
+    document.getElementById("app").hidden = false;
+    document.getElementById("version").textContent = document.title + " VPN " + app.version;
+    document.getElementById("news").textContent = app.text;
+    install.textContent = "Install " + app.newer;
+    install.hidden = !app.newer || app.off !== "" || app.busy;
+    check.hidden = app.off !== "" || app.busy;
+    install.disabled = check.disabled = app.checking;
+  }
 
   function post(action, extra) {
     if (!wv) return;
@@ -79,7 +92,7 @@
     showBusy();
     post("trust");
   });
-  for (const way of ["code", "file"]) document.getElementById(way).addEventListener("click", () => post(way));
+  for (const way of ["code", "file", "check", "install"]) document.getElementById(way).addEventListener("click", () => post(way));
   change.addEventListener("click", () => {
     busy = false;
     post("cancel");
@@ -96,6 +109,7 @@
       } catch {
         return;
       }
+      if (message && message.app) showApp(message.app);
       if (!message || message.type !== "state") return;
       busy = false;
       if (typeof message.address === "string" && message.address !== "") {

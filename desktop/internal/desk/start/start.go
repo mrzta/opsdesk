@@ -111,7 +111,7 @@ func ParseMessage(raw string) (Message, error) {
 	}
 	msg := Message{Action: action}
 	switch action {
-	case "ready", "cancel", "trust", "code", "file":
+	case "ready", "cancel", "trust", "code", "file", "check", "install":
 		if len(fields) != 1 {
 			return Message{}, errors.New("unexpected field")
 		}
