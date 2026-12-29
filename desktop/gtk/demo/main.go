@@ -1,7 +1,7 @@
 //go:build linux
 
 // Demo shows the window without a VPN: it plays the app, with made-up data, through the app's own view and action check.
-// It is also what the snap starts until there is a VPN service for Linux, so it says on every page that nothing is protected.
+// It says on every page that nothing is protected. It is for work on the window; the snap has the real app.
 // Build both, then run: opsdesk-demo [-state connected|off|connecting|blocked|login|ask|bare] [window program or opsdesk:// link]
 package main
 
@@ -15,11 +15,9 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +26,7 @@ import (
 	"wintray/internal/desk/address"
 	"wintray/internal/desk/invitation"
 	"wintray/internal/desk/probe"
+	"wintray/internal/desk/single"
 	"wintray/internal/vpn/wire"
 	"wintray/internal/window"
 )
@@ -53,7 +52,7 @@ func main() {
 		link, program = "", link
 	}
 	home := cmp.Or(os.Getenv("SNAP_USER_DATA"), os.Getenv("XDG_RUNTIME_DIR"), os.TempDir())
-	calls, err := only(filepath.Join(home, "opsdesk-demo.sock"), call{Link: link, Token: cmp.Or(os.Getenv("XDG_ACTIVATION_TOKEN"), os.Getenv("DESKTOP_STARTUP_ID"))})
+	calls, err := single.Only(filepath.Join(home, "opsdesk-demo.sock"), single.Call{Link: link, Token: cmp.Or(os.Getenv("XDG_ACTIVATION_TOKEN"), os.Getenv("DESKTOP_STARTUP_ID"))})
 	if err != nil {
 		log.Fatal(err)
 	} else if calls == nil {
@@ -78,7 +77,7 @@ func main() {
 		log.Fatal(err)
 	}
 	d.change(func(in *window.Input) { d.invited(in, link) })
-	go d.answer(calls)
+	go single.Answer(calls, d.called)
 	go func() {
 		for range time.Tick(time.Second) {
 			d.change(func(in *window.Input) {
@@ -186,43 +185,11 @@ func (d *demo) soon(f func(*window.Input)) {
 	time.AfterFunc(1500*time.Millisecond, func() { d.change(f) })
 }
 
-// call is what a second start tells the app that is open already.
-type call struct{ Link, Token string }
-
-// only listens for other starts. It gives nil when the app is open already, and then tells it c.
-func only(path string, c call) (net.Listener, error) {
-	if to, err := net.DialTimeout("unix", path, time.Second); err == nil {
-		defer to.Close()
-		return nil, json.NewEncoder(to).Encode(c)
-	}
-	_ = os.Remove(path) // of one that crashed
-	l, err := net.Listen("unix", path)
-	if err != nil {
-		return nil, err
-	}
-	return l, os.Chmod(path, 0o600)
-}
-
-var token = regexp.MustCompile(`^[\x21-\x7e]{0,200}$`)
-
-func (d *demo) answer(calls net.Listener) {
-	for {
-		from, err := calls.Accept()
-		if err != nil {
-			return
-		}
-		var c call
-		_ = from.SetDeadline(time.Now().Add(2 * time.Second))
-		err = json.NewDecoder(io.LimitReader(from, 4096)).Decode(&c)
-		from.Close()
-		if err != nil || !token.MatchString(c.Token) {
-			continue
-		}
-		d.change(func(in *window.Input) {
-			d.invited(in, c.Link)
-			_, _ = fmt.Fprintln(d.out, strings.TrimSpace("show "+c.Token))
-		})
-	}
+func (d *demo) called(c single.Call) {
+	d.change(func(in *window.Input) {
+		d.invited(in, c.Link)
+		_, _ = fmt.Fprintln(d.out, strings.TrimSpace("show "+c.Token))
+	})
 }
 
 // invited opens the login page with what the link of an invitation says. An opsdesk:// link only fills in; the one-time link itself is

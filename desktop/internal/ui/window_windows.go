@@ -17,7 +17,6 @@ import (
 	"wintray/brand"
 	"wintray/internal/core"
 	"wintray/internal/vpn/win"
-	"wintray/internal/vpn/wire"
 	webwindow "wintray/internal/window"
 )
 
@@ -40,11 +39,6 @@ func (state *appState) logf(format string, a ...any) {
 		return
 	}
 	appLog(format, a...)
-}
-
-// serverThere says whether the server answers through the VPN, also while it is not known yet where the internet goes.
-func serverThere(st *wire.Status) bool {
-	return st != nil && st.Phase == "active" && st.Want && (st.Connected || st.Waiting && st.Handshake != 0)
 }
 
 func quietStartup() bool {

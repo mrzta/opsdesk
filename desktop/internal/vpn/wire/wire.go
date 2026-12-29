@@ -143,7 +143,8 @@ const (
 	OpNames    = "names"    // the names of the person's other devices
 	OpShare    = "share"    // let other devices reach the network this PC is on, or no longer
 	OpInstall  = "install_update"
-	OpForget   = "forget" // uninstall with "remove my data": the tunnel, key and settings
+	OpTry      = "try_leaks" // try to get past the VPN; only the service on Linux does it
+	OpForget   = "forget"    // uninstall with "remove my data": the tunnel, key and settings
 )
 
 // ShareLink is the server's side of the way to a shared network. It runs inside the VPN.
@@ -227,6 +228,7 @@ type Status struct {
 	Names        map[string]string `json:"names,omitempty"`         // of the other devices, as the service was told
 	NamesAsk     string            `json:"names_ask,omitempty"`     // their ending, while the person has not agreed to it: then there are no names
 	NamesProblem string            `json:"names_problem,omitempty"` // why Windows does not know them
+	Here         string            `json:"here,omitempty"`          // the server's own address inside the VPN; only the service on Linux says it
 	LAN          string            `json:"lan,omitempty"`           // the network this PC is on, like 192.168.1.0/24
 	Share        *ShareStatus      `json:"share,omitempty"`         // nil: it shares none
 
@@ -245,6 +247,15 @@ type Response struct {
 	Status    *Status  `json:"status,omitempty"`
 	PublicKey string   `json:"public_key,omitempty"`
 	Wider     []string `json:"wider,omitempty"` // needs the person's yes first
+	Leaks     *Leaks   `json:"leaks,omitempty"` // try_leaks only
+}
+
+// Leaks is what an ordinary program can really do now.
+type Leaks struct {
+	DNSBlocked  bool   `json:"dns_blocked"`  // it cannot ask another DNS server
+	Around      bool   `json:"around"`       // it reaches the internet past the VPN when it picks another network card
+	IPv6Blocked bool   `json:"ipv6_blocked"` // it cannot use IPv6 outside the VPN
+	DNS         string `json:"dns"`          // the server that is asked first
 }
 
 // Key checks a base64 key of 32 bytes.

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"wintray/internal/desk/single"
 	"wintray/internal/window"
 )
 
@@ -43,15 +44,15 @@ func TestInvited(t *testing.T) {
 
 func TestOnlyOne(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s")
-	first, err := only(path, call{})
+	first, err := single.Only(path, single.Call{})
 	if err != nil || first == nil {
 		t.Fatal(first, err)
 	}
 	defer first.Close()
 	r, w := io.Pipe()
 	d := &demo{in: sample(), out: w}
-	go d.answer(first)
-	if second, err := only(path, call{Link: "opsdesk://join?name=anna&server=203.0.113.5", Token: "t1"}); second != nil || err != nil {
+	go single.Answer(first, d.called)
+	if second, err := single.Only(path, single.Call{Link: "opsdesk://join?name=anna&server=203.0.113.5", Token: "t1"}); second != nil || err != nil {
 		t.Fatal(second, err)
 	}
 	lines := bufio.NewScanner(r)

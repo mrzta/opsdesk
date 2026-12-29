@@ -7,6 +7,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"regexp"
 	"strings"
@@ -57,6 +58,12 @@ func ReadLink(text string) (l Link, ok bool, err error) {
 // Look asks the server about the link, which does not use it up. pin is the SHA-256 of a certificate that the person agreed to, or "": then
 // the link is not sent to a server that nobody vouches for.
 func (l Link) Look(ctx context.Context, pin string) (f Found, err error) {
+	client := l.client(pin)
+	_, f, err = l.look(ctx, client)
+	return f, err
+}
+
+func (l Link) client(pin string) *http.Client {
 	conf := &tls.Config{MinVersion: tls.VersionTLS12}
 	if pin != "" {
 		conf.InsecureSkipVerify = true // the certificate itself is compared instead
@@ -67,38 +74,99 @@ func (l Link) Look(ctx context.Context, pin string) (f Found, err error) {
 			return nil
 		}
 	}
-	client := &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: conf},
+	jar, _ := cookiejar.New(nil) // it never fails without options
+	return &http.Client{Jar: jar, Timeout: 15 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: conf},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func (l Link) look(ctx context.Context, client *http.Client) (body []byte, f Found, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, l.Origin+"/i/"+l.Token, nil)
 	if err != nil {
-		return f, errLink
+		return nil, f, errLink
 	}
 	resp, err := client.Do(req)
 	if err != nil {
 		var bad *tls.CertificateVerificationError
 		if errors.As(err, &bad) || errors.Is(err, ErrCertificate) {
-			return f, ErrCertificate
+			return nil, f, ErrCertificate
 		}
-		return f, errors.New("The server did not answer. Check your internet connection and try again.") // err has the token in it
+		return nil, f, errors.New("The server did not answer. Check your internet connection and try again.") // err has the token in it
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+	body, err = io.ReadAll(io.LimitReader(resp.Body, 256<<10))
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
-		return f, errNone
+		return nil, f, errNone
 	case resp.StatusCode == http.StatusTooManyRequests:
-		return f, errors.New("Too many tries. Try again in ten minutes.")
+		return nil, f, errors.New("Too many tries. Try again in ten minutes.")
 	case err != nil || resp.StatusCode != http.StatusOK:
-		return f, errOther
+		return nil, f, errOther
 	}
 	if m := ended.FindSubmatch(body); m != nil {
-		return f, errors.New("This invitation has " + string(m[1]) + ". Ask for a new one.")
+		return nil, f, errors.New("This invitation has " + string(m[1]) + ". Ask for a new one.")
 	}
 	if m := forWhom.FindSubmatch(body); m != nil {
-		return Found{Person: html.UnescapeString(string(m[1]))}, nil
+		return body, Found{Person: html.UnescapeString(string(m[1]))}, nil
 	}
 	if m := forWhat.FindSubmatch(body); m != nil {
-		return Found{Device: html.UnescapeString(string(m[1]))}, nil
+		return body, Found{Device: html.UnescapeString(string(m[1]))}, nil
 	}
-	return f, errOther
+	return nil, f, errOther
+}
+
+// Opened is what the link gave: the password of a person, or the WireGuard file of a device. It is shown to nobody else, and never logged.
+type Opened struct{ Person, Password, Conf string }
+
+var (
+	secret   = regexp.MustCompile(`name="csrf" value="([^"<>]{8,200})"`)
+	password = regexp.MustCompile(`<dt>Password</dt><dd>([^<]{4,100})</dd>`)
+)
+
+// Open uses the link up. After it the link is worth nothing, so the caller has to keep what it gives.
+func (l Link) Open(ctx context.Context, pin string) (o Opened, err error) {
+	client := l.client(pin)
+	page, f, err := l.look(ctx, client)
+	if err != nil {
+		return o, err
+	}
+	m := secret.FindSubmatch(page)
+	if m == nil {
+		return o, errOther
+	}
+	send := func(method, path, form string) ([]byte, error) {
+		req, err := http.NewRequestWithContext(ctx, method, l.Origin+"/i/"+l.Token+path, strings.NewReader(form))
+		if err != nil {
+			return nil, errLink
+		}
+		if form != "" {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Origin", l.Origin)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, errors.New("The server did not answer in time. The link may be used up now: if it does not work again, ask for a new one.")
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+		if err != nil || resp.StatusCode != http.StatusOK {
+			return nil, errOther
+		}
+		return body, nil
+	}
+	body, err := send(http.MethodPost, "/open", url.Values{"csrf": {html.UnescapeString(string(m[1]))}}.Encode())
+	if err != nil {
+		return o, err
+	}
+	if m := ended.FindSubmatch(body); m != nil {
+		return o, errors.New("This invitation has " + string(m[1]) + ". Ask for a new one.")
+	}
+	if f.Person != "" {
+		m := password.FindSubmatch(body)
+		if m == nil {
+			return o, errOther
+		}
+		return Opened{Person: f.Person, Password: html.UnescapeString(string(m[1]))}, nil
+	}
+	conf, err := send(http.MethodGet, "/download", "")
+	return Opened{Conf: string(conf)}, err
 }

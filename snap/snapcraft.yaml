@@ -1,19 +1,20 @@
 # The Ubuntu app as a snap. Build it with: snapcraft pack
-# grade "devel" keeps it out of the store's stable and candidate channels: it is the window only (desktop/gtk/demo). Once the VPN service
-# for Linux is in it, it becomes "stable" and needs the interfaces network-control and firewall-control, which the store has to allow.
+# The service needs network-control and firewall-control. The store has to allow that they connect by themselves; until then the person does
+# it once (desktop/gtk/README.md).
 name: opsdesk-vpn
-title: OpsDesk VPN (preview)
-summary: Preview of the OpsDesk VPN window, without a VPN
+title: OpsDesk VPN
+summary: Connects this PC to your own OpsDesk VPN server
 description: |
-  This is a preview of how OpsDesk VPN will look on Ubuntu. It shows made-up data.
+  OpsDesk VPN is your own VPN, on a server you rent or own. Paste your invitation link, and this PC is connected.
 
-  It makes no VPN connection and protects nothing. Do not type a real password into it.
+  It uses the WireGuard that is part of Linux. While the VPN is on, nothing goes past it: not when the connection breaks, and not the
+  questions for names. It connects again by itself when the PC starts.
 
-  OpsDesk VPN is your own VPN, on a server you rent or own. The apps for Windows and Android are at
+  You need an OpsDesk VPN server. How to set one up, and the apps for Windows and Android, are at
   https://github.com/mrzta/opsdesk-vpn
 adopt-info: opsdesk-vpn
 base: core26
-grade: devel
+grade: stable
 confinement: strict
 license: Proprietary
 website: https://github.com/mrzta/opsdesk-vpn
@@ -25,13 +26,20 @@ platforms:
 
 apps:
   opsdesk-vpn:
-    command: bin/opsdesk-demo
+    command: bin/opsdesk
     extensions: [gnome]
-    plugs: [network] # to look at an invitation
+    plugs: [network]
     desktop: share/applications/uk.devops.opsdesk.desktop
     environment:
       # The binding opens GTK by its path and would not look into the GNOME snap.
       PUREGOTK_LIB_FOLDER: $SNAP/gnome-platform/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
+  service:
+    command: bin/opsdesk-service
+    daemon: simple
+    restart-condition: always
+    restart-delay: 2s
+    stop-timeout: 30s
+    plugs: [network, network-bind, network-control, firewall-control]
 
 parts:
   opsdesk-vpn:
@@ -49,10 +57,15 @@ parts:
       mkdir -p "$CRAFT_PART_INSTALL/bin" "$CRAFT_PART_INSTALL/share/applications" "$CRAFT_PART_INSTALL/share/licenses"
       flags="-s -w -X wintray/internal/core.Version=$version"
       go build -trimpath -buildvcs=false -ldflags "$flags" -o "$CRAFT_PART_INSTALL/bin/opsdesk-window" ./gtk
-      go build -trimpath -buildvcs=false -ldflags "$flags" -o "$CRAFT_PART_INSTALL/bin/opsdesk-demo" ./gtk/demo
+      go build -trimpath -buildvcs=false -ldflags "$flags" -o "$CRAFT_PART_INSTALL/bin/opsdesk" ./gtk/app
+      go build -trimpath -buildvcs=false -ldflags "$flags" -o "$CRAFT_PART_INSTALL/bin/opsdesk-service" ./cmd/linuxservice
       sed "s#@ICON@#\${SNAP}/meta/gui/icon.png#" gtk/uk.devops.opsdesk.desktop > "$CRAFT_PART_INSTALL/share/applications/uk.devops.opsdesk.desktop"
       cp ../LICENSE "$CRAFT_PART_INSTALL/share/licenses/opsdesk-vpn"
       cp "$(go env GOROOT)/LICENSE" "$CRAFT_PART_INSTALL/share/licenses/go"
-      for m in codeberg.org/puregotk/puregotk codeberg.org/puregotk/purego golang.org/x/net; do
-        install -m 644 "$(go list -m -f '{{.Dir}}' "$m")/LICENSE" "$CRAFT_PART_INSTALL/share/licenses/$(basename "$m")"
+      # of every module that is in one of the programs
+      go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' ./gtk ./gtk/app ./cmd/linuxservice | sort -u | while read -r m dir; do
+        [ -n "$m" ] || continue
+        text=$(find "$dir" -maxdepth 1 -iname 'LICENSE*' | sort | head -n 1)
+        [ -n "$text" ] || { echo "no licence: $m" >&2; exit 1; }
+        install -m 644 "$text" "$CRAFT_PART_INSTALL/share/licenses/$(echo "$m" | tr / _)"
       done

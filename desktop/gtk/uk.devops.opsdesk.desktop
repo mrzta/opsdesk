@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=OpsDesk VPN (preview)
-Comment=Preview of the OpsDesk VPN window, without a VPN
+Name=OpsDesk VPN
+Comment=Your own VPN
 Exec=opsdesk-vpn %u
 MimeType=x-scheme-handler/opsdesk;
 Icon=@ICON@

@@ -318,7 +318,7 @@ func (s *shell) drawLogin(l *window.LoginView) {
 	s.enable("login", !l.Busy)
 	s.label("login_back", back, "login_back")
 	s.see("login_back", l.Back && !l.Busy)
-	s.see("other_ways", !l.Who && !l.Busy)
+	s.see("other_ways", false) // files and codes are not taken on Ubuntu yet
 	now, at := "server", "server_box"
 	if l.Who {
 		now, at = "who", "name_box"
@@ -494,8 +494,8 @@ func (s *shell) drawLAN(l window.LANView) {
 
 func (s *shell) drawSettings(v *window.View) {
 	set := v.Setting
-	s.row("startup_switch").SetTooltipText(v.PC)
 	s.drawSwitch("set_startup", set.Startup, true)
+	s.see("pc_group", false) // the service connects by itself when the PC starts, and new versions come with the snap
 	s.drawSwitch("set_auto_update", set.AutoUpdate, true)
 	s.see("update_switch", set.UpdaterOff == "")
 	title, under := set.Address, v.Server.Label
@@ -507,8 +507,8 @@ func (s *shell) drawSettings(v *window.View) {
 	s.row("server_row").SetTitle(title)
 	s.row("server_row").SetSubtitle(under)
 	s.see("web_page", set.Address != "")
-	s.see("new_token", set.CanNewToken)
-	s.see("check_cert", set.CanCheckCert)
+	s.see("new_token", false) // signing in again does both
+	s.see("check_cert", false)
 	s.row("app_row").SetTitle(v.Name + " VPN " + v.App.Version)
 	text := v.App.Text
 	if set.UpdaterOff != "" {

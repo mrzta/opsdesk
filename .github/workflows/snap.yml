@@ -1,10 +1,10 @@
 # Builds the Ubuntu app as a snap for every change to it, and tries it. From main it is published too, once for every version, as a release of
 # its own (linux-vX.Y.Z), under the same condition as the other apps: the repository variable RELEASE_HERE is "yes".
-# It is a pre-release while the snap is only a preview of the window (snap/snapcraft.yaml). The snap store is separate: desktop/gtk/README.md.
+# It is not marked as the latest release: that one has the app for Windows. The snap store is separate: desktop/gtk/README.md.
 name: snap
 on:
   pull_request:
-    paths: &paths [desktop/gtk/**, desktop/internal/window/**, desktop/internal/desk/**, desktop/go.mod, snap/**, packaging/snap.sh, .github/workflows/snap.yml, .github/version]
+    paths: &paths [desktop/gtk/**, desktop/internal/window/**, desktop/internal/desk/**, desktop/internal/ui/**, desktop/internal/core/**, desktop/internal/vpn/**, desktop/cmd/linuxservice/**, desktop/go.mod, snap/**, packaging/snap.sh, .github/workflows/snap.yml, .github/version]
   push:
     branches: [main]
     paths: *paths
@@ -30,13 +30,17 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libadwaita-1-0 shellcheck >/dev/null
-          shellcheck packaging/snap.sh
-          cd desktop && go vet ./gtk/... && go test ./gtk/... ./internal/window ./internal/desk/...
+          shellcheck packaging/snap.sh snap/hooks/pre-refresh desktop/internal/vpn/linux/leaks.sh
+          cd desktop && go vet ./gtk/... ./cmd/linuxservice ./internal/ui ./internal/vpn/linux
+          go test ./gtk/... ./internal/window ./internal/desk/... ./internal/ui ./internal/core ./internal/vpn/...
       - run: sh packaging/snap.sh
       - name: Install it
         run: |
           sudo snap install --dangerous dist/*.snap
-          snap list opsdesk-vpn
+          for i in network-control firewall-control; do sudo snap connect "opsdesk-vpn:$i"; done
+          sudo snap restart opsdesk-vpn.service
+          sleep 3
+          snap services opsdesk-vpn.service | grep -w active
       - uses: actions/upload-artifact@v7
         with:
           name: snap
@@ -70,5 +74,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is there already"; exit 0; fi
           cd snap-built
           sha256sum -- *.snap > SHA256SUMS
-          gh release create "$tag" ./*.snap SHA256SUMS --title "OpsDesk VPN for Ubuntu ${tag#linux-v} (preview)" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --notes "**A preview of the window. It makes no VPN connection and protects nothing.** To look at it: \`sudo snap install --dangerous <the file that ends in .snap>\`. To check the download, compare its SHA-256 with SHA256SUMS."
+          gh release create "$tag" ./*.snap SHA256SUMS --title "OpsDesk VPN for Ubuntu ${tag#linux-v}" --target "$GITHUB_SHA" --latest=false \
+            --notes "Install it: \`sudo snap install --dangerous <the file that ends in .snap>\`, then \`sudo snap connect opsdesk-vpn:network-control\`, \`sudo snap connect opsdesk-vpn:firewall-control\` and \`sudo snap restart opsdesk-vpn.service\`. To check the download, compare its SHA-256 with SHA256SUMS."

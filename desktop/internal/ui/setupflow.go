@@ -662,3 +662,14 @@ func opensItself(s core.Settings, st *core.Status, live, complete, installed boo
 	there := installed && (vpn == nil || vpn.Phase != "idle")
 	return may && complete && !there && !s.NoVPNSetup && s.Address != ""
 }
+
+// missing says which of the two boxes is still empty.
+func missing(address, secret string) string {
+	switch {
+	case address == "" && secret == "":
+		return "Fill in both boxes."
+	case address == "":
+		return "Type the server address too."
+	}
+	return "Type the one-time code or app token too."
+}

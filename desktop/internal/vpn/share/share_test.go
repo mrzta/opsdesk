@@ -69,7 +69,7 @@ func TestShare(t *testing.T) {
 		Others: []netip.Prefix{netip.MustParsePrefix(lan), netip.MustParsePrefix("192.0.2.64/28")}} // the last is of virtual machines on this PC
 	real := dial
 	defer func() { dial = real }()
-	dial = func(ctx context.Context, from net.Addr, to netip.AddrPort) (net.Conn, error) {
+	dial = func(ctx context.Context, _ World, from net.Addr, to netip.AddrPort) (net.Conn, error) {
 		mu.Lock()
 		dialled = append(dialled, fmt.Sprintf("%s %s>%s", from.Network(), from, to))
 		mu.Unlock()

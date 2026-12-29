@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.11.0 (2026-12-29)
+
+**New: the app for Ubuntu,** 26.04 or newer, as a snap. Nothing is different on the server and in the apps for Windows and Android.
+
+- **Paste your invitation link and this PC is connected,** or type the server, your name and your password. The preview of before made no connection; this one does.
+- **It uses the WireGuard that is part of Linux,** and connects again by itself when the PC starts. While the VPN is on nothing goes past it, also when it drops, the app is
+  updated or its service crashes. Only while the PC is starting traffic can still go out without it.
+- **Share the network this PC is on,** as on Windows: a printer or a disk at home, from anywhere in the VPN, once you allowed it on the web page.
+- **Not there yet:** connecting with a file or a code. The snap is not in Ubuntu's store yet, so new versions do not install themselves.
+
 ## 4.10.0 (2026-12-29)
 
 **Only the server needs this one, and nothing is different after the update:** every rule is off until you choose one.

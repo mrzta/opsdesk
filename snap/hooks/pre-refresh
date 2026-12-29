@@ -1,0 +1,3 @@
+#!/bin/sh
+# An update stops the service for a moment. This tells it to leave the VPN and its rules on meanwhile (internal/vpn/linux/service_linux.go).
+touch "$SNAP_COMMON/keep"

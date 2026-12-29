@@ -58,6 +58,9 @@ need the others.
 - *Does Windows say that Smart App Control blocked it?* Leave that protection on, and see *Without our app* below.
 - Type the server and press **Next**. Then type the name and the password and press **Connect**.
 
+*Ubuntu 26.04 or newer instead?* Take the newest [Ubuntu version](https://github.com/mrzta/opsdesk-vpn/releases?q=linux), the file that ends in `.snap`. What to type is on
+that page.
+
 *You see:* **Protected**. *Does it say that the server did not answer?* Open UDP 51820 too, as in step 3.
 
 **5. Somebody else?** Press **Person** again: everybody gets a name and a password of their own, for up to ten devices. They can connect and
@@ -83,7 +86,7 @@ visit. With an account of [Private Internet Access](https://www.privateinterneta
 
 *You see:* "Going out through PIA-…". If it stops working you have no internet until it is back, or until you press Disconnect. **After Disconnect nothing is protected.**
 
-**Without our app** (iPhone, iPad, Mac, Linux, or a PC that refuses it): on the web page press **Add device**, and use the code or the file in the free
+**Without our app** (iPhone, iPad, Mac, another Linux, or a PC that refuses it): on the web page press **Add device**, and use the code or the file in the free
 WireGuard app. That app can't go straight to
 Private Internet Access, so your server then still sees where you go.
 
@@ -91,7 +94,7 @@ Private Internet Access, so your server then still sees where you go.
 
 | Your internet goes out through | Your server sees | The exit sees |
 |---|---|---|
-| **Private Internet Access**, in the Windows or Android app | which exit you chose, nothing you do | where you go, from your home address |
+| **Private Internet Access**, in the Windows, Ubuntu or Android app | which exit you chose, nothing you do | where you go, from your home address |
 | Private Internet Access, with the plain WireGuard app | where you go | where you go, from your server's address |
 | Another provider's WireGuard file, or another server of yours | where you go | where you go, from your server's address |
 | **Your server** (no exit chosen) | where you go, and so can the company you rent it from | |
@@ -105,12 +108,13 @@ not answer, its devices have no internet: nothing goes out another way, unless y
 - **Devices:** add one with a QR code, a file or a one-time link; see who is connected; switch one off, or let it end by itself.
 - **Guests:** at a device or a person choose *What it may reach*: only the internet, the devices of the same person, the ones you pick, or everything. Without a rule the switch in Settings counts.
 - **Names instead of addresses:** choose an ending on the web page, like `vpn.example.com`, and your devices reach each other as `lenovo.vpn.example.com`. You can name a printer or a disk too. In the apps, **Your devices** lists them.
-- **Your network at home, from anywhere:** a Windows PC there can share the network it is on. In its app press **This network (LAN)** and switch it on, then allow it on
+- **Your network at home, from anywhere:** a Windows or Ubuntu PC there can share the network it is on. In its app press **This network (LAN)** and switch it on, then allow it on
   the web page. Your other devices reach the printer or the disk there while that PC is on.
 - **Mail,** if you want: with a mail account of yours the server tells you when an exit node is gone or back, a device was added, somebody signed in to the page, or a
   new version is out. You choose which, under *Settings*. Invitation links can go out by mail too, never a password.
 - **DNS:** ad blocking on every device, with block lists of your choice, and lookups that leave through the same exit as the rest.
 - **Windows:** nothing gets past the VPN while it is on, also when it drops; what it can not cover is in [desktop/README.md](desktop/README.md#protection).
+- **Ubuntu:** the same protection, with the WireGuard that is part of Linux; what it can not cover is in [desktop/gtk/README.md](desktop/gtk/README.md#protection).
 - **Android:** a widget, a Quick Settings tile, and Android Auto outside the VPN.
 - **People:** everybody gets a name and a password of their own for the apps. Switch somebody off, or remove them, and all their devices end at once.
 - **Your own account,** for the web page only, always needs a code from your phone as well. It can have passkeys, and shows which browsers are signed in.
@@ -154,7 +158,7 @@ All of them, with what they mean, are in [`docker/env.example`](docker/env.examp
 ## For developers
 
 One Go program is the whole server: `cmd/opsdesk` starts it, `internal/root` is the only part with rights, `internal/server` the page and
-its API, `frontend` the screens. `desktop` is the Windows app (Go) and `android` the Android app (Kotlin). `sh scripts/ci.sh` runs every
+its API, `frontend` the screens. `desktop` is the Windows app and the Ubuntu app (Go) and `android` the Android app (Kotlin). `sh scripts/ci.sh` runs every
 check, as GitHub does before each release. How it fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Ideas and bug reports are welcome as issues; security problems please [in private](SECURITY.md). Free to use for yourself or your

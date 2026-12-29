@@ -298,17 +298,6 @@ func (r *setupRun) submit(state *appState) {
 	r.connect(state)
 }
 
-// missing says which of the two boxes is still empty.
-func missing(address, secret string) string {
-	switch {
-	case address == "" && secret == "":
-		return "Fill in both boxes."
-	case address == "":
-		return "Type the server address too."
-	}
-	return "Type the one-time code or app token too."
-}
-
 // connect tries the typed address. A code is only sent once the certificate is trusted.
 func (r *setupRun) connect(state *appState) {
 	back := func(text string) {

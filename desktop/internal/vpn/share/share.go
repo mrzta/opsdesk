@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.zx2c4.com/wireguard/device"
@@ -60,6 +61,9 @@ type World struct {
 	Home func() Home
 	Ping func(from, to netip.Addr) bool // does it answer?
 	Logf func(format string, a ...any)
+
+	// Control, if there is one, prepares each connection to the shared network before it is made.
+	Control func(network, address string, c syscall.RawConn) error
 }
 
 // Home is where this PC is now.
@@ -156,8 +160,8 @@ func (s *Share) from(to netip.Addr) (own netip.Addr, ok bool) {
 }
 
 // dial connects from this PC's address on the shared network. A test puts a network of its own here.
-var dial = func(ctx context.Context, from net.Addr, to netip.AddrPort) (net.Conn, error) {
-	d := net.Dialer{Timeout: dialTime, LocalAddr: from}
+var dial = func(ctx context.Context, w World, from net.Addr, to netip.AddrPort) (net.Conn, error) {
+	d := net.Dialer{Timeout: dialTime, LocalAddr: from, Control: w.Control}
 	return d.DialContext(ctx, from.Network()+"4", to.String())
 }
 
@@ -183,7 +187,7 @@ func (s *Share) tcp(r *tcp.ForwarderRequest) {
 		return
 	}
 	defer func() { <-s.room }()
-	out, err := dial(s.ctx, net.TCPAddrFromAddrPort(netip.AddrPortFrom(own, 0)), to)
+	out, err := dial(s.ctx, s.world, net.TCPAddrFromAddrPort(netip.AddrPortFrom(own, 0)), to)
 	if err != nil {
 		r.Complete(true) // refused here is refused there
 		return
@@ -225,7 +229,7 @@ func (s *Share) udp(r *udp.ForwarderRequest) {
 		return
 	}
 	in := gonet.NewUDPConn(&wake, ep)
-	out, err := dial(s.ctx, net.UDPAddrFromAddrPort(netip.AddrPortFrom(own, 0)), to)
+	out, err := dial(s.ctx, s.world, net.UDPAddrFromAddrPort(netip.AddrPortFrom(own, 0)), to)
 	if err != nil {
 		_ = in.Close()
 		<-s.room

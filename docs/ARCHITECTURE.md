@@ -47,6 +47,8 @@ These rules are the point of the product. Every change to routes, firewall or DN
   and when the exit is taken away, until another exit is chosen for it.
 - **On Windows** the service closes everything but the VPN and the home network while it is on, also for connections that were open before and for
   programs that pick another network card. DNS goes to the VPN only (`desktop/README.md`). An update of the app and a shutdown leave no gap.
+- **On Ubuntu** the service (`desktop/internal/vpn/linux`) makes the same rules out of the same plan, in nftables, with policy routes beside them. They stay when it
+  crashes and during an update, but not from a shutdown until it has started again.
 - **On Android** there is one tunnel, so until the exit is there everything goes to a WireGuard peer that nobody has, DNS too
   (`DirectExit.kt`). While the tunnel starts or switches Android itself can let traffic past it for a moment: only its own "Block connections
   without VPN" closes that, and the app says so.
@@ -81,11 +83,11 @@ The firewall lets the devices of one person reach each other, and those of diffe
 
 ## Shared networks
 
-A Windows PC can offer the network it is on. The server keeps the offer with the device and does nothing else until its owner allows it, for the same
+A Windows or Ubuntu PC can offer the network it is on. The server keeps the offer with the device and does nothing else until its owner allows it, for the same
 person's devices or for everybody (`internal/core/share_ops.go`); another network, or the app installed again, is a new question. Two PCs can not share networks with the same
 addresses: devices could not tell them apart. Then the PC gets a link of its own, `opsx<slot>` inside
 the VPN, and the firewall lets only those devices into it, only to that network. On the PC the link ends in a small network stack in a process of its own
-([desktop/README.md](../desktop/README.md#share-the-network-this-pc-is-on)): nothing in Windows is opened or routed.
+([desktop/README.md](../desktop/README.md#share-the-network-this-pc-is-on)): nothing in Windows or Ubuntu is opened or routed.
 
 - **Which devices know the way**: all with the server as their exit. One that goes straight to an exit node hears of new networks with its status and
   sends just those to the server. They are named one size wider, so that at home the direct way stays the first.
