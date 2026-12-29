@@ -341,11 +341,7 @@ func (c *Call) cmdRemove(args []string) error {
 			l.For, reached = slices.DeleteFunc(l.For, func(name string) bool { return name == d.Name }), true
 		}
 	}
-	for i, g := range st.Groups {
-		if slices.Contains(g, d.Name) {
-			st.Groups[i], reached = slices.DeleteFunc(g, func(name string) bool { return name == d.Name }), true
-		}
-	}
+	reached = st.noLonger(d.Name) || reached
 	if node || out || reached {
 		delete(st.Links, d.Name)
 		delete(st.Exits, d.Name)

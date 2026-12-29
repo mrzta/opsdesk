@@ -3,11 +3,12 @@ import { Download, Laptop, QrCode, Router, Server, Smartphone, Tablet, Tv } from
 import { useEffect, useState } from "preact/hooks";
 import { CopyButton, Said, Switch, useAct } from "./act";
 import { call, fetchRaw, read } from "./api";
-import { type Device, type Links, rate } from "./data";
+import { type Device, type Links, rate, readPeople, useRead } from "./data";
 import { failText } from "./crash";
 import { openInvite } from "./invite";
 import { Menu } from "./menu";
 import { ask } from "./modal";
+import { openReach, reachText } from "./reach";
 
 type Reload = () => Promise<unknown>;
 const ICONS: Record<string, typeof Laptop> = { phone: Smartphone, tablet: Tablet, laptop: Laptop, desktop: Laptop, server: Server, router: Router, tv: Tv };
@@ -58,6 +59,7 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
         {at && !!lost && !dns?.direct && <small class="warn">{at} is not answering{links?.home.includes(d.name) ? ", so it goes out through this server meanwhile" : ", so it has no internet"}.</small>}
         {at && !lost && dns && !dns.ok && <small class="warn">{dns.text}.</small>}
         {d.share?.state === "on" && <small class={node?.alive ? "ok" : ""}>Shares its network {d.share.net} with {d.share.all ? "everybody" : "its own person's devices"}{node?.alive ? "" : ", not connected now"}</small>}
+        {d.reach.from === "device" && <small>Reaches {reachText(d.reach, false, d.person)}</small>}
         {act.error && <small class="error" role="alert">{act.error}</small>}
         {act.note && <small class="ok" role="status">{act.note}</small>}
       </div>
@@ -72,6 +74,7 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
       <button type="button" class="btn secondary" aria-label={`Set up ${d.display}`} onClick={() => openQr(d)}><QrCode size={16} aria-hidden="true" />Setup</button>
       <Menu label={`More for ${d.display}`} items={[
         { text: "Name and access", run: () => openDetails(d, reload) },
+        { text: "What it may reach", run: () => openReach({ device: d }, reload) },
         { text: "One-time link", run: () => openLink(d) },
         { text: "Code for the Windows app", run: () => openPcCode(d) },
         !!d.share && { text: d.share.state === "on" ? "Shared network" : "Share its network", run: () => openShare(d, reload) },
@@ -279,13 +282,16 @@ function Add({ reload, close }: { reload: Reload; close: () => void }) {
   const [typed, setTyped] = useState("");
   const [profile, setProfile] = useState("full");
   const [expiry, setExpiry] = useState("never");
+  const [person, setPerson] = useState("");
+  const [reach, setReach] = useState("");
+  const people = useRead(readPeople).data ?? [];
   async function add(e: Event) {
     e.preventDefault();
     const name = shortName(typed);
     const display = typed.trim();
     const r = await act.run(async () => {
       if (!name) throw new Error("Use at least one letter or digit in the name.");
-      const made = await call<{ name: string }>("clients.add", { name, profile, expiry });
+      const made = await call<{ name: string }>("clients.add", { name, profile, expiry, person, reach });
       if (display !== made.name) await call("clients.rename", { name: made.name, display_name: display });
       return made;
     }, () => "");
@@ -307,6 +313,25 @@ function Add({ reload, close }: { reload: Reload; close: () => void }) {
         <select value={expiry} onChange={(e) => setExpiry(e.currentTarget.value)}>
           <option value="never">Never</option><option value="1d">In a day</option><option value="7d">In a week</option><option value="30d">In 30 days</option>
         </select>
+      </label>
+      {!!people.length && (
+        <label class="field">
+          <span>Whose is it?</span>
+          <select value={person} onChange={(e) => (setPerson(e.currentTarget.value), reach === "own" && setReach(""))}>
+            <option value="">Nobody's, like a guest's</option>
+            {people.filter((p) => p.on).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+          </select>
+        </label>
+      )}
+      <label class="field">
+        <span>What may it reach here?</span>
+        <select value={reach} onChange={(e) => setReach(e.currentTarget.value)}>
+          <option value="">No rule: as the switches in Settings say</option>
+          <option value="none">Nothing else: only the internet and the exit nodes</option>
+          {person && <option value="own">Only the devices of {person}</option>}
+          <option value="all">Everything</option>
+        </select>
+        <small>You can change it at any time, also to single devices.</small>
       </label>
       <div class="btn-row"><button class="btn" disabled={act.busy || !typed.trim()}>{act.busy ? "Adding…" : "Add"}</button></div>
     </form>

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"regexp"
 	"slices"
@@ -71,7 +72,8 @@ func listPeople(ctx context.Context, op OpContext, _ noInput) (any, error) {
 				theirs = append(theirs, map[string]any{"name": d["name"], "display": d["display"], "state": d["state"], "state_text": d["state_text"]})
 			}
 		}
-		out = append(out, map[string]any{"name": p.Name, "on": !p.Off, "created": p.Created, "seen": p.Seen, "devices": theirs})
+		rule := asMap(cmp.Or(p.Reach, &people.Reach{}))
+		out = append(out, map[string]any{"name": p.Name, "on": !p.Off, "created": p.Created, "seen": p.Seen, "devices": theirs, "reach": rule})
 	}
 	return map[string]any{"people": out}, nil
 }
@@ -149,7 +151,9 @@ func removePerson(ctx context.Context, op OpContext, in nameInput) (any, error) 
 		return err
 	})
 	if err == nil && len(warnings) == 0 { // else they stay in the list, switched off, to try again
-		err = op.People.Remove(name)
+		if err = op.People.Remove(name); err == nil {
+			op.followNames(ctx) // a later one with this name is somebody else, in every rule
+		}
 	}
 	if err != nil {
 		return nil, personFailed(err)
@@ -222,7 +226,12 @@ func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, m
 		return nil, err
 	}
 	op.shareAgain(ctx, p.Name)
-	op.followNames(ctx)
+	if err := op.tellNames(ctx, newNames{}); err != nil {
+		if log.Printf("the names of the devices did not follow: %v", err); p.Reach != nil { // it would reach more than it may
+			_, _ = removeClient(ctx, op, removeInput{Name: name, Confirm: name})
+			return nil, helperFailed(err)
+		}
+	}
 	return op.personIn(ctx, p, name)
 }
 

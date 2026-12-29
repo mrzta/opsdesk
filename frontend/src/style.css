@@ -133,6 +133,9 @@ input[type="radio"], input[type="checkbox"] { flex: none; width: 17px; height: 1
 .choices label { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
 .choices label:has(:checked) { border-color: var(--accent); }
 .choices span { display: grid; }
+.choices .picks { display: grid; gap: 2px; max-height: 220px; overflow: auto; padding: 0 4px 0 14px; }
+.choices .picks label { padding: 6px 10px; }
+.tick { display: flex; gap: 10px; align-items: center; }
 .check { display: flex; gap: 10px; }
 .pair { display: grid; grid-template-columns: 1fr 120px; gap: 12px; }
 .pair.even { grid-template-columns: 1fr 1fr; }

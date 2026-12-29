@@ -34,6 +34,7 @@ func (s *Server) RunJobs(ctx context.Context) {
 	for _, old := range []string{"spool", "logs.db", "logs.db-wal", "logs.db-shm"} { // of versions up to 4.3
 		_ = os.RemoveAll(s.Config.Path(old))
 	}
+	core.FollowNames(ctx, s.OpContext) // what each device may reach: at once, not only with the first minute
 	next := time.NewTimer(firstRun)
 	defer next.Stop()
 	for {

@@ -103,6 +103,7 @@ not answer, its devices have no internet: nothing goes out another way, unless y
 ## What else it does
 
 - **Devices:** add one with a QR code, a file or a one-time link; see who is connected; switch one off, or let it end by itself.
+- **Guests:** at a device or a person choose *What it may reach*: only the internet, the devices of the same person, the ones you pick, or everything. Without a rule the switch in Settings counts.
 - **Names instead of addresses:** choose an ending on the web page, like `vpn.example.com`, and your devices reach each other as `lenovo.vpn.example.com`. You can name a printer or a disk too. In the apps, **Your devices** lists them.
 - **Your network at home, from anywhere:** a Windows PC there can share the network it is on. In its app press **This network (LAN)** and switch it on, then allow it on
   the web page. Your other devices reach the printer or the disk there while that PC is on.

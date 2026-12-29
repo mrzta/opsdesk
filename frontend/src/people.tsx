@@ -8,6 +8,7 @@ import { DeviceRow } from "./devices";
 import { Invite, openInvite } from "./invite";
 import { Menu } from "./menu";
 import { ask } from "./modal";
+import { openReach, reachText } from "./reach";
 
 type Reload = () => Promise<unknown>;
 type All = { people: Person[] | null; devices: Device[]; links: Links | null; reload: Reload };
@@ -67,6 +68,7 @@ function PersonHead({ p, reload }: { p: Person; reload: Reload }) {
       <div class="who">
         <span class="name"><strong>{p.name}</strong>{!p.on && <span class="chip warn">Switched off</span>}</span>
         <small>{p.devices.length ? `${p.devices.length} ${p.devices.length === 1 ? "device" : "devices"} · ${online} online` : "Has not signed in yet"}</small>
+        {p.reach.mode && <small>Reaches {reachText(p.reach, false, p.name)}</small>}
         {act.error && <small class="error" role="alert">{act.error}</small>}
       </div>
       {p.on
@@ -74,6 +76,7 @@ function PersonHead({ p, reload }: { p: Person; reload: Reload }) {
         : <button type="button" class="btn secondary" disabled={act.busy} onClick={() => turn(true)}>Switch on</button>}
       <Menu label={`More for ${p.name}`} items={[
         p.on && { text: "Invitation link", run: () => openInvite({ name: p.name, display: p.name, person: true }) },
+        { text: "What they may reach", run: () => openReach({ person: p }, reload) },
         { text: "New password", run: () => void ask<void>(`New password for ${p.name}?`, (close) => <NewPassword p={p} close={() => close()} />) },
         p.on && { text: "Switch off", run: () => turn(false) },
         { text: "Remove", danger: true, run: () => void ask<void>(`Remove ${p.name}?`, (close) => <Remove p={p} reload={reload} close={() => close()} />) },

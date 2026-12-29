@@ -5,6 +5,7 @@ import { call, read } from "./api";
 import { useRead } from "./data";
 import type { MailAccount } from "./mail";
 import { ask } from "./modal";
+import { ReachLine } from "./reach";
 
 type Who = { name: string; display: string; person?: boolean };
 
@@ -58,6 +59,7 @@ export function Invite({ who }: { who: Who }) {
       if (r) setToken(r.token);
     }}>
       <p class="muted">{who.person ? `A link that lets ${who.display} set up the app, without you having to tell them a password.` : `A link that sets up ${who.display} once.`} A link you made before for {who.person ? "them" : "it"} stops working.</p>
+      <ReachLine name={who.name} person={who.person} />
       <Said act={act} />
       <label class="field">
         <span>Works for</span>
