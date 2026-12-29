@@ -146,6 +146,7 @@ func (r *setupRun) do(state *appState, act setupAction) {
 		if account {
 			showWindow(state)
 			if state.win != nil && state.win.desk != nil {
+				state.win.showAdmin()
 				state.win.desk.Retry() // the page may have been waiting for the VPN
 			}
 		}
@@ -797,6 +798,9 @@ func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func(
 			r.m.Page = pageDone
 			r.show(state)
 			return
+		}
+		if h := state.win; h != nil && !r.m.Code {
+			h.showClient("") // its VPN, not the page that connects a PC
 		}
 		if elsewhere { // the window finds the page of the new server through its VPN
 			if err := saveServer(state, core.Settings{}, true); err != nil {

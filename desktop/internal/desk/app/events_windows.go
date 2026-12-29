@@ -68,7 +68,7 @@ func (c *Controller) navigationCompleted(_, args uintptr) uintptr {
 			c.onStart = true
 			c.onDesktop = false
 			c.pendingStart = false
-			c.postStartState()
+			c.startShown()
 		} else {
 			c.onStart = false
 			if onDesktopURL(c.origin, c.navURI) {
@@ -109,13 +109,6 @@ func (c *Controller) frameNavigationStarting(_, args uintptr) uintptr {
 		uri := webview.ComString(args, 3)
 		webview.Vcall(args, 8, 1) // put_Cancel
 		c.logRefused("frame navigation", uri)
-	}
-	return 0
-}
-
-func (c *Controller) historyChanged(_, _ uintptr) uintptr {
-	if !c.closed && c.opts.OnPlaceChanged != nil {
-		c.opts.OnPlaceChanged()
 	}
 	return 0
 }
@@ -277,10 +270,7 @@ func (c *Controller) messageReceived(_, args uintptr) uintptr {
 		}
 		switch msg.Action {
 		case "ready":
-			c.postStartState()
-			if c.opts.OnOther != nil {
-				c.opts.OnOther("state")
-			}
+			c.startShown()
 		case "cancel":
 			if c.opts.OnCancel != nil {
 				c.opts.OnCancel()

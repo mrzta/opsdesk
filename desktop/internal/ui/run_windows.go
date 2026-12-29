@@ -494,6 +494,13 @@ func showSimpleMenu(state *appState) {
 		flags |= MF_DISABLED | MF_GRAYED
 	}
 	appendMenuItem(menu, flags, uintptr(connectID), connectLabel)
+	if u := &state.upd; u.with.Off() == "" {
+		label := "Check for updates"
+		if rel := u.newest(state.status); rel != nil && u.with.Newer(rel.Version) && !u.behind {
+			label = "Install version " + MenuText(rel.Version)
+		}
+		appendMenuItem(menu, MF_STRING, 9020, label)
+	}
 	appendMenuItem(menu, MF_STRING, 9003, QuitLabel(state.vpn.status))
 	var p point
 	getCursor.Call(uintptr(unsafe.Pointer(&p)))
@@ -557,7 +564,7 @@ func showFullMenu(state *appState, why string) {
 	}
 	updateMenu(state, menu)
 	appendMenuItem(menu, MF_STRING, 9010, "About")
-	appendMenuItem(menu, MF_STRING, 9002, "Disconnect")
+	appendMenuItem(menu, MF_STRING, 9002, "Sign out...")
 	appendMenuItem(menu, MF_STRING, 9003, QuitLabel(state.vpn.status))
 
 	var p point
@@ -705,8 +712,8 @@ func quit(state *appState) {
 
 func disconnect(state *appState) {
 	answer := messageBoxText(
-		"Disconnect "+brand.This.Name+"?\n\nThe token and the sign-in of this app are deleted on this PC. Revoke the app token under Settings, Security too.",
-		"Disconnect",
+		"Sign out of "+brand.This.Name+"?\n\nThe token and the sign-in of this app are deleted on this PC. Revoke the app token under Settings, Security too.",
+		"Sign out",
 		MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING,
 	)
 	if answer != IDYES {
@@ -714,7 +721,7 @@ func disconnect(state *appState) {
 	}
 	if state.settings.Address != "" {
 		if err := state.vault.Delete(state.settings.Address); err != nil {
-			messageBoxText(err.Error(), "Disconnect", MB_OK|MB_ICONWARNING)
+			messageBoxText(err.Error(), "Sign out", MB_OK|MB_ICONWARNING)
 			return
 		}
 	}
@@ -723,7 +730,7 @@ func disconnect(state *appState) {
 	_ = os.Remove(filepath.Join(dataDir(), "alerts.json")) // a list that versions before 4.0 kept
 	state.settings = core.Settings{NoAutoUpdate: state.settings.NoAutoUpdate, FailedUpdate: state.settings.FailedUpdate, NoStartup: state.settings.NoStartup, NoVPNSetup: state.settings.NoVPNSetup}
 	if err := core.SaveSettings(state.settings); err != nil {
-		messageBoxText(err.Error(), "Disconnect", MB_OK|MB_ICONWARNING)
+		messageBoxText(err.Error(), "Sign out", MB_OK|MB_ICONWARNING)
 	}
 	state.status = nil
 	state.update = core.Update{Link: core.Connecting}

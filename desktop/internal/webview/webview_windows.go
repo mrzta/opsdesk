@@ -42,7 +42,6 @@ const (
 	ViewGetSettings          = 3
 	ViewNavigate             = 5
 	ViewAddNavigation        = 7
-	ViewAddHistoryChanged    = 13
 	ViewAddNavigationDone    = 15
 	ViewAddFrameNav          = 17
 	ViewAddPermission        = 23

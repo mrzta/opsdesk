@@ -681,15 +681,6 @@ func (h *windowHost) startDesk() error {
 			})
 		},
 		Covered: func() bool { return h.viewFor() == deskapp.ViewClient },
-		OnPlace: func() {
-			post(state, func() {
-				if state.win != h {
-					return
-				}
-				h.showAdmin()
-				sendDeskUpdate(state)
-			})
-		},
 		Pin: func(origin string) string {
 			if saved, err := address.Parse(state.settings.Address); err != nil || saved != origin {
 				return ""

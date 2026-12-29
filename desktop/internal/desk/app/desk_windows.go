@@ -29,7 +29,6 @@ type Options struct {
 	Logf         func(format string, a ...any)
 	OnBridge     func(bridge.Message)
 	OnMode       func(mode Mode, line string)
-	OnPlace      func()
 	OnAddress    func(origin, pin string)
 	OnCode       func(code, origin string)  // the VPN of a new server; origin is "" when its page is not open here
 	OnOther      func(what string)          // the start page's two other ways in, "code" and "file", and "state", "check" and "install" for the app's update
@@ -110,7 +109,6 @@ func (d *Desk) controllerOptions() ControllerOptions {
 		OnGone:         d.onEngineGone,
 		OnRenderFailed: d.onRenderFailed,
 		OnBridge:       d.handleBridge,
-		OnPlaceChanged: d.onPlaceChanged,
 		RunLater:       d.opts.RunLater,
 		DataDir:        d.opts.DataDir,
 		OnZoom:         d.opts.OnZoom,
@@ -575,12 +573,6 @@ func (d *Desk) onStreamOffline(down bool) {
 	d.streamAway = false
 	if d.mode == ModeOffline {
 		d.setMode(ModeReady, "")
-	}
-}
-
-func (d *Desk) onPlaceChanged() {
-	if d.opts.OnPlace != nil {
-		d.opts.OnPlace()
 	}
 }
 
