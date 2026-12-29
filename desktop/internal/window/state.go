@@ -56,6 +56,7 @@ type Input struct {
 	HasToken       bool
 	ConnectedSince int64             // unix seconds the VPN has been connected, 0 when not known
 	ExitSaid       string            // why the exit node is not there yet, "" when nothing went wrong
+	ShareSaid      string            // why the network could not be shared
 	Addresses      map[string]string // of exit nodes, as far as the server told them
 	Leaks          LeakInfo
 	CheckingLeaks  bool
@@ -68,6 +69,7 @@ type Input struct {
 	Seen           bool   // the service was asked, so VPN is what is there
 	Login          Login
 	Ask            *AskView
+	Box            *BoxView
 }
 
 // Login is the page that connects this PC: first the server, then who.
@@ -91,6 +93,8 @@ type View struct {
 	Server  ServerView   `json:"server"`
 	VPN     VPNView      `json:"vpn"`
 	Prot    ProtView     `json:"protection"`
+	LAN     LANView      `json:"lan"`
+	Names   NamesView    `json:"names"`
 	Leaks   LeaksView    `json:"leaks"`
 	Exits   ExitListView `json:"exits"`
 	App     AppView      `json:"app"`
@@ -99,6 +103,17 @@ type View struct {
 	Once    *OnceView    `json:"once"`
 	Login   *LoginView   `json:"login"` // this page and no other
 	Ask     *AskView     `json:"ask"`   // and this one before all
+	Box     *BoxView     `json:"box"`   // over whatever page there is
+}
+
+// BoxView is a short message, or with Yes a question.
+type BoxView struct {
+	ID      string `json:"id"` // the answer names it
+	Title   string `json:"title"`
+	Text    string `json:"text"`
+	Yes     string `json:"yes"`
+	No      string `json:"no"`
+	Careful bool   `json:"careful"` // Enter means no
 }
 
 // AskView is a set-up or a question (internal/ui/setupflow.go). An answer names the button and the heading it was given to.
@@ -175,6 +190,28 @@ type ProtView struct {
 	Always     string `json:"always"` // what holds without any switch
 	Short      string `json:"short"`
 	CanChange  bool   `json:"can_change"`
+}
+
+// NamesView are the other devices, with what they can be called instead of their address.
+type NamesView struct {
+	Short string     `json:"short"` // "": the server is from before there were any
+	Note  string     `json:"note"`
+	List  []NameView `json:"list"`
+}
+
+type NameView struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	Device  string `json:"device"`
+}
+
+// LANView is the network this PC is on, and whether other devices reach it through the VPN.
+type LANView struct {
+	Short     string `json:"short"` // the network and its state in a few words
+	Note      string `json:"note"`
+	On        bool   `json:"on"`
+	CanChange bool   `json:"can_change"`
+	Ask       bool   `json:"ask"` // somebody has to allow it on the web page
 }
 
 type LeaksView struct {
@@ -514,6 +551,82 @@ func buildProtection(in Input) ProtView {
 	return p
 }
 
+func buildNames(in Input) (v NamesView) {
+	st := in.VPN
+	if !st.There() || in.Update.Link != core.Live || in.Status == nil || in.Status.Me.Names == nil {
+		return v
+	}
+	for _, n := range in.Status.Me.Names {
+		if wire.GoodNames(map[string]string{n.Name: n.Address}) == nil {
+			v.List = append(v.List, NameView{Name: n.Name, Address: n.Address, Device: Clean(n.Device, 60)})
+		}
+	}
+	switch n := len(v.List); {
+	case n == 0:
+		v.Short = "None yet"
+		v.Note = "Sign in with your name on another PC or phone, and it is here."
+	case n == 1:
+		v.Short = v.List[0].Name
+	default:
+		v.Short = fmt.Sprintf("%d, by name", n)
+	}
+	if len(v.List) > 0 {
+		v.Note = "Use the name wherever an address is asked for, like in Remote Desktop. A device answers while it is on and connected, and only what it allows itself."
+	}
+	if st.NamesProblem != "" {
+		v.Note = Clean("The names do not work on this PC now, use the address: "+st.NamesProblem+". Another program may keep others from changing Windows' list.", maxText)
+	}
+	return v
+}
+
+// buildLAN never says shared unless the way there is open now.
+func buildLAN(in Input) (v LANView) {
+	st := in.VPN
+	if !st.There() {
+		return v
+	}
+	var said *core.LAN
+	if in.Update.Link == core.Live && in.Status != nil {
+		said = in.Status.Me.LAN
+	}
+	is := func(network, state, note string) LANView {
+		v.Short = Clean(cmp.Or(network, "None found"), 40)
+		if network != "" || state != "not shared" {
+			v.Short += ", " + state
+		}
+		v.Note = Clean(cmp.Or(in.ShareSaid, note), maxText)
+		return v
+	}
+	s := st.Share
+	if v.On = s != nil; !v.On {
+		if no := wire.Shareable(st.LAN); no != nil {
+			return is(st.LAN, "not shared", no.Error())
+		} else if !st.Connected || in.Update.Link != core.Live {
+			return is(st.LAN, "not shared", "This PC has to be connected to your server before it can share.")
+		} else if said == nil {
+			return is(st.LAN, "not shared", "Your server is older than this. Update it first, on its web page.")
+		}
+		v.CanChange = st.Phase == "active"
+		return is(st.LAN, "not shared", "Nobody reaches "+st.LAN+" through this PC.")
+	}
+	v.CanChange = true
+	switch {
+	case s.Away:
+		return is(st.LAN, "not shared here", "You share "+s.Net+". This PC is not on that network now, so nobody reaches it. Sharing goes on by itself when you are back.")
+	case !st.Want:
+		return is(s.Net, "paused", "Sharing goes on when the VPN is connected.")
+	case said != nil && said.Net == s.Net && said.State == "asked":
+		v.Ask = true
+		return is(s.Net, "waiting for the admin", "Whoever runs the server has to allow it on its web page. Until then nobody gets in.")
+	case said != nil && said.Net == s.Net && said.State == "refused":
+		v.Ask = true
+		return is(s.Net, "not allowed", "Whoever runs the server did not allow it. They can change that on its web page, under Devices.")
+	case s.Active:
+		return is(s.Net, "shared", "Your other devices reach what is on "+s.Net+" now. This PC has to stay on.")
+	}
+	return is(s.Net, "connecting", "The way from your server to this network is not open yet. The app tries again by itself.")
+}
+
 func buildLeaks(in Input, now int64) LeaksView {
 	v := LeaksView{Checking: in.CheckingLeaks, Checked: in.Leaks.Checked, At: in.Leaks.At}
 	if !in.Leaks.Checked {
@@ -656,6 +769,7 @@ func BuildView(in Input) View {
 		Name:    product,
 		PC:      Clean(in.PCName, maxTitle),
 		Ask:     in.Ask,
+		Box:     in.Box,
 		State:   "off",
 	}
 	if v.PC == "" {
@@ -685,6 +799,8 @@ func BuildView(in Input) View {
 	v.VPN = vpnState(in, now)
 	v.State = v.VPN.State
 	v.Prot = buildProtection(in)
+	v.LAN = buildLAN(in)
+	v.Names = buildNames(in)
 	v.Leaks = buildLeaks(in, now)
 	v.Exits = buildExits(in)
 	v.App = buildApp(in)

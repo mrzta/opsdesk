@@ -35,10 +35,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalDensity
@@ -57,11 +59,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-// ---------------------------------------------------------------- the parts, as in desktop/internal/window/app.css
+// ---------------------------------------------------------------- the parts, as in the Windows app (desktop/window)
 
 /** Large letters: what stands side by side goes below each other. */
 @Composable
@@ -129,6 +132,7 @@ internal fun Press(
         modifier = modifier.heightIn(min = 48.dp).alpha(if (!enabled) 0.55f else if (busy) 0.7f else 1f),
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
+        border = if (kind == PressKind.PLAIN || kind == PressKind.DANGER) BorderStroke(1.dp, colours.outlineVariant) else null,
         colors = ButtonDefaults.buttonColors(
             containerColor = back,
             contentColor = ink,
@@ -159,29 +163,24 @@ internal fun StatusDot(tone: Tone) = Box(Modifier.size(11.dp).background(toneCol
 internal fun Quiet(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
     Text(text, modifier, color = color, style = Words.small)
 
-/** A part of the page: no box, but space and one thin line. */
+/** A card, as in the other OpsDesk apps. */
 @Composable
-internal fun Group(
-    title: String,
-    modifier: Modifier = Modifier,
-    sub: String = "",
-    quiet: Boolean = false,
-    last: Boolean = false,
-    content: @Composable ColumnScope.() -> Unit,
-) = Column(modifier.fillMaxWidth()) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 14.dp), Arrangement.spacedBy(9.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Text(
-                title,
-                Modifier.weight(1f).semantics { heading() },
-                color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                style = if (quiet) Words.name else Words.card,
-            )
-            if (sub.isNotEmpty()) Quiet(sub)
-        }
-        content()
-    }
-    if (!last) HorizontalDivider()
+internal fun Panel(modifier: Modifier = Modifier, inside: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) = Column(
+    modifier
+        .fillMaxWidth()
+        .clip(MaterialTheme.shapes.large)
+        .background(MaterialTheme.colorScheme.surfaceContainer)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+        .padding(inside),
+    Arrangement.spacedBy(12.dp),
+    content = content,
+)
+
+/** A part of the page: its name, and a card below it. */
+@Composable
+internal fun Group(title: String, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+    Text(title, Modifier.padding(start = 4.dp, top = 4.dp).semantics { heading() }, style = Words.card)
+    Panel(content = content)
 }
 
 /** A message above the page; [tone] null is only news. */
@@ -191,20 +190,21 @@ internal fun Notice(tone: Tone?, title: String, text: String, button: String = "
     Surface(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = if (tone == null) MaterialTheme.colorScheme.surfaceVariant else ink.copy(alpha = 0.1f),
+        color = if (tone == null) MaterialTheme.colorScheme.surfaceContainer else ink.copy(alpha = 0.1f).compositeOver(MaterialTheme.colorScheme.surfaceContainer),
         contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
             Text(
                 buildAnnotatedString {
-                    withStyle(SpanStyle(color = ink, fontWeight = FontWeight.Bold)) { append(title) }
+                    withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) { append(title) }
                     append("  ")
                     append(text)
                 },
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = Words.small,
             )
-            if (button.isNotEmpty()) Press(button, onClick, kind = PressKind.LINK)
+            if (button.isNotEmpty()) Press(button, onClick, small = true)
         }
     }
 }
@@ -216,11 +216,11 @@ internal fun SettingRow(label: String, note: String, state: String = "") = Colum
     Arrangement.spacedBy(3.dp),
 ) {
     if (largeText()) {
-        Text(label, style = Words.card)
+        Text(label, style = Words.name)
         if (state.isNotEmpty()) Quiet(state)
     } else {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-            Text(label, Modifier.weight(1f), style = Words.card)
+            Text(label, Modifier.weight(1f), style = Words.name)
             if (state.isNotEmpty()) Quiet(state, Modifier.widthIn(max = 160.dp))
         }
     }
@@ -362,13 +362,13 @@ private fun SwitchMark(on: Boolean) {
     val colours = MaterialTheme.colorScheme
     Box(
         Modifier
-            .size(46.dp, 26.dp)
-            .background(if (on) colours.secondary else colours.surfaceDim, CircleShape)
+            .size(44.dp, 24.dp)
+            .background(if (on) colours.secondary else Color.Transparent, CircleShape)
             .border(1.dp, if (on) colours.secondary else colours.outline, CircleShape)
-            .padding(3.dp),
+            .padding(5.dp),
         if (on) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Box(Modifier.size(20.dp).background(if (on) colours.onPrimary else colours.onSurfaceVariant, CircleShape))
+        Box(Modifier.size(14.dp).background(if (on) colours.onPrimary else colours.onSurfaceVariant, CircleShape))
     }
 }
 
@@ -380,7 +380,7 @@ internal fun SwitchRow(label: String, note: String, on: Boolean, onChange: (Bool
     Alignment.CenterVertically,
 ) {
     Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-        Text(label, style = Words.card)
+        Text(label, style = Words.name)
         Quiet(note)
     }
     SwitchMark(on)
@@ -390,14 +390,13 @@ internal fun SwitchRow(label: String, note: String, on: Boolean, onChange: (Bool
 
 /** Internet, Downloaded and Uploaded. */
 @Composable
-fun ParityFacts(phone: PhoneVpn, exit: String?, lost: Boolean) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+fun ParityFacts(phone: PhoneVpn, exit: String?, lost: Boolean) = Panel {
     val since = if (phone.on) "Since connected" else if (phone.rxBytes + phone.txBytes > 0L) "Last VPN session" else "Not connected"
     Facts(
         "Internet" to ParityLogic.internet(phone, exit, lost),
         "Downloaded" to Fact(PhoneLogic.formatBytes(phone.rxBytes), since),
         "Uploaded" to Fact(PhoneLogic.formatBytes(phone.txBytes), since),
     )
-    HorizontalDivider()
 }
 
 /** The exit nodes, one tap each. The same lines are in the widget's window. */

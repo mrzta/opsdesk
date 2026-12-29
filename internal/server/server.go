@@ -98,6 +98,7 @@ func (s *Server) Handler() http.Handler {
 		"POST /api/v1/ops/{opID}":                 s.handleOp,
 		"GET /api/v1/device":                      s.handleDevice,
 		"POST /api/v1/device/exit":                s.handleDeviceExit,
+		"POST /api/v1/device/lan":                 s.handleDeviceLAN,
 		"GET /setup":                              s.handleFirstRun,
 		"POST /setup":                             s.handleFirstRun,
 		"GET /login":                              s.handleLogin,
@@ -262,7 +263,7 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request) (*http.Request, bo
 		return s.tokenGate(w, r, token)
 	}
 	signedIn := s.Auth.IsLoggedIn(sd, ip)
-	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && path != "/pc/join" && path != "/api/v1/device/exit" && !isPersonPath(path) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && path != "/pc/join" && path != "/api/v1/device/exit" && path != "/api/v1/device/lan" && !isPersonPath(path) {
 		if !auth.Same(sd.CSRF, sentCSRF(r)) {
 			w.Header().Set("Vary", "Cookie")
 			if path == "/login" && r.Method == http.MethodPost {
@@ -430,7 +431,7 @@ func isPublicPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/api/health", "/manifest.webmanifest", "/sw.js", "/login", "/login/2fa", "/setup", "/pc/join", "/api/v1/device", "/api/v1/device/exit":
+	case "/api/health", "/manifest.webmanifest", "/sw.js", "/login", "/login/2fa", "/setup", "/pc/join", "/api/v1/device", "/api/v1/device/exit", "/api/v1/device/lan":
 		return true
 	}
 	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/login/passkey") || strings.HasPrefix(path, "/i/")

@@ -56,19 +56,21 @@ type State struct {
 	// The person switched DNS leak protection off. It is on for everybody else, also after an update.
 	LeaksAllowed bool `json:"leaks_allowed,omitempty"`
 
-	Imported bool           `json:"imported,omitempty"`
-	Current  *Profile       `json:"current,omitempty"`
-	Backup   *wire.Settings `json:"backup,omitempty"` // settings before a change that is on trial
-	Refused  *wire.Settings `json:"refused,omitempty"`
-	Agreed   *wire.Settings `json:"agreed,omitempty"` // what the person said yes to
-	Back     *wire.Place    `json:"back,omitempty"`   // the place before the last move
-	Key      string         `json:"key,omitempty"`    // made, not used yet
-	New      *Profile       `json:"new,omitempty"`
-	Old      *OldTunnel     `json:"old,omitempty"`
-	OldDone  bool           `json:"old_done,omitempty"`
-	Exit     *ExitProfile   `json:"exit,omitempty"`   // nil: the internet leaves through the server, because that was chosen
-	First    bool           `json:"first,omitempty"`  // the person's file has not worked yet
-	Before   *State         `json:"before,omitempty"` // so what it replaced is kept until it does
+	Imported bool              `json:"imported,omitempty"`
+	Current  *Profile          `json:"current,omitempty"`
+	Backup   *wire.Settings    `json:"backup,omitempty"` // settings before a change that is on trial
+	Refused  *wire.Settings    `json:"refused,omitempty"`
+	Agreed   *wire.Settings    `json:"agreed,omitempty"` // what the person said yes to
+	Back     *wire.Place       `json:"back,omitempty"`   // the place before the last move
+	Key      string            `json:"key,omitempty"`    // made, not used yet
+	New      *Profile          `json:"new,omitempty"`
+	Old      *OldTunnel        `json:"old,omitempty"`
+	OldDone  bool              `json:"old_done,omitempty"`
+	Exit     *ExitProfile      `json:"exit,omitempty"`   // nil: the internet leaves through the server, because that was chosen
+	Names    map[string]string `json:"names,omitempty"`  // of the person's other devices, and their addresses
+	Share    *ShareProfile     `json:"share,omitempty"`  // nil: this PC shares no network
+	First    bool              `json:"first,omitempty"`  // the person's file has not worked yet
+	Before   *State            `json:"before,omitempty"` // so what it replaced is kept until it does
 }
 
 // Engine is the tunnel itself.
@@ -86,6 +88,12 @@ type Engine interface {
 	// error the ones before still hold.
 	Protect(Rules) error
 	NewKey() (private, public string, err error)
+	// Home is the network this PC is on, like 192.168.1.0/24, and what tells it from others; "": none, or not known now.
+	Home() (network, router string)
+	ShareUp(s ShareProfile, here string) error // here: this PC's address in the VPN
+	ShareDown()
+	ShareStats() (handshake time.Time, running bool)
+	Names(map[string]string) error // in Windows' own list, instead of those before
 }
 
 // Official is the official app's tunnels.
@@ -129,6 +137,8 @@ type Machine struct {
 	flow     flow
 	dead     bool // the server took what was sent, and nothing came back
 	exit     exitState
+	share    shareState
+	names    namesState
 }
 
 func (m *Machine) save() error {
@@ -317,6 +327,8 @@ func (m *Machine) Tick() {
 		m.active()
 	}
 	m.tendExit()
+	m.tendShare()
+	m.tendNames()
 	m.protect(false)
 }
 
@@ -421,7 +433,7 @@ func (m *Machine) accept() {
 	p := final(*m.s.New)
 	agreed := p.Settings
 	if !m.knows(agreed.Server) {
-		m.s.Exit = &ExitProfile{}
+		m.s.Exit, m.s.Share, m.s.Names = &ExitProfile{}, nil, nil // that was agreed with the server before
 	}
 	m.s.Current, m.s.Agreed, m.s.New, m.s.Phase = &p, &agreed, nil, Active
 	m.s.Backup = nil // these settings were just tested
@@ -765,6 +777,21 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		if err := m.setExit(r.Exit); err != nil {
 			return fail(err)
 		}
+	case wire.OpShare:
+		if err := m.setShare(r.On, r.Link); err != nil {
+			return fail(err)
+		}
+	case wire.OpNames:
+		if err := wire.GoodNames(r.Names); err != nil {
+			return fail(err)
+		}
+		if err := m.setNames(r.Names); err != nil {
+			return fail(err)
+		}
+	case wire.OpNetworks:
+		if err := m.setNetworks(r.Networks); err != nil {
+			return fail(err)
+		}
 	case wire.OpBlock:
 		m.s.Block = r.On
 		if err := m.choice(r.On); err != nil {
@@ -797,6 +824,8 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 	default:
 		return fail(errors.New("unknown request"))
 	}
+	m.tendShare()
+	m.tendNames()
 	out.Status = m.status()
 	return out
 }
@@ -835,7 +864,11 @@ func (m *Machine) status() *wire.Status {
 		st.Old = m.s.Old.Service
 	}
 	stats, on := m.Engine.Stats, m.running
+	st.LAN, _ = m.Engine.Home()
+	st.Share = m.shareStatus()
+	st.Names, st.NamesProblem = m.s.Names, m.names.problem
 	if e := m.goes(); e != nil {
+		st.Networks = e.Exit.Networks
 		st.Exit, st.Waiting, st.ExitLost = e.Exit.Name, e.Exit.Name == "", m.exit.lost || e.Exit.Name != "" && e.Private == ""
 		if e.Private != "" {
 			stats, on = m.Engine.ExitStats, m.exit.on
@@ -854,6 +887,11 @@ func (m *Machine) status() *wire.Status {
 func (m *Machine) Stop() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.endShare()
+	if err := m.Engine.Names(nil); err != nil {
+		m.Log("the names of the other devices could not be taken away: %v", err)
+	}
+	m.names = namesState{}
 	if m.exit.on {
 		m.Engine.ExitDown()
 		m.exit.on = false

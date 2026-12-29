@@ -100,8 +100,8 @@ func AboutText(s *core.Status) string {
 	if s != nil && s.Version != "" {
 		server = cut(s.Version, 40)
 	}
-	text := brand.This.Full + " " + core.Version + "\n" + brand.This.Name + " server " + server
-	return text + "\n\n" + payload.Copyright() + "\nThe VPN uses WireGuard.\n\nShow the licence and those of the parts it uses?"
+	text := brand.This.Full + " " + core.Version + "\n\n" + brand.This.Name + " server " + server
+	return text + "\n\n" + payload.Copyright() + "\nThe VPN uses WireGuard."
 }
 
 // withOwnExit is the status with the exit node this PC connects to by itself: the server does not route that one.
@@ -181,4 +181,4 @@ func ExitChoices(s *core.Status, live bool) (choices []ExitChoice, why string) {
 
 // ExitNewConfig is said when the choice does nothing until the VPN config is loaded again.
 var ExitNewConfig = "The exit node is saved, but it does nothing yet: so far this PC sends only VPN traffic. " +
-	"Load this PC's VPN config again.\n\nOpen " + brand.This.Name + " now?"
+	"Load this PC's VPN config again, from the server's web page."

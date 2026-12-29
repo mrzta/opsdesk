@@ -34,7 +34,9 @@ func (s *servers) Up(p machine.Profile) error {
 	s.up = p.Settings.Server.Endpoint
 	return nil
 }
-func (s *servers) Down() error { s.up = ""; return nil }
+func (s *servers) Names(map[string]string) error { return nil }
+func (s *servers) Home() (string, string)        { return "", "" }
+func (s *servers) Down() error                   { s.up = ""; return nil }
 func (s *servers) Stats() (at time.Time, rx, tx uint64) {
 	if s.alive[s.up] {
 		at = s.now

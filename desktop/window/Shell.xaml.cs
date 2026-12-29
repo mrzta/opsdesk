@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
 namespace OpsDeskVpn;
@@ -29,6 +30,7 @@ public sealed partial class Shell : UserControl
         InitializeComponent();
         patience.Tick += (_, _) => GiveUp();
         patience.Start(); // also when the first view never comes
+        Loaded += (_, _) => Draw();
     }
 
     /// <summary>Another page, or the app's version, is shown.</summary>
@@ -104,17 +106,18 @@ public sealed partial class Shell : UserControl
             Turned?.Invoke();
             return;
         }
+        DrawBox(v.Box);
         AskPage.Visibility = Seen(v.Ask != null);
         if (v.Ask is { } ask)
         {
-            foreach (UIElement other in new UIElement[] { PageTitle, Notices, LoginPage, VpnPage, AppNews, ExitsPage, ProtectionPage, SettingsPage }) other.Visibility = Visibility.Collapsed;
+            foreach (UIElement other in new UIElement[] { PageTitle, Notices, LoginPage, VpnPage, AppNews, ExitsPage, ProtectionPage, NamesPage, LanPage, SettingsPage }) other.Visibility = Visibility.Collapsed;
             DrawAsk(ask);
             Turned?.Invoke();
             return;
         }
         asked = "";
         var login = v.Login != null && page != Settings;
-        PageTitle.Text = login ? "" : page switch { "exits" => "Go out through", "protection" => "Protection", Settings => "Settings", _ => "" };
+        PageTitle.Text = login ? "" : page switch { "exits" => "Go out through", "protection" => "Protection", "names" => "Your devices", "lan" => "This network", Settings => "Settings", _ => "" };
         PageTitle.Visibility = Any(PageTitle.Text);
         DrawNotices(v.Notices ?? []);
         Notices.Visibility = Seen(!login && noticed.Length > 0);
@@ -122,6 +125,8 @@ public sealed partial class Shell : UserControl
         VpnPage.Visibility = Seen(!login && page == Front);
         ExitsPage.Visibility = Seen(!login && page == "exits");
         ProtectionPage.Visibility = Seen(!login && page == "protection");
+        NamesPage.Visibility = Seen(!login && page == "names");
+        LanPage.Visibility = Seen(!login && page == "lan");
         SettingsPage.Visibility = Seen(page == Settings);
         AppNews.Text = v.App.News && page == Front ? v.App.Text : ""; // what the look for a new version found
         AppNews.Visibility = Any(AppNews.Text);
@@ -130,6 +135,8 @@ public sealed partial class Shell : UserControl
         DrawVpn(v);
         DrawExits(v.Exits);
         DrawProtection(v.Protection, v.Leaks);
+        DrawNames(v.Names);
+        DrawLan(v.Lan);
         DrawSettings(v);
         // A new page starts at its first field.
         var now = login ? v.Login!.Who ? "who" : "server" : page;
@@ -159,6 +166,45 @@ public sealed partial class Shell : UserControl
             }
             Notices.Children.Add(bar);
         }
+    }
+
+    private ContentDialog? dialog;
+    private Box? boxed;
+
+    // A short message or question of the app, over the page. The app waits for the answer.
+    private void DrawBox(Box? b)
+    {
+        if (b == boxed || b != null && XamlRoot == null) return; // not on the screen yet: Loaded draws again
+        boxed = b;
+        var old = dialog;
+        dialog = null;
+        if (b == null)
+        {
+            old?.Hide();
+            return;
+        }
+        var now = new ContentDialog
+        {
+            XamlRoot = XamlRoot, Title = b.Title, PrimaryButtonText = b.Yes, CloseButtonText = b.No,
+            Content = new TextBlock { Text = b.Text, TextWrapping = TextWrapping.Wrap },
+            DefaultButton = b.Yes == "" || b.Careful ? ContentDialogButton.Close : ContentDialogButton.Primary,
+        };
+        var yes = false;
+        now.PrimaryButtonClick += (_, _) => yes = true;
+        now.Closed += (_, _) =>
+        {
+            if (dialog != now) return; // the app took it away itself
+            dialog = null;
+            Link.Send("box", ("question", b.Id), ("on", yes));
+        };
+        dialog = now;
+        if (old == null)
+        {
+            _ = now.ShowAsync();
+            return;
+        }
+        old.Closed += (_, _) => _ = now.ShowAsync(); // there can be only one
+        old.Hide();
     }
 
     private string asked = ""; // the question on the page
@@ -272,6 +318,12 @@ public sealed partial class Shell : UserControl
         ExitNow.Text = v.Exits.Current;
         Guard.Text = v.Protection.Short;
         SeenAs.Text = vpn.Seen;
+        NamesNow.Text = v.Names.Short;
+        NamesRow.Visibility = Any(v.Names.Short);
+        AutomationProperties.SetName(NamesRow, $"Your devices: {v.Names.Short}");
+        LanNow.Text = v.Lan.Short;
+        LanRow.Visibility = Any(v.Lan.Short);
+        AutomationProperties.SetName(LanRow, $"This network: {v.Lan.Short}");
         AutomationProperties.SetName(ExitRow, $"{ExitWord.Text}: {ExitNow.Text}");
         AutomationProperties.SetName(GuardRow, $"Protection: {Guard.Text}");
         var data = vpn.Data.Split(" / ");
@@ -341,6 +393,46 @@ public sealed partial class Shell : UserControl
         LeakFacts.Text = !l.Checked ? "" : $"DNS: {(l.Dns != "" ? l.Dns : "unknown")}\nIPv6: {l.Ipv6}{(l.Ipv6Sub != "" ? ", " + l.Ipv6Sub : "")}\n" +
             $"Other DNS servers: {(l.DnsBlocked ? "blocked" : "open")}{(l.NameRules ? ". Some software has its own name rules" : "")}";
         LeakFacts.Visibility = Any(LeakFacts.Text);
+    }
+
+    private NameOf[] named = [];
+
+    private void DrawNames(Names n)
+    {
+        NamesNote.Text = n.Note;
+        var all = n.List ?? [];
+        NamesList.Visibility = Seen(all.Length > 0);
+        if (all.SequenceEqual(named)) return; // a button keeps the focus
+        named = all;
+        NamesList.Children.Clear();
+        foreach (var one in all)
+        {
+            var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children =
+            {
+                new TextBlock { Text = one.Name, IsTextSelectionEnabled = true, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = one.Device == "" ? one.Address : $"{one.Device}, {one.Address}", Style = (Style)Application.Current.Resources["Small"] },
+            } };
+            var copy = new Button { Content = "Copy", VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(copy, "Copy " + one.Name);
+            copy.Click += (_, _) =>
+            {
+                var data = new DataPackage();
+                data.SetText(one.Name);
+                Clipboard.SetContent(data);
+                copy.Content = "Copied";
+            };
+            Grid.SetColumn(copy, 1);
+            NamesList.Children.Add(new Grid { ColumnSpacing = 12, Padding = new Thickness(16, 10, 12, 10), Children = { words, copy },
+                ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } });
+        }
+    }
+
+    private void DrawLan(Lan l)
+    {
+        LanState.Text = l.Short;
+        Turn(LanSwitch, l.On, l.CanChange);
+        LanNote.Text = l.Note;
+        LanAsk.Visibility = Seen(l.Ask);
     }
 
     private void DrawSettings(View v)

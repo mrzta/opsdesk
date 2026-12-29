@@ -62,7 +62,7 @@ func answered(t *testing.T, status int) error {
 	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
 	defer s.Close()
 	sum := sha256.Sum256(s.Certificate().Raw)
-	c, err := core.NewDevice(core.Settings{Address: s.URL, PinSHA256: hex.EncodeToString(sum[:])}, func() string { return "127.0.0.1" })
+	c, err := core.NewDevice(core.Settings{Address: s.URL, PinSHA256: hex.EncodeToString(sum[:])}, func(context.Context) string { return "127.0.0.1" })
 	if err != nil {
 		t.Fatal(err)
 	}

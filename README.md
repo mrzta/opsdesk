@@ -103,6 +103,9 @@ not answer, its devices have no internet: nothing goes out another way, unless y
 ## What else it does
 
 - **Devices:** add one with a QR code, a file or a one-time link; see who is connected; switch one off, or let it end by itself.
+- **Names instead of addresses:** your devices reach each other as `lenovo.internal`, and you can name a printer or a disk too. In the apps, **Your devices** lists them.
+- **Your network at home, from anywhere:** a Windows PC there can share the network it is on. In its app press **This network (LAN)** and switch it on, then allow it on
+  the web page. Your other devices reach the printer or the disk there while that PC is on.
 - **DNS:** ad blocking on every device, and lookups that leave through the same exit as the rest.
 - **Windows:** nothing gets past the VPN while it is on, also when it drops; what it can not cover is in [desktop/README.md](desktop/README.md#protection).
 - **Android:** a widget, a Quick Settings tile, and Android Auto outside the VPN.

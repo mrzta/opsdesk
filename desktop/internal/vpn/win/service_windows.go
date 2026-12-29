@@ -148,7 +148,8 @@ func (handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status cha
 		time.Sleep(2 * time.Second)
 		return true, 3
 	}
-	m := &machine.Machine{Engine: &Engine{}, Official: Official{}, Store: f, Now: time.Now, Log: f.log}
+	engine := &Engine{Log: f.log}
+	m := &machine.Machine{Engine: engine, Official: Official{}, Store: f, Now: time.Now, Log: f.log}
 	if err := m.Start(); err != nil {
 		f.log("the state could not be read: %v", err)
 		return true, 2
@@ -189,6 +190,7 @@ func (handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status cha
 	var mu sync.Mutex
 	var pipe io.Closer
 	stop, stopped := make(chan struct{}), make(chan struct{})
+	go safe.Loop(f.log, "home network", stop, func() { engine.home.watch(stop) })
 	go safe.Loop(f.log, "pipe", stop, func() { // the pipe opens once it is known whose it is
 		for {
 			l, err := listen(f)

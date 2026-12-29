@@ -1,5 +1,7 @@
 package core
 
+import "wintray/internal/vpn/wire"
+
 // Me is what the server says about this app token: "look", "exit" or "manage".
 // "manage" also brings this PC's VPN settings.
 type Me struct {
@@ -10,6 +12,35 @@ type Me struct {
 	Direct     []string `json:"direct"`      // the choices this PC can connect to by itself
 	DirectExit string   `json:"direct_exit"` // the one it does that with: the server carries nothing else of this PC
 	CanSetExit bool     `json:"can_set_exit"`
+	Networks   []string `json:"networks"` // with a direct exit: what the server still carries
+	Names      []Name   `json:"names"`    // of the other devices that this one reaches; nil: a server from before 4.8.0
+	LAN        *LAN     `json:"lan"`      // nil: a server from before 4.8.0
+}
+
+// Name is another device, or a thing in a network, with what it can be called instead of its address.
+type Name struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	Device  string `json:"device"` // what a device is called on the page; "": the name was added by hand
+}
+
+// LAN is what the server knows of the network that this PC offers to its other devices.
+type LAN struct {
+	State string `json:"state"` // off, asked, on or refused
+	Net   string `json:"net"`
+	Key   string `json:"key"` // this PC's
+	// Once it is on: the server's side of the way there.
+	PublicKey string `json:"public_key"`
+	Endpoint  string `json:"endpoint"`
+	Address   string `json:"address"`
+}
+
+// Link is that way, empty while there is none.
+func (l *LAN) Link() wire.ShareLink {
+	if l.State != "on" || l.PublicKey == "" {
+		return wire.ShareLink{}
+	}
+	return wire.ShareLink{PublicKey: l.PublicKey, Endpoint: l.Endpoint, Address: l.Address}
 }
 
 // Version is the app's version, set by build.sh.

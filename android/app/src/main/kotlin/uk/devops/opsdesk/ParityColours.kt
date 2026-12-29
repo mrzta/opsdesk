@@ -1,11 +1,13 @@
 package uk.devops.opsdesk
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -16,18 +18,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
-/** The dark colours of the page, as in frontend/src/style.css, so that nothing changes on the way between the two. */
-object ParityColours {
-    const val PAGE = 0xFF1C1814.toInt()
-
-    private val ALL = mapOf(
-        "background" to 0x14110E, "surface" to 0x26201B, "raised" to 0x2A241E, "line" to 0x3A3128, "text" to 0xF4ECE2, "soft" to 0xBFB1A0,
-        "accent" to 0xE6D3B3, "button" to 0xF4E6CC, "button_text" to 0x21180C, "good" to 0x63CFAE, "warning" to 0xF3BF5B, "bad" to 0xFF8264,
-        "idle" to 0xA49788,
-    )
-
-    fun of(name: String): Int = ALL.getValue(name)
-}
+/** The colours of the console and the Windows app (frontend/src/style.css): light by day, dark when the phone is. */
+private val LIGHT = mapOf(
+    "background" to 0xF3F3F3, "surface" to 0xFFFFFF, "raised" to 0xF7F7F7, "line" to 0xE0E0E0, "text" to 0x1B1B1B, "soft" to 0x5D5D5D,
+    "accent" to 0x005FB8, "on_accent" to 0xFFFFFF, "good" to 0x0F7B0F, "warning" to 0x8A5100, "bad" to 0xC42B1C, "idle" to 0x868686,
+)
+private val DARK = mapOf(
+    "background" to 0x202020, "surface" to 0x2B2B2B, "raised" to 0x373737, "line" to 0x424242, "text" to 0xFFFFFF, "soft" to 0xC5C5C5,
+    "accent" to 0x60CDFF, "on_accent" to 0x000000, "good" to 0x6CCB5F, "warning" to 0xFCD34D, "bad" to 0xFF99A4, "idle" to 0x9A9A9A,
+)
 
 /** What a coloured dot means. */
 data class ToneColours(val ok: Color, val warn: Color, val bad: Color, val idle: Color)
@@ -36,27 +35,25 @@ private class Look(val colours: ColorScheme, val tones: ToneColours)
 
 private fun solid(rgb: Int) = Color(rgb or (0xFF shl 24))
 
-private val LOOK: Look by lazy {
-    fun c(name: String) = solid(ParityColours.of(name))
-    val page = Color(ParityColours.PAGE)
-    val idle = c("idle")
-    val colours = darkColorScheme(
-        primary = c("button"),
-        onPrimary = c("button_text"),
+private fun look(from: Map<String, Int>, base: ColorScheme): Look {
+    fun c(name: String) = solid(from.getValue(name))
+    val colours = base.copy(
+        primary = c("accent"),
+        onPrimary = c("on_accent"),
         primaryContainer = c("raised"),
         onPrimaryContainer = c("text"),
-        inversePrimary = c("button_text"),
+        inversePrimary = c("on_accent"),
         secondary = c("accent"),
-        onSecondary = c("button_text"),
+        onSecondary = c("on_accent"),
         secondaryContainer = c("line"),
         onSecondaryContainer = c("text"),
         tertiary = c("accent"),
-        onTertiary = c("button_text"),
+        onTertiary = c("on_accent"),
         tertiaryContainer = c("line"),
         onTertiaryContainer = c("text"),
-        background = page,
+        background = c("background"),
         onBackground = c("text"),
-        surface = page,
+        surface = c("background"),
         onSurface = c("text"),
         surfaceVariant = c("raised"),
         onSurfaceVariant = c("soft"),
@@ -67,30 +64,32 @@ private val LOOK: Look by lazy {
         onError = c("background"),
         errorContainer = c("raised"),
         onErrorContainer = c("bad"),
-        outline = idle,
+        outline = c("idle"),
         outlineVariant = c("line"),
         scrim = Color.Black,
         surfaceBright = c("line"),
-        surfaceDim = c("background"),
+        surfaceDim = c("raised"),
         surfaceContainerLowest = c("background"),
         surfaceContainerLow = c("surface"),
         surfaceContainer = c("surface"),
         surfaceContainerHigh = c("surface"),
         surfaceContainerHighest = c("surface"),
     )
-    Look(colours, ToneColours(c("good"), c("warning"), c("bad"), idle))
+    return Look(colours, ToneColours(c("good"), c("warning"), c("bad"), c("idle")))
 }
 
-private val LocalTones = staticCompositionLocalOf { LOOK.tones }
+private val DAY by lazy { look(LIGHT, lightColorScheme()) }
+private val NIGHT by lazy { look(DARK, darkColorScheme()) }
+private val LocalTones = staticCompositionLocalOf { DAY.tones }
 
-/** The sizes of desktop/internal/window/app.css; the letters grow with Android's own text size. */
+/** The sizes of the Windows app; the letters grow with Android's own text size. */
 internal object Words {
-    val page = TextStyle(fontSize = 21.sp, lineHeight = 1.2.em, fontWeight = FontWeight.Bold, letterSpacing = (-0.01).em)
-    val status = TextStyle(fontSize = 25.sp, lineHeight = 1.15.em, fontWeight = FontWeight.Bold, letterSpacing = (-0.015).em)
-    val window = TextStyle(fontSize = 17.sp, lineHeight = 1.25.em, fontWeight = FontWeight.Bold)
-    val card = TextStyle(fontSize = 15.sp, lineHeight = 1.3.em, fontWeight = FontWeight.Bold)
-    val name = TextStyle(fontSize = 14.sp, lineHeight = 1.3.em, fontWeight = FontWeight.Bold)
-    val text = TextStyle(fontSize = 14.sp, lineHeight = 1.4.em)
+    val page = TextStyle(fontSize = 26.sp, lineHeight = 1.2.em, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em)
+    val status = TextStyle(fontSize = 28.sp, lineHeight = 1.2.em, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.015).em)
+    val window = TextStyle(fontSize = 19.sp, lineHeight = 1.25.em, fontWeight = FontWeight.SemiBold)
+    val card = TextStyle(fontSize = 15.sp, lineHeight = 1.3.em, fontWeight = FontWeight.SemiBold)
+    val name = TextStyle(fontSize = 15.sp, lineHeight = 1.3.em, fontWeight = FontWeight.Normal)
+    val text = TextStyle(fontSize = 15.sp, lineHeight = 1.4.em)
     val small = TextStyle(fontSize = 13.sp, lineHeight = 1.4.em)
     val button = TextStyle(fontSize = 15.sp, lineHeight = 1.2.em, fontWeight = FontWeight.SemiBold)
     val input = TextStyle(fontSize = 16.sp, lineHeight = 1.4.em)
@@ -106,17 +105,19 @@ private val TYPES = Typography(
 )
 
 private val CORNERS = Shapes(
-    extraSmall = RoundedCornerShape(7.dp),
-    small = RoundedCornerShape(9.dp),
-    medium = RoundedCornerShape(10.dp),
-    large = RoundedCornerShape(11.dp),
-    extraLarge = RoundedCornerShape(14.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(5.dp), // a box to type in
+    medium = RoundedCornerShape(5.dp), // a button
+    large = RoundedCornerShape(8.dp), // a card
+    extraLarge = RoundedCornerShape(8.dp), // a window
 )
 
-/** Always dark, as the page inside the app. */
 @Composable
-fun ParityTheme(content: @Composable () -> Unit) = CompositionLocalProvider(LocalTones provides LOOK.tones) {
-    MaterialTheme(colorScheme = LOOK.colours, shapes = CORNERS, typography = TYPES, content = content)
+fun ParityTheme(content: @Composable () -> Unit) {
+    val look = if (isSystemInDarkTheme()) NIGHT else DAY
+    CompositionLocalProvider(LocalTones provides look.tones) {
+        MaterialTheme(colorScheme = look.colours, shapes = CORNERS, typography = TYPES, content = content)
+    }
 }
 
 @Composable

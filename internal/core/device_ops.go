@@ -180,6 +180,7 @@ func addClient(ctx context.Context, op OpContext, in addInput) (any, error) {
 			return nil, err
 		}
 	}
+	op.followNames(ctx)
 	out := map[string]any{
 		"name": name, "profile": in.Profile, "expires": expires,
 		"invite_id": "", "invite_token": "", "invite_created": 0, "invite_expires": 0,
@@ -282,6 +283,7 @@ func removeClient(ctx context.Context, op OpContext, in removeInput) (any, error
 	op.dropState("client:" + in.Name)
 	warnings := op.endAccess(in.Name)
 	op.Meta.Forget(in.Name)
+	op.followNames(ctx)
 	return done(in.Name, "remove", 0, warnings...), nil
 }
 
@@ -297,6 +299,9 @@ func renameClient(ctx context.Context, op OpContext, in renameInput) (any, error
 			e["display_name"] = display
 		}
 	}, field{Key: "display_name", Value: shown(display, in.Name)})
+	if err == nil {
+		op.followNames(ctx)
+	}
 	return map[string]any{"name": in.Name, "display_name": display}, err
 }
 

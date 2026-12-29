@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -17,7 +18,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -29,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -60,27 +60,28 @@ private fun SignButton(sign: ImageVector, label: String, onClick: () -> Unit) = 
 
 /** The round button with its ring, and the state in words below it. */
 @Composable
-internal fun FirstButton(words: FirstWords, on: Boolean, onTap: () -> Unit) = Column(
+internal fun FirstButton(words: FirstWords, on: Boolean, turning: Boolean, onTap: () -> Unit) = Column(
     Modifier.fillMaxWidth(),
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     val colours = MaterialTheme.colorScheme
-    val good = words.tone == Tone.OK
-    val ring = if (words.tone == Tone.IDLE) colours.outlineVariant else toneColour(words.tone)
-    val glow = if (good) Brush.radialGradient(0.70f to ring.copy(alpha = 0.28f), 1f to Color.Transparent) else null
-    Box(Modifier.size(244.dp).then(if (glow != null) Modifier.background(glow, CircleShape) else Modifier), Alignment.Center) {
-        Box(Modifier.size(204.dp).background(colours.background, CircleShape).border(2.dp, ring, CircleShape), Alignment.Center) {
-            Box(
-                Modifier
-                    .size(168.dp)
-                    .clip(CircleShape)
-                    .background(if (on) colours.primary else colours.surfaceVariant)
-                    .clickable(enabled = words.tap.isNotEmpty(), role = Role.Button, onClick = onTap)
-                    .semantics { contentDescription = words.tap.removePrefix("Tap to ").replaceFirstChar { it.uppercase() }.ifEmpty { words.title } },
-                Alignment.Center,
-            ) {
-                Icon(Signs.power, null, Modifier.size(64.dp), tint = if (on) colours.onPrimary else colours.onSurfaceVariant)
-            }
+    Box(Modifier.padding(vertical = 16.dp).size(196.dp), Alignment.Center) {
+        if (turning) {
+            CircularProgressIndicator(Modifier.fillMaxSize(), color = colours.primary, strokeWidth = 5.dp, trackColor = Color.Transparent)
+        } else {
+            Box(Modifier.fillMaxSize().border(4.dp, toneColour(words.tone), CircleShape))
+        }
+        Box(
+            Modifier
+                .size(162.dp)
+                .clip(CircleShape)
+                .background(if (on) colours.primary else colours.surfaceContainer)
+                .then(if (on) Modifier else Modifier.border(1.dp, colours.outlineVariant, CircleShape))
+                .clickable(enabled = words.tap.isNotEmpty(), role = Role.Button, onClick = onTap)
+                .semantics { contentDescription = words.tap.removePrefix("Tap to ").replaceFirstChar { it.uppercase() }.ifEmpty { words.title } },
+            Alignment.Center,
+        ) {
+            Icon(Signs.power, null, Modifier.size(56.dp), tint = if (on) colours.onPrimary else colours.onSurface)
         }
     }
     Text(
@@ -89,11 +90,10 @@ internal fun FirstButton(words: FirstWords, on: Boolean, onTap: () -> Unit) = Co
             heading()
             liveRegion = LiveRegionMode.Polite
         },
-        color = if (good || words.tone == Tone.BAD) ring else colours.onSurface,
         textAlign = TextAlign.Center,
-        style = Words.status.copy(fontSize = if (words.title.length > 18) 24.sp else 32.sp),
+        style = Words.status.copy(fontSize = if (words.title.length > 18) 24.sp else 28.sp),
     )
-    Text(words.line, Modifier.padding(top = 6.dp), textAlign = TextAlign.Center, style = Words.text.copy(fontSize = 15.sp))
+    Text(words.line, Modifier.padding(top = 6.dp), color = colours.onSurfaceVariant, textAlign = TextAlign.Center, style = Words.text)
     // The button itself says this to a screen reader.
     Text(
         words.tap,
@@ -107,10 +107,9 @@ internal fun FirstButton(words: FirstWords, on: Boolean, onTap: () -> Unit) = Co
 /** A grey name on the left and what it is on the right. With [onClick] it opens something. */
 @Composable
 internal fun FirstRow(label: String, value: String, bad: Boolean = false, onClick: (() -> Unit)? = null) = Column {
-    HorizontalDivider()
     val ink = if (bad) toneColour(Tone.BAD) else MaterialTheme.colorScheme.onSurface
     val row = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-        .semantics(mergeDescendants = true) {}.heightIn(min = 52.dp).padding(vertical = 8.dp)
+        .semantics(mergeDescendants = true) {}.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp)
     Row(row, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         if (largeText()) {
             Column(Modifier.weight(1f)) {
@@ -152,7 +151,6 @@ internal fun FirstExits(
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             Column(Modifier.selectableGroup()) { rows.forEach { ExitLine(it, traffic, enabled, onSelect) } }
-            HorizontalDivider()
             if (why.isNotEmpty()) {
                 Text(
                     why,
@@ -167,17 +165,50 @@ internal fun FirstExits(
     }
 }
 
+/** The other devices, from the bottom of the screen. A tap copies what other apps on this phone can use: the name, or with [direct] the address. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExitLine(row: ExitRow, traffic: TrafficMode, enabled: Boolean, onSelect: (ExitOption) -> Unit) = Column {
-    HorizontalDivider()
+internal fun FirstDevices(others: List<OtherDevice>, direct: Boolean, copied: String, onCopy: (String) -> Unit, onClose: () -> Unit) = ModalBottomSheet(
+    onDismissRequest = onClose,
+    sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
+    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    dragHandle = null,
+) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Your devices", Modifier.weight(1f).semantics { heading() }, style = Words.window)
+            SignButton(Signs.close, "Close", onClose)
+        }
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            others.forEach {
+                val text = FirstLogic.toUse(it, direct)
+                Column(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClickLabel = "Copy $text", role = Role.Button) { onCopy(text) }
+                        .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                    Arrangement.Center,
+                ) {
+                    Text(text, style = Words.card)
+                    Quiet(if (copied == text) "Copied" else listOf(it.device, if (direct) it.name else it.address).filter { x -> x.isNotEmpty() }.joinToString(" · "))
+                }
+            }
+            Quiet(FirstLogic.howToUse(others, direct), Modifier.padding(top = 12.dp))
+        }
+    }
+}
+
+@Composable
+private fun ExitLine(row: ExitRow, traffic: TrafficMode, enabled: Boolean, onSelect: (ExitOption) -> Unit) = Column(Modifier.padding(vertical = 2.dp)) {
     val on = row.option.current
     Row(
         Modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(if (on) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
             .selectable(selected = on, enabled = enabled, role = Role.RadioButton) { onSelect(row.option) }
             .alpha(if (enabled) 1f else 0.7f)
             .heightIn(min = 64.dp)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         Arrangement.spacedBy(12.dp),
         Alignment.CenterVertically,
     ) {
@@ -186,13 +217,13 @@ private fun ExitLine(row: ExitRow, traffic: TrafficMode, enabled: Boolean, onSel
             Text(if (row.option.node.isEmpty()) FirstLogic.none(traffic) else row.name, style = Words.card)
             Quiet(listOf(FirstLogic.exitState(row, traffic), row.address).filter { it.isNotEmpty() }.joinToString(" · "))
         }
-        if (on) Icon(Signs.check, null, Modifier.size(22.dp), tint = toneColour(Tone.OK))
+        if (on) Icon(Signs.check, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
     }
 }
 
 /** Android Auto and the VPN, on the page with the settings of this phone. */
 @Composable
-internal fun CarGroup(on: Boolean, installed: Boolean, busy: Boolean, onChange: (Boolean) -> Unit) = Group("Android Auto", quiet = true) {
+internal fun CarGroup(on: Boolean, installed: Boolean, busy: Boolean, onChange: (Boolean) -> Unit) = Group("Android Auto") {
     SwitchRow(
         "Android Auto works outside the VPN",
         if (installed) {

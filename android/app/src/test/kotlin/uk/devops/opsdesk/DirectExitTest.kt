@@ -8,6 +8,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -72,7 +73,7 @@ class DirectExitTest {
         assertEquals(
             listOf(
                 "[Interface]", "PrivateKey = $PRIVATE", "Address = 10.20.30.41/32, 10.59.171.2/32", "DNS = 10.0.0.243",
-                "[Peer]", "PublicKey = $KEY", "Endpoint = 203.0.113.9:1337", "AllowedIPs = 0.0.0.0/0, ::/0", "PersistentKeepalive = 25",
+                "[Peer]", "PublicKey = $KEY", "Endpoint = 203.0.113.9:1337", "AllowedIPs = 0.0.0.0/0, ::/0, 10.0.0.243/32", "PersistentKeepalive = 25",
                 "[Peer]", "PublicKey = $PRIVATE", "Endpoint = vpn.example.com:51820", "AllowedIPs = 10.59.171.1/32",
             ),
             all.lines(),
@@ -81,6 +82,29 @@ class DirectExitTest {
         assertTrue(ParityExit.sameDevice(SETTINGS, all))
         assertEquals(EXIT, DirectExit.saved(EXIT.json()))
         assertEquals(2, Vpn.parse(all).peers.size)
+    }
+
+    @Test
+    fun `the networks behind the server go there and never the internet`() {
+        val home = EXIT.copy(networks = listOf("10.59.171.0/24", "192.168.0.0/23"))
+        assertEquals("AllowedIPs = 10.59.171.1/32, 10.59.171.0/24, 192.168.0.0/23", home.into(SETTINGS).lines().last())
+        assertEquals(home, DirectExit.saved(home.json()))
+        for (bad in listOf("0.0.0.0/0", "0.0.0.0/1", "8.8.8.0/24", "10.0.0.0/7", "172.32.0.0/16", "192.168.0.0/15", "192.168.1.0/24, 0.0.0.0/0", "::/0", "300.1.1.1/24", "10.1.1.999/24", "")) {
+            assertEquals(bad, EXIT, DirectExit.saved(EXIT.copy(networks = listOf(bad)).json()))
+        }
+        // A PC shares its network from now on, or no longer: this phone connects once more, with the same key.
+        phone.exit = EXIT
+        me(before = "PIA-Belgium", networks = home.networks)
+        says("""{"exit":"PIA-Belgium","direct":${home.json()}}""")
+        api.read("links.list")
+        assertEquals(home, phone.exit)
+        server.takeRequest()
+        assertTrue("\"one_tunnel\":true" in server.takeRequest().body.readUtf8())
+        DeviceApi.lastTry = 0L
+        me(before = "PIA-Belgium", networks = home.networks)
+        api.read("links.list")
+        assertEquals("nothing new, and it connected again", 3, server.requestCount)
+        assertFalse(phone.opened)
     }
 
     @Test
@@ -110,8 +134,8 @@ class DirectExitTest {
         assertEquals("51820", DirectExit.port(SETTINGS))
     }
 
-    private fun me(exit: String = "", before: String = "", can: Boolean = true) = says(
-        """{"me":{"exit":"$exit","direct_exit":"$before","can_set_exit":$can,"choices":["PIA-Belgium","office"],"direct":["PIA-Belgium"]}}""",
+    private fun me(exit: String = "", before: String = "", can: Boolean = true, networks: List<String> = emptyList()) = says(
+        """{"me":{"exit":"$exit","direct_exit":"$before","can_set_exit":$can,"choices":["PIA-Belgium","office"],"direct":["PIA-Belgium"],"networks":${JSONArray(networks)}}}""",
     )
 
     @Test

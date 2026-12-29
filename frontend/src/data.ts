@@ -7,6 +7,8 @@ export type Device = {
   name: string;
   display: string;
   ip: string;
+  /** What the other devices can type instead of the address. */
+  host: string;
   enabled: boolean;
   online: boolean;
   state: "online" | "offline" | "never" | "disabled";
@@ -18,11 +20,13 @@ export type Device = {
   today_h: string;
   month_h: string;
   expiry: { state: string; label: string };
+  /** The network that this PC offers to the other devices. */
+  share?: { net: string; state: "asked" | "on" | "refused"; all: boolean };
   /** The page is open on this device, through the VPN. */
   this_device?: boolean;
 };
 
-export type Exit = { name: string; exit: boolean; lost: number; provider?: string; place?: string; problem: string; devices: string[] };
+export type Exit = { name: string; exit: boolean; alive?: boolean; lost: number; provider?: string; place?: string; problem: string; devices: string[] };
 export type Links = {
   nodes: Exit[];
   exits: Record<string, string>;

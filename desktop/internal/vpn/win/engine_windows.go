@@ -27,12 +27,16 @@ import (
 
 // Engine drives one adapter through the driver library.
 type Engine struct {
+	Log func(string, ...any)
+
+	home    home
 	mu      sync.Mutex
 	adapter *driver.Adapter
 	profile machine.Profile
 	rules   *firewall.Set
 	dns     bool // the rules hold DNS back
 	exit    *driver.Adapter
+	share   *sharer
 }
 
 // adapterGUID is fixed per brand, so Windows keeps one network profile and two brands never

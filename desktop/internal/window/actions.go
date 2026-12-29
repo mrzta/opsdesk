@@ -16,7 +16,7 @@ const MaxMessage = 8192
 // Action is one validated command from the page. Only the fixed list below exists.
 type Action struct {
 	Name string
-	On   bool   // set_dns, set_kill, set_startup, set_auto_update
+	On   bool   // set_dns, set_kill, set_share, set_startup, set_auto_update
 	Exit string // choose_exit ("" is None)
 
 	Server, Person, Password string // login_server; login. Never logged
@@ -47,10 +47,12 @@ var actionFields = map[string][]string{
 	"login_server":       {"server"},
 	"login":              {"person", "password"},
 	"login_back":         {},
+	"box":                {"question", "on"},
 	"answer":             {"button", "question", "address", "code"},
 	"choose_exit":        {"exit"},
 	"set_dns":            {"on"},
 	"set_kill":           {"on"},
+	"set_share":          {"on"},
 	"set_startup":        {"on"},
 	"set_auto_update":    {"on"},
 }

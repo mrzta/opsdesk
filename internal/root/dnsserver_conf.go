@@ -37,6 +37,7 @@ func (c *Call) renderDNS(st *dnsSettings, slot int) string {
 	add("bind-dynamic", "no-resolv", "no-hosts", "no-poll", "domain-needed", "bogus-priv", "stop-dns-rebind", "rebind-localhost-ok")
 	// "Does not exist" for this name tells Firefox to use the system's DNS instead of its own over HTTPS, unless the
 	// person chose that.
+	add("local=/"+zone+"/", "addn-hosts="+c.namesFile()) // our own names, and nobody else is asked for them
 	add("local=/use-application-dns.net/",
 		fmt.Sprintf("cache-size=%d", cache),
 		"local-ttl=60",

@@ -91,6 +91,15 @@ func aboutMe(ctx context.Context, op OpContext) map[string]any {
 		which = "direct_exit"
 	}
 	me[which] = str(exits[tok.Device])
+	if which == "direct_exit" { // it sends these here and everything else to its exit, so it has to know when they change
+		if networks, err := op.deviceNetworks(ctx, tok.Device); err == nil {
+			me["networks"] = networks
+		}
+	}
+	me["lan"] = op.sharing(ctx, tok.Device)
+	if names, err := op.namesFor(ctx, tok.Device); err == nil {
+		me["names"] = names
+	}
 	me["can_set_exit"] = tok.Scope == "exit" || op.Accounts.TOTPEnabled()
 	return me
 }

@@ -16,7 +16,7 @@ const used = (n: number) => `${n} ${n === 1 ? "device" : "devices"}`;
 
 /** The devices whose internet goes out through node, "" for this server, and those that could. */
 function ways(links: Links, devices: Device[], node: string) {
-  const may = devices.filter((d) => links.devices.some((x) => x.name === d.name && x.full) && !links.nodes.some((n) => n.name === d.name));
+  const may = devices.filter((d) => links.devices.some((x) => x.name === d.name && x.full) && !links.nodes.some((n) => n.exit && n.name === d.name));
   return { here: may.filter((d) => (links.exits[d.name] ?? "") === node), away: may.filter((d) => (links.exits[d.name] ?? "") !== node) };
 }
 

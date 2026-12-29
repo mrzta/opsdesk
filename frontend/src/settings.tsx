@@ -24,6 +24,7 @@ export function Settings() {
     <div class="settings">
       <Server />
       <Network />
+      <OwnNames />
       <SigningIn />
       <Apps />
       <WebInterface />
@@ -98,8 +99,8 @@ function Network() {
       )}
       {lan && (
         <div class="line">
-          <span><strong>Devices reach each other</strong><small>{lan.c2c_source === "wg0.conf" ? "Set by hand in the server's WireGuard file" : "Over the VPN"}</small></span>
-          <Switch on={lan.client_to_client} label="Devices reach each other" busy={act.busy || lan.c2c_source === "wg0.conf"} onChange={(on) => void apply({ client_to_client: on })} />
+          <span><strong>All devices reach each other</strong><small>{lan.c2c_source === "wg0.conf" ? "Set by hand in the server's WireGuard file" : lan.client_to_client ? "Also those of different people" : "Only the devices of the same person do"}</small></span>
+          <Switch on={lan.client_to_client} label="All devices reach each other" busy={act.busy || lan.c2c_source === "wg0.conf"} onChange={(on) => void apply({ client_to_client: on })} />
         </div>
       )}
       {dns?.service.installed && (
@@ -114,6 +115,44 @@ function Network() {
           }))} />
         </div>
       )}
+    </section>
+  );
+}
+
+type Names = { names: { name: string; address: string }[]; ending: string };
+
+/** Names for what has no app: a printer or a disk in a network that a PC shares. */
+function OwnNames() {
+  const { data, error, again } = useRead(() => read<Names>("names.list"));
+  const act = useAct(again);
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const add = async (e: Event) => {
+    e.preventDefault();
+    if (await act.run(() => call("names.set", { name, address }))) {
+      setName("");
+      setAddress("");
+    }
+  };
+  return (
+    <section>
+      <h3>Names</h3>
+      <p class="muted">Every device has a name that your other devices can use, like <span class="mono">lenovo.internal</span>: see it under People &amp; Devices. Here you give one to things without the app, like a printer in a network that a PC shares.</p>
+      {error && <p class="error" role="alert">{error}</p>}
+      <Said act={act} />
+      {data?.names.map((n) => (
+        <div class="line" key={n.name}>
+          <span><strong class="mono">{n.name}.{data.ending}</strong><small class="mono">{n.address}</small></span>
+          <button type="button" class="btn secondary" disabled={act.busy} aria-label={`Remove ${n.name}`} onClick={() => void act.run(() => call("names.remove", { name: n.name }))}>Remove</button>
+        </div>
+      ))}
+      <form class="form" onSubmit={(e) => void add(e)}>
+        <div class="pair">
+          <label class="field"><span>Name</span><input required maxLength={63} placeholder="printer" autocapitalize="off" spellcheck={false} value={name} onInput={(e) => setName(e.currentTarget.value)} /></label>
+          <label class="field"><span>Address</span><input required placeholder="192.168.1.20" inputMode="decimal" value={address} onInput={(e) => setAddress(e.currentTarget.value)} /></label>
+        </div>
+        <div class="btn-row"><button class="btn" disabled={act.busy || !name || !address}>{act.busy ? "Saving…" : "Add name"}</button></div>
+      </form>
     </section>
   );
 }

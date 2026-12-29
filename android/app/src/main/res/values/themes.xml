@@ -1,4 +1,7 @@
 <resources>
-    <style name="App" parent="android:Theme.Material.Light.NoActionBar" />
-    <color name="brand">#5B8DEF</color>
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+    </style>
+    <color name="page">#F3F3F3</color>
+    <color name="brand">#005FB8</color>
 </resources>
