@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -57,7 +58,7 @@ func aServer(t *testing.T, net string) (file wire.Request, die func()) {
 	}
 	state, err := d.IpcGet()
 	port := 0
-	for _, line := range splitLines(state) {
+	for _, line := range strings.Split(state, "\n") {
 		_, _ = fmt.Sscanf(line, "listen_port=%d", &port)
 	}
 	if err != nil || port == 0 {
@@ -66,17 +67,6 @@ func aServer(t *testing.T, net string) (file wire.Request, die func()) {
 	return wire.Request{Op: wire.OpImport, PrivateKey: text(pc.Bytes()), Settings: &wire.Settings{Addresses: []string{net + ".2/32"},
 		Allowed: []string{"0.0.0.0/0", "::/0"}, DNS: []string{net + ".1"}, Keepalive: 5,
 		Server: wire.Place{Endpoint: fmt.Sprintf("%s:%d", ownAddress(t), port), PublicKey: text(server.PublicKey().Bytes())}}}, d.Close
-}
-
-func splitLines(s string) (out []string) {
-	for len(s) > 0 {
-		i := 0
-		for i < len(s) && s[i] != '\n' {
-			i++
-		}
-		out, s = append(out, s[:i]), s[min(i+1, len(s)):]
-	}
-	return out
 }
 
 func ownAddress(t *testing.T) string {
@@ -188,12 +178,18 @@ func TestInstalled(t *testing.T) {
 		}
 	}
 	second := func() { time.Sleep(time.Second) }
-	// shows says whether a text is on the app's window, as Windows tells it to a screen reader.
-	shows := func(text string) bool {
-		return run("powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; "+
+	// texts is what the app's window shows, as Windows tells it to a screen reader.
+	texts := func() string {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; "+
 			"$a=[Windows.Automation.AutomationElement]; $w=$a::RootElement.FindFirst('Children',(New-Object Windows.Automation.PropertyCondition($a::ClassNameProperty,'"+
-			brand.This.Tray+uiClass+"'))); $e=$w.FindFirst('Descendants',(New-Object Windows.Automation.PropertyCondition($a::NameProperty,'"+text+
-			"'))); if(-not $e -or $e.Current.IsOffscreen){exit 1}") == nil
+			brand.This.Tray+uiClass+"'))); $w.FindAll('Descendants',[Windows.Automation.Condition]::TrueCondition) | "+
+			"ForEach-Object { if(-not $_.Current.IsOffscreen){ $_.Current.Name } }").CombinedOutput()
+		if err != nil {
+			return "(not read: " + err.Error() + ") " + string(out)
+		}
+		return string(out)
 	}
 	// vpnPage says whether this PC's own VPN page fills the window: else its frame is only the bar on top, or not there.
 	vpnPage := func() bool {
@@ -207,14 +203,27 @@ func TestInstalled(t *testing.T) {
 	}
 	front := func(name, title string) {
 		t.Helper()
-		for _, text := range []string{title, "Check for updates"} {
-			soon(name+` shows "`+text+`"`, 40*time.Second, func() bool { return shows(text) })
-		}
-		if own := title != "Connect this PC"; vpnPage() != own {
-			t.Fatalf("%s: the VPN page fills the window: %v", name, !own)
+		on := ""
+		for range 8 {
+			if on = texts(); strings.Contains(on, title) && strings.Contains(on, "Check for updates") {
+				break
+			}
+			time.Sleep(2 * time.Second)
 		}
 		picture(name)
+		own := title != "Connect this PC"
+		if !strings.Contains(on, title) || !strings.Contains(on, "Check for updates") || vpnPage() != own {
+			t.Fatalf("%s: not %q with the app's update; the VPN page fills the window: %v; it shows:\n%s", name, title, vpnPage(), on)
+		}
+		say("%s: %q, with the app's version and its update", name, title)
 	}
+	// Whatever goes wrong, the machine gets its internet back: without it nobody ever hears what went wrong.
+	t.Cleanup(func() {
+		_ = run("taskkill", "/F", "/IM", brand.This.Tray+".exe")
+		if letGo(ask) != nil {
+			_ = run("net", "stop", brand.This.Service)
+		}
+	})
 
 	if out := past(); len(out) != 2 {
 		t.Fatalf("this machine has no internet to begin with: %v", out)

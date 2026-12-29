@@ -280,8 +280,10 @@
     );
     return pageWrap([
       el("header", { class: "top" },
-        el("strong", { text: name + " VPN" }),
+        el("p", null, el("strong", { text: name + " VPN" }), " ", el("span", { class: "version", text: view.app.version })),
+        updateButtons(view.app, true),
         el("button", { class: "icon-btn", type: "button", "aria-label": "Settings", title: "Settings", "data-key": "gear", on: { click: function () { go("settings"); } } }, icons.gear())),
+      view.app.news ? el("p", { class: "set-desc", role: "status", text: view.app.text }) : null,
       noticeList(),
       powerButton(),
       rows,
@@ -290,8 +292,7 @@
         actionButton(view.once.button, "btn-small", view.once.action, { key: "once-" + view.once.action })) : null,
       !view.can_admin ? null : el("section", { class: "admin-line" },
         view.server_line ? el("p", { class: "set-desc", role: "status", text: view.server_line }) : null,
-        actionButton(view.server_line ? "Try the admin pages again" : "Manage the server", "link-btn", "open_app", { key: "open-admin" })),
-      appUpdateCard(view.app)
+        actionButton(view.server_line ? "Try the admin pages again" : "Manage the server", "link-btn", "open_app", { key: "open-admin" }))
     ]);
   }
 
@@ -384,17 +385,22 @@
     return pageWrap([pageHead("Protection"), noticeList(), switches, leakCard]);
   }
 
-  // This app's own version: one button to look, and one to install what was found.
+  // One button to look for a new version of this app, and one to install what was found. On the first page there is room for one.
+  function updateButtons(a, one) {
+    if (a.off || a.busy) return null;
+    return el("div", { class: "upd-actions" },
+      a.newer ? actionButton("Install " + a.newer, "btn-primary btn-small", "install_app_update", { key: "install-app-update", disabled: a.checking }) : null,
+      one && a.newer ? null : actionButton(a.checking ? "Checking..." : "Check for updates", "btn-small", "check_app_updates", { key: "check-app-updates", disabled: a.checking })
+    );
+  }
+
   function appUpdateCard(a) {
     return el("section", { class: "card upd-card app-update" },
       el("div", null,
         el("strong", { text: name + " VPN " + a.version }),
         el("p", { class: "set-desc", role: "status", text: a.text })
       ),
-      el("div", { class: "upd-actions" },
-        a.newer && !a.off && !a.busy ? actionButton("Install " + a.newer, "btn-primary btn-small", "install_app_update", { key: "install-app-update", disabled: a.checking }) : null,
-        a.off || a.busy ? null : actionButton(a.checking ? "Checking..." : "Check for updates", "btn-small", "check_app_updates", { key: "check-app-updates", disabled: a.checking })
-      )
+      updateButtons(a)
     );
   }
 
