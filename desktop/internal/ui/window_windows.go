@@ -666,6 +666,8 @@ func (h *windowHost) startDesk() error {
 		OnOther: func(way string) {
 			post(state, func() {
 				switch {
+				case way == "state" || way == "check" || way == "install":
+					updateDo(state, way)
 				case way == "file":
 					openSetup(state, fromFile, false)
 				case state.setup == nil && state.later != "" && !state.vpn.status.There():
@@ -1159,17 +1161,22 @@ func handleDeskBridge(state *appState, host *windowHost, m bridge.Message) {
 			host.showClient("")
 		}
 	case "update":
-		switch m.Do {
-		case "state":
-			sendDeskUpdateForce(state, true)
-		case "check":
-			lookForUpdate(state)
-		case "install":
-			if state.upd.staged != nil {
-				installStaged(state, true)
-			} else {
-				checkUpdates(state, true)
-			}
+		updateDo(state, m.Do)
+	}
+}
+
+// updateDo is what a page asks about the app's own update.
+func updateDo(state *appState, what string) {
+	switch what {
+	case "state":
+		sendDeskUpdateForce(state, true)
+	case "check":
+		lookForUpdate(state)
+	case "install":
+		if state.upd.staged != nil {
+			installStaged(state, true)
+		} else {
+			checkUpdates(state, true)
 		}
 	}
 }

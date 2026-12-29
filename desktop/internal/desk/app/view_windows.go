@@ -226,9 +226,9 @@ func (c *Controller) postStartState() {
 	runtime.KeepAlive(p)
 }
 
-// PostDesktop sends text to the app's own page, and only while that page is the one shown.
+// PostDesktop sends text to the app's own page or the start page, and only while one of them is shown.
 func (c *Controller) PostDesktop(text string) {
-	if c.closed || !c.ready || c.view == 0 || !c.onDesktop {
+	if c.closed || !c.ready || c.view == 0 || !c.onDesktop && !c.onStart {
 		return
 	}
 	p := webview.UTF16(text)

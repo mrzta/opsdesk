@@ -32,7 +32,7 @@ type Options struct {
 	OnPlace      func()
 	OnAddress    func(origin, pin string)
 	OnCode       func(code, origin string)  // the VPN of a new server; origin is "" when its page is not open here
-	OnOther      func(way string)           // "code" or "file": the start page's two other ways in
+	OnOther      func(what string)          // the start page's two other ways in, "code" and "file", and "state", "check" and "install" for the app's update
 	Pin          func(origin string) string // SHA-256 of the certificate the person accepted for it, or ""
 	RunLater     func(func())
 	OnZoom       func(factor float64)
@@ -702,7 +702,7 @@ func (d *Desk) GoPlace(place string) {
 	}
 }
 
-// PostDesktop sends text (update state, host flag) to the full app page.
+// PostDesktop sends text (update state, host flag) to the full app page or the start page.
 func (d *Desk) PostDesktop(text string) {
 	if d.ctrl != nil {
 		d.ctrl.PostDesktop(text)

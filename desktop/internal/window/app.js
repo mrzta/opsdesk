@@ -290,7 +290,8 @@
         actionButton(view.once.button, "btn-small", view.once.action, { key: "once-" + view.once.action })) : null,
       !view.can_admin ? null : el("section", { class: "admin-line" },
         view.server_line ? el("p", { class: "set-desc", role: "status", text: view.server_line }) : null,
-        actionButton(view.server_line ? "Try the admin pages again" : "Manage the server", "link-btn", "open_app", { key: "open-admin" }))
+        actionButton(view.server_line ? "Try the admin pages again" : "Manage the server", "link-btn", "open_app", { key: "open-admin" })),
+      appUpdateCard(view.app)
     ]);
   }
 

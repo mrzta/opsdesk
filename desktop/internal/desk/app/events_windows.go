@@ -278,6 +278,9 @@ func (c *Controller) messageReceived(_, args uintptr) uintptr {
 		switch msg.Action {
 		case "ready":
 			c.postStartState()
+			if c.opts.OnOther != nil {
+				c.opts.OnOther("state")
+			}
 		case "cancel":
 			if c.opts.OnCancel != nil {
 				c.opts.OnCancel()
@@ -286,7 +289,7 @@ func (c *Controller) messageReceived(_, args uintptr) uintptr {
 			if c.opts.OnTrust != nil {
 				c.opts.OnTrust()
 			}
-		case "code", "file":
+		case "code", "file", "check", "install":
 			if c.opts.OnOther != nil {
 				c.opts.OnOther(msg.Action)
 			}
