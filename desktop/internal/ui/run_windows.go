@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -79,10 +80,14 @@ type appState struct {
 	toastReady         bool
 	notificationReason string
 
-	win      *webwindow.Controller
-	winFail  string // why the window could not be opened the last time
-	login    login
-	findNext time.Time // when findServer may look again
+	win       *webwindow.Controller
+	shareBusy bool // the shared network is being changed
+	shareNext time.Time
+	shareSaid string // why it could not be
+	boxes     []*box // messages and questions over the page, the newest last
+	winFail   string // why the window could not be opened the last time
+	login     login
+	findNext  time.Time // when findServer may look again
 
 	appLog *logfile.Logger
 }
@@ -143,7 +148,7 @@ func Run() {
 	settings, err := core.LoadSettings()
 	if err != nil {
 		appLog("settings: %s: %v", err, errors.Unwrap(err))
-		messageBoxText(err.Error(), brand.This.Name+" settings", MB_OK|MB_ICONWARNING)
+		tellBox(err.Error(), brand.This.Name+" settings")
 		settings = core.Settings{}
 	}
 	// The installer starts the app at sign-in for everybody; this person may have said no.
@@ -205,7 +210,7 @@ func Run() {
 	if state.settings.Address != "" {
 		tok, loadErr := state.vault.Load(state.settings.Address)
 		if loadErr != nil {
-			messageBoxText(loadErr.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
+			tellBox(loadErr.Error(), brand.This.Name)
 		}
 		token = tok
 	}
@@ -265,6 +270,7 @@ func Run() {
 	if token != "" {
 		startClient(state, token)
 	}
+	inWindow = state
 	runUpdates(state)
 	runVPN(state)
 	back := state.settings.OpenAfterUpdate
@@ -296,11 +302,10 @@ func pump() {
 
 func confirmCert(address, sha string) bool {
 	if strings.TrimSpace(sha) == "" {
-		messageBoxText("The server's certificate could not be read. Try again.", brand.This.Name+" certificate", MB_OK|MB_ICONWARNING)
+		tellBox("The server's certificate could not be read. Try again.", brand.This.Name+" certificate")
 		return false
 	}
-	r := messageBoxText(CertPrompt(address, sha), brand.This.Name+" certificate", MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)
-	return r == IDYES
+	return askBox(CertPrompt(address, sha), "Is this your server?", "Yes, use it", "Cancel", true)
 }
 
 func stopClient(state *appState) {
@@ -381,13 +386,20 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 		}
 		return 0
 	case WM_APP_DO:
+		// One for each message: a box in the window waits for its answer in here, and the next ones go on meanwhile.
 		state.doMu.Lock()
-		todo := state.do
-		state.do = nil
-		state.doMu.Unlock()
-		for _, f := range todo {
-			safe.Do(appLog, "task", f) // one fault does not drop the others
+		if len(state.do) == 0 {
+			state.doMu.Unlock()
+			return 0
 		}
+		f := state.do[0]
+		state.do = state.do[1:]
+		more := len(state.do) > 0
+		state.doMu.Unlock()
+		if more { // also when Windows had no room for one of their messages
+			postMessage.Call(state.hwnd, WM_APP_DO, 0, 0)
+		}
+		safe.Do(appLog, "task", f)
 		pushWindow(state)
 		return 0
 	case WM_USER:
@@ -431,6 +443,9 @@ func getState(hwnd uintptr) *appState {
 }
 
 func applyUpdate(state *appState, u core.Update) {
+	if u.Link == core.Offline && state.update.Link != core.Offline {
+		appLog("[warn] server: no answer: %s", cmp.Or(u.Detail, u.Why))
+	}
 	state.update = u
 	if u.Status != nil {
 		state.status = u.Status
@@ -583,7 +598,7 @@ func handleMenuCommand(state *appState, command int, exits []ExitChoice) {
 		quit(state)
 	case 9004:
 		if err := setStartup(state, !startupEnabled(state.settings)); err != nil {
-			messageBoxText(err.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
+			tellBox(err.Error(), brand.This.Name)
 		}
 	case 9005:
 		connectPC(state)
@@ -650,7 +665,7 @@ func checkCertificate(state *appState) {
 		return
 	}
 	if err := trustCertificate(state, sha); err != nil {
-		messageBoxText(err.Error(), brand.This.Name+" certificate", MB_OK|MB_ICONWARNING)
+		tellBox(err.Error(), brand.This.Name+" certificate")
 	}
 }
 
@@ -674,7 +689,7 @@ func trustCertificate(state *appState, sha string) error {
 // and no hold on the internet.
 func quit(state *appState) {
 	if err := letGo(ask); err != nil {
-		messageBoxText("The VPN could not be switched off, so the app stays open. "+sentence(err.Error()), vpnTitle, MB_OK|MB_ICONWARNING)
+		tellBox("The VPN could not be switched off, so the app stays open. "+sentence(err.Error()), vpnTitle)
 		return
 	}
 	postQuit.Call(0)
@@ -683,24 +698,24 @@ func quit(state *appState) {
 // disconnect signs out: this PC's connection and everything it knows of the server go, and the page that connects it is back.
 func disconnect(state *appState) {
 	if state.vpn.changing.Load() || state.setup != nil {
-		messageBoxText("The VPN is being changed right now. Try again in a minute.", "Sign out", MB_OK|MB_ICONWARNING)
+		tellBox("The VPN is being changed right now. Try again in a minute.", "Sign out")
 		return
 	}
-	if messageBoxText("Sign out on this PC?\n\nThe VPN is switched off, and this PC's connection is deleted. To connect again you need the server, your name and your password.",
-		"Sign out", MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING) != IDYES {
+	if !askBox("Sign out on this PC?\n\nThe VPN is switched off, and this PC's connection is deleted. To connect again you need the server, your name and your password.",
+		"Sign out", "Sign out", "Cancel", true) {
 		return
 	}
 	if win.Installed() {
 		out, err := ask(wire.Request{Op: wire.OpForget})
 		if err != nil {
-			messageBoxText("The VPN could not be switched off, so nothing was deleted. "+sentence(err.Error()), "Sign out", MB_OK|MB_ICONWARNING)
+			tellBox("The VPN could not be switched off, so nothing was deleted. "+sentence(err.Error()), "Sign out")
 			return
 		}
 		state.vpn.status = out.Status
 	}
 	if state.settings.Address != "" {
 		if err := state.vault.Delete(state.settings.Address); err != nil {
-			messageBoxText(err.Error(), "Sign out", MB_OK|MB_ICONWARNING)
+			tellBox(err.Error(), "Sign out")
 			return
 		}
 	}
@@ -708,7 +723,7 @@ func disconnect(state *appState) {
 	_ = os.Remove(filepath.Join(dataDir(), "alerts.json")) // a list that versions before 4.0 kept
 	state.settings = core.Settings{NoAutoUpdate: state.settings.NoAutoUpdate, FailedUpdate: state.settings.FailedUpdate, NoStartup: state.settings.NoStartup, NoVPNSetup: state.settings.NoVPNSetup}
 	if err := core.SaveSettings(state.settings); err != nil {
-		messageBoxText(err.Error(), "Sign out", MB_OK|MB_ICONWARNING)
+		tellBox(err.Error(), "Sign out")
 	}
 	state.status = nil
 	state.update = core.Update{Link: core.Connecting}

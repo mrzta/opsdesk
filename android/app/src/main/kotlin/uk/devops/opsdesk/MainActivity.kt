@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.core.view.isInvisible
 import androidx.lifecycle.Lifecycle
@@ -53,9 +52,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Every page is dark, so the icons in the bars above and below it are light.
-        val bars = SystemBarStyle.dark(Color.TRANSPARENT)
+        val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
-        window.setBackgroundDrawable(ParityColours.PAGE.toDrawable()) // seen while the rest is hidden
+        window.setBackgroundDrawableResource(R.color.page) // seen while the rest is hidden
         if (savedInstanceState == null) gate.fresh()
         hideFromRecents()
         if (savedInstanceState == null) follow(intent)

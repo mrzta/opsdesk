@@ -85,7 +85,7 @@ func say(state *appState, text string) {
 }
 
 func tell(text string) {
-	messageBoxText(text, brand.This.Name+" updates", MB_OK)
+	tellBox(text, brand.This.Name+" updates")
 }
 
 // noteUpdateFound records each newer version once, without logging every check.
@@ -286,7 +286,7 @@ func checkUpdates(state *appState, asked bool) {
 	}
 	version := rel.Version
 	if asked {
-		if state.win == nil && messageBoxText("Version "+version+" is available. Install it now?", brand.This.Name+" updates", MB_YESNO) != IDYES {
+		if state.win == nil && !askBox("Install version "+version+"?\n\nThe VPN is away for some seconds, and nothing goes past it.", "", "Install", "Not now", false) {
 			return
 		}
 		if u.busy || u.staged != nil {
@@ -442,20 +442,20 @@ func tellServer(ctx context.Context, settings core.Settings, token, exit string)
 // only a file there is none. Then it is the usual port at the server's own address, with whatever certificate it has:
 // WireGuard proves that this is the server, and nothing secret is sent.
 func deviceClient(ctx context.Context, settings core.Settings) (*core.Client, error) {
-	saved, err := core.NewDevice(settings, serverInVPN)
+	saved, err := core.NewDevice(settings, vpnHost)
 	if err == nil {
 		if err = saved.Reach(ctx); err == nil {
 			return saved, nil
 		}
 		saved.CloseIdleConnections()
 	}
-	at := "https://" + net.JoinHostPort(serverInVPN(), "8090")
+	at := "https://" + net.JoinHostPort(vpnHost(ctx), "8090")
 	pin := probe.OwnCertificate(ctx, at)
 	if pin == "" {
 		return nil, errors.New("Your server's page does not answer inside the VPN, so nothing goes out yet. " +
 			"If you use no exit node, or this is not an " + brand.This.Name + " server, press \"Go out through your server\".")
 	}
-	return core.NewDevice(core.Settings{Address: at, PinSHA256: pin}, serverInVPN)
+	return core.NewDevice(core.Settings{Address: at, PinSHA256: pin}, vpnHost)
 }
 
 // exitWorkOf is that work on this PC, with the service and the server.
@@ -613,7 +613,7 @@ func changeExit(state *appState, exit string, quiet bool) {
 				showBalloon(state, "Exit node", ExitNews(exit, address))
 				return
 			}
-			if messageBoxText(ExitNewConfig, brand.This.Name, MB_YESNO|MB_ICONWARNING) == IDYES {
+			if askBox(ExitNewConfig, "The exit node does nothing yet", "Open the web page", "Later", false) {
 				openServer(state)
 			}
 		})

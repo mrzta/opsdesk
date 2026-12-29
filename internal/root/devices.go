@@ -300,6 +300,9 @@ func (c *Call) turn(args []string, on bool) error {
 	}
 	if changed := conf[:from] + block[1:] + "\n" + conf[to:]; changed != conf {
 		err = c.changeWireGuard([]string{c.wgConf()}, func() error { return writeOver(c.wgConf(), changed) })
+		if st := c.loadNet(); err == nil && st.Outside[d.Name] != "" { // its address at its exit comes and goes with its rules
+			err = c.applyNetwork(st)
+		}
 	}
 	return c.ok(err)
 }
@@ -329,13 +332,24 @@ func (c *Call) cmdRemove(args []string) error {
 	if err != nil {
 		return err
 	}
-	// A later device with this name or address must not get this one's exit.
-	st := c.loadNet()
+	// A later device with this name or address must not get this one's exit, nor the networks that it could reach.
+	st, reached := c.loadNet(), false
 	_, node := st.Links[d.Name]
 	_, out := st.Exits[d.Name]
-	if node || out {
+	for _, l := range st.Links {
+		if slices.Contains(l.For, d.Name) {
+			l.For, reached = slices.DeleteFunc(l.For, func(name string) bool { return name == d.Name }), true
+		}
+	}
+	for i, g := range st.Groups {
+		if slices.Contains(g, d.Name) {
+			st.Groups[i], reached = slices.DeleteFunc(g, func(name string) bool { return name == d.Name }), true
+		}
+	}
+	if node || out || reached {
 		delete(st.Links, d.Name)
 		delete(st.Exits, d.Name)
+		delete(st.Outside, d.Name)
 		for _, list := range []*[]string{&st.ExitHome, &st.Direct} {
 			*list = slices.DeleteFunc(*list, func(name string) bool { return name == d.Name })
 		}

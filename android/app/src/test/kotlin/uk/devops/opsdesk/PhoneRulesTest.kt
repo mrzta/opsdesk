@@ -27,6 +27,22 @@ class PhoneRulesTest {
     }
 
     @Test
+    fun `the other devices have names, and a wrong one costs only itself`() {
+        assertEquals(null, PhoneLogic.parseLinks(JSONObject("{}")).others)
+        val others = PhoneLogic.parseLinks(
+            JSONObject(
+                """{"names":[{"name":"lenovo.internal","address":"10.8.0.2","device":"Lenovo"},{"name":"google.com","address":"10.8.0.3"},
+                  {"name":"x.internal","address":"http://evil"},null,7,{"name":"printer.internal","address":"192.168.1.20","device":""}]}""",
+            ),
+        ).others.orEmpty()
+        assertEquals(listOf(OtherDevice("lenovo.internal", "10.8.0.2", "Lenovo"), OtherDevice("printer.internal", "192.168.1.20", "")), others)
+        assertEquals("lenovo.internal", FirstLogic.toUse(others[0], direct = false))
+        assertEquals("10.8.0.2", FirstLogic.toUse(others[0], direct = true)) // the names are asked at the exit, which does not know this one
+        assertEquals(listOf("None yet", "lenovo.internal", "2, by name"), listOf(emptyList(), others.take(1), others).map(FirstLogic::others))
+        assertTrue("Sign in" in FirstLogic.howToUse(emptyList(), direct = true))
+    }
+
+    @Test
     fun `server names are bounded and control characters are removed`() {
         val longName = "n".repeat(250)
         val answer = JSONObject(

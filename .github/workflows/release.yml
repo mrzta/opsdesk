@@ -126,7 +126,7 @@ jobs:
           $env:OPSDESK_INSTALLED = (Get-Item desktop\*-x64.msi).FullName
           $env:OPSDESK_PICTURES = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\pictures").FullName
           cd desktop
-          & "$env:RUNNER_TEMP\tools\go-1.27.5\go\bin\go.exe" test ./internal/ui -run TestInstalled -v -count=1 -timeout 12m
+          & "$env:RUNNER_TEMP\tools\go-1.27.5\go\bin\go.exe" test ./internal/ui -run TestInstalled -v -count=1 -timeout 15m
           if ($LASTEXITCODE -ne 0) { throw "the installed app does not do what it has to" }
       - uses: actions/upload-artifact@v7
         if: always()

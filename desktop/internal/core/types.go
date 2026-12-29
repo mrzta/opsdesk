@@ -65,5 +65,6 @@ type Update struct {
 	Status     *Status
 	At         time.Time
 	Why        string
+	Detail     string // the reason in the words of the program, for the log
 	CertSHA256 string // BadCert: the new leaf certificate fingerprint, when known
 }

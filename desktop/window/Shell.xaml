@@ -90,6 +90,22 @@
               <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" />
             </Grid>
           </Button>
+          <Button x:Name="NamesRow" Style="{StaticResource Row}" Tag="names" Click="RowPressed">
+            <Grid ColumnSpacing="12">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Style="{StaticResource Quiet}" Text="Your devices" />
+              <TextBlock x:Name="NamesNow" Grid.Column="1" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+              <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" />
+            </Grid>
+          </Button>
+          <Button x:Name="LanRow" Style="{StaticResource Row}" Tag="lan" Click="RowPressed">
+            <Grid ColumnSpacing="12">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Style="{StaticResource Quiet}" Text="This network (LAN)" />
+              <TextBlock x:Name="LanNow" Grid.Column="1" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+              <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" />
+            </Grid>
+          </Button>
           <Grid ColumnSpacing="12" Padding="16,14">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
             <TextBlock Style="{StaticResource Quiet}" Text="Websites see" />
@@ -133,6 +149,23 @@
           <Button x:Name="LeakCheck" Style="{StaticResource AccentButtonStyle}" Tag="check_leaks" Click="ActionPressed" />
           <TextBlock x:Name="LeakFacts" TextWrapping="Wrap" />
         </StackPanel>
+      </StackPanel>
+
+      <!-- The other devices, by name -->
+      <StackPanel x:Name="NamesPage" Spacing="12" Visibility="Collapsed">
+        <StackPanel x:Name="NamesList" Style="{StaticResource Card}" Padding="0" Spacing="0" />
+        <TextBlock x:Name="NamesNote" Style="{StaticResource Quiet}" AutomationProperties.LiveSetting="Polite" />
+      </StackPanel>
+
+      <!-- The network this PC is on, for the other devices -->
+      <StackPanel x:Name="LanPage" Spacing="12" Visibility="Collapsed">
+        <StackPanel Style="{StaticResource Card}">
+          <TextBlock x:Name="LanState" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+          <ToggleSwitch x:Name="LanSwitch" Header="Share this network" Toggled="SwitchTurned" Tag="set_share" />
+          <TextBlock x:Name="LanNote" Style="{StaticResource Under}" AutomationProperties.LiveSetting="Polite" />
+          <Button x:Name="LanAsk" Content="Open the server's web page" Tag="open_app" Click="ActionPressed" />
+        </StackPanel>
+        <TextBlock Style="{StaticResource Quiet}" Text="Your other devices can then reach what is on this network, like a printer or a disk, from anywhere in the VPN and also with an exit node. They reach nothing else through this PC, and their internet does not go through it." />
       </StackPanel>
 
       <!-- This PC, the server, this app -->

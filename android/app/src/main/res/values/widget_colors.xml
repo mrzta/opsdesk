@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_surface">#FFFFFF</color>
-    <color name="widget_on_surface">#1B1B1F</color>
-    <color name="widget_on_surface_muted">#555562</color>
-    <color name="widget_divider">#E0E2EC</color>
-    <color name="widget_exit_bg">#F2F4FA</color>
+    <color name="widget_surface">#F3F3F3</color>
+    <color name="widget_on_surface">#1B1B1B</color>
+    <color name="widget_on_surface_muted">#5D5D5D</color>
+    <color name="widget_divider">#E0E0E0</color>
+    <color name="widget_exit_bg">#FFFFFF</color>
     <color name="widget_ripple">#20000000</color>
-    <color name="widget_button_off_bg">#1F5FD6</color>
+    <color name="widget_button_off_bg">#005FB8</color>
     <color name="widget_button_off_fg">#FFFFFF</color>
-    <color name="widget_button_on_bg">#E0E8F8</color>
-    <color name="widget_button_on_fg">#163B82</color>
-    <color name="widget_button_disabled_bg">#E6E8EF</color>
-    <color name="widget_button_disabled_fg">#6A6D78</color>
-    <color name="widget_dot_on">#1E8E4E</color>
-    <color name="widget_dot_warn">#B26A00</color>
-    <color name="widget_dot_bad">#BA1A1A</color>
-    <color name="widget_dot_off">#74777F</color>
+    <color name="widget_button_on_bg">#FFFFFF</color>
+    <color name="widget_button_on_fg">#1B1B1B</color>
+    <color name="widget_button_disabled_bg">#E0E0E0</color>
+    <color name="widget_button_disabled_fg">#5D5D5D</color>
+    <color name="widget_dot_on">#0F7B0F</color>
+    <color name="widget_dot_warn">#8A5100</color>
+    <color name="widget_dot_bad">#C42B1C</color>
+    <color name="widget_dot_off">#868686</color>
 </resources>

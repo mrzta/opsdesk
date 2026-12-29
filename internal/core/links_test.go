@@ -47,7 +47,9 @@ func (h *exitHelper) Call(_ context.Context, argv []string, _ []byte) ([]byte, e
 			dns[device] = map[string]any{"state": "direct", "servers": []string{}}
 		}
 	}
-	nodes := []any{map[string]any{"name": "PIA", "provider": "pia", "place": "Belgium", "exit": true, "lost": 0}, map[string]any{"name": "office", "provider": "file", "exit": true, "lost": 0}}
+	nodes := []any{map[string]any{"name": "PIA", "provider": "pia", "place": "Belgium", "exit": true, "lost": 0}, map[string]any{"name": "office", "provider": "file", "exit": true, "lost": 0},
+		map[string]any{"name": "nas", "lans": []string{"192.168.7.0/24"}}, map[string]any{"name": "pc", "lans": []string{"192.168.9.0/24"}, "for": []string{"tv"}},
+		map[string]any{"name": "phone", "lans": []string{"192.168.11.0/24"}}} // not for the phone, and its own
 	return json.Marshal(map[string]any{"nodes": nodes, "exits": h.exits, "dns": dns, "lans": []any{map[string]any{"net": "192.168.7.0/24"}}})
 }
 
@@ -78,29 +80,35 @@ func TestADirectExitLocksFirst(t *testing.T) {
 	op.Providers, op.AppToken, op.CallerIP = p, DeviceToken("phone"), "10.8.0.2"
 	const key = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 
-	if got, err := DirectExit(ctx, op, "office", key); got != nil || err != nil || len(h.calls) > 0 {
+	if got, err := DirectExit(ctx, op, "office", key, false); got != nil || err != nil || len(h.calls) > 0 {
 		t.Fatal("a file has one key, for this server alone:", got, err, h.calls)
 	}
 	refused = errors.New("no answer")
-	if got, err := DirectExit(ctx, op, "PIA", key); got != nil || err == nil || len(h.calls) > 0 {
+	if got, err := DirectExit(ctx, op, "PIA", key, false); got != nil || err == nil || len(h.calls) > 0 {
 		t.Fatal("locked although the provider said no:", got, err, h.calls)
 	}
 	refused, h.fails = nil, "exit-direct"
-	if got, err := DirectExit(ctx, op, "PIA", key); got != nil || err == nil || !strings.Contains(err.Error(), "busy") {
+	if got, err := DirectExit(ctx, op, "PIA", key, false); got != nil || err == nil || !strings.Contains(err.Error(), "busy") {
 		t.Fatal("it got its connection without the lock:", got, err)
 	}
 	h.fails, h.calls = "", nil
-	got, err := DirectExit(ctx, op, "PIA", key)
+	got, err := DirectExit(ctx, op, "PIA", key, false)
 	if err != nil || got["address"] != "10.20.30.41" || !slices.Equal(got["networks"].([]string), []string{"10.8.0.0/24", "192.168.6.0/23"}) ||
 		!slices.Equal(h.calls, []string{"exit-direct phone PIA"}) {
 		t.Fatal(got, err, h.calls)
+	}
+	h.calls = nil
+	delete(h.direct, "phone")
+	if _, err := DirectExit(ctx, op, "PIA", key, true); err != nil || !slices.Equal(h.calls, []string{"exit-direct phone PIA 10.20.30.41"}) { // with one tunnel
+		t.Fatal(err, h.calls)
 	}
 	list, err := linksList(ctx, op)
 	dns := list["dns"].(map[string]any)["phone"].(map[string]any)
 	if err != nil || list["exits"].(map[string]any)["phone"] != "PIA" || dns["direct"] != true || !strings.Contains(str(dns["text"]), "by itself") {
 		t.Fatal(list, err)
 	}
-	if me := aboutMe(ctx, op); me["direct_exit"] != "PIA" || me["exit"] != "" { // older apps take over what is in "exit"
+	me := aboutMe(ctx, op)
+	if me["direct_exit"] != "PIA" || me["exit"] != "" || !slices.Equal(me["networks"].([]string), got["networks"].([]string)) { // older apps take over what is in "exit"
 		t.Fatal(me)
 	}
 
@@ -176,7 +184,7 @@ func TestAfterABackupCameBack(t *testing.T) {
 	if me := aboutMe(ctx, phone); !slices.Equal(me["direct"].([]string), []string{"PIA"}) || me["direct_exit"] != "PIA" {
 		t.Fatal("it counts as an exit that only this server reaches:", me)
 	}
-	if got, err := DirectExit(ctx, phone, "PIA", key); got != nil || err == nil || !strings.Contains(err.Error(), "account") || len(h.calls) > 0 || !h.direct["phone"] {
+	if got, err := DirectExit(ctx, phone, "PIA", key, false); got != nil || err == nil || !strings.Contains(err.Error(), "account") || len(h.calls) > 0 || !h.direct["phone"] {
 		t.Fatal("not refused, or the lock is gone:", got, err, h.calls)
 	}
 	if list, err := linksList(ctx, op); err != nil || !strings.Contains(str(rows(list["nodes"])[0]["problem"]), "add it again") {
@@ -189,7 +197,7 @@ func TestAfterABackupCameBack(t *testing.T) {
 	if got, err := providerAdd(ctx, op, providerAddInput{Kind: "pia", Place: "be", Username: "p1", Password: "word"}); err != nil || got.(map[string]any)["name"] != "PIA" {
 		t.Fatal(got, err)
 	}
-	if got, err := DirectExit(ctx, phone, "PIA", key); err != nil || got["name"] != "PIA" {
+	if got, err := DirectExit(ctx, phone, "PIA", key, false); err != nil || got["name"] != "PIA" {
 		t.Fatal(got, err)
 	}
 }

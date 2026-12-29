@@ -71,7 +71,7 @@ internal fun UnlockGroup(
     on: Boolean,
     possible: Boolean,
     onToggle: () -> Unit,
-) = Group("Fingerprint or face", quiet = true) {
+) = Group("Fingerprint or face") {
     if (possible || on) {
         SwitchRow(
             "Open the app with it",

@@ -169,17 +169,6 @@ func ptr(s string) *uint16 {
 // modal counts open dialogs and menus: an update waits until none is.
 var modal atomic.Int32
 
-func messageBoxText(text, title string, flags uintptr) uintptr {
-	modal.Add(1)
-	defer modal.Add(-1)
-	t, _ := syscall.UTF16PtrFromString(text)
-	c, _ := syscall.UTF16PtrFromString(title)
-	r, _, _ := messageBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), flags|MB_SETFOREGROUND)
-	runtime.KeepAlive(t)
-	runtime.KeepAlive(c)
-	return r
-}
-
 func appendMenuItem(menu, flags, id uintptr, text string) {
 	p, err := syscall.UTF16PtrFromString(text)
 	if err != nil {

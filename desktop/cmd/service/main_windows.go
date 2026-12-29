@@ -22,6 +22,8 @@ func main() {
 		err = win.Unregister()
 	case slices.Equal(args, []string{"--uninstalled"}):
 		err = win.Uninstalled()
+	case slices.Equal(args, []string{win.ShareArg}): // for the shared network, by the service
+		err = win.Share()
 	case len(args) == 2 && args[0] == win.ApplyArg:
 		err = win.Apply(args[1])
 	default:

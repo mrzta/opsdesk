@@ -15,8 +15,18 @@ import (
 	"wintray/internal/vpn/wire"
 )
 
+// noNetwork is a PC that shares nothing.
+type noNetwork struct{}
+
+func (noNetwork) Home() (string, string)                     { return "", "" }
+func (noNetwork) ShareUp(machine.ShareProfile, string) error { return nil }
+func (noNetwork) ShareDown()                                 {}
+func (noNetwork) Names(map[string]string) error              { return nil }
+func (noNetwork) ShareStats() (time.Time, bool)              { return time.Time{}, false }
+
 // fakePC is the real service logic on a made-up PC: a tunnel, the WireGuard app and a clock.
 type fakePC struct {
+	noNetwork
 	m       machine.Machine
 	state   machine.State
 	now     time.Time

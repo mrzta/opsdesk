@@ -30,6 +30,7 @@ func Collect(ctx context.Context, op OpContext) map[string]any {
 		}
 		expired = op.expireDevices(ctx, snap)
 	}
+	try("the names of the devices", op.tellNames(ctx, nil))
 	op.Updates.RefreshApp(ctx, 3600)
 	op.Updates.Daily(ctx)
 	try("encrypting the update token", op.Updates.Seal())

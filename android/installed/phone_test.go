@@ -382,6 +382,17 @@ func TestInstalled(tt *testing.T) {
 	t.press("OK")       // Android's own question
 	t.until(60*time.Second, "Connected")
 	t.picture("3-connected")
+	t.must("adb", "shell", "cmd", "uimode", "night", "yes") // the app draws itself again
+	time.Sleep(3 * time.Second)
+	t.until(20*time.Second, "Connected")
+	t.picture("3-dark")
+	t.press("Protection and settings")
+	t.until(20*time.Second, "Kill switch")
+	t.picture("3-protection")
+	t.must("adb", "shell", "input", "keyevent", "KEYCODE_BACK")
+	t.must("adb", "shell", "cmd", "uimode", "night", "no")
+	time.Sleep(3 * time.Second)
+	t.until(20*time.Second, "Connected")
 	if names, on := old.devices(); len(on) != 1 {
 		t.Fatalf("the server's devices: %v, connected %v", names, on)
 	}
@@ -451,6 +462,7 @@ func TestInstalled(tt *testing.T) {
 		t.Fatalf("signed in again: %v, before %v, connected %v", again, names, on)
 	}
 	t.soon("websites answer after signing in again", 30*time.Second, t.online)
+	t.aSharedNetwork(fresh)
 	t.press("Disconnect")
 	t.soon("disconnected at the end", 30*time.Second, t.online)
 }

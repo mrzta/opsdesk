@@ -98,6 +98,8 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
     val prefs = remember { ParityPrefs(context) }
     var autoUpdate by remember { mutableStateOf(prefs.autoUpdate) }
     var showExits by remember(settings) { mutableStateOf(false) }
+    var showDevices by remember(settings) { mutableStateOf(false) }
+    var copied by remember(showDevices) { mutableStateOf("") }
     var carOutside by remember { mutableStateOf(host.vpn.wantsCarOutside()) }
     var showSignOut by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
@@ -220,7 +222,10 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
                     phone.client?.let { client ->
                         val (listed, lost) = ParityLogic.exitNow(exitState, client)
                         val exit = phone.exit?.ifEmpty { null } ?: listed.takeIf { phone.exit == null }
-                        FirstButton(FirstLogic.words(phone, nowMs, exitState.reloadingConfig), phone.on, connectOrDisconnect)
+                        FirstButton(
+                            FirstLogic.words(phone, nowMs, exitState.reloadingConfig), phone.on,
+                            turning = phone.busy || phone.on && !phone.answered && !phone.silent && phone.error == null, connectOrDisconnect,
+                        )
                         if (phone.on && phone.silent) {
                             Press("Disconnect and use another server", host.otherServer, Modifier.fillMaxWidth())
                         } else if (!phone.on && phone.error != null) {
@@ -231,19 +236,21 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
                                 if (exitApi != null) launchExitChange("") else context.app.scope.launch { host.vpn.goStraight(null) }
                             }, Modifier.fillMaxWidth(), enabled = !exitState.changing)
                         }
-                        Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                            FirstRow(
-                                if (phone.on) "Going out through" else "Will go out through",
-                                FirstLogic.goingOut(exit, phone.traffic) + if (lost) ", not answering" else "",
-                                lost,
-                            ) { showExits = true }
-                            if (phone.on) FirstRow("Speed", FirstLogic.speedText(phone.rxSpeed, phone.txSpeed))
-                            FirstRow("Websites see", FirstLogic.seen(phone, exit, addresses, remember(client) { host.vpn.serverAddress() }))
-                            FirstRow("Protection and settings", "") { details = true }
-                            HorizontalDivider()
+                        Panel(Modifier.padding(top = 8.dp), inside = 0.dp) {
+                            Column {
+                                FirstRow(
+                                    if (phone.on) "Going out through" else "Will go out through",
+                                    FirstLogic.goingOut(exit, phone.traffic) + if (lost) ", not answering" else "",
+                                    lost,
+                                ) { showExits = true }
+                                if (phone.on) FirstRow("Speed", FirstLogic.speedText(phone.rxSpeed, phone.txSpeed))
+                                FirstRow("Websites see", FirstLogic.seen(phone, exit, addresses, remember(client) { host.vpn.serverAddress() }))
+                                exitState.snapshot?.others?.takeIf { phone.on }?.let { FirstRow("Your devices", FirstLogic.others(it)) { showDevices = true } }
+                                FirstRow("Protection and settings", "") { details = true }
+                            }
                         }
                     }
-                    AppVersion(host.updater)
+                    Panel { AppVersion(host.updater) }
                 }
 
                 pageError?.let { Notice(Tone.BAD, "Not done", it) }
@@ -272,7 +279,6 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
                         report = leakReport,
                         carOutside = phone.on && host.vpn.carIsOutside(),
                         checking = checkingLeaks,
-                        last = phone.client == null,
                         onOpenVpnSettings = {
                             if (!openSettings(context, Intent(Settings.ACTION_VPN_SETTINGS))) {
                                 pageError = "Android's VPN settings could not be opened on this phone."
@@ -290,7 +296,7 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
                         SetupGroup(phone, client, nowMs)
                     }
                 } else if (settings) {
-                    Group("Account", quiet = true) {
+                    Group("Account") {
                         KeyValue("Server", server?.address?.substringAfter("://") ?: if (phone.client == null) "Not connected" else "From a WireGuard file")
                         host.person()?.let { KeyValue("Signed in as", it) }
                         if (phone.client != null) Press("Sign out…", { showSignOut = true }, small = true)
@@ -310,7 +316,7 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
                         // In the app's own scope: the VPN may not stay off halfway.
                         context.app.scope.launch { host.vpn.putCarOutside(on)?.let { pageError = it } }
                     }
-                    Group("This app", quiet = true) {
+                    Group("This app") {
                         AppVersion(host.updater)
                         SwitchRow(
                             "Install updates by itself",
@@ -356,7 +362,7 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
                             }
                         },
                     )
-                    Group("Remove", quiet = true, last = true) {
+                    Group("Remove") {
                         Press("Uninstall…", {
                             if (!openSettings(context, ownPage(context, Settings.ACTION_APPLICATION_DETAILS_SETTINGS))) {
                                 pageError = "Android's page of this app could not be opened."
@@ -370,6 +376,12 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
     }
 
     val client = phone.client
+    if (showDevices) {
+        FirstDevices(exitState.snapshot?.others.orEmpty(), phone.exit != null, copied, { text ->
+            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("OpsDesk VPN", text))
+            copied = text
+        }) { showDevices = false }
+    }
     if (showExits && client != null) {
         val read = exitState.snapshot != null
         val reached = exitApi != null && !exitState.signedOut
@@ -456,10 +468,9 @@ private fun ProtectionGroup(
     report: LeakReport?,
     carOutside: Boolean,
     checking: Boolean,
-    last: Boolean,
     onOpenVpnSettings: () -> Unit,
     onCheck: () -> Unit,
-) = Group("Protection", last = last) {
+) = Group("Protection") {
     fun word(on: Boolean?) = when (on) {
         true -> "On"
         false -> "Off"
@@ -521,7 +532,7 @@ private fun SetupGroup(
     phone: PhoneVpn,
     client: String,
     nowMs: Long,
-) = Group("VPN settings of this phone", last = true) {
+) = Group("VPN settings of this phone") {
     KeyValue("Device", client)
     KeyValue(
         "Traffic",

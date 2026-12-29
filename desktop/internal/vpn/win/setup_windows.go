@@ -200,6 +200,7 @@ func Uninstalled() error {
 	if err != nil {
 		return err
 	}
+	_ = (&Engine{}).Names(nil) // when the service ended without taking them away
 	_ = os.RemoveAll(filepath.Join(f.dir, "update"))
 	_ = os.Remove(filepath.Join(f.dir, "update.json"))
 	_ = os.Remove(filepath.Join(f.dir, "user"))

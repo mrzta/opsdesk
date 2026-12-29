@@ -106,6 +106,7 @@ func windowInput(state *appState) webwindow.Input {
 		HasToken:       hasToken(state),
 		ConnectedSince: v.connectedAt,
 		ExitSaid:       state.exitSaid,
+		ShareSaid:      state.shareSaid,
 		Addresses:      v.exits,
 		CheckingLeaks:  v.checking,
 		StartupEnabled: startupEnabled(state.settings),
@@ -134,6 +135,9 @@ func windowInput(state *appState) webwindow.Input {
 	in.Login.Busy = in.Login.Busy || state.setup != nil && state.setup.join
 	if r := state.setup; r != nil && r.win != nil {
 		in.Ask = r.win.page()
+	}
+	if b := state.boxOpen(); b != nil {
+		in.Box = &b.view
 	}
 	return in
 }
@@ -167,6 +171,7 @@ func showWindow(state *appState) {
 				if failed != nil {
 					state.windowFailed(failed)
 				}
+				state.boxesClosed()
 				if r := state.setup; r != nil && r.win != nil && !r.win.view.SecondOff { // the X does what Cancel does
 					r.win.press(btnSecond)
 				}
@@ -216,7 +221,7 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 		connectPC(state)
 	case "other_server":
 		if err := letGo(ask); err != nil {
-			messageBoxText("The VPN could not be switched off. "+sentence(err.Error()), vpnTitle, MB_OK|MB_ICONWARNING)
+			tellBox("The VPN could not be switched off. "+sentence(err.Error()), vpnTitle)
 			return
 		}
 		openLogin(state)
@@ -228,6 +233,8 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 		loginPerson(state, a.Person, a.Password)
 	case "login_back":
 		loginBack(state)
+	case "box":
+		state.boxAnswered(a.Question, a.On)
 	case "answer":
 		if r := state.setup; r != nil && r.win != nil {
 			r.win.answered(a)
@@ -244,6 +251,8 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 		vpnCommand(state, cmdVPNDown)
 	case "set_dns":
 		setLeaks(state, a.On)
+	case "set_share":
+		setShare(state, a.On)
 	case "set_kill":
 		setKillSwitch(state, a.On)
 	case "check_leaks":
@@ -260,7 +269,7 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 		setAutoUpdate(state, a.On)
 	case "set_startup":
 		if err := setStartup(state, a.On); err != nil {
-			messageBoxText(err.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
+			tellBox(err.Error(), brand.This.Name)
 		}
 	case "open_app":
 		openServer(state)
@@ -282,13 +291,7 @@ func chooseExitWindow(state *appState, exit string) {
 	if exit == withOwnExit(state.status, state.vpn.status).Me.Exit {
 		return
 	}
-	if p := state.vpn.status; p != nil && p.Connected && p.Protection != nil && !p.Protection.Partial {
-		text := "Change the exit node?\n\nThe internet of this PC is on hold until the new one is there. That takes a few seconds."
-		if messageBoxText(text, vpnTitle, MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING) != IDYES {
-			return
-		}
-	}
-	setExit(state, exit)
+	setExit(state, exit) // no question: whoever presses it wants it, and the page says that it takes a moment
 }
 
 func setAutoUpdate(state *appState, on bool) {
@@ -304,7 +307,7 @@ func setAutoUpdate(state *appState, on bool) {
 		state.upd.staged = nil
 	}
 	if err := core.SaveSettings(state.settings); err != nil {
-		messageBoxText(err.Error(), brand.This.Name, MB_OK|MB_ICONWARNING)
+		tellBox(err.Error(), brand.This.Name)
 	}
 	pushWindow(state)
 }

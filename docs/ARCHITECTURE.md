@@ -60,6 +60,28 @@ server of your own, which can offer its LAN too. Keepalives alone do not show th
 seconds and WireGuard answers. After 75 silent seconds it counts as lost, and after 60 good ones as back. New connections from a provider are dropped.
 A provider that forgot the key gets a new one by itself.
 
+## Names
+
+Every device has a name, from what it is called on the page (`internal/core/names_ops.go`), and more can be added by hand. The server's DNS answers them, for the devices that ask it, and
+never asks anybody else for a name that ends in `.internal` (`internal/root/names.go`). Each device hears with its status which names it can use: its person's other devices, and what is in a
+network that it reaches. The Windows app needs that for its hosts file, because with an exit node of its own the names are asked there. Android has nothing like that for an app, so a
+phone straight at an exit node only lists the addresses.
+
+The firewall lets the devices of one person reach each other, and those of different people only when *All devices reach each other* is on.
+
+## Shared networks
+
+A Windows PC can offer the network it is on. The server keeps the offer with the device and does nothing else until its owner allows it, for the same
+person's devices or for everybody (`internal/core/share_ops.go`); another network, or the app installed again, is a new question. Two PCs can not share networks with the same
+addresses: devices could not tell them apart. Then the PC gets a link of its own, `opsx<slot>` inside
+the VPN, and the firewall lets only those devices into it, only to that network. On the PC the link ends in a small network stack in a process of its own
+([desktop/README.md](../desktop/README.md#share-the-network-this-pc-is-on)): nothing in Windows is opened or routed.
+
+- **Which devices know the way**: all with the server as their exit. One that goes straight to an exit node hears of new networks with its status and
+  sends just those to the server. They are named one size wider, so that at home the direct way stays the first.
+- **A phone straight at an exit** has one tunnel, so everything it sends comes from its address at the exit. The server takes that address from this one
+  device too (`internal/root/network_outside.go`), for the networks it may reach: its internet and its names are dropped, whatever the routes say.
+
 ## Keys and sign-in
 
 - A PC makes its own key. The new one first works beside the old on a spare address, and only a request from that address makes it the device's

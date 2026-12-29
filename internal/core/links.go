@@ -143,7 +143,7 @@ func linksList(ctx context.Context, op OpContext) (map[string]any, error) {
 	nodes, servers := []map[string]any{}, map[string]bool{}
 	for _, n := range rows(st["nodes"]) {
 		name := str(n["name"])
-		servers[name] = true
+		servers[name] = truthy(n["exit"]) // one that only shares its network is a device like any other
 		n["problem"], n["address"] = why[name], op.exitAddress(ctx, name)
 		if n["provider"] == "pia" && (user == "" || password == "") {
 			n["problem"] = accountGone
@@ -218,7 +218,7 @@ func setExit(ctx context.Context, op OpContext, in setExitInput) (map[string]any
 		// Chosen on the page for a device with the app: this server closes first, and the app connects there by itself.
 		// Until it does the device has no internet, rather than going out through this server.
 		straight = op.AppToken == nil && (in.Fallback == nil || !*in.Fallback) && byItself(st, in.Node) && op.Meta.hasApp(in.Device, str(client["pubkey"]))
-		if slices.ContainsFunc(rows(st["nodes"]), func(n map[string]any) bool { return n["name"] == in.Device }) {
+		if slices.ContainsFunc(rows(st["nodes"]), func(n map[string]any) bool { return n["name"] == in.Device && truthy(n["exit"]) }) {
 			return nil, fail("is_server", in.Device+" is an exit node itself, so it can't go out through another one.", 400)
 		}
 	}
@@ -351,7 +351,9 @@ func AppSetExit(ctx context.Context, op OpContext, node string) (map[string]any,
 // DirectExit is what the device needs to connect to its exit node by itself, or nil when that node is only
 // reached through this server. From then on this server carries nothing of it but the networks behind the VPN: that
 // is so before the device gets the answer.
-func DirectExit(ctx context.Context, op OpContext, node, publicKey string) (map[string]any, error) {
+//
+// oneTunnel: it is a phone, whose one tunnel has the exit and this server as its ends.
+func DirectExit(ctx context.Context, op OpContext, node, publicKey string, oneTunnel bool) (map[string]any, error) {
 	st, err := op.linksStatus(ctx)
 	if err != nil {
 		return nil, err
@@ -363,7 +365,7 @@ func DirectExit(ctx context.Context, op OpContext, node, publicKey string) (map[
 	if !op.AppTokens.TakeExitChange(op.AppToken.ID) {
 		return nil, fail("rate_limited", "Too many exit changes.", 429)
 	}
-	networks, err := op.deviceNetworks(ctx)
+	networks, err := op.deviceNetworks(ctx, device)
 	if err != nil {
 		return nil, err
 	}
@@ -372,7 +374,11 @@ func DirectExit(ctx context.Context, op OpContext, node, publicKey string) (map[
 		return nil, err
 	}
 	how := []field{{Key: "node", Value: node}, {Key: "how", Value: "direct"}}
-	if _, err := op.helperJSON(ctx, "exit-direct", device, node); err != nil {
+	args := []string{"exit-direct", device, node}
+	if oneTunnel {
+		args = append(args, link.Address)
+	}
+	if _, err := op.helperJSON(ctx, args...); err != nil {
 		op.logFor("exit_node", device, "error: "+err.Error(), how...)
 		return nil, fail("helper_failed", err.Error(), 400)
 	}
@@ -384,8 +390,9 @@ func DirectExit(ctx context.Context, op OpContext, node, publicKey string) (map[
 	}, nil
 }
 
-// deviceNetworks is what a device that goes out by itself still sends here: the VPN, then the networks behind it.
-func (o OpContext) deviceNetworks(ctx context.Context) ([]string, error) {
+// deviceNetworks is what a device that goes out by itself still sends here: the VPN, then the networks behind it that it
+// may reach.
+func (o OpContext) deviceNetworks(ctx context.Context, device string) ([]string, error) {
 	st := o.netStatus(ctx)
 	unknown := fail("helper_failed", "Could not read the VPN's network.", 502)
 	vpn, err := netip.ParsePrefix(str(st["wg_subnet"]))
@@ -397,8 +404,11 @@ func (o OpContext) deviceNetworks(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	var lans []string
-	for _, x := range rows(links["lans"]) {
-		lans = append(lans, str(x["net"]))
+	for _, n := range rows(links["nodes"]) {
+		who, only := n["for"].([]any) // no list: everybody
+		if n["name"] != device && (!only || slices.Contains(who, any(device))) {
+			lans = append(lans, texts(n["lans"])...)
+		}
 	}
 	if truthy(st["lan_access"]) && truthy(st["lan_subnet"]) {
 		lans = append(lans, str(st["lan_subnet"]))

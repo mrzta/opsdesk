@@ -51,6 +51,28 @@ func (s *Server) handleDevice(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": out})
 }
 
+// handleDeviceLAN is a PC that offers the network it is on, or stops it.
+func (s *Server) handleDeviceLAN(w http.ResponseWriter, r *http.Request) {
+	op, ok := s.device(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Net string `json:"net"`
+		Key string `json:"public_key"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, defaultFormLimit)).Decode(&body) != nil {
+		writeV1Error(w, http.StatusBadRequest, "invalid_input", "Say which network.")
+		return
+	}
+	out, err := core.OfferLAN(r.Context(), op, body.Net, body.Key)
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": out})
+}
+
 func (s *Server) handleDeviceExit(w http.ResponseWriter, r *http.Request) {
 	op, ok := s.device(w, r)
 	if !ok {
@@ -64,7 +86,8 @@ func (s *Server) handleDeviceExit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if key, ok := body["public_key"].(string); ok {
-		direct, err := core.DirectExit(r.Context(), op, node, key)
+		oneTunnel, _ := body["one_tunnel"].(bool)
+		direct, err := core.DirectExit(r.Context(), op, node, key, oneTunnel)
 		if err != nil {
 			refuse(w, err)
 			return

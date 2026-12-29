@@ -773,7 +773,7 @@ func restartClient(state *appState) {
 // serverClient asks the server with the token, or as this PC itself when there is none.
 func serverClient(settings core.Settings, token string) (*core.Client, error) {
 	if token == "" {
-		return core.NewDevice(settings, serverInVPN)
+		return core.NewDevice(settings, vpnHost)
 	}
 	return core.New(settings, token)
 }

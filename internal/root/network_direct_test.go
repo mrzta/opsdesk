@@ -3,6 +3,7 @@ package root
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,8 @@ type kernel struct {
 	peers  map[string]string // card: the other side's key
 	dns    map[string]bool   // the dnsmasqs that run, by port
 
+	conf   string // what WireGuard's file says, and what WireGuard took of it last
+	synced string
 	guard  []string
 	leaked []string
 	calls  int
@@ -92,7 +95,11 @@ func (k *kernel) forwarded(p packet) string {
 		if r.Priority == 5180 || r.Src != "all" && r.Src != p.from {
 			continue
 		}
-		routes := slices.Clone(k.routes["-4 "+fmt.Sprint(r.Table)])
+		routes := slices.DeleteFunc(slices.Clone(k.routes["-4 "+fmt.Sprint(r.Table)]), func(x ipRow) bool {
+			n, ok := parseNet(x.Dst)
+			a, _ := parseNet(p.to)
+			return ok && !n.Contains(a.Addr())
+		})
 		slices.SortStableFunc(routes, func(a, b ipRow) int { return a.MTU - b.MTU }) // MTU holds the metric here
 		if len(routes) > 0 {
 			p.out = routes[0].Dev
@@ -130,6 +137,9 @@ func (k *kernel) run(stdin string, argv []string) result {
 	k.calls++
 	r := k.do(stdin, argv)
 	for _, ip := range k.guard {
+		if n, _ := parseNet("10.8.0.0/24"); k.conf != "" && !n.Contains(netip.MustParseAddr(ip)) && !strings.Contains(k.synced, ip+"/32") {
+			continue // WireGuard takes nothing from this address
+		}
 		for _, way := range k.leaks(ip) {
 			k.leaked = append(k.leaked, fmt.Sprintf("%s: %s after %s", ip, way, strings.Join(argv, " ")))
 		}
@@ -199,8 +209,12 @@ func (k *kernel) do(stdin string, argv []string) result {
 		case verb == "-D":
 			k.chains[name] = slices.Delete(rules, has, has+1)
 		}
+	case "wg-quick":
+		return result{out: k.conf}
 	case "wg":
-		if strings.HasPrefix(line, "wg syncconf ") {
+		if strings.HasPrefix(line, "wg syncconf wg0 ") {
+			k.synced = readText(argv[3])
+		} else if strings.HasPrefix(line, "wg syncconf ") {
 			k.peers[argv[2]] = pubKey
 		}
 		if line == "wg show all transfer" {
@@ -248,8 +262,12 @@ func (k *kernel) do(stdin string, argv []string) result {
 				return no
 			}
 			to := strings.TrimPrefix(strings.Join(words[2:4], " "), "unreachable ")
-			row := ipRow{Dst: strings.Fields(to)[0], Dev: dev, MTU: atoi(opt("metric"))}
+			row := ipRow{Dst: strings.Fields(to)[0], Dev: dev, MTU: atoi(opt("metric")), Protocol: opt("proto")}
 			k.routes[at] = append(slices.DeleteFunc(k.routes[at], func(r ipRow) bool { return r.Dst == row.Dst && r.MTU == row.MTU }), row)
+		case "route show":
+			return said(k.routes[at])
+		case "route del":
+			k.routes[at] = slices.DeleteFunc(k.routes[at], func(r ipRow) bool { return r.Dst == words[2] && r.Dev == opt("dev") })
 		case "rule show":
 			if family == "-6" {
 				return said([]ipRow{})

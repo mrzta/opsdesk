@@ -367,3 +367,74 @@ func TestTheLoginPage(t *testing.T) {
 		}
 	}
 }
+
+// The front page always says which network this PC is on, and never "shared" while nobody gets there.
+func TestThisNetwork(t *testing.T) {
+	const net = "192.168.1.0/24"
+	share := func(state string, active, away bool) func(*Input) {
+		return func(in *Input) {
+			in.VPN.Share = &wire.ShareStatus{Net: net, Active: active, Away: away}
+			in.Status.Me.LAN = &core.LAN{State: state, Net: net}
+		}
+	}
+	for name, tc := range map[string]struct {
+		change  func(*Input)
+		short   string
+		on, can bool
+		ask     bool
+	}{
+		"nothing":       {func(*Input) {}, net + ", not shared", false, true, false},
+		"no network":    {func(in *Input) { in.VPN.LAN = "" }, "None found", false, false, false},
+		"a strange one": {func(in *Input) { in.VPN.LAN = "203.0.113.0/24" }, "203.0.113.0/24, not shared", false, false, false},
+		"old server":    {func(in *Input) { in.Status.Me.LAN = nil }, net + ", not shared", false, false, false},
+		"no server":     {func(in *Input) { in.Update.Link = core.Offline }, net + ", not shared", false, false, false},
+		"asked":         {share("asked", false, false), net + ", waiting for the admin", true, true, true},
+		"refused":       {share("refused", false, false), net + ", not allowed", true, true, true},
+		"allowed":       {share("on", false, false), net + ", connecting", true, true, false},
+		"shared":        {share("on", true, false), net + ", shared", true, true, false},
+		"away": {func(in *Input) {
+			share("on", false, true)(in)
+			in.VPN.LAN = "10.0.0.0/24"
+		}, "10.0.0.0/24, not shared here", true, true, false},
+		"disconnected": {func(in *Input) {
+			share("on", false, false)(in)
+			in.VPN.Want, in.VPN.Connected = false, false
+		}, net + ", paused", true, true, false},
+	} {
+		in := baseInput()
+		in.VPN.LAN, in.Status.Me.LAN = net, &core.LAN{State: "off"}
+		tc.change(&in)
+		if v := BuildView(in).LAN; v.Short != tc.short || v.On != tc.on || v.CanChange != tc.can || v.Ask != tc.ask || v.Note == "" {
+			t.Errorf("%s: %+v", name, v)
+		}
+	}
+	in := baseInput()
+	in.VPN = &wire.Status{Phase: "idle"}
+	if v := BuildView(in).LAN; v.Short != "" {
+		t.Errorf("without a VPN: %+v", v)
+	}
+}
+
+func TestYourDevices(t *testing.T) {
+	in := baseInput()
+	if v := BuildView(in).Names; v.Short != "" || v.List != nil {
+		t.Errorf("a server from before: %+v", v)
+	}
+	in.Status.Me.Names = []core.Name{}
+	if v := BuildView(in).Names; v.Short != "None yet" || !strings.Contains(v.Note, "Sign in") {
+		t.Errorf("none: %+v", v)
+	}
+	in.Status.Me.Names = []core.Name{{Name: "pixel.internal", Address: "10.8.0.3", Device: "Pixel 9"}, {Name: "google.com", Address: "10.8.0.4"}}
+	if v := BuildView(in).Names; v.Short != "pixel.internal" || len(v.List) != 1 || v.List[0].Device != "Pixel 9" {
+		t.Errorf("one, and one that is wrong: %+v", v)
+	}
+	in.Status.Me.Names = append(in.Status.Me.Names, core.Name{Name: "printer.internal", Address: "192.168.1.20"})
+	in.VPN.NamesProblem = "in use"
+	if v := BuildView(in).Names; v.Short != "2, by name" || !strings.Contains(v.Note, "in use") {
+		t.Errorf("two: %+v", v)
+	}
+	in.Update.Link = core.Offline
+	if v := BuildView(in).Names; v.Short != "" {
+		t.Errorf("offline: %+v", v)
+	}
+}

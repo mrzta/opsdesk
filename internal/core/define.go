@@ -56,7 +56,7 @@ func NewRegistry() *Registry {
 	r := &Registry{ops: map[string]Spec{}}
 	for _, register := range []func(*Registry){
 		RegisterClients, RegisterWebInterface, RegisterSecurity, RegisterDevices, RegisterInvites, RegisterPasskeys, RegisterPCs, RegisterPeople,
-		RegisterLinks, RegisterProviders, RegisterAppStatus, RegisterDNS, RegisterServer, RegisterNetwork, RegisterBackups,
+		RegisterLinks, RegisterShares, RegisterNames, RegisterProviders, RegisterAppStatus, RegisterDNS, RegisterServer, RegisterNetwork, RegisterBackups,
 		RegisterUpdates, RegisterReports,
 	} {
 		register(r)

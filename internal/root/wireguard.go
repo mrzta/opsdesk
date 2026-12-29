@@ -3,6 +3,7 @@ package root
 import (
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -192,7 +193,19 @@ func (h *Helper) key(kind, stdin string) (string, error) {
 
 // syncWireGuard loads <iface>.conf into the running interface without cutting anybody off. One that is down reads
 // the file when it starts.
+//
+// It takes no address of a device at its exit that is not there yet: that waits for its rules (applyOutside).
 func (c *Call) syncWireGuard() error {
+	out := c.outside(c.loadNet())
+	if len(out) > 0 {
+		taken := c.takenOutside()
+		maps.DeleteFunc(out, func(_, ip string) bool { return !taken[ip] })
+	}
+	return c.syncWith(out)
+}
+
+// syncWith is that with these addresses of devices at their exits.
+func (c *Call) syncWith(outside map[string]string) error {
 	if _, _, r := c.dump(); r.code != 0 {
 		return nil
 	}
@@ -203,7 +216,7 @@ func (c *Call) syncWireGuard() error {
 	// In WireGuard's own folder: AppArmor on the server lets wg read files there and nowhere else.
 	path := filepath.Join(c.WG, ".opsdesk-sync")
 	defer os.Remove(path) //nolint:errcheck // it holds the server's key
-	if err := writeNew(path, c.withNewKeys(r.out), 0o600); err != nil {
+	if err := writeNew(path, c.withOutside(c.withNewKeys(r.out), outside), 0o600); err != nil {
 		return err
 	}
 	if r = c.run("wg", "syncconf", c.iface, path); r.code != 0 {

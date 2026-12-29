@@ -18,7 +18,7 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
   const at = links?.exits[d.name] ?? "";
   const nodes = links?.nodes.filter((n) => n.exit) ?? [];
   const lost = nodes.find((n) => n.name === at)?.lost;
-  const chooses = !!links?.devices.some((x) => x.name === d.name) && !node;
+  const chooses = !!links?.devices.some((x) => x.name === d.name) && !node?.exit;
   const dns = links?.dns[d.name];
 
   async function setExit(to: string) {
@@ -42,7 +42,7 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
     <li class={`row${d.enabled ? "" : " off"}`}>
       <span class={`face ${d.state}`}><Icon size={18} aria-hidden="true" /><i /></span>
       <div class="who">
-        <span class="name"><strong>{d.display}</strong><span class="chip mono">{d.ip}</span></span>
+        <span class="name"><strong>{d.display}</strong><span class="chip mono">{d.host}</span><span class="chip mono">{d.ip}</span></span>
         {(d.this_device || node?.exit || d.expiry.state === "active" || d.expiry.state === "expired") && (
           <span class="name">
             {d.this_device && <span class="chip">This device</span>}
@@ -56,6 +56,7 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
         {at && dns?.direct && <small>Goes straight to {at}, not through this server.</small>}
         {at && !!lost && !dns?.direct && <small class="warn">{at} is not answering{links?.home.includes(d.name) ? ", so it goes out through this server meanwhile" : ", so it has no internet"}.</small>}
         {at && !lost && dns && !dns.ok && <small class="warn">{dns.text}.</small>}
+        {d.share?.state === "on" && <small class={node?.alive ? "ok" : ""}>Shares its network {d.share.net} with {d.share.all ? "everybody" : "its own person's devices"}{node?.alive ? "" : ", not connected now"}</small>}
         {act.error && <small class="error" role="alert">{act.error}</small>}
         {act.note && <small class="ok" role="status">{act.note}</small>}
       </div>
@@ -72,11 +73,36 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
         { text: "Name and access", run: () => openDetails(d, reload) },
         { text: "One-time link", run: () => openLink(d) },
         { text: "Code for the Windows app", run: () => openPcCode(d) },
+        !!d.share && { text: d.share.state === "on" ? "Shared network" : "Share its network", run: () => openShare(d, reload) },
         { text: "Remove", danger: true, run: () => openRemove(d, reload) },
       ]} />
     </li>
   );
 }
+
+/** The PC asks in its app; who may reach its network is decided here. */
+function Share({ d, reload, close }: { d: Device; reload: Reload; close: () => void }) {
+  const act = useAct(reload);
+  const share = d.share!;
+  const [all, setAll] = useState(share.all);
+  const answer = async (on: boolean) => (await act.run(() => call("clients.share_lan", { name: d.name, net: share.net, on, all: on && all }), () => "")) && close();
+  return (
+    <div class="flow">
+      <p>{d.display} offers the network it is on, <strong>{share.net}</strong>. Then other devices reach what is there, like a printer or a disk, also from far away.</p>
+      <Said act={act} />
+      <fieldset class="choices">
+        <legend>Who may reach it?</legend>
+        <label><input type="radio" name="who" checked={!all} onChange={() => setAll(false)} /><span><strong>Only the same person's devices</strong><small>Nobody else on this VPN.</small></span></label>
+        <label><input type="radio" name="who" checked={all} onChange={() => setAll(true)} /><span><strong>Everybody</strong><small>All people and devices on this VPN.</small></span></label>
+      </fieldset>
+      <div class="btn-row">
+        <button type="button" class="btn" disabled={act.busy} onClick={() => void answer(true)}>{act.busy ? "Changing…" : share.state === "on" ? "Save" : "Allow"}</button>
+        <button type="button" class={share.state === "on" ? "btn danger" : "btn secondary"} disabled={act.busy} onClick={() => void answer(false)}>{share.state === "on" ? "Stop sharing" : "Do not allow"}</button>
+      </div>
+    </div>
+  );
+}
+export const openShare = (d: Device, reload: Reload) => void ask<void>(`Share the network of ${d.display}?`, (close) => <Share d={d} reload={reload} close={() => close()} />);
 
 const fileOf = (name: string) => `/api/v1/files/clients/${encodeURIComponent(name)}`;
 type Named = { name: string; display: string };

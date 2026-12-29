@@ -42,6 +42,12 @@ type world struct {
 	m          *Machine
 	exit       *ExitProfile
 	exitDead   bool
+	names      map[string]string // in Windows' list
+	namesFail  bool
+	home       [2]string // the network it is on, and its router
+	shared     *ShareProfile
+	shareHere  string
+	shares     int
 	never      string // while it is set, no internet and no name may go through the server
 }
 
@@ -69,6 +75,27 @@ func (w *world) ExitStats() (time.Time, uint64, uint64) {
 		return time.Time{}, 0, 0
 	}
 	return w.now, 30, 40
+}
+
+func (w *world) Names(n map[string]string) error {
+	if w.namesFail {
+		return errors.New("in use")
+	}
+	w.names = n
+	return nil
+}
+func (w *world) Home() (string, string) { return w.home[0], w.home[1] }
+func (w *world) ShareUp(s ShareProfile, here string) error {
+	w.shared, w.shareHere = &s, here
+	w.shares++
+	return nil
+}
+func (w *world) ShareDown() { w.shared = nil }
+func (w *world) ShareStats() (time.Time, bool) {
+	if w.shared == nil {
+		return time.Time{}, false
+	}
+	return w.now, true
 }
 
 func (w *world) Load() (s State, err error) {
