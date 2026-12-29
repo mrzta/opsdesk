@@ -5,6 +5,7 @@ import { Said, Switch, useAct, type Act } from "./act";
 import { call, fetchRaw, read, currentSession } from "./api";
 import { confirmed } from "./confirm-you";
 import { day, useRead } from "./data";
+import { Mail } from "./mail";
 import { ask } from "./modal";
 import { BlockLists, Names } from "./names";
 import { Moved, Restore } from "./restore";
@@ -17,6 +18,7 @@ export function Settings() {
       <Network />
       <Names />
       <BlockLists />
+      <Mail />
       <SigningIn />
       <Apps />
       <WebInterface />

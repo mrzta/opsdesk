@@ -11,7 +11,7 @@ import (
 )
 
 // Collect is the work of every minute: traffic, devices whose time is up, newer versions, credentials that are still
-// in plain text, and exit nodes that stopped answering. A part that fails is logged and never stops the rest.
+// in plain text, exit nodes that stopped answering, and the news about all that. A part that fails is logged and never stops the rest.
 func Collect(ctx context.Context, op OpContext) map[string]any {
 	events, expired := []history.Event{}, []string{}
 	op.CallerUser, op.CallerIP = "opsdesk", "-"
@@ -38,6 +38,7 @@ func Collect(ctx context.Context, op OpContext) map[string]any {
 	try("devices that go to their exit by themselves", op.Providers.LockDirect(ctx, op.Helper))
 	_, err := op.Providers.RenewLost(ctx, op.Helper, time.Unix(op.now(), 0))
 	try("public VPN", err)
+	try("mail", op.mailNews(ctx, events, expired))
 	return map[string]any{"events": events, "expired": expired}
 }
 

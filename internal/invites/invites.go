@@ -1,4 +1,5 @@
-// Package invites keeps the one-time links that let a device fetch its own profile. Only a hash of each is saved.
+// Package invites keeps the one-time links that let a device fetch its own profile, or a person a login for the apps. Only a hash of each
+// is saved.
 package invites
 
 import (
@@ -32,6 +33,7 @@ var TTLs = map[string]TTL{"1h": {3600, "1 hour"}, "24h": {86400, "24 hours"}, "7
 type Record struct {
 	ID        string `json:"id"`
 	Client    string `json:"client"`
+	Person    string `json:"person,omitempty"` // instead of a device
 	TokenHash string `json:"token_hash"`
 	Created   int64  `json:"created"`
 	Expires   int64  `json:"expires"`
@@ -84,25 +86,25 @@ func (s *Store) change(do func(links map[string]*Record) (save bool)) error {
 	return jsonstate.WriteJSON(s.path, data)
 }
 
-// revoke ends the links of a device, and is the one that still counted.
-func revoke(links map[string]*Record, client string) (ended *Record) {
+// revoke ends the links of a device or a person, and is the one that still counted.
+func revoke(links map[string]*Record, client, person string) (ended *Record) {
 	for _, r := range links {
-		if r.Client == client && r.RevokedAt == 0 {
+		if r.Client == client && r.Person == person && r.RevokedAt == 0 {
 			r.RevokedAt, ended = time.Now().Unix(), r
 		}
 	}
 	return ended
 }
 
-// Create makes a link and is its token, which is shown once. An earlier link of this device ends.
-func (s *Store) Create(client, ttl, by string) (*Record, string, error) {
+// Create makes a link for a device or a person, and is its token, which is shown once. An earlier link for the same one ends.
+func (s *Store) Create(client, person, ttl, by string) (*Record, string, error) {
 	token, id, now := auth.NewToken(), make([]byte, 8), time.Now().Unix()
 	_, _ = rand.Read(id)
 	r := &Record{
-		ID: fmt.Sprintf("inv-%x", id), Client: client, TokenHash: auth.Hash(token), Created: now, Expires: now + TTLs[ttl].Secs, CreatedBy: by,
+		ID: fmt.Sprintf("inv-%x", id), Client: client, Person: person, TokenHash: auth.Hash(token), Created: now, Expires: now + TTLs[ttl].Secs, CreatedBy: by,
 	}
 	return r, token, s.change(func(links map[string]*Record) bool {
-		revoke(links, client)
+		revoke(links, client, person)
 		links[r.ID] = r
 		return true
 	})
@@ -127,9 +129,17 @@ func (s *Store) Lookup(token string) (link *Record) {
 }
 
 // RevokeClient ends the links of a device, and is the one that still counted, if any.
-func (s *Store) RevokeClient(client string) (ended *Record, err error) {
+func (s *Store) RevokeClient(client string) (ended *Record, err error) { return s.end(client, "") }
+
+// RevokePerson ends the links of a person.
+func (s *Store) RevokePerson(person string) error {
+	_, err := s.end("", person)
+	return err
+}
+
+func (s *Store) end(client, person string) (ended *Record, err error) {
 	err = s.change(func(links map[string]*Record) bool {
-		ended = revoke(links, client)
+		ended = revoke(links, client, person)
 		return ended != nil
 	})
 	return ended, err

@@ -14,7 +14,7 @@ func TestLinks(t *testing.T) {
 		s := NewStore(filepath.Join(t.TempDir(), "invites.json"))
 		create := func(client, ttl string) string {
 			t.Helper()
-			_, token, err := s.Create(client, ttl, "admin")
+			_, token, err := s.Create(client, "", ttl, "admin")
 			if err != nil {
 				t.Fatal(err)
 			}

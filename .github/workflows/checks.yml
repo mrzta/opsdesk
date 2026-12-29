@@ -1,7 +1,9 @@
-# The checks on GitHub: the same script as before every release. It publishes nothing and has no secrets.
+# The checks on GitHub, for every change and once more before a release (release.yml calls this file). It publishes nothing and has no
+# secrets.
 name: checks
 on:
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 concurrency:

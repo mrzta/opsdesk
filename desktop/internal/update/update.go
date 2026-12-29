@@ -36,7 +36,7 @@ const (
 var newName = "new-*.msi"
 
 // Releases is where this app's releases are published. The server says it too; this is for when it cannot.
-var Releases = "https://github.com/mrzta/opsdesk"
+var Releases = "https://github.com/mrzta/opsdesk-vpn"
 
 const maxFeed = 2 << 20
 

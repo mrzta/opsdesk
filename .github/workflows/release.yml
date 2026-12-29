@@ -46,55 +46,12 @@ jobs:
           echo "desktop=$(changed desktop desktop LICENSE)" >> "$GITHUB_OUTPUT"
           echo "android=$(changed android android)" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
-      - name: Checks
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends wireguard-tools dnsmasq-base shellcheck >/dev/null
-          sudo -H env "PATH=$PATH" sh scripts/ci.sh
 
-  image:
+  # All of them, also the server that is started for real, and that image is the one to publish. Whatever way a change came to main,
+  # nothing is published without.
+  checks:
     needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment: ${{ vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main' && 'release' || '' }}
-    permissions:
-      contents: read
-      packages: write
-    env:
-      IMAGE: ghcr.io/${{ github.repository }}
-      VERSION: ${{ needs.plan.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Build and scan
-        run: |
-          set -euo pipefail
-          IMAGE=$(printf '%s' "$IMAGE" | tr '[:upper:]' '[:lower:]')
-          docker pull -q cgr.dev/chainguard/wolfi-base:latest
-          base=$(docker image inspect --format '{{index .RepoDigests 0}}' cgr.dev/chainguard/wolfi-base:latest | sed 's/.*@//')
-          BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker build -q --build-arg VERSION="$VERSION" --build-arg BASE_DIGEST="$base" \
-            --build-arg APP_FEED="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$IMAGE:latest" .
-          sh packaging/scan-image.sh "$IMAGE:latest"
-          sh packaging/trivy-scan.sh "$IMAGE:latest"
-      - name: Publish
-        if: vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main'
-        env:
-          TOKEN: ${{ github.token }}
-          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          HUB_USER: ${{ vars.DOCKERHUB_USER || 'ztariq129' }}
-        run: |
-          set -euo pipefail
-          IMAGE=$(printf '%s' "$IMAGE" | tr '[:upper:]' '[:lower:]')
-          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker tag "$IMAGE:latest" "$IMAGE:$VERSION" # to go back to
-          docker push -q "$IMAGE:$VERSION"
-          docker push -q "$IMAGE:latest"
-          if [ -n "$HUB_TOKEN" ]; then
-            echo "$HUB_TOKEN" | docker login -u "$HUB_USER" --password-stdin
-            docker tag "$IMAGE:latest" "$HUB_USER/opsdesk:latest"
-            docker push -q "$HUB_USER/opsdesk:latest"
-          fi
+    uses: ./.github/workflows/checks.yml
 
   windows:
     needs: plan
@@ -193,9 +150,53 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The server goes live once everything has passed, the apps too, and just before them: people update it first.
+  image:
+    needs: [plan, checks, windows, android]
+    # A job that took too long counts as cancelled: only these two results are good.
+    if: ${{ !cancelled() && needs.checks.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.windows.result) && contains(fromJSON('["success", "skipped"]'), needs.android.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main' && 'release' || '' }}
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      live: ${{ steps.live.outputs.live }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+      - name: Scan what was tested
+        run: |
+          set -euo pipefail
+          gunzip -c image.tgz | docker load
+          sh packaging/scan-image.sh opsdesk:test
+          sh packaging/trivy-scan.sh opsdesk:test
+      - name: Go live
+        id: live
+        if: vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          TOKEN: ${{ github.token }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          HUB_USER: ${{ vars.DOCKERHUB_USER || 'ztariq129' }}
+        run: |
+          set -euo pipefail
+          # An old run that is started again must not put an old version back.
+          now=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
+          if [ "$now" != "$GITHUB_SHA" ]; then echo "::warning::main has moved on, so this run publishes nothing: the newer one does"; exit 0; fi
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          [ -z "$HUB_TOKEN" ] || echo "$HUB_TOKEN" | docker login -u "$HUB_USER" --password-stdin
+          sh packaging/go-live.sh opsdesk:test "$VERSION" ghcr.io/mrzta/opsdesk "${HUB_TOKEN:+$HUB_USER/opsdesk}" # never after the project: that can be renamed
+          echo "live=yes" >> "$GITHUB_OUTPUT"
+
   publish:
     needs: [plan, image, windows, android]
-    if: ${{ !cancelled() && vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main' && needs.image.result == 'success' && !contains(needs.*.result, 'failure') && (needs.windows.result == 'success' || needs.android.result == 'success') }}
+    if: ${{ !cancelled() && needs.image.outputs.live == 'yes' && (needs.windows.result == 'success' || needs.android.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release

@@ -1,6 +1,6 @@
 # operations_test.go says how to read this and how to record it again.
 === auth=none
-GET /api/health && GET /api/v1 => 200 200 d58cf71a
+GET /api/health && GET /api/v1 => 200 200 7b0eaa1d
 GET /api/v1/session => 200 6eef4bd9
 web_interface.get && web_interface.get?bogus=1 && web_interface.get {} => 200 400 200 56585dd7
 ! with X-CSRF-Token: wrong && web_interface.get {} => 400 eef8f1f8
@@ -117,8 +117,8 @@ clients.list && clients.sheet_live?name=phone => 200 200 57f877f0
 ! helper snapshot {"clients":[{"name":"phone","pubkey":"PUB1","ip":"10.8.0.2","enabled":true}],"peers":[{"pubkey":"PUB1","endpoint":"[2001:db8::1]:51000","handshake":1798459140,"rx":1252048,"tx":2500010}]} => e3b0c442
 ! wait 10s && clients.sheet_live?name=phone && clients.list?with_spark=false => 200 200 1853997d
 === invites
-invites.create {"name":"nobody"} && invites.create {"name":"phone","ttl":"9y"} && invites.lookup {"token":"<token 1>"} && invites.create {"name":"phone","ttl":"1h"} => 404 200 200 200 79c8ddbb
-invites.lookup {"token":"<token 1>"} && invites.get_config {"token":"<token 2>"} && invites.open {"token":"<token 2>"} => 200 403 404 a2fbf075
+invites.create {"name":"nobody"} && invites.create {"name":"phone","ttl":"9y"} && invites.lookup {"token":"<token 1>"} && invites.create {"name":"phone","ttl":"1h"} => 404 200 200 200 13749b28
+invites.lookup {"token":"<token 1>"} && invites.get_config {"token":"<token 2>"} && invites.open {"token":"<token 2>"} => 200 403 404 ea7be1ed
 ! with User-Agent: Test 1 && GET /i/<token 2>/qr.svg && GET /i/<token 2> && GET /i/xyz => 403 200 404 970d115e
 ! with X-CSRF-Token: wrong && POST /i/<token 2>/open csrf=x => 400 830655c7
 ! with User-Agent: Test 1 && POST /i/<token 2>/open csrf=<csrf> && GET /i/<token 2> && GET /i/<token 2>/qr.svg && GET /i/<token 2>/download => 200 200 200 200 9f81ca5c
@@ -127,12 +127,14 @@ POST /i/<token 2>/open csrf=<csrf> => 200 85198ee9
 ! with && invites.get_config {"token":"<token 2>","granted_at":1798459200} => 200 20ba7c5f
 ! wait 601s && GET /i/<token 2>/download => 403 7b171509
 clients.disable {"name":"phone"} => 200 4f9bd949
-invites.lookup {"token":"<token 2>"} => 200 10c8b83e
+invites.lookup {"token":"<token 2>"} => 200 032c788d
 GET /i/<token 2> => 200 0b1efc71
 invites.create {"name":"nas","ttl":"1h"} => 200 2add9e8d
 clients.disable {"name":"nas"} => 200 dd69ec93
-invites.lookup {"token":"<token 3>"} && invites.create {"name":"nas","ttl":"1h"} => 200 200 f047cc25
+invites.lookup {"token":"<token 3>"} && invites.create {"name":"nas","ttl":"1h"} => 200 200 2fd8ab57
 ! wait 1h && GET /i/<token 4> => 200 33bfd7ad
+people.invite {"name":"nobody"} => 404 4c0e933b
+mail.view && mail.choose {"on":["exit"]} && mail.save {"host":"https://x","from":"a@example.com","to":"a@example.com"} && mail.invite {"token":"<token 4>","to":"a@example.com","address":"https://203.0.113.5:8090"} && mail.remove {} => 200 404 400 404 200 67854fc3
 === exits demo
 links.list => 200 b22147a9
 app.status => 200 bf9a1e81

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/mrzta/opsdesk/internal/auth"
@@ -48,7 +49,10 @@ func (s *Server) link(w http.ResponseWriter, r *http.Request, id string, input m
 }
 
 func (s *Server) invitePage(w http.ResponseWriter, r *http.Request, sd auth.SessionData, found map[string]any, granted bool) {
-	data := pageData{Token: r.PathValue("token"), Client: jsonstate.Text(found["client"]), Granted: granted}
+	data := pageData{
+		Token: r.PathValue("token"), Client: jsonstate.Text(found["client"]), Granted: granted,
+		Person: jsonstate.Text(found["person"]), Password: jsonstate.Text(found["password"]), Server: strings.TrimSuffix(r.Host, ":8090"), // as the apps take it
+	}
 	if !granted {
 		data.Message = map[string]string{
 			"used":    "This link has already been used. Ask for a new one.",
@@ -77,7 +81,7 @@ func (s *Server) handleInviteOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	sd := s.CookieCodec.ReadRequest(r)
 	granted := found["granted"] == true
-	if granted {
+	if granted && found["person"] == "" { // the password of a person is on this answer only
 		grants := map[string]int64{jsonstate.Text(found["invite_id"]): jsonstate.Int(found["granted_at"])}
 		for id, at := range sd.Grants {
 			if time.Now().Unix()-at <= invites.GrantSecs {

@@ -135,6 +135,7 @@ input[type="radio"], input[type="checkbox"] { flex: none; width: 17px; height: 1
 .choices span { display: grid; }
 .check { display: flex; gap: 10px; }
 .pair { display: grid; grid-template-columns: 1fr 120px; gap: 12px; }
+.pair.even { grid-template-columns: 1fr 1fr; }
 .qr { width: min(280px, 100%); aspect-ratio: 1; border-radius: 8px; background: #fff; }
 .qr.wait { background: var(--sunk); }
 .code-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
