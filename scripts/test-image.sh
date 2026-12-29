@@ -134,8 +134,12 @@ rule() { # JSON: for the phone, as the page saves it
   echo "$now" | jq ".clients.phone.reach = $1" | docker exec -i opsdesk sh -c "cat > $STATE/clients.json"
   docker restart opsdesk >/dev/null
   healthy
-  ip netns exec phone ping -q -c 1 -W 3 "$server" >/dev/null || true # so that the server knows where it is
-  ip netns exec laptop ping -q -c 1 -W 3 "$server" >/dev/null || true
+  for d in phone laptop; do
+    ip netns exec $d wg setconf $d $keys/$d.wg # it connects again at once, not after its old session has run out
+    here=""
+    for _ in $(seq 15); do ! ip netns exec $d ping -q -c 1 -W 1 "$server" >/dev/null || { here=1; break; }; done
+    [ -n "$here" ] || fail "$d did not come back after a restart"
+  done
 }
 tel=$(sed -n 's/^Address *= *\([0-9.]*\).*/\1/p' $keys/phone.txt)
 back() { ip netns exec laptop ping -q -c 2 -W 2 "$tel" >/dev/null; }
@@ -143,7 +147,8 @@ inside opsdesk helper exit-set phone >/dev/null || fail "no exit"
 inside opsdesk helper net-apply c2c=on lan=on lan_subnet=172.16.0.0/12 >/dev/null || fail "net-apply"
 echo '{"ending":"home.lab","alone":true,"names":{}}' | docker exec -i opsdesk opsdesk helper names-set >/dev/null
 rule null
-other && back || fail "without a rule the switch counts"
+other || fail "without a rule the switch counts"
+back || fail "without a rule the switch counts, the other way"
 ip netns exec phone ping -q -c 2 -W 2 "$home" >/dev/null || fail "without a rule the home network is reached when that is on"
 [ "$(name laptop.home.lab)" = "$pc" ] && [ "$(name laptop)" = "$pc" ] || fail "without a rule all names are answered"
 rule '{"mode":"none"}'
@@ -160,7 +165,8 @@ done
 [ -n "$(name example.com)" ] && [ -n "$(name '+tcp example.com')" ] || fail "a guest has no DNS"
 [ "$(ip netns exec laptop dig +short +time=5 "@$server" phone.home.lab)" = "$tel" ] || fail "the others lost the names"
 inside opsdesk helper exit-set phone away >/dev/null || fail "exit-set"
-reached && asks "$server" || fail "a guest does not go out through its exit"
+reached || fail "a guest does not go out through its exit"
+asks "$server" || fail "a guest with an exit has no DNS"
 [ -z "$(name laptop.home.lab)" ] || fail "LEAK: with an exit a guest learns the name of another device"
 [ "$(docker exec opsdesk iptables -t nat -S OPSDESK-DNS | grep -c -- "-s $tel/32 .*:10601\$")" = 4 ] || fail "the names of a guest are not asked at its exit"
 inside opsdesk helper exit-direct phone away >/dev/null || fail "exit-direct"
