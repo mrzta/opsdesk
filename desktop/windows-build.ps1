@@ -1,6 +1,6 @@
 # Builds the installer on a Windows PC: windows-build.ps1 <dev|desktop-vX.Y.Z> <tools folder>
 #
-# Needs only Git. Go, WiX and the .NET it runs on come from their own sites as fixed versions with a known SHA-256, and are
+# Needs Git, the .NET SDK of window/OpsDeskWindow.csproj and Visual Studio's C++ build tools. Go and WiX come from their own sites as fixed versions with a known SHA-256, and are
 # unpacked in the tools folder, where Go keeps its files too. Nothing is installed, and no test runs here.
 param([Parameter(Mandatory)][string]$Tag, [Parameter(Mandatory)][string]$Tools)
 $ErrorActionPreference = 'Stop'
@@ -8,8 +8,6 @@ $ErrorActionPreference = 'Stop'
 $wanted = @(
   @('go-1.27.5', 'https://go.dev/dl/go1.27.5.windows-amd64.zip',
     'd32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847'),
-  @('dotnet-11.0.1', 'https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-win-x64.zip',
-    'bfe4e37c36ec692183fa8e7a3d5fa623b644f46182a823fc6744c1f8bbe6f91b'),
   # A .nupkg is a zip file.
   @('wix-7.0.1', 'https://api.nuget.org/v3-flatcontainer/wix/7.0.1/wix.7.0.1.nupkg',
     '25209a1f73b20106621f11abe5e1a4e87c1d9f5c596795d246de7bb64446df17')
@@ -50,7 +48,7 @@ $sh = Join-Path $git 'usr\bin\sh.exe'
 if (-not (Test-Path $sh)) { throw "Git for Windows' shell was not found beside git" }
 
 $env:GO_BIN = (Join-Path $Tools 'go-1.27.5\go\bin\go.exe').Replace('\', '/')
-$env:DOTNET = (Join-Path $Tools 'dotnet-11.0.1\dotnet.exe').Replace('\', '/')
+$env:DOTNET = (Get-Command dotnet).Source.Replace('\', '/')
 $env:WIX = (Join-Path $Tools 'wix-7.0.1\tools\net8.0\any\wix.dll').Replace('\', '/')
 $env:GOPATH = Join-Path $Tools 'gopath'
 $env:GOCACHE = Join-Path $Tools 'gocache'

@@ -7,6 +7,7 @@ type names struct {
 	Name, Full    string // in menus and texts; in the installer, About and Installed apps
 	UpdateID      string
 	Tray, Exe     string
+	Window        string
 	Vault         string
 	Folder        string
 	Registry      string
@@ -22,6 +23,7 @@ var This = names{
 	Name: "OpsDesk", Full: "OpsDesk VPN",
 	UpdateID: "opsdesk-tray",
 	Tray:     "OpsDeskTray", Exe: "OpsDeskTray.exe",
+	Window:        "OpsDeskWindow.exe",
 	Vault:         "OpsDesk Tray",
 	Folder:        "OpsDesk",
 	Registry:      "OpsDesk",

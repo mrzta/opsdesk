@@ -37,7 +37,8 @@ func Licenses() string {
 	add("wireguard.dll, the WireGuard driver library (unchanged, signed by WireGuard LLC)", file("files/driver-license.txt"))
 	add("golang.zx2c4.com/wireguard/windows (its firewall rules also as a changed copy) and golang.zx2c4.com/wireguard", file("licenses/wireguard.txt"))
 	add("Go, golang.org/x/sys, golang.org/x/crypto and golang.org/x/text", file("licenses/go.txt"))
-	add("github.com/wailsapp/go-webview2 (the window's link to Microsoft Edge WebView2)", file("licenses/webview2.txt"))
+	add("The Windows App SDK with WinUI 3 (what the window is drawn with, unchanged, signed by Microsoft)", file("licenses/winui.txt"))
+	add(".NET (what the window runs on)", file("licenses/dotnet.txt"))
 	b.WriteString("\"WireGuard\" is a registered trademark of Jason A. Donenfeld.\n")
 	return strings.ReplaceAll(b.String(), "\n", "\r\n")
 }

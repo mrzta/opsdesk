@@ -1,551 +1,195 @@
 //go:build windows
 
-// Package window is the app's window, hosted in Microsoft Edge WebView2. It never decides
-// anything: state.go makes the view, actions.go checks the messages and internal/ui runs the
-// same commands as the menu.
-//
-// The COM calls go by vtable slot. A derived interface carries every slot of its bases, so the
-// slots below are counted from IUnknown (0 to 2) through the whole chain. The library's
-// generated bindings for derived interfaces leave the base slots out, so they are not used.
+// Package window is the app's window: a program of its own (desktop/window, in WinUI 3) that the app starts and talks to
+// through two pipes, one message on each line. It never decides anything: state.go makes the view, actions.go checks what comes
+// back, and internal/ui runs the same commands as the menu. No other program can reach these pipes, and the window ends with the app.
 package window
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
-	"log"
-	"net/url"
-	"os"
-	"path/filepath"
-	"strings"
-	"unsafe"
+	"io"
+	"os/exec"
+	"sync"
+	"sync/atomic"
+	"time"
 
-	"github.com/wailsapp/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
 
-	"wintray/brand"
 	"wintray/internal/safe"
-	"wintray/internal/webview"
-)
-
-const (
-	hostName = "tray.window"
-	rootURL  = "https://" + hostName + "/"
-	csp      = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; font-src 'none'; frame-src 'none'; child-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
 )
 
 var (
-	user32GetClientRect = windows.NewLazySystemDLL("user32.dll").NewProc("GetClientRect")
+	user32              = windows.NewLazySystemDLL("user32.dll")
+	getForegroundWindow = user32.NewProc("GetForegroundWindow")
+	isIconic            = user32.NewProc("IsIconic")
+	allowForeground     = user32.NewProc("AllowSetForegroundWindow")
 )
 
-// Options are what the UI gives the host. There is no token or VPN configuration here. All
-// callbacks run on the UI thread, some of them inside a WebView2 callback.
+// Options are what the app gives the window. There is no token or VPN configuration here. The callbacks run on threads of their own.
 type Options struct {
-	Logf      func(format string, a ...any)
-	OnAction  func(Action)
-	OnFailed  func(reason string) // the engine could not be set up: the menu is needed
-	OnCrashed func()              // it stopped later: only the window closes
-	OnReady   func()
+	Logf     func(format string, a ...any)
+	OnAction func(Action)
+	OnClosed func(failed error) // nil: the person closed it
 }
 
-// Controller is one hosted WebView2 on the UI thread.
+// Controller is one open window. Closing it ends its program.
 type Controller struct {
-	parent uintptr
 	opts   Options
-	env    uintptr
-	ctrl   uintptr
-	view   uintptr
-	state  []byte
-	ready  bool
-	closed bool
+	cmd    *exec.Cmd
+	in     io.WriteCloser
+	handle atomic.Uintptr // 0 until it is there
+	ended  chan struct{}
+
+	mu   sync.Mutex
+	view []byte // the newest one, not sent yet
+	last []byte
+	show bool
+	more chan struct{}
 }
 
-// Available says whether the WebView2 runtime is on this PC, and why not.
-func Available() (bool, string) {
-	ok, why, err := webview.Available()
-	if err != nil {
-		return false, "Microsoft Edge WebView2 could not be checked: " + err.Error()
-	}
-	return ok, why
-}
-
-// DataDir is the window's private browser folder, "" when LOCALAPPDATA is not set.
-func DataDir() string {
-	local := os.Getenv("LOCALAPPDATA")
-	if local == "" {
-		return ""
-	}
-	return filepath.Join(local, brand.This.Folder, "window")
-}
-
-func (c *Controller) logf(format string, a ...any) {
-	if c.opts.Logf != nil {
-		c.opts.Logf(format, a...)
-		return
-	}
-	log.Printf("window: "+format, a...)
-}
-
-// fail reports that the window can not be used.
-func (c *Controller) fail(reason string) {
-	if c.closed {
-		return
-	}
-	c.logf("closed: %s", reason)
-	if c.opts.OnFailed != nil {
-		c.opts.OnFailed(reason)
-	}
-}
-
-func (c *Controller) failHR(what string, hr uintptr) {
-	c.fail(fmt.Sprintf("%s (error 0x%08X)", what, uint32(hr)))
-}
-
-// New starts a WebView2 environment and controller inside parent. It returns before the engine
-// is ready; OnReady or OnFailed follows. The caller's thread must be locked and pump messages.
-func New(parent uintptr, opts Options) (*Controller, error) {
-	if parent == 0 {
-		return nil, errors.New("no window to host the page")
-	}
-	if ok, why := Available(); !ok {
-		return nil, errors.New(why)
-	}
-	if err := webview.EnsureCOM(); err != nil {
-		return nil, err
-	}
-	dir := DataDir()
-	if !filepath.IsAbs(dir) {
-		return nil, errors.New("the window data folder is unknown")
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, errors.New("the window data folder could not be created")
-	}
-	// What shows before the page is drawn: app.css's --page, as AARRGGBB. The loader reads it
-	// when the controller is made.
-	c := &Controller{parent: parent, opts: opts}
-	if err := os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", Background); err != nil {
-		c.logf("the first Background colour could not be set: %v", err)
-	}
-	h := &envHandler{c: c}
-	err := webview.NewEnvironment(dir, h.EnvironmentCompleted)
+// Open starts the window program exe. It keeps its size and place in the file place.
+func Open(exe, place string, opts Options) (*Controller, error) {
+	c := &Controller{opts: opts, cmd: exec.Command(exe, place), ended: make(chan struct{}), more: make(chan struct{}, 1)}
+	in, err := c.cmd.StdinPipe()
 	if err != nil {
 		return nil, err
 	}
+	out, err := c.cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	c.cmd.Stderr = faults(opts.Logf)
+	if err := c.cmd.Start(); err != nil {
+		return nil, fmt.Errorf("the window could not be opened: %w", err)
+	}
+	c.in = in
+	allowForeground.Call(uintptr(c.cmd.Process.Pid)) // the person just clicked the icon: it may come to the front
+	go c.talk()
+	go c.listen(out)
 	return c, nil
 }
 
-type envHandler struct{ c *Controller }
+// faults writes why the window failed into the app's log.
+type faults func(format string, a ...any)
 
-func (h *envHandler) EnvironmentCompleted(code webviewloader.HRESULT, env *webviewloader.ICoreWebView2Environment) webviewloader.HRESULT {
-	c := h.c
-	defer safe.Catch(c.logf, "window start", c.faulted)
-	if c.closed {
-		return 0
-	}
-	if code != 0 || env == nil {
-		c.failHR("WebView2 could not start", uintptr(uint32(code)))
-		return 0
-	}
-	c.env = uintptr(unsafe.Pointer(env))
-	webview.Vcall(c.env, webview.SlotAddRef) // webviewloader releases its reference after this callback
-	c.startController()
-	return 0
+func (f faults) Write(b []byte) (int, error) {
+	f("it says: %s", Clean(string(b), 2000))
+	return len(b), nil
 }
 
-// startController always asks for private mode. A runtime without it is too old for Windows 11.
-func (c *Controller) startController() {
-	env10 := webview.QI(c.env, webview.IIDEnvironment10)
-	if env10 == 0 {
-		c.fail("Microsoft Edge WebView2 is too old for a private window.")
-		return
-	}
-	defer webview.Vcall(env10, webview.SlotRelease)
-	var options uintptr
-	if hr := webview.Vcall(env10, webview.EnvCreateControllerOptions, uintptr(unsafe.Pointer(&options))); webview.HRFailed(hr) || options == 0 {
-		c.failHR("WebView2 could not set up private mode", hr)
-		return
-	}
-	defer webview.Vcall(options, webview.SlotRelease)
-	if hr := webview.Vcall(options, webview.OptionsPutInPrivate, 1); webview.HRFailed(hr) {
-		c.failHR("WebView2 could not set up private mode", hr)
-		return
-	}
-	handler := newHandler(c, c.controllerCompleted)
-	if hr := webview.Vcall(env10, webview.EnvCreateWithOptions, c.parent, options, uintptr(unsafe.Pointer(handler))); webview.HRFailed(hr) {
-		c.failHR("WebView2 could not open a controller", hr)
+// talk sends what is new. The app never waits for its window.
+func (c *Controller) talk() {
+	defer safe.Recover(c.opts.Logf, "talking to the window")
+	for {
+		select {
+		case <-c.ended:
+			return
+		case <-c.more:
+		}
+		c.mu.Lock()
+		view, show := c.view, c.show
+		c.view, c.show = nil, false
+		c.mu.Unlock()
+		var lines []byte
+		if view != nil {
+			lines = append(append(lines, view...), '\n')
+		}
+		if show {
+			lines = append(lines, "show\n"...)
+		}
+		if _, err := c.in.Write(lines); err != nil {
+			return // it is ending: listen says so
+		}
 	}
 }
 
-func newHandler(c *Controller, invoke func(a, b uintptr) uintptr) *webview.Handler {
-	return webview.NewHandler(func(r any) {
-		if c != nil {
-			c.logf("window event failed: %v", r)
-			c.faulted(nil)
+func (c *Controller) listen(out io.Reader) {
+	defer safe.Recover(c.opts.Logf, "listening to the window")
+	lines := bufio.NewScanner(out)
+	lines.Buffer(nil, MaxMessage)
+	for lines.Scan() {
+		var handle uintptr
+		if n, _ := fmt.Sscanf(lines.Text(), "window %d", &handle); n == 1 {
+			c.handle.Store(handle)
+			continue
 		}
-	}, invoke)
+		a, err := ParseAction(lines.Text())
+		if err != nil {
+			c.opts.Logf("a message was refused: %v", err)
+			continue
+		}
+		c.opts.OnAction(a)
+	}
+	err := c.cmd.Wait()
+	close(c.ended)
+	if err == nil && c.handle.Load() == 0 {
+		err = errors.New("it ended before it was there")
+	}
+	c.opts.OnClosed(err)
 }
 
-func (c *Controller) faulted(error) {
-	c.fail("The window ran into a fault and was closed.")
-}
-
-func (c *Controller) controllerCompleted(code, ctrl uintptr) uintptr {
-	if c.closed { // the window went away while the engine was starting
-		if !webview.HRFailed(code) && ctrl != 0 {
-			webview.Vcall(ctrl, webview.CtrlClose)
-		}
-		return 0
-	}
-	if webview.HRFailed(code) || ctrl == 0 {
-		c.failHR("WebView2 could not open a controller", code)
-		return 0
-	}
-	webview.Vcall(ctrl, webview.SlotAddRef)
-	c.ctrl = ctrl
-	var view uintptr
-	if hr := webview.Vcall(ctrl, webview.CtrlGetWebView, uintptr(unsafe.Pointer(&view))); webview.HRFailed(hr) || view == 0 {
-		c.failHR("WebView2 did not give its page", hr)
-		return 0
-	}
-	c.view = view // already counted by the getter
-	c.configure()
-	return 0
-}
-
-// lock turns off what the page must not have. Any refusal means no window.
-func (c *Controller) lock() bool {
-	var settings uintptr
-	if hr := webview.Vcall(c.view, webview.ViewGetSettings, uintptr(unsafe.Pointer(&settings))); webview.HRFailed(hr) || settings == 0 {
-		c.failHR("WebView2 did not give its settings", hr)
-		return false
-	}
-	defer webview.Vcall(settings, webview.SlotRelease)
-	put := func(obj uintptr, slot int, on bool) bool {
-		var v uintptr
-		if on {
-			v = 1
-		}
-		if hr := webview.Vcall(obj, slot, v); webview.HRFailed(hr) {
-			c.failHR(fmt.Sprintf("WebView2 refused setting %d", slot), hr)
-			return false
-		}
-		return true
-	}
-	if !put(settings, webview.PutScript, true) || !put(settings, webview.PutWebMessage, true) {
-		return false
-	}
-	for _, slot := range []int{webview.PutScriptDialogs, webview.PutStatusBar, webview.PutDevTools, webview.PutContextMenus, webview.PutHostObjects, webview.PutZoomControl, webview.PutErrorPage} {
-		if !put(settings, slot, false) {
-			return false
-		}
-	}
-	for _, more := range []struct {
-		iid   string
-		slots []int
-	}{
-		{webview.IIDSettings3, []int{webview.PutAcceleratorKeys}},
-		{webview.IIDSettings4, []int{webview.PutPasswordSave, webview.PutAutofill}},
-		{webview.IIDSettings5, []int{webview.PutPinchZoom}},
-		{webview.IIDSettings6, []int{webview.PutSwipe}},
-	} {
-		s := webview.QI(settings, more.iid)
-		if s == 0 {
-			c.fail("Microsoft Edge WebView2 is too old for a locked-down window.")
-			return false
-		}
-		ok := true
-		for _, slot := range more.slots {
-			ok = ok && put(s, slot, false)
-		}
-		webview.Vcall(s, webview.SlotRelease)
-		if !ok {
-			return false
-		}
-	}
-	return true
-}
-
-// listen adds the handlers that refuse everything but the page's own files and messages.
-func (c *Controller) listen() bool {
-	view4 := webview.QI(c.view, webview.IIDWebView4)
-	if view4 == 0 {
-		c.fail("Microsoft Edge WebView2 is too old to refuse downloads.")
-		return false
-	}
-	defer webview.Vcall(view4, webview.SlotRelease)
-
-	var token int64
-	for _, e := range []struct {
-		obj     uintptr
-		slot    int
-		handler func(sender, args uintptr) uintptr
-	}{
-		{c.view, webview.ViewAddNavigation, c.navigationStarting},
-		{c.view, webview.ViewAddFrameNav, c.frameNavigationStarting},
-		{c.view, webview.ViewAddPermission, c.permissionRequested},
-		{c.view, webview.ViewAddProcessFailed, c.processFailed},
-		{c.view, webview.ViewAddMessage, c.messageReceived},
-		{c.view, webview.ViewAddNewWindow, c.newWindowRequested},
-		{c.view, webview.ViewAddResource, c.resourceRequested},
-		{view4, webview.View4AddDownload, c.downloadStarting},
-	} {
-		if hr := webview.Vcall(e.obj, e.slot, uintptr(unsafe.Pointer(newHandler(c, e.handler))), uintptr(unsafe.Pointer(&token))); webview.HRFailed(hr) {
-			c.failHR(fmt.Sprintf("WebView2 refused event %d", e.slot), hr)
-			return false
-		}
-	}
-	// Every request, of every kind (context 0), is answered from memory or refused.
-	if hr := webview.Vcall(c.view, webview.ViewAddResourceFilter, uintptr(unsafe.Pointer(webview.UTF16("*"))), 0); webview.HRFailed(hr) {
-		c.failHR("WebView2 refused the resource filter", hr)
-		return false
-	}
-	return true
-}
-
-func (c *Controller) configure() {
-	if !c.lock() || !c.listen() {
-		return
-	}
-	c.Resize(0, 0)
-	c.SetVisible(true)
-	if hr := webview.Vcall(c.view, webview.ViewNavigate, uintptr(unsafe.Pointer(webview.UTF16(rootURL)))); webview.HRFailed(hr) {
-		c.failHR("WebView2 could not open the page", hr)
-		return
-	}
-	c.ready = true
-	if c.opts.OnReady != nil {
-		c.opts.OnReady()
+func (c *Controller) wake() {
+	select {
+	case c.more <- struct{}{}:
+	default:
 	}
 }
 
-// SetView sends the one JSON view to the page, now or when it asks.
+// SetView gives the window what to show.
 func (c *Controller) SetView(data []byte) {
-	if c == nil || c.closed {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if bytes.Equal(data, c.last) {
 		return
 	}
-	if bytes.Equal(c.state, data) {
-		return // the page has it, or gets it when it asks
-	}
-	c.state = append(c.state[:0], data...)
-	c.post()
+	c.view, c.last = data, data
+	c.wake()
 }
 
-func (c *Controller) post() {
-	if !c.ready || c.closed || len(c.state) == 0 {
-		return
-	}
-	if hr := webview.Vcall(c.view, webview.ViewPostString, uintptr(unsafe.Pointer(webview.UTF16(string(c.state))))); webview.HRFailed(hr) {
-		c.logf("could not send the view: 0x%08X", uint32(hr))
-	}
+// Show brings it to the front.
+func (c *Controller) Show() {
+	allowForeground.Call(uintptr(c.cmd.Process.Pid))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.show = true
+	c.wake()
 }
 
-// SetVisible shows or hides the WebView.
-func (c *Controller) SetVisible(visible bool) {
-	if c == nil || c.closed || c.ctrl == 0 {
-		return
-	}
-	var v uintptr
-	if visible {
-		v = 1
-	}
-	webview.Vcall(c.ctrl, webview.CtrlPutVisible, v)
-}
-
-// Resize fits the WebView to the parent's client area. Zero sizes read it from Windows.
-func (c *Controller) Resize(width, height int32) {
-	if c == nil || c.closed || c.ctrl == 0 {
-		return
-	}
-	if width <= 0 || height <= 0 {
-		var r rect
-		if ok, _, _ := user32GetClientRect.Call(c.parent, uintptr(unsafe.Pointer(&r))); ok != 0 {
-			width, height = r.Right-r.Left, r.Bottom-r.Top
-		}
-	}
-	if width <= 0 || height <= 0 {
-		return
-	}
-	putBounds(c.ctrl, &rect{Right: width, Bottom: height})
-}
-
-// SetBounds places the WebView at (x, y) with the given size inside its parent.
-func (c *Controller) SetBounds(x, y, width, height int32) {
-	if c == nil || c.closed || c.ctrl == 0 || width <= 0 || height <= 0 {
-		return
-	}
-	b := rect{Left: x, Top: y, Right: x + width, Bottom: y + height}
-	putBounds(c.ctrl, &b)
-}
-
-// Moved tells the engine that the window moved, so its own popups follow.
-func (c *Controller) Moved() {
-	if c != nil && !c.closed && c.ctrl != 0 {
-		webview.Vcall(c.ctrl, webview.CtrlParentMoved)
-	}
-}
-
-// Focus puts the keyboard focus into the page.
-func (c *Controller) Focus() {
-	if c != nil && !c.closed && c.ctrl != 0 {
-		webview.Vcall(c.ctrl, webview.CtrlMoveFocus, 0) // programmatic
-	}
-}
-
-// Destroy closes the engine; its processes end and the memory is free.
-func (c *Controller) Destroy() {
-	if c == nil || c.closed {
-		return
-	}
-	c.closed = true
-	if c.ctrl != 0 {
-		webview.Vcall(c.ctrl, webview.CtrlClose)
-	}
-	for _, obj := range []uintptr{c.view, c.ctrl, c.env} {
-		if obj != 0 {
-			webview.Vcall(obj, webview.SlotRelease)
-		}
-	}
-	c.view, c.ctrl, c.env, c.state = 0, 0, 0, nil
-}
-
-// ---- events ----
-
-func (c *Controller) navigationStarting(_, args uintptr) uintptr {
-	if args == 0 {
+// Handle is its window for Windows' own dialogs, 0 when there is none.
+func (c *Controller) Handle() uintptr {
+	if c == nil {
 		return 0
 	}
-	uri := webview.ComString(args, 3)
-	if uri == rootURL || uri == rootURL+"index.html" {
-		return 0
-	}
-	c.logf("refused navigation to %q", Clean(uri, 160))
-	webview.Vcall(args, 8, 1) // put_Cancel
-	return 0
+	return c.handle.Load()
 }
 
-func (c *Controller) frameNavigationStarting(_, args uintptr) uintptr {
-	if args != 0 {
-		c.logf("refused frame navigation")
-		webview.Vcall(args, 8, 1) // put_Cancel
+// OnScreen says whether it is open and not minimised.
+func (c *Controller) OnScreen() bool {
+	if c == nil {
+		return false
 	}
-	return 0
+	iconic, _, _ := isIconic.Call(c.handle.Load())
+	return iconic == 0
 }
 
-func (c *Controller) newWindowRequested(_, args uintptr) uintptr {
-	if args != 0 {
-		c.logf("refused new window")
-		webview.Vcall(args, 6, 1) // put_Handled
+// InFront says whether the person is looking at it.
+func (c *Controller) InFront() bool {
+	if c == nil || c.handle.Load() == 0 {
+		return false
 	}
-	return 0
+	front, _, _ := getForegroundWindow.Call()
+	return front == c.handle.Load()
 }
 
-func (c *Controller) downloadStarting(_, args uintptr) uintptr {
-	if args != 0 {
-		c.logf("refused download")
-		webview.Vcall(args, 5, 1) // put_Cancel
-		webview.Vcall(args, 9, 1) // put_Handled
+// Close ends it, and waits for a moment: an update replaces its files.
+func (c *Controller) Close() {
+	_ = c.in.Close()
+	select {
+	case <-c.ended:
+	case <-time.After(3 * time.Second):
+		_ = c.cmd.Process.Kill()
 	}
-	return 0
 }
-
-func (c *Controller) permissionRequested(_, args uintptr) uintptr {
-	if args != 0 {
-		c.logf("refused permission request")
-		webview.Vcall(args, 7, 2) // put_State(deny)
-	}
-	return 0
-}
-
-func (c *Controller) processFailed(_, args uintptr) uintptr {
-	if args == 0 || c.closed {
-		return 0
-	}
-	var kind int32
-	webview.Vcall(args, 3, uintptr(unsafe.Pointer(&kind)))
-	c.logf("a web engine process failed (kind %d)", kind)
-	// 0 is the browser and 1 the page's process. Windows restarts the other kinds itself.
-	if kind <= 1 && c.opts.OnCrashed != nil {
-		c.opts.OnCrashed()
-	}
-	return 0
-}
-
-func (c *Controller) messageReceived(_, args uintptr) uintptr {
-	if args == 0 || c.closed {
-		return 0
-	}
-	if source := webview.ComString(args, 3); !sameOrigin(source) {
-		c.logf("dropped message from %q", Clean(source, 120))
-		return 0
-	}
-	msg := webview.ComString(args, 5) // TryGetWebMessageAsString
-	if msg == "" || len(msg) > MaxMessage {
-		c.logf("dropped message of %d bytes", len(msg))
-		return 0
-	}
-	action, err := ParseAction(msg)
-	switch {
-	case err != nil:
-		c.logf("dropped message: %v", err)
-	case action.Name == "ready":
-		c.post()
-	case c.opts.OnAction != nil:
-		c.opts.OnAction(action)
-	}
-	return 0
-}
-
-func sameOrigin(source string) bool {
-	u, err := url.Parse(source)
-	return err == nil && u.User == nil && u.Scheme == "https" && strings.EqualFold(u.Host, hostName)
-}
-
-func (c *Controller) resourceRequested(_, args uintptr) uintptr {
-	if args == 0 || c.closed {
-		return 0
-	}
-	var req uintptr
-	if webview.HRFailed(webview.Vcall(args, 3, uintptr(unsafe.Pointer(&req)))) || req == 0 {
-		return 0
-	}
-	defer webview.Vcall(req, webview.SlotRelease)
-	uri := webview.ComString(req, 3)
-	method := webview.ComString(req, 5)
-	status, reason, contentType, body := 403, "Forbidden", "", []byte(nil)
-	if (method == "GET" || method == "HEAD") && sameOrigin(uri) {
-		u, _ := url.Parse(uri) // sameOrigin parsed it
-		status, reason = 200, "OK"
-		switch u.Path {
-		case "/", "/index.html":
-			contentType, body = "text/html; charset=utf-8", assetIndex
-		case "/app.css":
-			contentType, body = "text/css; charset=utf-8", assetCSS
-		case "/app.js":
-			contentType, body = "text/javascript; charset=utf-8", assetJS
-		default:
-			status, reason = 404, "Not Found"
-		}
-	} else {
-		c.logf("refused resource %q", Clean(uri, 160))
-	}
-	headers := ""
-	if status == 200 {
-		headers = "Content-Type: " + contentType + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: " + csp + "\r\n"
-	}
-	stream := webview.MemStream(body)
-	if stream != 0 {
-		defer webview.Vcall(stream, webview.SlotRelease)
-	}
-	var resp uintptr
-	hr := webview.Vcall(c.env, webview.EnvCreateResponse, stream, uintptr(status), uintptr(unsafe.Pointer(webview.UTF16(reason))),
-		uintptr(unsafe.Pointer(webview.UTF16(headers))), uintptr(unsafe.Pointer(&resp)))
-	if webview.HRFailed(hr) || resp == 0 {
-		c.logf("could not answer %q: 0x%08X", Clean(uri, 120), uint32(hr))
-		return 0
-	}
-	defer webview.Vcall(resp, webview.SlotRelease)
-	webview.Vcall(args, 5, resp) // put_Response
-	return 0
-}
-
-type rect struct{ Left, Top, Right, Bottom int32 }

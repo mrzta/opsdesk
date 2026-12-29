@@ -106,6 +106,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
       - name: Build the installer
         shell: powershell
         env:
@@ -114,11 +117,16 @@ jobs:
       # As a person has it: a server that dies, a crash, Quit, another server, uninstalling. What fails here is not published.
       - name: Try it installed
         shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern '*-x64.msi' --dir "$env:RUNNER_TEMP\before" # the version that people have now
+          if ($LASTEXITCODE -ne 0) { throw "the version before could not be downloaded" }
+          $env:OPSDESK_BEFORE = (Get-Item "$env:RUNNER_TEMP\before\*.msi").FullName
           $env:OPSDESK_INSTALLED = (Get-Item desktop\*-x64.msi).FullName
           $env:OPSDESK_PICTURES = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\pictures").FullName
           cd desktop
-          & "$env:RUNNER_TEMP\tools\go-1.27.5\go\bin\go.exe" test ./internal/ui -run TestInstalled -v -count=1 -timeout 8m
+          & "$env:RUNNER_TEMP\tools\go-1.27.5\go\bin\go.exe" test ./internal/ui -run TestInstalled -v -count=1 -timeout 12m
           if ($LASTEXITCODE -ne 0) { throw "the installed app does not do what it has to" }
       - uses: actions/upload-artifact@v7
         if: always()

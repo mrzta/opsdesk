@@ -35,6 +35,7 @@ func TestEveryFixedActionParses(t *testing.T) {
 		"login_server":       `{"action":"login_server","server":"vpn.example.com"}`,
 		"login":              `{"action":"login","person":"anna","password":"ABCD-EFGH"}`,
 		"login_back":         `{"action":"login_back"}`,
+		"answer":             `{"action":"answer","button":"main","question":"Replace the VPN on this PC?","address":"","code":""}`,
 	}
 	names := ActionNames()
 	if len(names) != len(examples) {

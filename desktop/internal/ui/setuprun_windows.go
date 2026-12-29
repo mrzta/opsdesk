@@ -80,16 +80,13 @@ func (r *setupRun) show(state *appState) {
 		return
 	}
 	if r.win == nil {
-		if r.win = newSetupWindow(func(button int) {
+		r.win = newSetupWindow(state, func(button int) {
 			if state.setup == r {
 				r.do(state, r.m.Press(button))
 			}
-		}); r.win == nil {
-			r.close(state)
-			return
-		}
+		})
 		modal.Add(1) // an update waits until the window is closed
-		r.win.set(idAddress, r.typed.Address)
+		r.win.address = r.typed.Address
 	}
 	r.win.show(r.m.View())
 }
@@ -106,8 +103,8 @@ func (r *setupRun) close(state *appState) {
 		r.cancel()
 	}
 	if r.win != nil {
-		r.win.close()
 		modal.Add(-1)
+		pushWindow(state)
 	}
 	if !hasToken(state) && state.winFail != "" {
 		postQuit.Call(0)
@@ -288,7 +285,7 @@ func (r *setupRun) certificate(state *appState, yes bool) {
 
 // submit uses what was typed.
 func (r *setupRun) submit(state *appState) {
-	address, secret := strings.TrimSpace(r.win.typed(idAddress)), strings.TrimSpace(r.win.typed(idCode))
+	address, secret := strings.TrimSpace(r.win.address), strings.TrimSpace(r.win.code)
 	r.m.Problem = ""
 	if address == "" || secret == "" {
 		r.m.Problem = missing(address, secret)
@@ -413,11 +410,7 @@ func sameServer(endpoint, origin, here string, lookup func(context.Context, stri
 
 // file lets the person choose a WireGuard file and shows what it would send through the VPN.
 func (r *setupRun) file(state *appState) {
-	owner := uintptr(0)
-	if r.win != nil {
-		owner = r.win.hwnd
-	}
-	s, private, err := chooseConf(owner)
+	s, private, err := chooseConf(state.win.Handle())
 	switch {
 	case state.setup != r:
 		return

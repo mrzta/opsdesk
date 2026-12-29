@@ -2,7 +2,7 @@
 # build.sh [dev|desktop-vX.Y.Z]: builds the Windows installer (.msi) with the VPN service and the app in it.
 # Runs on Windows in Git's own shell; windows-build.ps1 gets the tools and starts it. Settings (environment):
 #   GO_BIN            the go program (default: go)
-#   DOTNET, WIX       the dotnet program and WiX 7's wix.dll
+#   DOTNET, WIX       the dotnet program of the .NET SDK, and WiX 7's wix.dll
 #   SIGN_CMD          a program that signs the one file it is given, run on the service, the app and the .msi
 set -eu
 cd "$(dirname "$0")"
@@ -50,9 +50,12 @@ flags="-s -w -H windowsgui -X wintray/internal/core.Version=$version"
 export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
 "$GO_BIN" build -trimpath -buildvcs=false -ldflags "$flags" -o "$stage/OpsDeskVPN.exe" ./cmd/service
 "$GO_BIN" build -trimpath -ldflags "$flags" -o "$stage/OpsDeskTray.exe" .
+# The window: a program of its own, with all that it needs beside it.
+again "$DOTNET" publish window/OpsDeskWindow.csproj -c Release -nologo -v quiet -p:Version="$product" -o "$(cygpath -m "$stage")/window"
 sign() { [ -z "${SIGN_CMD:-}" ] || "$SIGN_CMD" "$1"; }
 sign "$stage/OpsDeskVPN.exe"
 sign "$stage/OpsDeskTray.exe"
+sign "$stage/window/OpsDeskWindow.exe"
 
 # The owner of OpsDesk VPN accepted WiX 7's terms (its OSMF EULA) on 2026-12-23.
 code=$(printf 'OpsDesk VPN %s' "$product" | sha256sum | sed -E 's/^(.{8})(.{4})(.{4})(.{4})(.{12}).*/\U\1-\2-\3-\4-\5/') # every version its own

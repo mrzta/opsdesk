@@ -67,6 +67,7 @@ type Input struct {
 	Device         bool   // no token: the server knows this PC by its VPN address
 	Seen           bool   // the service was asked, so VPN is what is there
 	Login          Login
+	Ask            *AskView
 }
 
 // Login is the page that connects this PC: first the server, then who.
@@ -97,6 +98,40 @@ type View struct {
 	Notices []NoticeView `json:"notices"`
 	Once    *OnceView    `json:"once"`
 	Login   *LoginView   `json:"login"` // this page and no other
+	Ask     *AskView     `json:"ask"`   // and this one before all
+}
+
+// AskView is a set-up or a question (internal/ui/setupflow.go). An answer names the button and the heading it was given to.
+type AskView struct {
+	Heading   string      `json:"heading"`
+	Text      string      `json:"text"`
+	Problem   string      `json:"problem"`
+	Steps     []AskStep   `json:"steps"`
+	Route     string      `json:"route"`
+	Networks  string      `json:"networks"`
+	Details   string      `json:"details"`
+	Fields    bool        `json:"fields"`
+	Address   string      `json:"address"`
+	Switches  []AskSwitch `json:"switches"`
+	Main      string      `json:"main"`
+	Second    string      `json:"second"`
+	Extra     string      `json:"extra"`
+	MainOff   bool        `json:"main_off"`
+	SecondOff bool        `json:"second_off"`
+	Careful   bool        `json:"careful"` // the second button is the safe one
+}
+
+type AskStep struct {
+	Text  string `json:"text"`
+	State string `json:"state"`
+	Mark  string `json:"mark"`
+}
+
+type AskSwitch struct {
+	Button string `json:"button"`
+	Text   string `json:"text"`
+	Note   string `json:"note"`
+	On     bool   `json:"on"`
 }
 
 type LoginView struct {
@@ -620,6 +655,7 @@ func BuildView(in Input) View {
 		Version: core.Version,
 		Name:    product,
 		PC:      Clean(in.PCName, maxTitle),
+		Ask:     in.Ask,
 		State:   "off",
 	}
 	if v.PC == "" {

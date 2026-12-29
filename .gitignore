@@ -35,3 +35,5 @@ dist/
 # new interface (frontend/build.sh)
 frontend/node_modules/
 static/app/
+/desktop/window/bin/
+/desktop/window/obj/

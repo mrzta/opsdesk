@@ -31,15 +31,15 @@ after about six minutes. If it fails, Windows keeps the old version and the app 
 
 | Part | Runs as | May | May not |
 |---|---|---|---|
-| App (`internal/ui`, `internal/window`, `internal/desk`) | the signed-in user | show the window, talk to the server, ask the service | touch the driver, read the private key |
+| App (`internal/ui`, `internal/window`, `internal/desk`) and its window (`window`) | the signed-in user | show the window, talk to the server, ask the service | touch the driver, read the private key |
 | Service (`cmd/service`, `internal/vpn`) | Windows | tunnel, settings, keys, firewall, install a signed newer version | run anything it is told, talk to the server beyond "are you there" |
 | Server | its owner's | hold the public key, offer settings as fields | see the private key, send commands |
 
 - **Between app and service** is a pipe on this PC, for the user who installed it and administrators: one request each, at most 64 KiB, a fixed list
   of operations, unknown fields refused, none for an address, script or command. The key is in `Program Files\OpsDesk VPN\data`, for Windows and administrators only.
 - **More traffic through the VPN** than was agreed to, less than now, or other DNS servers need a yes first.
-- **The window** is one WebView2 page with files of the app itself, and a fixed list of words that it may say. Nothing of the server is shown in it.
-  Without WebView2 the tray menu does it all.
+- **The window** is a program of its own in WinUI 3 (C#, `window`). The app starts it and tells it what to show; it answers with a fixed list of words. It
+  decides nothing, nobody else can reach the two pipes between them, and it ends with the app. If it can not open, the tray menu does it all.
 - **Signing in** never sends the password: app and server prove to each other that they know it, and both proofs cover the certificate that the app sees
   (`internal/core/person.go`). So nobody can sit in between, although a new server's certificate is trusted by no one. The password is not kept.
 
@@ -94,14 +94,13 @@ Not covered:
 
 ## Build
 
-GitHub builds it (`.github/workflows/release.yml`). On a Windows PC with Git:
-`powershell -File windows-build.ps1 desktop-vX.Y.Z C:\some\tools\folder`. That puts fixed, checked versions of Go, WiX 7 and .NET into the folder,
+GitHub builds it (`.github/workflows/release.yml`). On a Windows PC with Git, the .NET 11 SDK and Visual Studio's C++ build tools:
+`powershell -File windows-build.ps1 desktop-vX.Y.Z C:\some\tools\folder`. That puts fixed, checked versions of Go and WiX 7 into the folder,
 installs nothing, and runs `build.sh`. The driver is the one that WireGuard's own Windows module pins; GitHub looks for a newer module every Monday.
 
 - `installer/app.wxs` is the source of the `.msi`. Never change its `UpgradeCode`: Windows knows the product by it. There is no `MajorUpgrade`: its own
   `Upgrade` table and `RemoveExistingProducts` after `InstallInitialize` keep a failed update from losing the old version.
 - `installer/test.sh <file.msi> [published.msi]` tries it in Wine: install over the published version, start, the driver's signature, remove. Every version must pass.
-- `OpsDeskTray.exe --show-setup STATE` draws the setup window with made-up data: `ready`, `offline`, `working`, `wider`, `failed`, `done` or `connect`.
 - With `SIGN_CMD` set, `build.sh` has that program sign the service, the app and the `.msi`.
 
 The licences of all parts are in `internal/payload/licenses` and under About.

@@ -7,9 +7,10 @@ import (
 	"time"
 )
 
-// forgetPages removes what versions before 4.5 kept for the admin's pages inside the app: their address and browser folder.
+// forgetPages removes what older versions kept in dir: before 4.5 the admin's pages inside the app, before 4.6 the window's browser.
 func forgetPages(dir string) error {
-	problems := []error{removeDir(filepath.Join(dir, "browser"), 10, 200*time.Millisecond)}
+	problems := []error{removeDir(filepath.Join(dir, "browser"), 10, 200*time.Millisecond), removeDir(filepath.Join(dir, "window", "EBWebView"), 10, 200*time.Millisecond)}
+	_ = os.Remove(filepath.Join(dir, "window")) // when nothing else is in it
 	for _, name := range []string{"settings.json", "settings.json.damaged"} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			problems = append(problems, err)

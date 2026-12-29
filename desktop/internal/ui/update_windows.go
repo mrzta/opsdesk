@@ -78,7 +78,7 @@ func runUpdates(state *appState) {
 // say shows the answer to a check by hand: in the window, or in a box when there is only the menu.
 func say(state *appState, text string) {
 	state.upd.said = text
-	if state.win == nil || state.win.ctrl == nil {
+	if state.win == nil {
 		tell(text)
 	}
 	pushWindow(state)
@@ -138,7 +138,7 @@ func replaced(state *appState, st *wire.Status) {
 	if modal.Load() > 0 || state.setup != nil || state.exitBusy || state.vpn.changing.Load() {
 		return // looked at again in a few seconds
 	}
-	comeBack(state, state.win.onScreen())
+	comeBack(state, state.win.OnScreen())
 	cmd := exec.Command(state.exe, wordUpdated)
 	cmd.Dir = filepath.Dir(state.exe)
 	if err := cmd.Start(); err != nil {
@@ -286,7 +286,7 @@ func checkUpdates(state *appState, asked bool) {
 	}
 	version := rel.Version
 	if asked {
-		if (state.win == nil || state.win.ctrl == nil) && messageBoxText("Version "+version+" is available. Install it now?", brand.This.Name+" updates", MB_YESNO) != IDYES {
+		if state.win == nil && messageBoxText("Version "+version+" is available. Install it now?", brand.This.Name+" updates", MB_YESNO) != IDYES {
 			return
 		}
 		if u.busy || u.staged != nil {
@@ -340,7 +340,7 @@ func installStaged(state *appState, asked bool) {
 		return
 	}
 	u.pressed = u.pressed || asked
-	if InUse(u.pressed, state.win.onScreen(), untouched()) {
+	if InUse(u.pressed, state.win.OnScreen(), untouched()) {
 		return // looked at again in a minute
 	}
 	why := InstallWait(modal.Load() > 0, state.exitBusy, state.vpn.changing.Load())
@@ -349,7 +349,7 @@ func installStaged(state *appState, asked bool) {
 			return
 		}
 		u.waiting = "Version " + u.staged.Version + " installs when " + why + "."
-		if asked && (state.win == nil || state.win.ctrl == nil) {
+		if asked && state.win == nil {
 			tell(u.waiting)
 		}
 		pushWindow(state)
@@ -358,7 +358,7 @@ func installStaged(state *appState, asked bool) {
 	u.pressed, u.waiting, u.said = false, "", ""
 	staged := u.staged
 	u.staged, u.installing = nil, true
-	comeBack(state, state.win.onScreen())
+	comeBack(state, state.win.OnScreen())
 	pushWindow(state)
 	go func() {
 		defer safe.Catch(appLog, "install update", afterFault(state, func(err error) {

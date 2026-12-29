@@ -1,0 +1,175 @@
+<UserControl x:Class="OpsDeskVpn.Shell"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" KeyboardAcceleratorPlacementMode="Hidden">
+  <UserControl.KeyboardAccelerators>
+    <KeyboardAccelerator Key="Escape" Invoked="EscapePressed" />
+  </UserControl.KeyboardAccelerators>
+  <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel MaxWidth="560" Padding="20,8,20,24" Spacing="12">
+      <TextBlock x:Name="PageTitle" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
+
+      <TextBlock x:Name="AppNews" Style="{StaticResource Quiet}" AutomationProperties.LiveSetting="Polite" />
+      <InfoBar x:Name="Fault" Severity="Error" Title="Not done" IsClosable="False" />
+      <StackPanel x:Name="Notices" Spacing="8" />
+
+      <!-- Waiting for the app's first words -->
+      <ProgressRing x:Name="Waiting" Margin="0,120,0,0" />
+
+      <!-- A set-up or a question of the app: before everything else -->
+      <StackPanel x:Name="AskPage" Spacing="12" Visibility="Collapsed">
+        <TextBlock x:Name="AskHeading" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" />
+        <StackPanel Style="{StaticResource Card}">
+          <TextBlock x:Name="AskText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+          <InfoBar x:Name="AskProblem" Severity="Error" IsClosable="False" />
+          <TextBox x:Name="AskAddress" Header="Server address" IsSpellCheckEnabled="False" KeyDown="AskKey" />
+          <PasswordBox x:Name="AskCode" Header="One-time code or app token" KeyDown="AskKey" />
+          <StackPanel x:Name="AskSteps" Spacing="6" />
+          <TextBlock x:Name="AskRoute" TextWrapping="Wrap" />
+          <HyperlinkButton x:Name="AskDetails" Tag="details" Click="AskPressed" Padding="0" />
+          <TextBlock x:Name="AskNetworks" Style="{StaticResource Quiet}" />
+          <StackPanel x:Name="AskSwitches" Spacing="12" />
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+            <Button x:Name="AskMain" Tag="main" MinWidth="110" Click="AskPressed" />
+            <Button x:Name="AskSecond" Tag="second" MinWidth="110" Click="AskPressed" />
+          </StackPanel>
+          <HyperlinkButton x:Name="AskExtra" Tag="extra" Click="AskPressed" Padding="0" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- The server, then the name and the password -->
+      <StackPanel x:Name="LoginPage" Spacing="16" Visibility="Collapsed">
+        <TextBlock Text="Connect this PC" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
+        <StackPanel Style="{StaticResource Card}">
+          <TextBox x:Name="ServerBox" Header="Server" PlaceholderText="vpn.example.com" IsSpellCheckEnabled="False" KeyDown="LoginKey" />
+          <TextBlock x:Name="ServerHelp" Style="{StaticResource Quiet}" Text="The address of your own server. Whoever runs it gives you this, with your name and password." />
+          <TextBlock x:Name="ServerLine" TextWrapping="Wrap" />
+          <TextBox x:Name="NameBox" Header="Name" IsSpellCheckEnabled="False" KeyDown="LoginKey" />
+          <PasswordBox x:Name="PasswordBox" Header="Password" KeyDown="LoginKey" />
+          <InfoBar x:Name="LoginProblem" Severity="Error" IsClosable="False" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="LoginGo" Style="{StaticResource AccentButtonStyle}" MinWidth="120" Click="LoginPressed" />
+            <Button x:Name="LoginBack" MinWidth="120" Tag="login_back" Click="ActionPressed" />
+            <ProgressRing x:Name="LoginBusy" Width="20" Height="20" />
+          </StackPanel>
+        </StackPanel>
+        <StackPanel x:Name="OtherWays" Spacing="4">
+          <TextBlock Style="{StaticResource Quiet}" Text="No name and password? There are two other ways:" />
+          <HyperlinkButton Content="Use a WireGuard file" Tag="import_conf" Click="ActionPressed" />
+          <HyperlinkButton Content="Use a one-time code" Tag="new_token" Click="ActionPressed" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- On or off -->
+      <StackPanel x:Name="VpnPage" Spacing="8" Visibility="Collapsed">
+        <Grid Width="184" Height="184" Margin="0,16,0,8" HorizontalAlignment="Center">
+          <Ellipse x:Name="Tone" StrokeThickness="4" />
+          <ProgressRing x:Name="Turning" Width="184" Height="184" />
+          <Button x:Name="Power" Width="152" Height="152" CornerRadius="76" HorizontalAlignment="Center" Click="PowerPressed">
+            <FontIcon Glyph="&#xE7E8;" FontSize="52" />
+          </Button>
+        </Grid>
+        <TextBlock x:Name="Title" Style="{StaticResource TitleTextBlockStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                   AutomationProperties.HeadingLevel="Level1" AutomationProperties.LiveSetting="Polite" />
+        <TextBlock x:Name="Line" Style="{StaticResource Quiet}" HorizontalAlignment="Center" TextAlignment="Center" />
+        <Button x:Name="PowerWord" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" MinWidth="200" Margin="0,8,0,0" Click="ActionPressed" />
+        <Button x:Name="Second" HorizontalAlignment="Center" MinWidth="200" Margin="0,4,0,0" Click="ActionPressed" />
+        <StackPanel x:Name="Facts" Style="{StaticResource Card}" Padding="0" Spacing="0" Margin="0,16,0,0">
+          <Button x:Name="ExitRow" Style="{StaticResource Row}" Tag="exits" Click="RowPressed">
+            <Grid ColumnSpacing="12">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock x:Name="ExitWord" Style="{StaticResource Quiet}" />
+              <TextBlock x:Name="ExitNow" Grid.Column="1" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+              <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" />
+            </Grid>
+          </Button>
+          <Button x:Name="GuardRow" Style="{StaticResource Row}" Tag="protection" Click="RowPressed">
+            <Grid ColumnSpacing="12">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Style="{StaticResource Quiet}" Text="Protection" />
+              <TextBlock x:Name="Guard" Grid.Column="1" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+              <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" />
+            </Grid>
+          </Button>
+          <Grid ColumnSpacing="12" Padding="16,14">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource Quiet}" Text="Websites see" />
+            <TextBlock x:Name="SeenAs" Grid.Column="1" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+          </Grid>
+          <Grid x:Name="DataRow" ColumnSpacing="12" Padding="16,14">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource Quiet}" Text="Data since connected" />
+            <TextBlock x:Name="Data" Grid.Column="1" HorizontalAlignment="Right" />
+          </Grid>
+        </StackPanel>
+        <StackPanel x:Name="OnceLine" Spacing="8" Margin="0,8,0,0">
+          <TextBlock x:Name="OnceText" Style="{StaticResource Quiet}" />
+          <Button x:Name="OnceButton" Click="ActionPressed" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- Where the internet goes out -->
+      <StackPanel x:Name="ExitsPage" Spacing="12" Visibility="Collapsed">
+        <ListView x:Name="ExitList" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="ExitPressed" AutomationProperties.Name="Go out through" />
+        <TextBlock x:Name="ExitsWhy" Style="{StaticResource Quiet}" AutomationProperties.LiveSetting="Polite" />
+        <StackPanel x:Name="NoExits" Style="{StaticResource Card}">
+          <TextBlock TextWrapping="Wrap" Text="There is no exit node yet. Whoever runs the server adds Private Internet Access on its web page, with their own account there. Then you choose it here." />
+          <Button Content="Add one on the web page" Style="{StaticResource AccentButtonStyle}" Tag="open_app" Click="ActionPressed" />
+        </StackPanel>
+        <TextBlock Style="{StaticResource Quiet}" Text="Websites see the address of what you choose here. It counts for this PC only." />
+      </StackPanel>
+
+      <!-- What keeps leaks away -->
+      <StackPanel x:Name="ProtectionPage" Spacing="12" Visibility="Collapsed">
+        <StackPanel Style="{StaticResource Card}">
+          <ToggleSwitch x:Name="DnsSwitch" Header="DNS leak protection" Toggled="SwitchTurned" Tag="set_dns" />
+          <TextBlock x:Name="DnsNote" Style="{StaticResource Under}" />
+          <ToggleSwitch x:Name="KillSwitch" Toggled="SwitchTurned" Tag="set_kill" />
+          <TextBlock x:Name="KillNote" Style="{StaticResource Under}" />
+        </StackPanel>
+        <TextBlock x:Name="Always" Style="{StaticResource Quiet}" />
+        <StackPanel Style="{StaticResource Card}">
+          <TextBlock x:Name="LeakTitle" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.LiveSetting="Polite" />
+          <TextBlock x:Name="LeakLine" Style="{StaticResource Quiet}" />
+          <Button x:Name="LeakCheck" Style="{StaticResource AccentButtonStyle}" Tag="check_leaks" Click="ActionPressed" />
+          <TextBlock x:Name="LeakFacts" TextWrapping="Wrap" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- This PC, the server, this app -->
+      <StackPanel x:Name="SettingsPage" Spacing="12" Visibility="Collapsed">
+        <TextBlock x:Name="PcName" Style="{StaticResource Head}" />
+        <StackPanel Style="{StaticResource Card}">
+          <ToggleSwitch x:Name="StartupSwitch" Header="Start with Windows" Toggled="SwitchTurned" Tag="set_startup" />
+          <TextBlock Style="{StaticResource Under}" Text="Open quietly to the tray when you sign in." />
+          <StackPanel x:Name="AutoUpdate" Spacing="12">
+            <ToggleSwitch x:Name="UpdateSwitch" Header="Install updates by itself" Toggled="SwitchTurned" Tag="set_auto_update" />
+            <TextBlock Style="{StaticResource Under}" Text="Install new versions of the app when this PC is idle." />
+          </StackPanel>
+        </StackPanel>
+        <TextBlock Style="{StaticResource Head}" Text="Server" />
+        <StackPanel Style="{StaticResource Card}">
+          <TextBlock x:Name="ServerFacts" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+          <StackPanel x:Name="WebPage" Spacing="12">
+            <TextBlock Style="{StaticResource Quiet}" Text="Whoever runs the server finds people, devices and exit nodes on its web page. The browser warns there once, because the server made its own certificate: choose Advanced, then Continue." />
+            <Button Content="Manage the server on its web page" Tag="open_app" Click="ActionPressed" />
+          </StackPanel>
+          <HyperlinkButton x:Name="NewToken" Content="Enter a new token..." Tag="new_token" Click="ActionPressed" />
+          <HyperlinkButton x:Name="CheckCert" Content="Check the certificate..." Tag="check_cert" Click="ActionPressed" />
+        </StackPanel>
+        <TextBlock Style="{StaticResource Head}" Text="This app" />
+        <StackPanel Style="{StaticResource Card}">
+          <TextBlock x:Name="AppName" Style="{StaticResource BodyStrongTextBlockStyle}" />
+          <TextBlock x:Name="AppText" Style="{StaticResource Quiet}" AutomationProperties.LiveSetting="Polite" />
+          <Button Content="About" Tag="about" Click="ActionPressed" />
+        </StackPanel>
+        <StackPanel Style="{StaticResource Card}">
+          <TextBlock x:Name="LeaveText" Style="{StaticResource Quiet}" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="SignOut" Content="Sign out..." Tag="disconnect_all" Click="ActionPressed" />
+            <Button Content="Uninstall..." Tag="uninstall" Click="ActionPressed" />
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

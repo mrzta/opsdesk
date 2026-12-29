@@ -26,7 +26,6 @@ var (
 	getMessage        = user32.NewProc("GetMessageW")
 	translateMessage  = user32.NewProc("TranslateMessage")
 	dispatchMessage   = user32.NewProc("DispatchMessageW")
-	destroyWindow     = user32.NewProc("DestroyWindow")
 	setForeground     = user32.NewProc("SetForegroundWindow")
 	trackPopup        = user32.NewProc("TrackPopupMenu")
 	getCursor         = user32.NewProc("GetCursorPos")
@@ -34,7 +33,6 @@ var (
 	appendMenu        = user32.NewProc("AppendMenuW")
 	destroyMenu       = user32.NewProc("DestroyMenu")
 	messageBox        = user32.NewProc("MessageBoxW")
-	getDlgItemText    = user32.NewProc("GetDlgItemTextW")
 	setDlgItemText    = user32.NewProc("SetDlgItemTextW")
 	getSystemMetrics  = user32.NewProc("GetSystemMetrics")
 	createIconRes     = user32.NewProc("CreateIconFromResourceEx")
@@ -191,11 +189,14 @@ func appendMenuItem(menu, flags, id uintptr, text string) {
 	runtime.KeepAlive(p)
 }
 
-func setItemText(hwnd uintptr, id int, text string) {
-	p, err := syscall.UTF16PtrFromString(text)
-	if err != nil {
-		return
+// call is for the many small calls below: a missing one (an older Windows) gives 0.
+//
+//go:uintptrescapes
+func call(dll *syscall.LazyDLL, name string, args ...uintptr) uintptr {
+	p := dll.NewProc(name)
+	if p.Find() != nil {
+		return 0
 	}
-	setDlgItemText.Call(hwnd, uintptr(id), uintptr(unsafe.Pointer(p)))
-	runtime.KeepAlive(p)
+	r, _, _ := p.Call(args...)
+	return r
 }

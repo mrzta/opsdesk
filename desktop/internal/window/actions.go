@@ -10,8 +10,8 @@ import (
 	"unicode"
 )
 
-// MaxMessage is the largest message accepted from the page.
-const MaxMessage = 4096
+// MaxMessage is the largest message accepted from the window.
+const MaxMessage = 8192
 
 // Action is one validated command from the page. Only the fixed list below exists.
 type Action struct {
@@ -20,6 +20,8 @@ type Action struct {
 	Exit string // choose_exit ("" is None)
 
 	Server, Person, Password string // login_server; login. Never logged
+
+	Button, Question, Address, Code string // answer. Never logged
 }
 
 var actionFields = map[string][]string{
@@ -45,6 +47,7 @@ var actionFields = map[string][]string{
 	"login_server":       {"server"},
 	"login":              {"person", "password"},
 	"login_back":         {},
+	"answer":             {"button", "question", "address", "code"},
 	"choose_exit":        {"exit"},
 	"set_dns":            {"on"},
 	"set_kill":           {"on"},
@@ -168,6 +171,12 @@ func ParseAction(message string) (Action, error) {
 				return Action{}, errors.New(field + " is not valid")
 			}
 			*map[string]*string{"server": &a.Server, "person": &a.Person, "password": &a.Password}[field] = text
+		case "button", "question", "address", "code":
+			var text string
+			if err := json.Unmarshal(value, &text); err != nil || !validName(text, 2000) {
+				return Action{}, errors.New(field + " is not valid")
+			}
+			*map[string]*string{"button": &a.Button, "question": &a.Question, "address": &a.Address, "code": &a.Code}[field] = text
 		case "on":
 			var on bool
 			if err := json.Unmarshal(value, &on); err != nil {

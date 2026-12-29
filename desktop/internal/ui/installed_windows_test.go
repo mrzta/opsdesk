@@ -78,6 +78,9 @@ func aServer(t *testing.T, net string) (file wire.Request, inside *netstack.Net,
 		Server: wire.Place{Endpoint: fmt.Sprintf("%s:%d", ownAddress(t), port), PublicKey: text(server.PublicKey().Bytes())}}}, inside, d.Close
 }
 
+// winUIClass is the class of every WinUI 3 window.
+const winUIClass = "WinUIDesktopWin32WindowClass"
+
 // anna is who signs in to it.
 const annasPassword = "ABCD-EFGH-JKMN-PQRS"
 
@@ -208,6 +211,7 @@ func adapter() bool {
 // TestInstalled tries the app as a person has it: installed on a real Windows, with WireGuard's driver, the service and the
 // icon next to the clock. GitHub runs it on a machine of its own for every release before that is published. It takes the
 // internet of the machine away for up to a minute at a time. OPSDESK_INSTALLED is the installer to try, and may not be a PC in use.
+// OPSDESK_BEFORE is the one that people have now: first the new one is installed over it.
 func TestInstalled(t *testing.T) {
 	msi := os.Getenv("OPSDESK_INSTALLED")
 	if msi == "" {
@@ -284,13 +288,12 @@ func TestInstalled(t *testing.T) {
 	}
 	second := func() { time.Sleep(time.Second) }
 	// screen runs a line of PowerShell with the app's window as $w, as Windows gives it to a screen reader, and by() to find a thing in it.
-	windowClass := brand.This.Tray + uiClass
 	screen := func(line string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		out, err := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; "+
 			"$a=[Windows.Automation.AutomationElement]; $w=$a::RootElement.FindFirst('Children',(New-Object Windows.Automation.PropertyCondition($a::ClassNameProperty,'"+
-			windowClass+"'))); function by($name,$kind){ $w.FindFirst('Descendants',(New-Object Windows.Automation.AndCondition("+
+			winUIClass+"'))); function by($name,$kind){ $w.FindFirst('Descendants',(New-Object Windows.Automation.AndCondition("+
 			"(New-Object Windows.Automation.PropertyCondition($a::NameProperty,$name)),(New-Object Windows.Automation.PropertyCondition($a::ControlTypeProperty,"+
 			"[Windows.Automation.ControlType]::$kind))))) }; "+line).CombinedOutput()
 		return strings.ReplaceAll(string(out), "\u200b", ""), err
@@ -362,6 +365,40 @@ func TestInstalled(t *testing.T) {
 
 	if out := past(); len(out) != 2 {
 		t.Fatalf("this machine has no internet to begin with: %v", out)
+	}
+	there := func() bool { _, err := ask(wire.Request{Op: wire.OpStatus}); return err == nil }
+	if before := os.Getenv("OPSDESK_BEFORE"); before != "" { // it is open and connected meanwhile
+		if err := run("msiexec", "/i", before, "/qn"); err != nil {
+			t.Fatalf("installing the version before: %v", err)
+		}
+		soon("the version before is installed", 30*time.Second, there)
+		now, _, nowDies := aServer(t, "10.75.0")
+		if res := bring(ask, now, func() {}, func() { time.Sleep(time.Second) }); res.err != nil {
+			t.Fatalf("connecting with the version before: %v", res.err)
+		}
+		old := exec.Command(program)
+		if err := old.Start(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Second)
+		if err := run("msiexec", "/i", msi, "/qn"); err != nil {
+			t.Fatalf("installing over the version before: %v", err)
+		}
+		_ = old.Wait()
+		soon("the new version answers", 30*time.Second, there)
+		soon("it is connected again by itself", 30*time.Second, func() bool { return status().Server == now.Settings.Server.Endpoint && serverThere(status()) })
+		nothing("after the update")
+		app := start()
+		front("0-updated", "Connecting...")
+		leave(app)
+		free("updated, then Quit")
+		nowDies()
+		if _, err := ask(wire.Request{Op: wire.OpForget}); err != nil {
+			t.Fatal(err)
+		}
+		if err := run("msiexec", "/x", msi, "/qn"); err != nil {
+			t.Fatalf("uninstalling the update: %v", err)
+		}
 	}
 	if err := run("msiexec", "/i", msi, "/qn"); err != nil {
 		t.Fatalf("installing: %v", err)
@@ -492,12 +529,9 @@ func TestInstalled(t *testing.T) {
 	press("Disconnect and use another server")
 	free("another server")
 	signIn("127.0.0.1", annasPassword)
-	windowClass = brand.This.Tray + "Setup"
 	until("Replace the VPN on this PC?", 60*time.Second)
 	picture("7-replace")
-	question, _, _ := findWindowEx.Call(0, 0, uintptr(unsafe.Pointer(ptr(windowClass))), 0)
-	postMessage.Call(question, WM_COMMAND, btnMain, 0) // "Replace": a button that the app draws itself is no button to a screen reader's search
-	windowClass = brand.This.Tray + uiClass
+	press("Replace")
 	until("Protected", 60*time.Second)
 	if status().Server != other.Settings.Server.Endpoint || !slices.Equal(asked(), devices) {
 		t.Fatalf("another server: %+v, devices asked for %q, before %q", status(), asked(), devices)

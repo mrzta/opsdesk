@@ -14,7 +14,6 @@ import (
 	"wintray/internal/toast"
 	"wintray/internal/vpn/win"
 	"wintray/internal/vpn/wire"
-	webwindow "wintray/internal/window"
 )
 
 const (
@@ -75,22 +74,15 @@ func forgetEverything() error {
 	}
 	problems = append(problems, core.NewVault().Delete(oldCode))
 	problems = append(problems, core.RemoveSettings())
-	if dir := webwindow.DataDir(); dir != "" {
-		// The windows' browser caches, no secrets. An engine may hold a file for a moment.
-		parent := filepath.Dir(dir)
-		for i := 0; i < 10 && os.RemoveAll(dir) != nil; i++ {
-			time.Sleep(200 * time.Millisecond)
-		}
-		if local := os.Getenv("LOCALAPPDATA"); local != "" {
-			deskDir := filepath.Join(local, brand.This.Folder)
-			problems = append(problems, forgetPages(deskDir))
-			for _, name := range []string{"app.log", "app.log.old"} {
-				if err := os.Remove(filepath.Join(deskDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-					problems = append(problems, err)
-				}
+	if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		dir := filepath.Join(local, brand.This.Folder)
+		problems = append(problems, forgetPages(dir))
+		for _, name := range []string{"app.log", "app.log.old"} {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				problems = append(problems, err)
 			}
 		}
-		_ = os.Remove(parent) // only when nothing else is in it
+		_ = os.Remove(dir) // only when nothing else is in it: other OpsDesk apps use it too
 	}
 	return errors.Join(problems...)
 }
@@ -141,11 +133,6 @@ func handleCommandArgs() bool {
 	case wordUninstalling:
 		if len(args) == 2 {
 			uninstalling(args[1])
-		}
-		return true
-	case "--show-setup":
-		if len(args) == 2 {
-			showSetup(args[1]) // one of a few fixed words
 		}
 		return true
 	}

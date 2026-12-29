@@ -21,6 +21,7 @@ import (
 	"wintray/internal/toast"
 	"wintray/internal/vpn/win"
 	"wintray/internal/vpn/wire"
+	webwindow "wintray/internal/window"
 )
 
 var instanceName = `Local\` + brand.This.Tray + `SingleInstance`
@@ -78,8 +79,8 @@ type appState struct {
 	toastReady         bool
 	notificationReason string
 
-	win      *windowHost
-	winFail  string
+	win      *webwindow.Controller
+	winFail  string // why the window could not be opened the last time
 	login    login
 	findNext time.Time // when findServer may look again
 
@@ -199,7 +200,6 @@ func Run() {
 		state.toastReady = true
 	}
 	state.installed = startedWith(wordInstalled)
-	checkWindowAvailable(state)
 
 	token := ""
 	if state.settings.Address != "" {
@@ -272,16 +272,26 @@ func Run() {
 	if !quietStartup() && (!startedWith(wordUpdated) || back) { // an update in the background stays quiet
 		showWindow(state)
 	}
-	pump(func(msg *winMsg) bool {
-		return state.setup != nil && state.setup.win != nil && state.setup.win.takes(msg)
-	})
+	pump()
 	if r := state.setup; r != nil && r.cancel != nil {
 		r.cancel() // the service goes back to the old connection, also when this is not in time
 		time.Sleep(1500 * time.Millisecond)
 	}
-	destroyWindowHost(state)
+	closeWindow(state)
 	shellNotify.Call(NIM_DELETE, uintptr(unsafe.Pointer(&state.tray)))
 	stopClient(state)
+}
+
+// pump runs the message loop until the program quits.
+func pump() {
+	for {
+		var msg winMsg
+		if r, _, _ := getMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0); int32(r) <= 0 {
+			return
+		}
+		translateMessage.Call(uintptr(unsafe.Pointer(&msg)))
+		dispatchMessage.Call(uintptr(unsafe.Pointer(&msg)))
+	}
 }
 
 func confirmCert(address, sha string) bool {
@@ -358,9 +368,7 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 		return 0
 	}
 	if openWndMsg != 0 && msg == openWndMsg {
-		if state.winFail == "" {
-			showWindow(state)
-		}
+		showWindow(state)
 		return 0
 	}
 	switch msg {
@@ -390,18 +398,8 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 			} else {
 				showSimpleMenu(state)
 			}
-		case WM_LBUTTONUP:
-			if state.winFail != "" {
-				openServer(state)
-			} else {
-				showWindow(state)
-			}
-		case NIN_BALLOONUSERCLICK:
-			if state.winFail != "" {
-				openServer(state)
-			} else {
-				showWindow(state)
-			}
+		case WM_LBUTTONUP, NIN_BALLOONUSERCLICK:
+			showWindow(state)
 		}
 		return 0
 	case WM_RBUTTONUP:
@@ -411,11 +409,7 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 			showSimpleMenu(state)
 		}
 	case WM_LBUTTONUP:
-		if state.winFail != "" {
-			openServer(state)
-		} else {
-			showWindow(state)
-		}
+		showWindow(state)
 	case WM_COMMAND:
 		handleMenuCommand(state, int(uint16(wparam&0xffff)), nil)
 		return 0

@@ -111,6 +111,8 @@
       <ComponentRef Id="Choices" />
       <ComponentRef Id="StartMenu" />
       <ComponentRef Id="Desktop" />
+      <!-- The window with all that it needs. -->
+      <Files Directory="INSTALLDIR" Include="$(Stage)/window/**" />
     </Feature>
 
     <CustomAction Id="DefaultStartup" Property="STARTWITHWINDOWS" Value="1" />

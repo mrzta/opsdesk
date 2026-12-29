@@ -422,3 +422,36 @@ func TestAFileAloneIsDone(t *testing.T) {
 func (*fakePC) ExitUp(machine.ExitProfile) error       { return nil }
 func (*fakePC) ExitDown()                              {}
 func (*fakePC) ExitStats() (time.Time, uint64, uint64) { return time.Time{}, 0, 0 }
+
+// exampleSetup is made-up data for every page.
+func exampleSetup(state string) (setupModel, bool) {
+	home := &wire.Settings{Allowed: []string{"10.8.0.0/24", "192.168.1.0/24"}, DNS: []string{"10.8.0.1"}, Server: wire.Place{Endpoint: "vpn.example.com:51820"}}
+	m := setupModel{Route: home, Agreed: home, Address: "https://10.8.0.1:8090"}
+	switch state {
+	case "ready":
+		m.Page, m.Auto, m.At = pageReady, true, stepInstalled
+	case "offline":
+		m.Page, m.Route, m.Agreed = pageOffline, nil, nil
+	case "working":
+		m.Page, m.At = pageWorking, stepTested
+	case "wider":
+		m.Page, m.Ask, m.At, m.Wider = pageAsk, askWider, stepKey, []string{"0.0.0.0/0"}
+	case "failed":
+		m.Page, m.At, m.Failed, m.Problem = pageFailed, stepTested, oldBack, "The server did not answer through the new connection."
+	case "done":
+		m.Page, m.SawOld = pageDone, true
+		m.Service = &wire.Status{Phase: "active", Want: true, Connected: true,
+			Protection: &wire.Protection{DNS: true, DNSHeld: true, Partial: true, Servers: home.DNS}}
+	case "replace": // a new server's code on a PC with a VPN
+		m.Page, m.Ask, m.Kind, m.Code, m.At = pageAsk, askReplace, fromFile, true, stepInstalled
+	case "newdone":
+		m.Page, m.Kind, m.Code = pageDone, fromFile, true
+	case "file": // only the person's own file
+		m.Page, m.Kind, m.FileKey, m.Alone = pageDone, fromFile, true, true
+	case "connect": // a new PC
+		m.Page, m.Kind, m.Route, m.Agreed = pageInput, newPC, nil, nil
+	default:
+		return m, false
+	}
+	return m, true
+}

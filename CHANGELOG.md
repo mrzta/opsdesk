@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.6.0 (2026-12-29)
+
+- **The Windows app has a new window, in WinUI 3,** like the other OpsDesk apps: light or dark like your Windows, and smaller on the screen. It connects,
+  disconnects and chooses the exit node, as before. The VPN and its protection are the same.
+- **Everything is in one window.** Questions, like the one before an old VPN is replaced, are a page of it now.
+- **The update is at the top, beside the version,** on every page.
+- **It no longer needs Microsoft Edge WebView2.** What it needs comes with it: the download is 24 MB, and the window takes about 65 MB.
+- **When the window has a fault, the reason is in the app's log,** and a click on the icon opens it again. The VPN is not affected.
+- **Every version is also tried as an update** over the one before, while that one is open and connected.
+
 ## 4.5.1 (2026-12-29)
 
 - **The web page has a new look and an overview:** a menu on the left, what the server is doing now at the top, every person with their devices, and the exit nodes
