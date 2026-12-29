@@ -201,6 +201,14 @@ func statusWithLastKnown(status *core.Status, at time.Time, state string) string
 	return fmt.Sprintf("%s — %s — Last known at %s", server, state, at.Format("15:04"))
 }
 
+// QuitLabel says that quitting switches the VPN off too.
+func QuitLabel(vpn *wire.Status) string {
+	if vpn != nil && vpn.Want {
+		return "Quit and disconnect"
+	}
+	return "Quit"
+}
+
 // StatusLine is the first, disabled menu line describing the connection.
 func StatusLine(u core.Update, last *core.Status) string {
 	s := u.Status

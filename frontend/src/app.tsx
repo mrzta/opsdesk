@@ -9,6 +9,7 @@ import { Modals } from "./modal";
 import { Page } from "./page";
 import { SetupView } from "./setup";
 import { SignIn } from "./signin";
+import { giveThisPC } from "./this-pc";
 import "./style.css";
 
 const OFFLINE_AFTER_MS = 30_000;
@@ -27,8 +28,9 @@ function App() {
     document.title = "OpsDesk VPN";
     const signedOut = () => (setOut(true), sendToHost({ action: "session", on: false }));
     addEventListener(SIGNED_OUT, signedOut);
+    const stop = giveThisPC(); // before the app hears of the sign-in
     void load();
-    return () => removeEventListener(SIGNED_OUT, signedOut);
+    return () => (stop(), removeEventListener(SIGNED_OUT, signedOut));
   }, []);
   useEffect(() => {
     if (me || out) return;

@@ -180,10 +180,9 @@ func New(s Settings, token string) (*Client, error) {
 		ServerName: host,
 	}
 	if pin != "" {
-		// Check the exact leaf ourselves: hostname, validity dates and the pin. A
-		// pinned self-signed certificate is valid because the pin is the trust root.
+		// Check the exact leaf ourselves: validity dates and the pin, which is the trust root. No name: a server's own
+		// certificate has its addresses, not the name that the person gave it, and whose it is the person compared.
 		tlsCfg.InsecureSkipVerify = true
-		expectedHost := host
 		expectedPin := pin
 		tlsCfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 			if len(rawCerts) == 0 {
@@ -194,9 +193,6 @@ func New(s Settings, token string) (*Client, error) {
 				return &pinVerifyError{err: errors.New("the server's certificate could not be read")}
 			}
 			got := certFingerprint(leaf)
-			if err := leaf.VerifyHostname(expectedHost); err != nil {
-				return &pinVerifyError{sha: got, err: err}
-			}
 			now := time.Now()
 			if now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
 				return &pinVerifyError{sha: got, err: errors.New("the certificate is expired or not yet valid")}

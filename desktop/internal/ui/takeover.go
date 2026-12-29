@@ -117,6 +117,16 @@ func bring(ask func(wire.Request) (wire.Response, error), file wire.Request, sen
 	}
 }
 
+// letGo switches the VPN off if it is wanted. Without the service there is nothing to let go of.
+func letGo(ask func(wire.Request) (wire.Response, error)) error {
+	now, err := ask(wire.Request{Op: wire.OpStatus})
+	if err != nil || now.Status == nil || !now.Status.Want {
+		return nil
+	}
+	_, err = ask(wire.Request{Op: wire.OpDown})
+	return err
+}
+
 func (j *vpnJob) request(r wire.Request) (wire.Response, error) {
 	out, err := j.ask(r)
 	if err == nil && out.Error != "" {

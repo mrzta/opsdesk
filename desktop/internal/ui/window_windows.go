@@ -663,9 +663,14 @@ func (h *windowHost) startDesk() error {
 			})
 		},
 		OnCode: func(code, origin string) { post(state, func() { openCode(state, code, origin) }) },
+		OnSignedIn: func(origin, pin string) {
+			post(state, func() { joinTyped(state, core.Settings{Address: origin, PinSHA256: pin}) })
+		},
 		OnOther: func(way string) {
 			post(state, func() {
 				switch {
+				case way == "state" || way == "check" || way == "install":
+					updateDo(state, way)
 				case way == "file":
 					openSetup(state, fromFile, false)
 				case state.setup == nil && state.later != "" && !state.vpn.status.There():
@@ -679,15 +684,6 @@ func (h *windowHost) startDesk() error {
 			})
 		},
 		Covered: func() bool { return h.viewFor() == deskapp.ViewClient },
-		OnPlace: func() {
-			post(state, func() {
-				if state.win != h {
-					return
-				}
-				h.showAdmin()
-				sendDeskUpdate(state)
-			})
-		},
 		Pin: func(origin string) string {
 			if saved, err := address.Parse(state.settings.Address); err != nil || saved != origin {
 				return ""
@@ -1158,18 +1154,27 @@ func handleDeskBridge(state *appState, host *windowHost, m bridge.Message) {
 		} else {
 			host.showClient("")
 		}
+	case "device":
+		if state.setup != nil {
+			state.setup.given(state, m.Conf, m.Said)
+		}
 	case "update":
-		switch m.Do {
-		case "state":
-			sendDeskUpdateForce(state, true)
-		case "check":
-			lookForUpdate(state)
-		case "install":
-			if state.upd.staged != nil {
-				installStaged(state, true)
-			} else {
-				checkUpdates(state, true)
-			}
+		updateDo(state, m.Do)
+	}
+}
+
+// updateDo is what a page asks about the app's own update.
+func updateDo(state *appState, what string) {
+	switch what {
+	case "state":
+		sendDeskUpdateForce(state, true)
+	case "check":
+		lookForUpdate(state)
+	case "install":
+		if state.upd.staged != nil {
+			installStaged(state, true)
+		} else {
+			checkUpdates(state, true)
 		}
 	}
 }

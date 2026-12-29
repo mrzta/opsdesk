@@ -360,13 +360,9 @@ func (m *setupModel) question(v *setupView) {
 		v.Text = widerText(m.Wider) + "\n\nIf you did not expect this, do not allow it. Then nothing changes."
 	case askReplace:
 		v.Heading, v.Main, v.Second, v.Default = "Replace the VPN on this PC?", "Replace", "Keep the old one", btnSecond
-		what := "file"
-		if m.Code {
-			what = "code"
-		}
-		v.Text = "This PC already has a VPN in this app. The " + what + " is for a new connection, and the app connects to one server at a time.\n\n" +
-			"Once the new server answers, this PC's key and sign-in for the old server are deleted. To go back you need a new " + what +
-			" from that server. If the new one does not answer, you keep the old one."
+		v.Text = "This PC already has a VPN in this app, and the app connects to one server at a time.\n\n" +
+			"Once the new server answers, this PC's key and sign-in for the old server are deleted. To go back, connect to that server again as a new device. " +
+			"If the new one does not answer, you keep the old one."
 	case askCert:
 		v.Heading, v.Main, v.Second, v.Default = "Is this your server?", "Yes, use it", "Cancel", btnSecond
 		v.Text = "The black window of your server showed a check code when " + brand.This.Name + " was installed. Is it exactly this one?\n\n" +

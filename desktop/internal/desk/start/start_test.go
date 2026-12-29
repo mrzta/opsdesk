@@ -56,6 +56,8 @@ func TestParseMessage(t *testing.T) {
 		{`{"action":"trust"}`, "trust", ""},
 		{`{"action":"code"}`, "code", ""},
 		{`{"action":"file"}`, "file", ""},
+		{`{"action":"check"}`, "check", ""},
+		{`{"action":"install"}`, "install", ""},
 	}
 	for _, c := range good {
 		m, err := ParseMessage(c.raw)

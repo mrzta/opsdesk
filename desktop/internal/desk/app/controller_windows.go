@@ -34,7 +34,6 @@ type ControllerOptions struct {
 	OnGone         func()
 	OnRenderFailed func()
 	OnBridge       func(bridge.Message)
-	OnPlaceChanged func()
 	RunLater       func(func())
 	DataDir        string
 	OnZoom         func(factor float64)
