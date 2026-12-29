@@ -154,6 +154,17 @@ func TestCheckCertificateChecks(t *testing.T) {
 		}
 	})
 
+	t.Run("the compared certificate counts under any name", func(t *testing.T) {
+		at := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1) // no name in the certificate
+		c, err := New(Settings{Address: at, PinSHA256: pin}, testToken)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = c.Check(context.Background()); err != nil || hits.Swap(0) != 1 {
+			t.Fatalf("refused: %v", err)
+		}
+	})
+
 	t.Run("no pin rejects self-signed", func(t *testing.T) {
 		c, err := New(Settings{Address: srv.URL}, testToken)
 		if err != nil {

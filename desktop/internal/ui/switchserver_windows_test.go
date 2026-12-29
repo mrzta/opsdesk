@@ -205,7 +205,7 @@ func TestThePagesAnswerCountsOnce(t *testing.T) {
 	const conf = "[Interface]\nPrivateKey = AgIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=\nAddress = 10.8.0.2/32\n[Peer]\n" +
 		"PublicKey = AgIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=\nEndpoint = 192.0.2.1:51820\nAllowedIPs = 0.0.0.0/0\n"
 	waiting := func() *setupRun {
-		return &setupRun{join: true, m: setupModel{Kind: fromFile, Code: true, Page: pageLooking}}
+		return &setupRun{join: true, m: setupModel{Kind: fromFile, Code: true, At: stepInstalled, Page: pageLooking}}
 	}
 	for name, r := range map[string]*setupRun{"nobody asked": {m: setupModel{Page: pageLooking}}, "it is on another page": {join: true, m: setupModel{Page: pageAsk}},
 		"it has them": {join: true, conf: &wire.Settings{}, m: setupModel{Page: pageLooking}}} {

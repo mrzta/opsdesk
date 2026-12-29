@@ -322,9 +322,13 @@ func TestInstalled(t *testing.T) {
 	// The way most people take: the server's name, its check code, the sign-in, and it is on.
 	typed, inside, typedDies := aServer(t, "10.76.0")
 	code, added := aPage(t, typed, inside)
+	name, err := os.Hostname() // the certificate does not have it, as with a new server
+	if err != nil {
+		t.Fatal(err)
+	}
 	app = start()
 	until("Connect this PC", 30*time.Second)
-	if out, err := screen("(by 'Link or address of your server' 'Edit').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('" + ownAddress(t) + "')"); err != nil {
+	if out, err := screen("(by 'Link or address of your server' 'Edit').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('" + name + "')"); err != nil {
 		t.Fatalf("nothing can be typed: %v %s", err, out)
 	}
 	press("Connect")
@@ -335,6 +339,7 @@ func TestInstalled(t *testing.T) {
 	press("It is the same")
 	until("Protected", 60*time.Second)
 	if !vpnPage() || !status().Connected || len(added()) != 1 {
+		picture("missing")
 		t.Fatalf("typed a name: VPN page %v, %+v, devices made %v", vpnPage(), status(), added())
 	}
 	picture("3-protected")
