@@ -3,7 +3,11 @@ package ui
 import (
 	"context"
 	"errors"
+	"net"
+	"net/netip"
+	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -174,6 +178,10 @@ func (r *setupRun) do(state *appState, act setupAction) {
 				r.replace, r.replaced, r.m.Agreed = true, true, r.m.Route
 				r.work(state)
 				break
+			}
+			if !r.m.Back { // nothing was typed here
+				r.close(state)
+				return
 			}
 			r.conf, r.private, r.typed = nil, "", state.settings
 			r.m = setupModel{Kind: newPC, Address: state.settings.Address}
@@ -522,6 +530,9 @@ func (r *setupRun) file(state *appState) {
 		r.m.Back = r.win != nil
 		r.m.Kind, r.m.Page, r.m.At, r.m.Problem = fromFile, pageReady, stepInstalled, ""
 		r.m.Route, r.m.Agreed = s, nil
+		if state.vpn.status.There() {
+			r.m.Page, r.m.Ask = pageAsk, askReplace
+		}
 	}
 	r.show(state)
 }
@@ -562,13 +573,13 @@ func (r *setupRun) work(state *appState) {
 	r.cancel = cancel
 	if r.m.Kind == fromFile && !r.imported {
 		state.vpn.replaced = true // this window does that
-		ensure, conf, private, replace := r.ensure(state), r.conf, r.private, r.replace
+		ensure, conf, private, saved, replace := r.ensure(state), r.conf, r.private, state.settings.Address, r.replace
 		go func() {
 			// After a fault the window must not stay on "working" with the VPN marked as changing.
 			defer safe.Catch(appLog, "vpn import", afterFault(state, func(err error) {
 				r.faulted(state, err, oldOff, nil)
 			}))
-			r.importFile(ctx, state, ensure, conf, private, replace)
+			r.importFile(ctx, state, ensure, conf, private, saved, replace)
 		}()
 		return
 	}
@@ -737,37 +748,29 @@ func (r *setupRun) ended(state *appState, res vpnResult, inside func(*core.VPNRe
 	}
 }
 
-// importFile starts the VPN with the person's file and waits for the first answer. Without one the service switches it
-// off again: the PC keeps the internet it had.
-func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func() error, s *wire.Settings, private string, replace bool) {
-	res := vpnResult{old: oldUntouched}
+// importFile starts the VPN with the person's file and waits for the first answer. Without one the service goes back to
+// what was there: the PC keeps the VPN or the internet it had. saved is the address of the server that the app knows.
+func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func() error, s *wire.Settings, private, saved string, replace bool) {
+	res, elsewhere := vpnResult{old: oldUntouched}, false
 	res.err = ensure()
 	if res.err == nil && ctx.Err() != nil {
 		res.err = errCancelled
 	}
 	if res.err == nil {
-		// A file that is there already is the one of the try before, unless this one replaces it.
-		if now, err := win.Ask(wire.Request{Op: wire.OpStatus}); replace || err != nil || now.Status == nil || !now.Status.Imported {
-			_, res.err = ask(wire.Request{Op: wire.OpImport, Settings: s, PrivateKey: private, Replace: replace})
-		}
+		res = bring(ask, wire.Request{Op: wire.OpImport, Settings: s, PrivateKey: private, Replace: replace},
+			func() { r.tell(state, func() { r.m.At, r.m.Final = stepFile, true }) }, func() { time.Sleep(time.Second) })
+		elsewhere = res.err == nil && (replace || gone(saved, s))
 	}
-	if res.err == nil {
-		r.tell(state, func() { r.m.At, r.m.Final, r.replace = stepFile, true, false }) // the service has it now
-		res.err, res.old = errors.New("The server did not answer."), oldOff
-		for end := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
-			now, err := win.Ask(wire.Request{Op: wire.OpStatus})
-			if err == nil && serverThere(now.Status) {
-				res.err, res.status = nil, now.Status
-				break
-			}
-			if err == nil && !now.Status.There() {
-				break
-			}
-			if time.Now().After(end) {
-				_, _ = ask(wire.Request{Op: wire.OpForget})
-				break
-			}
-		}
+	if errors.Is(res.err, errReplace) { // the window did not know of it yet
+		post(state, func() {
+			state.vpn.changing.Store(false)
+			r.cancel = nil
+			r.tell(state, func() { r.m.Page, r.m.Ask = pageAsk, askReplace })
+		})
+		return
+	}
+	if res.err != nil {
+		appLog("[warn] setup: the VPN was not set up: %v", res.err)
 	}
 	post(state, func() {
 		state.vpn.changing.Store(false)
@@ -791,6 +794,11 @@ func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func(
 			r.m.Page = pageDone
 			r.show(state)
 			return
+		}
+		if elsewhere { // the window finds the page of the new server through its VPN
+			if err := saveServer(state, core.Settings{}, true); err != nil {
+				appLog("[warn] setup: the server before was not forgotten: %v", err)
+			}
 		}
 		if hasToken(state) {
 			r.do(state, r.m.Look())
@@ -869,6 +877,24 @@ func serverClient(settings core.Settings, token string) (*core.Client, error) {
 		return core.NewDevice(settings, serverInVPN)
 	}
 	return core.New(settings, token)
+}
+
+// gone says whether the saved server was only there in a VPN that this PC no longer has: its address is a private one that
+// the new VPN does not name, and nothing answers there.
+func gone(saved string, s *wire.Settings) bool {
+	u, err := url.Parse(saved)
+	if err != nil {
+		return false
+	}
+	at, err := netip.ParseAddr(u.Hostname())
+	if err != nil || !at.IsPrivate() || at.String() == s.Check || slices.Contains(s.DNS, at.String()) {
+		return false
+	}
+	c, err := net.DialTimeout("tcp", u.Host, 5*time.Second)
+	if err == nil {
+		_ = c.Close()
+	}
+	return err != nil
 }
 
 // saveServer keeps the address and certificate of a new server, and opens it in the app's window.

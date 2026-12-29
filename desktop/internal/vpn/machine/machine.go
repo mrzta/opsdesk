@@ -65,8 +65,9 @@ type State struct {
 	New      *Profile       `json:"new,omitempty"`
 	Old      *OldTunnel     `json:"old,omitempty"`
 	OldDone  bool           `json:"old_done,omitempty"`
-	Exit     *ExitProfile   `json:"exit,omitempty"`  // nil: the internet leaves through the server, because that was chosen
-	First    bool           `json:"first,omitempty"` // the person's file has not worked yet
+	Exit     *ExitProfile   `json:"exit,omitempty"`   // nil: the internet leaves through the server, because that was chosen
+	First    bool           `json:"first,omitempty"`  // the person's file has not worked yet
+	Before   *State         `json:"before,omitempty"` // so what it replaced is kept until it does
 }
 
 // Engine is the tunnel itself.
@@ -123,6 +124,7 @@ type Machine struct {
 	rules    Rules          // in place
 	problem  string         // why Windows did not take the latest ones
 	partly   string         // what is missing although it did take them
+	gaveUp   bool           // the file that came last did not work
 	exit     exitState
 }
 
@@ -220,12 +222,23 @@ const (
 		"hosting company's website."
 )
 
-// giveUp forgets a file that never worked: a VPN that is not there must not take the internet away.
+// giveUp forgets a file that never worked: a VPN that is not there must not take the internet away. What it replaced is
+// back as it was, on or off.
 func (m *Machine) giveUp() {
-	m.s = State{Phase: Idle, Block: m.s.Block, LeaksAllowed: m.s.LeaksAllowed}
-	m.say("The server did not answer, so the VPN is off again. The internet works as before.")
+	next, text := State{Phase: Idle}, "The server did not answer, so the VPN is off again. The internet works as before."
+	if m.s.Before != nil {
+		next, text = *m.s.Before, "The new server did not answer, so the VPN from before is back."
+	}
+	next.Block, next.LeaksAllowed = m.s.Block, m.s.LeaksAllowed
+	m.s, m.place, m.gaveUp = next, 0, true
+	m.exit.next, m.exit.lost = time.Time{}, false
+	m.say("%s", text)
 	_ = m.save() // if not, the next start does this again
-	m.down()
+	if m.s.Want {
+		m.start(*m.s.Current)
+	} else {
+		m.down()
+	}
 }
 
 func (m *Machine) down() {
@@ -408,7 +421,7 @@ func (m *Machine) accept() {
 	}
 	m.s.Current, m.s.Agreed, m.s.New, m.s.Phase = &p, &agreed, nil, Active
 	m.s.Backup = nil // these settings were just tested
-	m.s.Want, m.s.Imported, m.s.First, m.s.Back, m.s.Refused = true, false, false, nil, nil
+	m.s.Want, m.s.Imported, m.s.First, m.s.Before, m.s.Back, m.s.Refused = true, false, false, nil, nil, nil
 	m.say("Connected with this PC's own key.")
 	_ = m.save()
 }
@@ -449,6 +462,10 @@ func (m *Machine) active() {
 	}
 	now := m.Now()
 	if !m.running {
+		if m.s.First && now.After(m.deadline) {
+			m.giveUp()
+			return
+		}
 		if !m.since.IsZero() && now.Sub(m.since) < 5*time.Second {
 			return
 		}
@@ -470,7 +487,7 @@ func (m *Machine) active() {
 			m.message = ""
 		}
 		if m.s.First {
-			m.s.First = false
+			m.s.First, m.s.Before = false, nil
 			_ = m.save()
 		}
 		if places := m.places(); m.place < len(places) && m.place > 0 {
@@ -687,13 +704,19 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		}
 		// Only the choices of the person and the official app's tunnel stay from before.
 		before, agreed := m.s, *r.Settings
+		kept := before.Before // a file that never worked is not worth keeping, what it replaced is
+		if replace && before.Phase == Active && !before.First {
+			was := before
+			kept = &was
+		}
 		m.s = State{Phase: Active, Want: true, Imported: true, First: true, Exit: &ExitProfile{}, Block: before.Block, LeaksAllowed: before.LeaksAllowed,
-			Current: &Profile{Private: r.PrivateKey, Settings: *r.Settings}, Agreed: &agreed, Old: before.Old, OldDone: before.OldDone}
+			Current: &Profile{Private: r.PrivateKey, Settings: *r.Settings}, Agreed: &agreed, Old: before.Old, OldDone: before.OldDone, Before: kept}
 		if err := m.save(); err != nil {
 			m.s = before
 			return fail(errors.New("The VPN settings could not be saved."))
 		}
-		m.message, m.place, m.turns, m.trying = "", 0, 0, false
+		m.message, m.place, m.turns, m.trying, m.gaveUp = "", 0, 0, false, false
+		m.Log("connecting with a new file or link, replacing: %v", replace)
 		m.start(*m.s.Current)
 		m.tendExit() // the one of the VPN before
 		m.deadline = m.Now().Add(TestTime)
@@ -798,7 +821,7 @@ func same(a, b wire.Settings) bool {
 
 func (m *Machine) status() *wire.Status {
 	st := &wire.Status{Phase: m.s.Phase, Connected: m.connected(), Want: m.s.Want, Block: m.s.Block,
-		Imported: m.s.Imported, Message: m.message, OldDone: m.s.OldDone, Protection: m.protection()}
+		Imported: m.s.Imported, GaveUp: m.gaveUp, Message: m.message, OldDone: m.s.OldDone, Protection: m.protection()}
 	if m.s.Current != nil {
 		st.Server = m.s.Current.Settings.Server.Endpoint
 	}

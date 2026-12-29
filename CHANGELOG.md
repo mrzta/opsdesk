@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.4.1 (2026-12-29)
+
+**For Windows: from an old server to a new one, also when the old one is dead.**
+
+- **Choosing the WireGuard file of another server works on a PC that has a VPN already.** The app never tried the new server: it waited a minute for the old
+  one, said "The server did not answer", and deleted the old connection. Now it asks whether the new one may take its place.
+- **The old connection is kept until the new server answers.** If it does not, everything is back as it was, with its exit node, on or off. That
+  goes for a new server's link too.
+- **Once the new server answers, the old one is forgotten,** also its address in the app, which then opens the new server's page by itself.
+
 ## 4.4.0 (2026-12-28)
 
 **Update the server first, then the apps.** People from outside looked for leaks and tried it as beginners; what they found is fixed.

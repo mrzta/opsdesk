@@ -360,8 +360,13 @@ func (m *setupModel) question(v *setupView) {
 		v.Text = widerText(m.Wider) + "\n\nIf you did not expect this, do not allow it. Then nothing changes."
 	case askReplace:
 		v.Heading, v.Main, v.Second, v.Default = "Replace the VPN on this PC?", "Replace", "Keep the old one", btnSecond
-		v.Text = "This PC already has a VPN in this app. The code is for a new server, and the app connects to one server at a time.\n\n" +
-			"If you replace it, this PC's key and sign-in for the old server are deleted. To go back you need a new code from that server. Nothing on the old server itself changes."
+		what := "file"
+		if m.Code {
+			what = "code"
+		}
+		v.Text = "This PC already has a VPN in this app. The " + what + " is for a new connection, and the app connects to one server at a time.\n\n" +
+			"Once the new server answers, this PC's key and sign-in for the old server are deleted. To go back you need a new " + what +
+			" from that server. If the new one does not answer, you keep the old one."
 	case askCert:
 		v.Heading, v.Main, v.Second, v.Default = "Is this your server?", "Yes, use it", "Cancel", btnSecond
 		v.Text = "The black window of your server showed a check code when " + brand.This.Name + " was installed. Is it exactly this one?\n\n" +
@@ -411,6 +416,8 @@ func (m *setupModel) oldText() string {
 			return text + m.firewall() + " Then press Try again."
 		}
 		return text + " Check that the file is right." + m.firewall() + " Then press Try again."
+	case oldKept:
+		return "Your VPN from before is still here, as it was." + m.firewall() + " Then press Try again."
 	case oldOpen:
 		return "The app tries the new and the old connection in turn until one works. This can take some minutes."
 	}
@@ -522,7 +529,9 @@ func (m *setupModel) Looked(l look) setupAction {
 	m.At, m.Problem, m.Outside = stepConnected, "", l.kind == lookOutside
 	switch l.kind {
 	case lookOffline, lookOutside:
-		m.Page = pageOffline
+		if m.Page = pageOffline; m.Kind == fromFile { // its VPN works: signing in to a server can wait
+			m.Page, m.FileKey, m.Alone = pageDone, true, true
+		}
 	case lookRefused:
 		m.Page, m.Kind = pageInput, m.typed()
 		m.Problem = brand.This.Name + " no longer accepts this app's token. Make a new one-time code."

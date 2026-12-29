@@ -40,7 +40,7 @@ func (state *appState) logf(format string, a ...any) {
 // syncDeskAddress keeps the full app's saved server address in step with the VPN setup.
 func syncDeskAddress(state *appState, raw string) {
 	origin, err := address.Parse(raw)
-	if err != nil {
+	if err != nil && raw != "" { // none at all is a server that was replaced
 		return
 	}
 	path := deskSettingsPath()

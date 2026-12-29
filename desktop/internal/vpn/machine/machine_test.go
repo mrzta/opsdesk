@@ -672,10 +672,9 @@ func TestEveryday(t *testing.T) {
 		if w.up.Private != otherKey || s.Server != newServer || !s.Imported || !s.Block || !w.m.s.LeaksAllowed || w.gap {
 			t.Fatalf("%+v, gap %v", s, w.gap)
 		}
-		if strings.Contains(string(w.disk), `"private":"new"`) {
-			t.Fatal("the old key is still there")
+		if w.run(3 * time.Second); strings.Contains(string(w.disk), `"private":"new"`) {
+			t.Fatal("the old key is still there although the new server answered")
 		}
-		w.run(3 * time.Second)
 		w.restart()
 		w.run(3 * time.Second)
 		if s := w.must(wire.OpStatus, nil); !s.Connected || s.Server != newServer {

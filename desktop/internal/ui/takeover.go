@@ -24,6 +24,7 @@ const (
 	oldStarted                   // it was started again, but there is no way to ask through it
 	oldSilent                    // it was started again, but nothing answered yet
 	oldOff                       // the connection of the person's file did not work, so it is off again
+	oldKept                      // nor did it here, and the VPN that it was to replace is back
 	oldOpen                      // the service is still finding out which key the server uses
 )
 
@@ -86,6 +87,36 @@ func rest(ctx context.Context, d time.Duration) {
 }
 
 // request sends one message to the service and turns a no into an error.
+var errReplace = errors.New("This PC already has a VPN connection here.")
+
+// bring hands a file to the service and waits for the first answer of its server. Without one the service goes back to what
+// was there. It gives errReplace when that is a VPN and nobody said yet that it may go.
+func bring(ask func(wire.Request) (wire.Response, error), file wire.Request, sent, wait func()) vpnResult {
+	if now, err := ask(wire.Request{Op: wire.OpStatus}); err == nil && now.Status.There() && !file.Replace {
+		return vpnResult{err: errReplace, old: oldUntouched}
+	}
+	if _, err := ask(file); err != nil {
+		return vpnResult{err: err, old: oldUntouched}
+	}
+	sent()
+	res := vpnResult{err: errors.New("The server did not answer."), old: oldOff}
+	for end := time.Now().Add(time.Minute); ; wait() {
+		now, err := ask(wire.Request{Op: wire.OpStatus})
+		switch {
+		case err == nil && now.Status.GaveUp && now.Status.There():
+			res.old = oldKept
+			return res
+		case err == nil && !now.Status.There():
+			return res
+		case err == nil && serverThere(now.Status):
+			return vpnResult{status: now.Status}
+		case time.Now().After(end): // the service gives up by itself after half a minute, so something is wrong with it
+			_, _ = ask(wire.Request{Op: wire.OpDown})
+			return res
+		}
+	}
+}
+
 func (j *vpnJob) request(r wire.Request) (wire.Response, error) {
 	out, err := j.ask(r)
 	if err == nil && out.Error != "" {

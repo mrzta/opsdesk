@@ -355,3 +355,52 @@ func TestAFileThatNeverWorks(t *testing.T) {
 		}
 	}
 }
+
+// A new server takes the place of a VPN only once it answers. Until then that one is kept, over a restart too, with its exit
+// node and as it was: on or off. Nothing goes through the old server that may not, and nothing goes out in between.
+func TestTheVPNBeforeStaysUntilTheNewOneWorks(t *testing.T) {
+	fresh := func(r *wire.Request) {
+		changed(func(s *wire.Settings) {
+			s.Allowed, s.Server = []string{"0.0.0.0/0", "::/0"}, wire.Place{Endpoint: "192.0.2.77:51820", PublicKey: otherKey}
+		})(r)
+		r.PrivateKey, r.Replace = otherKey, true
+	}
+	for _, how := range []string{"no answer", "a restart", "no driver", "two files", "off"} {
+		w := connected(t)
+		w.must(wire.OpBlock, func(r *wire.Request) { r.On = true })
+		if how == "off" {
+			w.must(wire.OpDown, nil)
+		}
+		w.run(3 * time.Second)
+		was, on := string(w.disk), how != "off"
+		w.dead, w.guarded = "192.0.2.77:51820", on
+		if how == "no driver" {
+			w.upFails = true
+		}
+		w.must(wire.OpImport, fresh)
+		switch w.run(10 * time.Second); how {
+		case "a restart":
+			w.guarded = false
+			w.restart()
+			w.guarded = true
+		case "two files":
+			w.must(wire.OpImport, fresh)
+		}
+		w.run(25 * time.Second)
+		w.upFails = false
+		w.run(15 * time.Second)
+		s := w.must(wire.OpStatus, nil)
+		if string(w.disk) != was || s.Phase != Active || s.Want != on || s.Connected != on || !s.GaveUp || (w.up != nil) != on || !s.Block {
+			t.Fatalf("%s: not as it was: %+v\n%s\n%s", how, s, was, w.disk)
+		}
+		if w.gap {
+			t.Fatalf("%s: a moment without rules", how)
+		}
+		w.dead = ""
+		w.must(wire.OpImport, fresh)
+		w.run(3 * time.Second)
+		if s = w.must(wire.OpStatus, nil); s.Handshake == 0 || s.GaveUp || s.Server != "192.0.2.77:51820" || strings.Contains(string(w.disk), "before") || strings.Contains(string(w.disk), "vpn.example.com") {
+			t.Fatalf("%s: the old one is still there: %+v %s", how, s, w.disk)
+		}
+	}
+}
