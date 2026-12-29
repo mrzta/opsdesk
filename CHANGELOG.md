@@ -8,7 +8,7 @@
   the ones that you pick, or everything. A rule for a person counts for all their devices, also new ones; a rule for a single device goes before it.
 - **For guests:** when you add a device you can say whose it is and what it may reach, and the window of a one-time link says what that link gives away, before you send it.
 - **The server keeps to it,** in its firewall, so nobody gets around it on their own device. The networks that a PC shares follow the rule, and so does the network the server is in.
-- **Names too:** a device with a rule does not learn what the devices are called that it may not reach.
+- **Names too:** a device with a rule does not learn what the devices are called that it may not reach, and its app is not told that they are there.
 - **Without a rule** the switch *All devices reach each other* counts, as before. If you go back to an older version, the rules do not count there.
 
 ## 4.9.0 (2026-12-29)

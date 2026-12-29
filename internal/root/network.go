@@ -81,6 +81,24 @@ func (p *netPlan) atTop(table, chain, rule string) {
 	}
 }
 
+// first keeps a jump of ours the very first rule of a chain, also when somebody put one above it. There is never a moment without it.
+func (p *netPlan) first(chain, rule string) {
+	at, line := 0, 0
+	for text := range strings.Lines(p.try(iptables("", "-S "+chain)...).out) {
+		if one, is := strings.CutPrefix(strings.TrimSpace(text), "-A "+chain+" "); is {
+			if line++; one == rule && at == 0 {
+				at = line
+			}
+		}
+	}
+	if at == 1 {
+		return
+	}
+	if p.ipt("", "-I "+chain+" 1 "+rule); at > 1 {
+		p.ipt("", fmt.Sprintf("-D %s %d", chain, at+1))
+	}
+}
+
 // setChain makes a chain hold exactly these rules. In one step, so that devices are never without them; where that is
 // refused, the new ones go in above the old.
 func (p *netPlan) setChain(table, chain string, rules []string) {
@@ -201,6 +219,7 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 	fwd = append(fwd, p.between()...)
 	closed, hidden := p.outsideRules()
 	fwd, nat = append(fwd, closed...), append(nat, hidden...)
+	fwd = append(fwd, p.nothingElse()...)
 	if !vpn.IsValid() || !p.dnsOn() {
 		return fwd, nat, nil
 	}
@@ -220,6 +239,10 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 		}
 		dns = append(dns, to(port, from+"-d "+p.vpnIP()+" ")...)
 		public = append(public, to(port, from)...)
+		if ip := p.trying[device]; ip != "" && p.hides(device) {
+			public = append(public, to(port, "-s "+ip+" ")...)
+			dns = append(dns, to(port, "-s "+ip+" -d "+p.vpnIP()+" ")...)
+		}
 	}
 	for _, n := range append([]string{vpn.String()}, notInternet...) {
 		dns = append(dns, "-d "+n+" -j RETURN")
@@ -261,19 +284,17 @@ func (c *Call) applyNetwork(st *netState) error {
 	rules := func() string { return p.try(iptables("", "-S "+fwdChain)...).out }
 	before := rules()
 	p.setChain("filter", fwdChain, fwd)
-	if rules() != before && p.vpn().IsValid() { // what a device had open to another one ends with its right to it
-		p.forget(p.vpn().String(), "-d", p.vpn().String())
+	if after := rules(); after != before && p.vpn().IsValid() {
+		p.endOld(before, after)
 	}
 	p.setChain("nat", natChain, nat)
-	p.atTop("", first, "-j "+fwdChain)
+	p.first(first, "-j "+fwdChain)
 	in := p.inside()
 	if p.setChain("filter", inChain, in); len(in) > 0 {
-		p.atTop("", "INPUT", "-i "+p.iface+" -j "+inChain)
+		p.first("INPUT", "-i "+p.iface+" -j "+inChain)
 	}
+	p.try(iptables("", "-D INPUT -i "+p.iface+" -j "+fwdChain)...) // of versions up to 4.9
 	p.applySix()
-	if len(p.noNames()) > 0 {
-		p.atTop("", "INPUT", "-i "+p.iface+" -j "+fwdChain)
-	}
 	p.atTop("nat", "POSTROUTING", "-j "+natChain)
 	if p.err != nil {
 		return p.err

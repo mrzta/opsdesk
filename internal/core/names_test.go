@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/mrzta/opsdesk/internal/config"
@@ -23,9 +24,12 @@ type namesHelper struct {
 	shared bool   // the lenovo shares 192.168.1.0/24 with the pixel
 	broken bool   // the firewall can not be changed
 	did    []string
+	mu     sync.Mutex
 }
 
 func (h *namesHelper) Call(_ context.Context, argv []string, body []byte) ([]byte, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.did = append(h.did, strings.Join(argv, " "))
 	switch argv[0] {
 	case "net-status":

@@ -151,7 +151,9 @@ func removePerson(ctx context.Context, op OpContext, in nameInput) (any, error) 
 		return err
 	})
 	if err == nil && len(warnings) == 0 { // else they stay in the list, switched off, to try again
-		err = op.People.Remove(name)
+		if err = op.People.Remove(name); err == nil {
+			op.followNames(ctx) // a later one with this name is somebody else, in every rule
+		}
 	}
 	if err != nil {
 		return nil, personFailed(err)

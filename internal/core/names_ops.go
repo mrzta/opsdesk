@@ -91,6 +91,8 @@ type newNames struct {
 
 // tellNames gives the server's DNS the names, and its firewall what each device may reach. Doing it twice changes nothing.
 func (o OpContext) tellNames(ctx context.Context, change newNames) error {
+	o.Meta.telling.Lock()
+	defer o.Meta.telling.Unlock()
 	snap, err := o.Snapshot(ctx)
 	if err != nil {
 		return err
@@ -126,6 +128,7 @@ func (o OpContext) tellNames(ctx context.Context, change newNames) error {
 		}
 	}
 	given["names"], given["reach"] = names, reach
+	was := o.Hidden.Rules()
 	o.hideNames(ctx, r, names, own, ending)
 	body, err := json.Marshal(given)
 	if err != nil {
@@ -133,6 +136,8 @@ func (o OpContext) tellNames(ctx context.Context, change newNames) error {
 	}
 	if _, err = o.helperTold(ctx, body, "names-set"); err == nil {
 		o.dropState("net")
+	} else {
+		o.Hidden.Set(was)
 	}
 	return err
 }

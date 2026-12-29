@@ -163,6 +163,9 @@ func TestNamesThatADeviceMayNotKnow(t *testing.T) {
 		"lenovo.home.lab.": "no such name", "LeNoVo.hOmE.lAb.": "no such name", "lenovo.": "no such name", "2.0.8.10.in-addr.arpa.": "no such name",
 		"printer.home.lab.": "no such name", "20.1.168.192.in-addr.arpa.": "no such name", "77.0.8.10.in-addr.arpa.": "no such name",
 		"example.com.": "answer", "lenovo.example.com.": "answer", "nobody.home.lab.": "answer", "8.8.8.8.in-addr.arpa.": "answer",
+		// Forms that dnsmasq reads as 10.8.0.2 as well.
+		"02.0.8.10.in-addr.arpa.": "no such name", "258.0.8.10.in-addr.arpa.": "no such name", "9.2.0.8.10.in-addr.arpa.": "no such name", "0.8.10.in-addr.arpa.": "no such name",
+		"+2.0.8.10.in-addr.arpa.": "no such name", "2.0.8.10.IN-ADDR.arpa.": "no such name",
 	} {
 		for _, network := range []string{"udp", "tcp"} {
 			for _, tp := range []dnsmessage.Type{dnsmessage.TypeA, dnsmessage.TypeTXT} {
@@ -217,5 +220,23 @@ func TestItEndsAndBeginsAgain(t *testing.T) {
 	}
 	if tries != 1 {
 		t.Error(tries)
+	}
+}
+
+// One device can not take the places of the others.
+func TestOneDeviceDoesNotStopTheOthers(t *testing.T) {
+	f, other, n := New(), netip.MustParseAddr("10.8.0.9"), 0
+	for f.take(guest, each) {
+		n++
+	}
+	if n != each || !f.take(other, each) {
+		t.Fatal(n, "places, and none for the next")
+	}
+	f.leave(other)
+	for range n {
+		f.leave(guest)
+	}
+	if len(f.busy) != 0 || f.all != 0 {
+		t.Error("places are lost:", f.busy, f.all)
 	}
 }

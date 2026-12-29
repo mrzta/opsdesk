@@ -146,9 +146,9 @@ links.provider_places && links.list => 200 200 cf1de677
 ! helper info {"vpn_subnet":"10.8.0.0/24"} && links.set_exit {"device":"nobody","node":"office"} && links.set_exit {"device":"phone","node":"office","fallback":"x"} => 404 400 d9da87d3
 links.set_exit {"device":"phone","node":"office","fallback":true} && links.set_exit {"device":"nas","node":"PIA-UK-London","fallback":false} && links.list => 200 200 200 7db6e57a
 app.status && app.set_exit {"exit":"office"} => 200 403 55b9e792
-! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | Cookie: none && GET /api/v1/device && POST /api/v1/device/exit {} && POST /api/v1/device/exit {"exit":"nowhere"} => 200 400 404 a26ea01d
+! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | Cookie: none && GET /api/v1/device && POST /api/v1/device/exit {} && POST /api/v1/device/exit {"exit":"nowhere"} => 200 400 404 a131a184
 POST /api/v1/device/exit {"exit":"PIA-UK-London"} && POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"x"} => 200 400 67fb8616
-POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} && GET /api/v1/device => 200 200 3dee48e2
+POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} && GET /api/v1/device => 200 200 688c1a72
 POST /api/v1/device/exit {"exit":"office","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} && POST /api/v1/device/exit {"exit":""} => 200 200 1be17ca7
 ! from 10.8.0.3 && GET /api/v1/device && POST /api/v1/device/exit {"exit":""} => 403 403 2e239ac1
 ! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | X-Forwarded-For: 10.8.0.2 && GET /api/v1/device => 403 dc2b7aaa
@@ -157,7 +157,7 @@ POST /api/v1/device/exit {"exit":"office","public_key":"AAECAwQFBgcICQoLDA0ODxAR
 ! helper links-status {"nodes":[{"name":"phone","exit":true,"lost":0},{"name":"PIA-UK-London","provider":"pia","exit":true,"lost":130},{"name":"office","exit":true,"lost":130}],"exits":{"nas":"phone"},"fallback":["nas"],"dns":{"nas":{"state":"down"},"a":{"state":"device"},"b":{"state":"off"},"c":{"state":"ipv6"}},"lans":[{"net":"192.168.5.0/24"}]} => e3b0c442
 links.list && links.set_exit {"device":"phone","node":"office"} => 200 400 d2b442c6
 ! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | Cookie: none && POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 200 990cacde
-GET /api/v1/device => 200 68d1106e
+GET /api/v1/device => 200 8ae0a106
 ! from 192.0.2.7 && ! with && ! fail client-allowed && links.set_exit {"device":"nas","node":"office"} => 400 cec87224
 ! fail exit-set && links.set_exit {"device":"nas","node":""} => 400 dee3caf2
 ! fail provider-remove && links.provider_remove {"name":"office"} => 200 9354ca47
@@ -279,7 +279,7 @@ POST /pc/join {"code":"<pc_code 1>","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFR
 POST /pc/join {"code":"<pc_code 1>","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 4c8d0da6
 ! from 10.8.0.2 && GET /api/agent/vpn/settings => 401 4531006a
 ! with Authorization: Bearer <token 1> && GET /api/agent/vpn/settings && POST /api/agent/vpn/prepare {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 200 200 dc4aac2b
-POST /api/agent/vpn/confirm {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 409 ef24fbf0
+POST /api/agent/vpn/confirm {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 409 16e6f19b
 clients.list => 403 988b864b
 ! from 10.8.0.9 && GET /api/agent/vpn/settings && POST /api/agent/vpn/confirm {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 200 34c8e46f
 ! from 192.0.2.7 && ! with && app_tokens.list => 200 d994b27f

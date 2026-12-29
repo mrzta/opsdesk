@@ -157,7 +157,9 @@ back || fail "a guest can not answer a device that may reach it"
 ! ip netns exec phone ping -q -c 2 -W 2 "$home" >/dev/null || fail "LEAK: a guest reaches the home network"
 ip netns exec laptop ping -q -c 2 -W 2 "$home" >/dev/null || fail "the others lost the home network"
 page ip netns exec phone || fail "a guest does not get the page"
-for ask in "laptop.home.lab" "LapTop.Home.Lab" "laptop" "+tcp laptop.home.lab" "-x $pc" "-p 10531 laptop.home.lab"; do
+turned=$(echo "$pc" | awk -F. '{ print $3 "." $2 "." $1 ".in-addr.arpa" }') last=${pc##*.}
+[ "$(ip netns exec laptop dig +short +time=5 "@$server" -x "$tel" | head -n1)" = phone.home.lab. ] || fail "the others lost the names of addresses"
+for ask in "laptop.home.lab" "LapTop.Home.Lab" "laptop" "+tcp laptop.home.lab" "-x $pc" "-t PTR 0$last.$turned" "-t PTR $((last + 256)).$turned" "-t PTR 9.$last.$turned"; do
   # shellcheck disable=SC2086  # words of its own
   got=$(ip netns exec phone dig +short +time=2 +tries=1 "@$server" $ask 2>/dev/null | grep -v '^;' || true)
   [ -z "$got" ] || fail "LEAK: a guest learns the name of another device by asking $ask: $got"
@@ -168,6 +170,12 @@ inside opsdesk helper exit-set phone away >/dev/null || fail "exit-set"
 reached || fail "a guest does not go out through its exit"
 asks "$server" || fail "a guest with an exit has no DNS"
 [ -z "$(name laptop.home.lab)" ] || fail "LEAK: with an exit a guest learns the name of another device"
+[ -n "$(ip netns exec laptop dig +short +time=5 -p 10531 "@$server" laptop.home.lab)" ] || fail "this test can not see the DNS of an exit"
+for ask in "-p 10531 laptop.home.lab" "-p 10600 example.com" "-p 10600 +tcp example.com"; do
+  # shellcheck disable=SC2086  # words of its own
+  got=$(ip netns exec phone dig +short +time=2 +tries=1 "@$server" $ask 2>/dev/null | grep -v '^;' || true)
+  [ -z "$got" ] || fail "LEAK: a guest gets around its DNS with $ask: $got"
+done
 [ "$(docker exec opsdesk iptables -t nat -S OPSDESK-DNS | grep -c -- "-s $tel/32 .*:10601\$")" = 4 ] || fail "the names of a guest are not asked at its exit"
 inside opsdesk helper exit-direct phone away >/dev/null || fail "exit-direct"
 if asks "$server" || asks 9.9.9.9 || reached; then fail "LEAK: a guest with its own link to an exit goes out here"; fi
@@ -177,6 +185,22 @@ other && [ "$(name laptop.home.lab)" = "$pc" ] || fail "a chosen device is not r
 ! ip netns exec phone ping -q -c 2 -W 2 "$home" >/dev/null || fail "LEAK: chosen was one device, and the home network came along"
 rule null
 other || fail "the rule stays after it was taken away"
+# A connection that is open when the rule comes. The page's own file says the same, so the work of the minute changes nothing.
+heard=$keys/heard.txt
+: > $heard
+ip netns exec laptop timeout 40 nc -4 -l 7000 > $heard &
+sleep 1
+(for i in $(seq 25); do echo "line $i"; sleep 1; done) | ip netns exec phone timeout 40 nc "$pc" 7000 >/dev/null 2>&1 &
+sleep 5
+[ "$(wc -l < $heard)" -ge 2 ] || fail "this test has no connection"
+now=$(inside cat $STATE/clients.json)
+echo "$now" | jq '.clients.phone.reach = {"mode":"none"}' | docker exec -i opsdesk sh -c "cat > $STATE/clients.json"
+echo "{\"names\":{\"laptop\":\"$pc\",\"phone\":\"$tel\"},\"reach\":{\"phone\":[]}}" | docker exec -i opsdesk opsdesk helper names-set >/dev/null || fail "names-set"
+was=$(wc -l < $heard)
+sleep 6
+[ "$(wc -l < $heard)" -le $((was + 1)) ] || fail "LEAK: a connection that was open goes on after the rule"
+back || fail "the other way ended too"
+rule null
 inside opsdesk helper exit-set phone away >/dev/null || fail "exit-set"
 reached || fail "the exit after the rule"
 

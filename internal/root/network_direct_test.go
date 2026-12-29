@@ -39,7 +39,9 @@ func newKernel() *kernel {
 
 type packet struct { // comes in on wg0; without out it is for this server
 	from, to, out, port string
-	answer              bool // to something that the other side began
+	proto               string // "": udp
+	answer              bool   // to something that the other side began
+	stray               bool   // of a TCP connection that this server knows nothing of
 }
 
 // through walks a chain and what it jumps to: ACCEPT, DROP, RETURN, where DNAT sends it, or "" when no rule fits.
@@ -63,12 +65,12 @@ func (k *kernel) through(chain string, p packet) string {
 			case "-d":
 				fits = fits && inside(p.to, v)
 			case "-p":
-				fits = fits && v == "udp"
+				fits = fits && (v == p.proto || v == "udp" && p.proto == "")
 			case "--dport":
 				low, high, many := strings.Cut(v, ":")
 				fits = fits && (v == p.port || many && atoi(low) <= atoi(p.port) && atoi(p.port) <= atoi(high))
-			case "-m", "--ctstate", "--ctdir":
-				fits = fits && p.answer
+			case "--ctstate":
+				fits = fits && (v == "NEW" && p.stray || strings.Contains(v, "ESTABLISHED") && p.answer)
 			case "-j":
 				does = v
 			case "--to-destination":

@@ -267,3 +267,126 @@ func TestIPv6OfADeviceWithARule(t *testing.T) {
 		t.Error("and over IPv4")
 	}
 }
+
+// The ways around the rules that a review found.
+func TestNoWayAroundTheRules(t *testing.T) {
+	const spare = "10.8.0.77"
+	t.Setenv("OPSDESK_HOST_IP", "203.0.113.10/24") // on the internet
+	c, k := threeDevices(t)
+	var ran []string
+	inner := c.Stand
+	c.Stand = func(stdin string, argv []string) result {
+		if argv[0] == "conntrack" && argv[len(argv)-1] != "53" { // the DNS moves on its own
+			ran = append(ran, strings.Join(argv, " "))
+		}
+		return inner(stdin, argv)
+	}
+	ended := func() string { out := strings.Join(ran, "; "); ran = nil; return out }
+	fwd := func(p packet) string { return k.through("filter FORWARD", p) }
+	k.must(t, c, "net-apply c2c=on lan=on lan_subnet=192.168.1.0/24")
+	if names := `{"names":{"nas":"10.8.0.3","phone":"10.8.0.2"},"ending":"home.lab","alone":true}`; c.told(t, "names-set", names) != nil {
+		t.Fatal("names")
+	}
+	if ended(); len(k.chains["filter "+inChain]) != 0 {
+		t.Error("rules without a rule:", k.chains["filter "+inChain])
+	}
+	rule := `{"names":{"nas":"10.8.0.3","phone":"10.8.0.2"},"reach":{"guest":[]}}`
+	if err := c.told(t, "names-set", rule); err != nil {
+		t.Fatal(err)
+	}
+
+	// What it had open ends, and that of nobody else; and it does not go on as something that the other side began.
+	if got := ended(); got != "conntrack -D -s "+guestIP+" -d 10.8.0.0/24" {
+		t.Errorf("ended: %q", got)
+	}
+	if got := fwd(packet{from: nasIP, to: guestIP, out: "wg0", port: "22", proto: "tcp", stray: true}); got != "DROP" {
+		t.Error("an old connection goes on the other way round:", got)
+	}
+	if fwd(packet{from: nasIP, to: guestIP, out: "wg0", port: "22"}) != "ACCEPT" || fwd(packet{from: nasIP, to: phoneIP, out: "wg0", port: "22", proto: "tcp", stray: true}) != "ACCEPT" {
+		t.Error("the others lost something")
+	}
+
+	// Another container on this server, and this server's own address on the internet.
+	if a, b := fwd(packet{from: guestIP, to: "172.18.0.5", out: "br-1", port: "8443"}), fwd(packet{from: nasIP, to: "172.18.0.5", out: "br-1", port: "8443"}); a != "DROP" || b != "" {
+		t.Errorf("another container: the guest %q, the nas %q", a, b)
+	}
+	for port, want := range map[string]string{"8090": "ACCEPT", "443": "ACCEPT", "22": "DROP", "2375": "DROP"} {
+		if got := fwd(packet{from: guestIP, to: "203.0.113.10", out: "eth0", port: port, proto: "tcp"}); got != want {
+			t.Errorf("port %s of this server from outside: %q", port, got)
+		}
+	}
+	if fwd(packet{from: guestIP, to: "192.0.2.1", out: "eth0", port: "22"}) != "ACCEPT" {
+		t.Error("the guest has no internet")
+	}
+
+	// A new key is tried on another address: the same rules, from the first moment.
+	if err := c.saveNewKeys(map[string]newKey{"guest": {Pub: pubKey, PSK: pubKey, IP: spare, Until: 99999999999, Old: "PUB9"}}); err != nil {
+		t.Fatal(err)
+	}
+	k.must(t, c, "net-apply")
+	for what, p := range map[string]packet{
+		"another device": {from: spare, to: nasIP, out: "wg0", port: "22"}, "the home network": {from: spare, to: lanPC, out: "eth0", port: "445"},
+		"another container": {from: spare, to: "172.18.0.5", out: "br-1", port: "80"},
+	} {
+		if got := fwd(p); got != "DROP" {
+			t.Errorf("%s by a new key: %q", what, got)
+		}
+	}
+	for _, port := range []string{"22", "53", "10531"} {
+		if k.through("filter INPUT", packet{from: spare, to: "10.8.0.1", port: port}) != "DROP" {
+			t.Errorf("port %s of this server by a new key", port)
+		}
+	}
+	if err := c.saveNewKeys(nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// The DNS of another exit, and of this server, for a device that has an exit.
+	k.must(t, c, "exit-set guest uk")
+	for port, open := range map[string]bool{"10601": true, "10600": false, "10602": false, "10531": false, "53": false} {
+		if got := k.through("filter INPUT", packet{from: guestIP, to: "10.8.0.1", port: port}); (got != "DROP") != open {
+			t.Errorf("DNS at %s: %q", port, got)
+		}
+	}
+	k.must(t, c, "exit-set guest")
+
+	// A device that is added while there is a rule somewhere is no guest.
+	if err := writeOver(c.clientsFile(), readText(c.clientsFile())+fmt.Sprintf("fresh PUB7 1700000000 %d\n", ipNumber(netip.MustParseAddr("10.8.0.6")))); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.told(t, "names-set", strings.Replace(rule, `"nas":`, `"fresh":"10.8.0.6","nas":`, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if got := fwd(packet{from: "10.8.0.6", to: nasIP, out: "wg0", port: "22"}); got != "ACCEPT" {
+		t.Error("a new device, with the switch on:", got)
+	}
+
+	// A rule that somebody put above ours, as wg-quick does with one from its file.
+	k.chains["filter FORWARD"] = slices.Insert(k.chains["filter FORWARD"], 0, "-i wg0 -o wg0 -j ACCEPT")
+	if fwd(packet{from: guestIP, to: nasIP, out: "wg0", port: "22"}) != "ACCEPT" {
+		t.Fatal("this test can not see it")
+	}
+	k.must(t, c, "net-apply")
+	if got := k.chains["filter FORWARD"]; got[0] != "-j "+fwdChain || strings.Count(strings.Join(got, "\n"), "-j "+fwdChain) != 1 || fwd(packet{from: guestIP, to: nasIP, out: "wg0", port: "22"}) != "DROP" {
+		t.Error("ours is not the first:", got)
+	}
+
+	// The switch goes off: whoever has no rule ends as well, once.
+	ended()
+	k.must(t, c, "net-apply c2c=off")
+	if got := ended(); !strings.Contains(got, "-s "+nasIP+" -d 10.8.0.0/24") {
+		t.Errorf("ended with the switch: %q", got)
+	}
+}
+
+// The link of a PC that shares its network is no second door into this server.
+func TestTheLinkOfASharingPCIsNoDoor(t *testing.T) {
+	c, k := threeDevices(t)
+	if err := writeNew(c.linkKeyFile(3), pubKey+"\n", 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k.must(t, c, `link-set nas {"pub":"`+pubKey+`","lans":["192.168.50.0/24"],"for":null}`)
+	if in := k.chains["filter INPUT"]; !slices.Contains(in, notCalled("opsx3")) {
+		t.Error(in)
+	}
+}

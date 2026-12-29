@@ -67,6 +67,8 @@ type Meta struct {
 	helper helper.Client
 	lock   jsonstate.SharedLock
 
+	telling sync.Mutex // the root helper is told about all devices by one at a time, so that the newest rules win
+
 	mu         sync.Mutex
 	unreadable map[string]bool // profiles that are not tried again at every poll
 }
@@ -161,6 +163,10 @@ func (m *Meta) Devices(ctx context.Context, clients []map[string]any, ask bool) 
 
 // settled adds what was still missing about a device.
 func settled(e map[string]any, name, key, tunnel string) (_ map[string]any, changed bool) {
+	if key != "" && str(e["next_pubkey"]) == key { // the same one, with the new key that it said
+		e["pubkey"], changed = key, true
+		delete(e, "next_pubkey")
+	}
 	if e == nil || tunnel != "" && str(e["pubkey"]) != "" && str(e["pubkey"]) != key { // another device had this name
 		e = map[string]any{}
 	}

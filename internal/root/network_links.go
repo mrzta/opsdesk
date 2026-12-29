@@ -172,6 +172,7 @@ type netPlan struct {
 	ways    map[string]int    // device: the slot of the exit it goes out through; 0: no way out, neither internet nor DNS
 	out     map[string]string // device: its address at its exit, from which it reaches the networks here
 	spare   []string          // the addresses on which new keys are tried, for devices with an exit
+	trying  map[string]string // the same for all devices, by name
 	home    []string          // devices that go out here meanwhile: they may, and their exit does not answer
 	seen    linksSeen
 	err     error // the first command that failed
@@ -181,7 +182,7 @@ func (c *Call) planNet(st *netState) (*netPlan, error) {
 	all, err1 := c.devices()
 	links, err2 := c.activeLinks(st)
 	exits, err3 := c.exitChoices(st)
-	p := &netPlan{Call: c, st: st, devices: map[string]device{}, links: links, exits: exits, ways: map[string]int{}, home: []string{}, out: c.outside(st)}
+	p := &netPlan{Call: c, st: st, devices: map[string]device{}, links: links, exits: exits, ways: map[string]int{}, home: []string{}, out: c.outside(st), trying: map[string]string{}}
 	for _, d := range all {
 		p.devices[d.Name] = d
 	}
@@ -198,6 +199,7 @@ func (c *Call) planNet(st *netState) (*netPlan, error) {
 	}
 	slices.Sort(p.home)
 	for name, k := range c.newKeys() {
+		p.trying[name] = k.IP
 		if exits[name] != "" {
 			p.spare = append(p.spare, k.IP)
 		}
@@ -273,6 +275,7 @@ func (p *netPlan) applyLinks() {
 }
 
 func (p *netPlan) joinNode(l *link) {
+	p.atTop("filter", "INPUT", notCalled(l.card())) // what a device asks of this server comes by its own connection, where its rules are
 	known := false
 	for _, peer := range strings.Fields(p.try("wg", "show", l.card(), "peers").out) {
 		if known = known || peer == l.Pub; peer != l.Pub {

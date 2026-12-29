@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/mrzta/opsdesk/internal/config"
@@ -231,6 +232,81 @@ func TestWhoseADeviceIs(t *testing.T) {
 	for _, person := range []string{"bob", "carl"} {
 		if _, err := belongs(ctx, op, belongsInput{Name: "tv_box", Person: person}); err == nil {
 			t.Error("given to", person)
+		}
+	}
+}
+
+// A PC that gets a new key stays the same device, also for somebody who looks at the devices halfway.
+func TestANewKeyKeepsTheRule(t *testing.T) {
+	ctx := context.Background()
+	op, h := reachWorld(t)
+	if err := op.Meta.Set("tv_box", func(e map[string]any) { e["pubkey"], e["tunnel"] = "OLD", "full" }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reachDevice(ctx, op, reachInput{Name: "tv_box", Mode: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := op.Meta.Set("tv_box", func(e map[string]any) { e["next_pubkey"] = "NEW" }); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		e, _ := settled(op.Meta.Load()["tv_box"], "tv_box", "NEW", "full")
+		if rule := ownRule(e); rule == nil || rule.Mode != "none" || e["pubkey"] != "NEW" || e["next_pubkey"] != nil {
+			t.Errorf("%+v", e)
+		}
+	}
+	if e, _ := settled(op.Meta.Load()["tv_box"], "tv_box", "OTHER", "full"); ownRule(e) != nil {
+		t.Error("another device got its rule")
+	}
+	if h.told("tv_box") != "" {
+		t.Error(h.told("tv_box"))
+	}
+}
+
+// The app of a guest is not told which other devices there are.
+func TestAnAppHearsOnlyWhatItsDeviceReaches(t *testing.T) {
+	ctx := context.Background()
+	op, _ := reachWorld(t)
+	seen := func(device string) string {
+		out := map[string]any{
+			"devices": []map[string]any{{"id": "LENOVO"}, {"id": "pixel"}, {"id": "tv_box"}},
+			"exits":   map[string]any{"nodes": []map[string]any{{"name": "PIA", "exit": true}, {"name": "LENOVO", "exit": false}}, "devices": map[string]any{"pixel": "PIA", "tv_box": "PIA"}},
+		}
+		op.onlyReached(ctx, device, out)
+		text, _ := json.Marshal(out)
+		return string(text)
+	}
+	if got := seen("tv_box"); strings.Count(got, `"id"`) != 3 || !strings.Contains(got, `{"exit":false,"name":"LENOVO"}`) {
+		t.Error("without a rule something is missing:", got)
+	}
+	if _, err := reachDevice(ctx, op, reachInput{Name: "tv_box", Mode: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := seen("tv_box"); got != `{"devices":[{"id":"tv_box"}],"exits":{"devices":{"tv_box":"PIA"},"nodes":[{"exit":true,"name":"PIA"}]}}` {
+		t.Error("a guest is told:", got)
+	}
+	if got := seen("pixel"); strings.Count(got, `"id"`) != 3 {
+		t.Error("the others lost something:", got)
+	}
+}
+
+// Two at once: the firewall ends with the newest rule, whoever comes last.
+func TestTheNewestRuleWins(t *testing.T) {
+	ctx := context.Background()
+	op, h := reachWorld(t)
+	for i := range 20 {
+		mode := []string{"none", ""}[i%2]
+		var all sync.WaitGroup
+		all.Go(func() { op.followNames(ctx) })
+		all.Go(func() {
+			if _, err := reachDevice(ctx, op, reachInput{Name: "tv_box", Mode: mode}); err != nil {
+				t.Error(err)
+			}
+		})
+		all.Go(func() { op.followNames(ctx) })
+		all.Wait()
+		if want := map[string]string{"none": "", "": "-"}[mode]; h.told("tv_box") != want {
+			t.Fatalf("round %d: %q, not %q", i, h.told("tv_box"), want)
 		}
 	}
 }

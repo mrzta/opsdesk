@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,7 +27,9 @@ const (
 
 	patience = 5 * time.Second
 	idle     = 15 * time.Second
-	most     = 256  // questions at a time
+	most     = 512  // questions at a time, of all devices
+	each     = 64   // of one device
+	eachTCP  = 16   // its connections
 	largest  = 4096 // an answer over UDP
 )
 
@@ -40,12 +43,40 @@ type Rules struct {
 // Filter answers by the newest rules.
 type Filter struct {
 	rules atomic.Pointer[Rules]
-	busy  chan struct{}
-	ask   func(slot int) string // the address of the DNS server; a test has its own
+
+	mu   sync.Mutex
+	busy map[netip.Addr]int
+	all  int
+
+	ask func(slot int) string // the address of the DNS server; a test has its own
 }
 
 // New knows no rules yet, so it answers nobody.
-func New() *Filter { return &Filter{busy: make(chan struct{}, most)} }
+func New() *Filter { return &Filter{busy: map[netip.Addr]int{}} }
+
+// Rules are those that count now.
+func (f *Filter) Rules() *Rules { return f.rules.Load() }
+
+// take is a place for one more question of a device: one of them can not take them all. leave gives it back.
+func (f *Filter) take(from netip.Addr, limit int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.all >= most || f.busy[from] >= limit {
+		return false
+	}
+	f.all++
+	f.busy[from]++
+	return true
+}
+
+func (f *Filter) leave(from netip.Addr) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.all--
+	if f.busy[from]--; f.busy[from] <= 0 {
+		delete(f.busy, from)
+	}
+}
 
 // Set replaces the rules.
 func (f *Filter) Set(r *Rules) { f.rules.Store(r) }
@@ -118,15 +149,14 @@ func (f *Filter) udp(l net.PacketConn, slot int) {
 			}
 			return
 		}
-		select {
-		case f.busy <- struct{}{}:
-		default:
+		who := sender(from)
+		if !f.take(who, each) {
 			continue // it asks again
 		}
 		question := append([]byte{}, buf[:n]...)
 		go func() {
-			defer func() { <-f.busy }()
-			if answer := f.answer(sender(from), question, slot, "udp"); answer != nil {
+			defer f.leave(who)
+			if answer := f.answer(who, question, slot, "udp"); answer != nil {
 				_, _ = l.WriteTo(answer, from)
 			}
 		}()
@@ -139,21 +169,20 @@ func (f *Filter) tcp(l net.Listener, slot int) {
 		if err != nil {
 			return
 		}
-		select {
-		case f.busy <- struct{}{}:
-		default:
+		who := sender(c.RemoteAddr())
+		if !f.take(who, eachTCP) {
 			_ = c.Close()
 			continue
 		}
 		go func() {
-			defer func() { _ = c.Close(); <-f.busy }()
+			defer func() { _ = c.Close(); f.leave(who) }()
 			for {
 				_ = c.SetDeadline(time.Now().Add(idle))
 				question, err := receive(c)
 				if err != nil {
 					return
 				}
-				answer := f.answer(sender(c.RemoteAddr()), question, slot, "tcp")
+				answer := f.answer(who, question, slot, "tcp")
 				if answer == nil || send(c, answer) != nil {
 					return
 				}
@@ -193,7 +222,7 @@ func (f *Filter) answer(from netip.Addr, text []byte, slot int, network string) 
 		return nil
 	}
 	if !r.known(from, q.Name.String()) {
-		return refusal(h, q)
+		return refusal(h, q, own != nil)
 	}
 	// Not the device's own bytes: what was looked at here is what is asked there.
 	question := again(h, q, own)
@@ -277,10 +306,13 @@ func again(h dnsmessage.Header, q dnsmessage.Question, own *dnsmessage.Resource)
 	return out
 }
 
-func refusal(h dnsmessage.Header, q dnsmessage.Question) []byte {
+func refusal(h dnsmessage.Header, q dnsmessage.Question, extended bool) []byte {
 	m := dnsmessage.Message{
 		Header:    dnsmessage.Header{ID: h.ID, Response: true, RecursionDesired: h.RecursionDesired, RecursionAvailable: true, RCode: dnsmessage.RCodeNameError},
 		Questions: []dnsmessage.Question{q},
+	}
+	if extended {
+		m.Additionals = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName("."), Type: dnsmessage.TypeOPT, Class: 1232}, Body: &dnsmessage.OPTResource{}}}
 	}
 	out, _ := m.Pack()
 	return out
@@ -290,12 +322,20 @@ func refusal(h dnsmessage.Header, q dnsmessage.Question) []byte {
 func (r *Rules) known(from netip.Addr, name string) bool {
 	name = strings.TrimSuffix(strings.ToLower(name), ".")
 	if back, ok := strings.CutSuffix(name, ".in-addr.arpa"); ok {
-		parts := strings.Split(back, ".")
-		for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
-			parts[i], parts[j] = parts[j], parts[i]
+		// Only the plain form of an address: others can be read as one of ours further on.
+		parts, ip := strings.Split(back, "."), [4]byte{}
+		if len(parts) != len(ip) {
+			return false
 		}
-		ip, err := netip.ParseAddr(strings.Join(parts, "."))
-		return err != nil || !ip.IsPrivate() || from == ip || r.May[from](ip)
+		for i, part := range parts {
+			n, err := strconv.ParseUint(part, 10, 8)
+			if err != nil || strconv.FormatUint(n, 10) != part {
+				return false
+			}
+			ip[3-i] = byte(n)
+		}
+		to := netip.AddrFrom4(ip)
+		return !to.IsPrivate() || from == to || r.May[from](to)
 	}
 	host := name
 	if r.Ending != "" {

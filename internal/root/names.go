@@ -133,7 +133,8 @@ func (c *Call) cmdNamesSet([]string) error {
 		st.Reach = reach
 	}
 	switch {
-	case !maps.EqualFunc(st.Reach, old.Reach, slices.Equal) || st.hasNames() != old.hasNames(): // the rules come before the names
+	// The rules come before the names. A new device changes the names: where there are rules, it has to be in them.
+	case !maps.EqualFunc(st.Reach, old.Reach, slices.Equal) || st.hasNames() != old.hasNames() || len(st.Reach) > 0 && !maps.Equal(st.Names, old.Names):
 		err = c.changeNet(st, nil)
 	case !maps.Equal(st.Names, old.Names) || !maps.Equal(st.OwnNames, old.OwnNames) || st.Ending != old.Ending || st.EndingAlone != old.EndingAlone:
 		err = c.saveNet(st)
