@@ -47,6 +47,7 @@ var actionFields = map[string][]string{
 	"login_server":       {"server"},
 	"login":              {"person", "password"},
 	"login_back":         {},
+	"allow_names":        {},
 	"box":                {"question", "on"},
 	"answer":             {"button", "question", "address", "code"},
 	"choose_exit":        {"exit"},

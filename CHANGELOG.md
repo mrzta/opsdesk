@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.8.1 (2026-12-29)
+
+**Update the server first, then the apps.**
+
+- **You choose what the names of your devices end in,** on the web page under *Settings*: a domain or subdomain of yours, like `vpn.example.com`, or one that only exists with you.
+  Nothing is assumed: until you choose one there are no names, also not the `.internal` of version 4.8.0.
+- **With a domain of yours** the server answers only the exact names of your devices; everything else in it is asked in the public DNS as before. The page shows when a
+  device has the name of a public record, and no device can take the name of the server itself.
+- **A PC asks once** before it uses names in a domain that also exists on the internet, so that no server can move a website unseen.
+- **Block lists:** add any list by its address, change or remove it, and say which domains are never blocked. A list that can't be used is not taken.
+
 ## 4.8.0 (2026-12-29)
 
 **Update the server first, then the apps.** Devices that are connected stay connected.

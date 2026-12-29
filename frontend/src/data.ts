@@ -7,7 +7,7 @@ export type Device = {
   name: string;
   display: string;
   ip: string;
-  /** What the other devices can type instead of the address. */
+  /** What the other devices can type instead of the address; "" while nobody chose an ending for the names. */
   host: string;
   enabled: boolean;
   online: boolean;
@@ -68,6 +68,15 @@ export function usePoll<T>(load: () => Promise<T>, secs: number) {
       document.removeEventListener("visibilitychange", seen);
     };
   }, []);
+  return { data, error, again };
+}
+
+/** Read once, and again after a change. */
+export function useRead<T>(load: () => Promise<T>) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState("");
+  const again = () => load().then((r) => (setData(r), setError("")), (e) => setError(failText(e)));
+  useEffect(() => void again(), []);
   return { data, error, again };
 }
 

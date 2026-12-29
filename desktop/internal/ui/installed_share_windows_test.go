@@ -35,6 +35,7 @@ type atServer struct {
 	direct   string
 	networks []string
 	names    []core.Name
+	ending   string
 	node     *device.Device
 }
 
@@ -43,7 +44,7 @@ var thisPC = &atServer{lan: map[string]any{"state": "off", "net": "", "key": ""}
 func (a *atServer) me() map[string]any {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	me := map[string]any{"device": "pc", "scope": "device", "can_set_exit": true, "lan": maps.Clone(a.lan), "exit": a.exit, "direct_exit": a.direct, "networks": a.networks, "names": a.names}
+	me := map[string]any{"device": "pc", "scope": "device", "can_set_exit": true, "lan": maps.Clone(a.lan), "exit": a.exit, "direct_exit": a.direct, "networks": a.networks, "names": a.names, "ending": a.ending}
 	if a.exit+a.direct != "" {
 		me["choices"], me["direct"] = []string{"Testland"}, []string{"Testland"}
 	}

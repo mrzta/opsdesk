@@ -362,6 +362,10 @@ func buildNotices(in Input, now int64) []NoticeView {
 	case core.BadCert:
 		add("bad", signInAgain, certChanged, "sign_in", "Sign in")
 	}
+	if in.VPN != nil && in.VPN.Phase == "active" && in.VPN.NamesAsk != "" && in.Update.Link == core.Live {
+		add("info", "Names for your devices", "Your server names your devices under "+in.VPN.NamesAsk+", which is also a domain on the internet. If you use them, those names lead to your "+
+			"devices on this PC.", "allow_names", "Use them")
+	}
 	if in.VPN != nil && in.VPN.Phase == "active" && in.VPN.Protection != nil && in.VPN.Protection.Problem != "" {
 		add("bad", "Windows refused the rules", "The app tries again every second. The reason: "+in.VPN.Protection.Problem, "", "")
 	}
@@ -557,7 +561,8 @@ func buildNames(in Input) (v NamesView) {
 		return v
 	}
 	for _, n := range in.Status.Me.Names {
-		if wire.GoodNames(map[string]string{n.Name: n.Address}) == nil {
+		if n.Name == "" && wire.GoodNames(map[string]string{"x.internal": n.Address}, "internal") == nil || // only an address yet
+			wire.GoodNames(map[string]string{n.Name: n.Address}, cmp.Or(in.Status.Me.Ending, "internal")) == nil {
 			v.List = append(v.List, NameView{Name: n.Name, Address: n.Address, Device: Clean(n.Device, 60)})
 		}
 	}
@@ -565,12 +570,23 @@ func buildNames(in Input) (v NamesView) {
 	case n == 0:
 		v.Short = "None yet"
 		v.Note = "Sign in with your name on another PC or phone, and it is here."
+	case v.List[0].Name == "" || st.NamesAsk != "":
+		v.Short = fmt.Sprintf("%d, by address", n)
 	case n == 1:
 		v.Short = v.List[0].Name
 	default:
 		v.Short = fmt.Sprintf("%d, by name", n)
 	}
-	if len(v.List) > 0 {
+	switch {
+	case len(v.List) == 0:
+	case v.List[0].Name == "":
+		v.Note = "They have no names yet. The server's owner chooses what names end in on its web page, under Settings."
+	case st.NamesAsk != "":
+		v.Note = "The names wait for your yes on the front page. The addresses work now."
+		for i := range v.List {
+			v.List[i].Name = ""
+		}
+	default:
 		v.Note = "Use the name wherever an address is asked for, like in Remote Desktop. A device answers while it is on and connected, and only what it allows itself."
 	}
 	if st.NamesProblem != "" {

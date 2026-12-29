@@ -47,7 +47,7 @@ data class ExitDevice(val name: String, val full: Boolean)
 
 data class ExitDns(val ok: Boolean, val text: String)
 
-/** Another device, or a thing in a network, with what it can be called instead of its [address]. */
+/** Another device, or a thing in a network, with what it can be called instead of its [address]; no name while the owner chose no ending. */
 data class OtherDevice(val name: String, val address: String, val device: String)
 
 data class LinksSnapshot(
@@ -366,7 +366,7 @@ object PhoneLogic {
         return LinksSnapshot(nodes, exits, fallback, home, dns, devices, others)
     }
 
-    private val OUR_NAME = Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.internal")
+    private val OUR_NAME = Regex("([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?|") // empty: the owner chose no ending for the names yet
     private val ADDRESS = Regex("\\d{1,3}(\\.\\d{1,3}){3}")
 
     private fun stringSet(obj: JSONObject, key: String): Set<String> {
