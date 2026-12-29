@@ -42,7 +42,7 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
     <li class={`row${d.enabled ? "" : " off"}`}>
       <span class={`face ${d.state}`}><Icon size={18} aria-hidden="true" /><i /></span>
       <div class="who">
-        <span class="name"><strong>{d.display}</strong><span class="chip mono">{d.host}</span><span class="chip mono">{d.ip}</span></span>
+        <span class="name"><strong>{d.display}</strong>{d.host && <span class="chip mono">{d.host}</span>}<span class="chip mono">{d.ip}</span></span>
         {(d.this_device || node?.exit || d.expiry.state === "active" || d.expiry.state === "expired") && (
           <span class="name">
             {d.this_device && <span class="chip">This device</span>}

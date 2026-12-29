@@ -14,12 +14,13 @@ type Me struct {
 	CanSetExit bool     `json:"can_set_exit"`
 	Networks   []string `json:"networks"` // with a direct exit: what the server still carries
 	Names      []Name   `json:"names"`    // of the other devices that this one reaches; nil: a server from before 4.8.0
+	Ending     string   `json:"ending"`   // of the names, as the owner chose it; "": there are none, only addresses
 	LAN        *LAN     `json:"lan"`      // nil: a server from before 4.8.0
 }
 
 // Name is another device, or a thing in a network, with what it can be called instead of its address.
 type Name struct {
-	Name    string `json:"name"`
+	Name    string `json:"name"` // "": the owner chose no ending yet
 	Address string `json:"address"`
 	Device  string `json:"device"` // what a device is called on the page; "": the name was added by hand
 }

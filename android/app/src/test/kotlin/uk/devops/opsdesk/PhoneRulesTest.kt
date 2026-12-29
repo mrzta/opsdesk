@@ -31,7 +31,7 @@ class PhoneRulesTest {
         assertEquals(null, PhoneLogic.parseLinks(JSONObject("{}")).others)
         val others = PhoneLogic.parseLinks(
             JSONObject(
-                """{"names":[{"name":"lenovo.internal","address":"10.8.0.2","device":"Lenovo"},{"name":"google.com","address":"10.8.0.3"},
+                """{"names":[{"name":"lenovo.internal","address":"10.8.0.2","device":"Lenovo"},{"name":"a b","address":"10.8.0.3"},
                   {"name":"x.internal","address":"http://evil"},null,7,{"name":"printer.internal","address":"192.168.1.20","device":""}]}""",
             ),
         ).others.orEmpty()
@@ -40,6 +40,11 @@ class PhoneRulesTest {
         assertEquals("10.8.0.2", FirstLogic.toUse(others[0], direct = true)) // the names are asked at the exit, which does not know this one
         assertEquals(listOf("None yet", "lenovo.internal", "2, by name"), listOf(emptyList(), others.take(1), others).map(FirstLogic::others))
         assertTrue("Sign in" in FirstLogic.howToUse(emptyList(), direct = true))
+        // The owner chose no ending yet: there are addresses, and no name is made up.
+        val plain = PhoneLogic.parseLinks(JSONObject("""{"names":[{"name":"","address":"10.8.0.2","device":"Lenovo"}]}""")).others.orEmpty()
+        assertEquals("1, by address", FirstLogic.others(plain))
+        assertEquals("10.8.0.2", FirstLogic.toUse(plain.single(), direct = false))
+        assertTrue("chooses" in FirstLogic.howToUse(plain, direct = false))
     }
 
     @Test

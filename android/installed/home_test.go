@@ -84,21 +84,22 @@ func (t *trial) aSharedNetwork(s *server) {
 	}
 
 	// By name: what was added by hand, and a device. A name that is nobody's is asked nowhere else.
+	s.op("names.ending", map[string]any{"ending": "vpn.example.com"})
 	s.op("names.set", map[string]any{"name": "printer", "address": homeNAS})
 	named := func(name, address string) bool {
 		out, _ := t.run("adb", "shell", "ping -c 1 -W 2 "+name+" 2>&1 | head -1")
 		t.heard = strings.TrimSpace(out)
 		return strings.Contains(out, "("+address+")")
 	}
-	t.soon("the phone knows the device at home by its name", 40*time.Second, func() bool { return named("printer.internal", homeNAS) })
-	if !named("lenovo.internal", pc) {
+	t.soon("the phone knows the device at home by its name", 40*time.Second, func() bool { return named("printer.vpn.example.com", homeNAS) })
+	if !named("lenovo.vpn.example.com", pc) {
 		t.Fatalf("it does not know the PC by its name: %q", t.heard)
 	}
-	if named("nobody.internal", "") || !strings.Contains(t.heard, "unknown host") {
+	if named("nobody.vpn.example.com", "") || !strings.Contains(t.heard, "unknown host") {
 		t.Fatalf("a name that is nobody's: %q", t.heard)
 	}
 	t.press("Your devices")
-	t.until(40*time.Second, "printer.internal")
+	t.until(40*time.Second, "printer.vpn.example.com")
 	t.picture("8-your-devices")
 	t.press("Close")
 

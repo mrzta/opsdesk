@@ -23,7 +23,19 @@ func TestNames(t *testing.T) {
 	}
 	k.must(t, c, "exit-direct phone uk")
 	k.guard = []string{phoneIP}
+	// Nobody chose an ending: there are no names, and none is made up.
 	set(`{"names":{"lenovo":"10.8.0.3","pixel":"10.8.0.2"},"own":{"printer":"192.168.1.20"}}`)
+	if got := readText(c.namesFile()); strings.Contains(got, "10.8.0") || strings.Contains(got, "lenovo") || !exists(c.endingFile()) || readText(c.endingFile()) != "" {
+		t.Errorf("names without an ending: %q", got)
+	}
+	set(`{"names":{"lenovo":"10.8.0.3","pixel":"10.8.0.2"},"ending":"vpn.home.example"}`) // somebody's domain: the rest of it is still asked there
+	if got := readText(c.namesFile()); !strings.Contains(got, "10.8.0.3 lenovo.vpn.home.example lenovo\n") || readText(c.endingFile()) != "" {
+		t.Errorf("%q %q", got, readText(c.endingFile()))
+	}
+	set(`{"names":{"lenovo":"10.8.0.3","pixel":"10.8.0.2"},"ending":"internal","alone":true}`)
+	if got := readText(c.endingFile()); got != "server=/internal/\n" {
+		t.Errorf("%q", got)
+	}
 	want := "10.8.0.3 lenovo.internal lenovo\n10.8.0.2 pixel.internal pixel\n192.168.1.20 printer.internal printer\n"
 	if got := readText(c.namesFile()); !strings.HasSuffix(got, "overwritten.\n"+want) {
 		t.Errorf("%q", got)
@@ -34,13 +46,13 @@ func TestNames(t *testing.T) {
 	}
 	before := readText(c.namesFile())
 	for _, bad := range []string{`{"names":{"google.com":"10.8.0.3"}}`, `{"names":{"bank":"8.8.8.8"}}`, `{"names":{"x\nserver=/#/1.2.3.4":"10.8.0.3"}}`, `{"own":{"localhost":"10.8.0.3"}}`,
-		`{"names":{"Lenovo":"10.8.0.3"}}`, `{"names":{"a":"fd00::1"}}`, `{"names":{"a":"10.8.0.3 evil.com"}}`, `{"names":{"-a":"10.8.0.3"}}`, `{"names":{"":"10.8.0.3"}}`} {
+		`{"names":{"Lenovo":"10.8.0.3"}}`, `{"names":{},"ending":"a b"}`, `{"names":{},"ending":"x/\nserver=/#/1.2.3.4"}`, `{"names":{},"ending":".com"}`, `{"names":{},"ending":"10.0.0.1"}`, `{"names":{"a":"fd00::1"}}`, `{"names":{"a":"10.8.0.3 evil.com"}}`, `{"names":{"-a":"10.8.0.3"}}`, `{"names":{"":"10.8.0.3"}}`} {
 		if c.told(t, "names-set", bad) == nil || readText(c.namesFile()) != before {
 			t.Errorf("took %s: %q", bad, readText(c.namesFile()))
 		}
 	}
 	for _, slot := range []int{0, 3} {
-		if text := c.renderDNS(c.dnsSettings(), slot); !strings.Contains(text, "\nlocal=/internal/\naddn-hosts="+c.namesFile()+"\n") {
+		if text := c.renderDNS(c.dnsSettings(), slot); !strings.Contains(text, "\naddn-hosts="+c.namesFile()+"\nservers-file="+c.endingFile()+"\n") {
 			t.Errorf("slot %d: our names are asked elsewhere:\n%s", slot, text)
 		}
 	}

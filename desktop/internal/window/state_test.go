@@ -424,6 +424,16 @@ func TestYourDevices(t *testing.T) {
 	if v := BuildView(in).Names; v.Short != "None yet" || !strings.Contains(v.Note, "Sign in") {
 		t.Errorf("none: %+v", v)
 	}
+	in.Status.Me.Names = []core.Name{{Address: "10.8.0.3", Device: "Pixel 9"}, {Address: "8.8.8.8"}}
+	if v := BuildView(in).Names; v.Short != "1, by address" || len(v.List) != 1 || !strings.Contains(v.Note, "chooses") {
+		t.Errorf("no ending yet: %+v", v)
+	}
+	in.Status.Me.Ending, in.VPN.NamesAsk = "vpn.example.com", "vpn.example.com"
+	in.Status.Me.Names = []core.Name{{Name: "pixel.vpn.example.com", Address: "10.8.0.3", Device: "Pixel 9"}, {Name: "www.example.com", Address: "10.8.0.4"}}
+	if v := BuildView(in); v.Names.Short != "1, by address" || v.Names.List[0].Name != "" || len(v.Notices) != 1 || v.Notices[0].Action != "allow_names" {
+		t.Errorf("waits for a yes: %+v %+v", v.Names, v.Notices)
+	}
+	in.Status.Me.Ending, in.VPN.NamesAsk = "", ""
 	in.Status.Me.Names = []core.Name{{Name: "pixel.internal", Address: "10.8.0.3", Device: "Pixel 9"}, {Name: "google.com", Address: "10.8.0.4"}}
 	if v := BuildView(in).Names; v.Short != "pixel.internal" || len(v.List) != 1 || v.List[0].Device != "Pixel 9" {
 		t.Errorf("one, and one that is wrong: %+v", v)

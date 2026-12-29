@@ -409,15 +409,16 @@ public sealed partial class Shell : UserControl
         {
             var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children =
             {
-                new TextBlock { Text = one.Name, IsTextSelectionEnabled = true, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = one.Device == "" ? one.Address : $"{one.Device}, {one.Address}", Style = (Style)Application.Current.Resources["Small"] },
+                new TextBlock { Text = one.Name != "" ? one.Name : one.Device, IsTextSelectionEnabled = true, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = one.Device == "" || one.Name == "" ? one.Address : $"{one.Device}, {one.Address}", Style = (Style)Application.Current.Resources["Small"] },
             } };
             var copy = new Button { Content = "Copy", VerticalAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(copy, "Copy " + one.Name);
+            var text = one.Name != "" ? one.Name : one.Address;
+            AutomationProperties.SetName(copy, "Copy " + text);
             copy.Click += (_, _) =>
             {
                 var data = new DataPackage();
-                data.SetText(one.Name);
+                data.SetText(text);
                 Clipboard.SetContent(data);
                 copy.Content = "Copied";
             };

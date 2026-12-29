@@ -63,7 +63,8 @@ A provider that forgot the key gets a new one by itself.
 ## Names
 
 Every device has a name, from what it is called on the page (`internal/core/names_ops.go`), and more can be added by hand. The server's DNS answers them, for the devices that ask it, and
-never asks anybody else for a name that ends in `.internal` (`internal/root/names.go`). Each device hears with its status which names it can use: its person's other devices, and what is in a
+the owner chooses their ending (`internal/core/names_ending.go`); before that there are none. An ending that nobody else can have is never asked elsewhere, and in a real domain only the
+exact names are answered here (`internal/root/names.go`). Each device hears with its status which names it can use: its person's other devices, and what is in a
 network that it reaches. The Windows app needs that for its hosts file, because with an exit node of its own the names are asked there. Android has nothing like that for an app, so a
 phone straight at an exit node only lists the addresses.
 

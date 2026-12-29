@@ -131,6 +131,9 @@ func (o OpContext) dnsPart(ctx context.Context) map[string]any {
 	cl, own := o.ask(ctx, "dns-status"), o.ask(ctx, "server-dns-status")
 	today, counts := dict(dict(srv["stats"])["today"]), dict(srv["list_counts"])
 	needsUpdate, vpnIP := asInt64(cl["needs_update_count"]), str(srv["vpn_ip"])
+	if counts == nil {
+		counts = map[string]any{}
+	}
 	presets, full, split := []any{}, []any{}, []any{}
 	for _, p := range rows(srv["presets"]) {
 		presets = append(presets, map[string]any{"id": str(p["id"]), "label": str(p["label"]), "url": str(p["url"]), "domains": asInt64(counts[str(p["url"])])})
@@ -150,7 +153,7 @@ func (o OpContext) dnsPart(ctx context.Context) map[string]any {
 		},
 		"blocking": map[string]any{
 			"enabled": truthy(srv["blocking"]), "nightly": truthy(srv["nightly"]),
-			"lists": texts(srv["lists"]), "presets": presets, "allow": texts(srv["allow"]),
+			"lists": texts(srv["lists"]), "counts": counts, "presets": presets, "allow": texts(srv["allow"]),
 			"domains_blocked": asInt64(srv["blocked_count"]), "lists_updated": asInt64(srv["lists_updated"]), "lists_error": str(srv["lists_error"]),
 			"queries_today": asInt64(today["queries"]), "blocked_today": asInt64(today["blocked"]), "blocked_pct_today": percent,
 		},

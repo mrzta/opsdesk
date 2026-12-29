@@ -109,7 +109,8 @@ type Request struct {
 	PrivateKey string            `json:"private_key,omitempty"` // import only: from the person's own .conf
 	Replace    bool              `json:"replace,omitempty"`     // import only: the person agreed that it takes the place of the VPN that is here
 	Package    *Package          `json:"package,omitempty"`     // install_update only
-	Names      map[string]string `json:"names,omitempty"`       // names only: all of them, like lenovo.internal, with their addresses
+	Names      map[string]string `json:"names,omitempty"`       // names only: all of them in full, with their addresses
+	Ending     string            `json:"ending,omitempty"`      // names only: what they end in; widen: the person agreed to it
 	Networks   []string          `json:"networks,omitempty"`    // networks only: what the server carries beside the exit node
 	Link       *ShareLink        `json:"link,omitempty"`        // share only: the server's answer; none: the network this PC is on, from now on
 	Exit       *Exit             `json:"exit,omitempty"`        // exit only; none: out through the server; only a name: hold everything until it is made
@@ -160,21 +161,6 @@ func (l *ShareLink) Validate() error {
 		return errors.New("the server's address for the shared network is not valid")
 	}
 	return Key(l.PublicKey)
-}
-
-var ourName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.internal$`)
-
-// GoodNames refuses names that could send anybody somewhere else: only the ending for private networks, only private addresses.
-func GoodNames(names map[string]string) error {
-	if len(names) > 500 {
-		return errors.New("the server has too many names")
-	}
-	for name, address := range names {
-		if ip, err := netip.ParseAddr(address); err != nil || !ip.Is4() || !ip.IsPrivate() || !ourName.MatchString(name) {
-			return errors.New("the server gave a name that is not one of a private network")
-		}
-	}
-	return nil
 }
 
 // Shareable says why a network can not be shared, or nil. The server has the same rule.
@@ -239,6 +225,7 @@ type Status struct {
 
 	Networks     []string          `json:"networks,omitempty"`      // that the server carries beside the exit node
 	Names        map[string]string `json:"names,omitempty"`         // of the other devices, as the service was told
+	NamesAsk     string            `json:"names_ask,omitempty"`     // their ending, while the person has not agreed to it: then there are no names
 	NamesProblem string            `json:"names_problem,omitempty"` // why Windows does not know them
 	LAN          string            `json:"lan,omitempty"`           // the network this PC is on, like 192.168.1.0/24
 	Share        *ShareStatus      `json:"share,omitempty"`         // nil: it shares none

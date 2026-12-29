@@ -189,7 +189,7 @@ internal fun FirstDevices(others: List<OtherDevice>, direct: Boolean, copied: St
                     Arrangement.Center,
                 ) {
                     Text(text, style = Words.card)
-                    Quiet(if (copied == text) "Copied" else listOf(it.device, if (direct) it.name else it.address).filter { x -> x.isNotEmpty() }.joinToString(" · "))
+                    Quiet(if (copied == text) "Copied" else listOf(it.device, if (direct) it.name else it.address).filter { x -> x.isNotEmpty() && x != text }.joinToString(" · "))
                 }
             }
             Quiet(FirstLogic.howToUse(others, direct), Modifier.padding(top = 12.dp))

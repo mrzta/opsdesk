@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +16,8 @@ import (
 // namesHelper is the root helper as far as names go.
 type namesHelper struct {
 	own    map[string]string
+	ending string
+	alone  bool
 	given  map[string]any
 	each   string // the devices reach each other
 	shared bool   // the lenovo shares 192.168.1.0/24 with the pixel
@@ -22,13 +26,18 @@ type namesHelper struct {
 func (h *namesHelper) Call(_ context.Context, argv []string, body []byte) ([]byte, error) {
 	switch argv[0] {
 	case "net-status":
-		return json.Marshal(map[string]any{"wg_subnet": "10.8.0.0/24", "own_names": h.own, "c2c_source": h.each})
+		return json.Marshal(map[string]any{"wg_subnet": "10.8.0.0/24", "own_names": h.own, "c2c_source": h.each, "ending": h.ending, "ending_alone": h.alone})
+	case "server-settings":
+		return []byte(`{"host":"tv-box.example.com"}`), nil
 	case "snapshot":
 		return []byte(`{"clients":[{"name":"LENOVO","ip":"10.8.0.2","enabled":true},{"name":"pixel","ip":"10.8.0.3","enabled":true},{"name":"LENOVO-2","ip":"10.8.0.4","enabled":true},` +
 			`{"name":"tv_box","ip":"10.8.0.5","enabled":true},{"name":"old","ip":"10.8.0.6","enabled":false}]}`), nil
 	case "names-set":
 		h.given = nil
 		_ = json.Unmarshal(body, &h.given)
+		if ending, there := h.given["ending"].(string); there {
+			h.ending, h.alone = ending, h.given["alone"] == true
+		}
 		if own, there := h.given["own"].(map[string]any); there {
 			h.own = map[string]string{}
 			for k, v := range own {
@@ -52,12 +61,27 @@ func TestNamesOfDevices(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := op.tellNames(ctx, nil); err != nil {
+	if err := op.tellNames(ctx, newNames{}); err != nil {
 		t.Fatal(err)
 	}
 	text := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 	if got := text(h.given); got != `{"groups":[["LENOVO","pixel","old"]],"names":{"anna-s-pixel-9":"10.8.0.3","lenovo":"10.8.0.2","lenovo-2":"10.8.0.4","old":"10.8.0.6","tv-box":"10.8.0.5"}}` {
 		t.Error(got)
+	}
+
+	// Nobody chose an ending: there are only addresses, and nothing can be named.
+	plain, err := op.namesFor(ctx, "pixel")
+	if err != nil || len(plain) != 1 || plain[0]["name"] != "" || plain[0]["address"] != "10.8.0.2" || plain[0]["device"] != "LENOVO" {
+		t.Errorf("without an ending: %v %v", plain, err)
+	}
+	if rows, err := clientRows(ctx, op, false, op.nowSecs()); err != nil || rows[0]["host"] != "" {
+		t.Errorf("a name was made up: %v %v", rows[0]["host"], err)
+	}
+	if _, err := setName(ctx, op, nameSetInput{Name: "printer", Address: "192.168.1.20"}); err == nil || err.(*OpError).Code != "no_ending" {
+		t.Error("a name without an ending:", err)
+	}
+	if _, err := setEnding(ctx, op, endingInput{Ending: "Internal."}); err != nil || h.ending != "internal" || !h.alone {
+		t.Error(err, h.ending, h.alone)
 	}
 
 	// By hand: only a private address, and never the name of a device.
@@ -120,5 +144,38 @@ func TestNamesOfDevices(t *testing.T) {
 	}
 	if _, err := removeName(ctx, op, nameInput{Name: "nas"}); err == nil {
 		t.Error("removed twice")
+	}
+}
+
+func TestEndings(t *testing.T) {
+	for in, want := range map[string]string{"": "", " VPN.Example.COM. ": "vpn.example.com", "*.home.lab": "home.lab +", "internal": "internal +", "lan": "lan +", "home.arpa": "home.arpa +",
+		"example.com": "example.com", "example.co.uk": "example.co.uk", "homelab": "homelab +", "a.b.c.example.org": "a.b.c.example.org", "me.github.io": "me.github.io"} {
+		got, alone, err := goodEnding(in)
+		if alone {
+			got += " +"
+		}
+		if err != nil || got != want && !(in == "" && got == "") {
+			t.Errorf("%q: %q %v, not %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"com", "co.uk", "uk", "github.io", "local", "home.local", "localhost", "x.invalid", "arpa", "in-addr.arpa", "a b", "x/y", "x\nserver=/#/1.2.3.4", "10.0.0.1", "-a.com", "a..b",
+		"ä.example", strings.Repeat("a.", 60) + "example"} {
+		if got, _, err := goodEnding(bad); err == nil {
+			t.Errorf("took %q as %q", bad, got)
+		}
+	}
+	// In a domain of one's own the address of the server is nobody else's, and what is public there is said.
+	clients := []map[string]any{{"name": "us"}, {"name": "www"}}
+	if got := hostNames(clients, nil, nil, "example.com", "US.example.com"); got["us"] != "us-2" || got["www"] != "www" {
+		t.Error(got)
+	}
+	ask := func(_ context.Context, name string) ([]netip.Addr, error) {
+		if name == "www.example.com." {
+			return []netip.Addr{netip.MustParseAddr("192.0.2.1")}, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	if got := clashes(context.Background(), []string{"us-2.example.com", "www.example.com"}, ask); len(got) != 1 || got[0] != (clash{"www.example.com", "192.0.2.1"}) {
+		t.Error(got)
 	}
 }

@@ -77,7 +77,8 @@ everybody.
 *Your devices* on the front page lists them. The service writes them into Windows' hosts file (`internal/vpn/win/hosts_windows.go`), in a part of its own, so no DNS server is asked:
 not the exit node, which does not know them, and not your server.
 
-- **Only names that end in `.internal`**, with addresses of private networks. A server can not send anybody to another website with them.
+- **Only names with the ending that the server's owner chose**, one word before it, and only addresses of private networks. An ending that is also a domain on the internet needs a yes on
+  this PC first; one that many domains share, like `co.uk`, is never taken.
 - **Only while the VPN is wanted.** Disconnect, Quit, uninstalling and the next start after a crash take them away; everything else in the file stays as it was, to the byte.
 - **A program that guards the hosts file** can refuse the change. Then the page says so, and the addresses work.
 - A device answers only what it allows itself: Remote Desktop has to be switched on there, for example.

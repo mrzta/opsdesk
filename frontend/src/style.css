@@ -146,6 +146,8 @@ input[type="radio"], input[type="checkbox"] { flex: none; width: 17px; height: 1
 .dlg-in > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dlg-in > header h2 { font-size: 19px; font-weight: 600; overflow-wrap: anywhere; }
 .settings { display: grid; gap: 14px; max-width: 760px; margin: 0; }
+.settings h4 { margin: 10px 0 0; font-size: 14px; }
+@media (max-width: 600px) { .settings .line:has(button + button) { flex-wrap: wrap; } .settings .line:has(button + button) > span { flex-basis: 100%; } }
 .settings section { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 .settings h3 { font-size: 15px; font-weight: 600; }
 .line { display: flex; align-items: center; gap: 8px; }

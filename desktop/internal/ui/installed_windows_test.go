@@ -424,7 +424,8 @@ func TestInstalled(t *testing.T) {
 	free("nothing set up, then Quit")
 
 	// The way people take: the server, then their name and password, and it is on.
-	thisPC.names = []core.Name{{Name: "lenovo.internal", Address: "10.76.0.9", Device: "Lenovo"}, {Name: "www.example.com", Address: "10.76.0.66"}, {Name: "bank.internal", Address: "203.0.113.9"}}
+	thisPC.ending = "vpn.example.com"
+	thisPC.names = []core.Name{{Name: "lenovo.vpn.example.com", Address: "10.76.0.9", Device: "Lenovo"}, {Name: "www.example.com", Address: "10.76.0.66"}, {Name: "bank.vpn.example.com", Address: "203.0.113.9"}}
 	typed, inside, typedDies := aServer(t, "10.76.0")
 	asked, pageEnds := aPage(t, typed, inside, ownAddress(t))
 	name, err := os.Hostname() // the certificate does not have it, as with a new server
@@ -450,8 +451,14 @@ func TestInstalled(t *testing.T) {
 		all, _ := net.LookupHost(name)
 		return strings.Join(all, " ")
 	}
-	soon("the other device has a name", 30*time.Second, func() bool { return called("lenovo.internal") == "10.76.0.9" })
-	if text, err := os.ReadFile(hosts); err != nil || strings.Contains(string(text), "www.example.com") || strings.Contains(string(text), "bank.internal") || called("www.example.com") == "10.76.0.66" {
+	until("Names for your devices", 30*time.Second)
+	picture("3-names-ask")
+	if at := called("lenovo.vpn.example.com"); at == "10.76.0.9" {
+		t.Fatal("names in a public domain, and nobody was asked")
+	}
+	press("Use them")
+	soon("the other device has a name", 30*time.Second, func() bool { return called("lenovo.vpn.example.com") == "10.76.0.9" })
+	if text, err := os.ReadFile(hosts); err != nil || strings.Contains(string(text), "www.example.com") || strings.Contains(string(text), "bank.vpn") || called("www.example.com") == "10.76.0.66" {
 		t.Fatalf("the server sends people to another website: %v\n%s", err, text)
 	}
 	leave(app)
@@ -710,9 +717,13 @@ func TestInstalled(t *testing.T) {
 	until("Going out through: Testland", 30*time.Second)
 	until("This network: "+network+", shared", 30*time.Second)
 	picture("14-shared-with-exit")
-	soon("with an exit node the names work too", 30*time.Second, func() bool { return called("lenovo.internal") == "10.76.0.9" })
-	press("Your devices: lenovo.internal")
-	until("Copy lenovo.internal", 10*time.Second)
+	if at := called("lenovo.vpn.example.com"); at == "10.76.0.9" {
+		t.Fatal("the yes to the server before counts for this one")
+	}
+	press("Use them") // this is another server
+	soon("with an exit node the names work too", 30*time.Second, func() bool { return called("lenovo.vpn.example.com") == "10.76.0.9" })
+	press("Your devices: lenovo.vpn.example.com")
+	until("Copy lenovo.vpn.example.com", 10*time.Second)
 	picture("14-your-devices")
 	press("Back")
 	more := []string{last.Settings.DNS[0][:len(last.Settings.DNS[0])-2] + ".0/24", "192.168.40.0/23"}
