@@ -108,6 +108,14 @@ input[type="radio"], input[type="checkbox"] { flex: none; width: 17px; height: 1
 .line.sub { padding-left: 14px; }
 
 .setup .brand { font-weight: 650; }
+/* One question on the page: in the middle, like the sign-in. */
+.alone { max-width: 460px; min-height: 100dvh; align-content: center; gap: 12px; padding-block: 12px; }
+.alone .brand, .alone h1 { text-align: center; }
+.alone h1 { font-size: 24px; }
+.alone .pad { padding: 22px 28px; }
+.alone .qr { width: 220px; }
+.alone .qr, .alone > .btn-link { justify-self: center; }
+.alone .btn { flex: 1; }
 .setup details { display: grid; gap: 12px; }
 .setup .form-grid { display: grid; gap: 14px; margin-top: 12px; }
 .setup ul { display: grid; gap: 4px; }

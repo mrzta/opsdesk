@@ -189,7 +189,7 @@ export function TwoFactorFirst() {
   };
   const error = act.error && <p class="error" role="alert">{act.error}</p>;
   return (
-    <main class="main setup">
+    <main class="main setup alone">
       <p class="brand">OpsDesk VPN</p>
       <section class="card pad flow">
         <h1>{codes ? "Keep these recovery codes" : "Protect your account"}</h1>
@@ -204,7 +204,7 @@ export function TwoFactorFirst() {
         ) : (
           <form class="form" onSubmit={confirm}>
             <p>Open the authenticator app, tap +, and scan this picture. Then type the 6 digits that it shows.</p>
-            {setup.qr && <p><img class="qr" src={setup.qr} alt="QR code for your authenticator app" width={200} height={200} /></p>}
+            {setup.qr && <img class="qr" src={setup.qr} alt="QR code for your authenticator app" />}
             <details><summary>I can't scan it</summary><p>Type this key in the authenticator app:</p><p class="mono">{setup.key}</p></details>
             {error}
             <label class="field"><span>The 6 digits</span><input autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} required value={code} onInput={(e) => setCode(e.currentTarget.value)} /></label>

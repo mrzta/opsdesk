@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.5.1 (not published yet)
+
+- **Setting up two-factor:** the QR code is square, where it was squashed, and the page stands in the middle, like the sign-in.
+
 ## 4.5.0 (2026-12-29)
 
 **Update the server first, then the apps.** Devices that are connected stay connected.
