@@ -15,7 +15,9 @@ func TestOwnSource(t *testing.T) {
 		seen[r.URL.Path] = r.Header.Get("Authorization")
 		switch strings.TrimPrefix(r.URL.Path, "/api/v1/repos/o/r/") {
 		case "releases":
-			_, _ = w.Write([]byte(`[{"tag_name":"desktop-v2.0.0","assets":[{"name":"SHA256SUMS"},{"name":"App-2.0.0-x64.msi",
+			// One release has the apps for Windows, Android and Ubuntu.
+			_, _ = w.Write([]byte(`[{"tag_name":"desktop-v2.0.0","assets":[{"name":"App-2.0.0-amd64.snap","browser_download_url":"https://x.example/s/App-2.0.0-amd64.snap"},
+				{"name":"App-2.0.0.apk","browser_download_url":"https://x.example/a/App-2.0.0.apk"},{"name":"SHA256SUMS"},{"name":"App-2.0.0-x64.msi",
 				"browser_download_url":"https://x.example/d/App-2.0.0-x64.msi"},{"name":"App-2.0.0-x64.msi.sig"}]},
 				{"tag_name":"desktop-v3.0.0","assets":[{"name":"App-3.0.0-x64.msi"}]},{"tag_name":"v1.10.0"},
 				{"tag_name":"v9.0.0","prerelease":true},{"tag_name":"v1.9.0","body":"a<br>b"}]`))

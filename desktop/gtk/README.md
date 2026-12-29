@@ -50,8 +50,8 @@ To try it with the snap installed:
 
 ## The snap
 
-`sh packaging/snap.sh` builds `dist/OpsDesk-VPN-<version>-amd64.snap` with Docker. `.github/workflows/snap.yml` does the same for every change, and publishes it
-from main as the release `linux-v<version>`. Installed from a file, it gets its two permissions by hand, once:
+`sh packaging/snap.sh` builds `dist/OpsDesk-VPN-<version>-amd64.snap` with Docker. `.github/workflows/snap.yml` does the same for every change and
+installs it; a push to main publishes it in the release with all apps. Installed from a file, it gets its two permissions by hand, once:
 
     sudo snap install --dangerous dist/OpsDesk-VPN-<version>-amd64.snap
     sudo snap connect opsdesk-vpn:network-control

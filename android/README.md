@@ -6,12 +6,20 @@ official `com.wireguard.android:tunnel` library. What must never leak, and how, 
 
 ## Install
 
-Download `OpsDesk-VPN-<version>.apk` from the newest `android-v…` release and allow the browser to install apps when Android asks. On a Galaxy phone Auto
+Download `OpsDesk-VPN-<version>.apk` from the [newest release](https://github.com/mrzta/opsdesk-vpn/releases/latest) and allow the browser to install apps when Android asks. On a Galaxy phone Auto
 Blocker (Settings, Security and privacy) has to be off meanwhile.
 
 **Updates**: the app looks twice a day and when it is opened. Press **Allow installing** once. From Android 12 on it installs a new version by itself while it
 is not on the screen; before that, press **Update now**. It only takes a higher version from this repository that matches `SHA256SUMS`, and Android only
 takes one that is signed with the same key.
+
+## Invitations
+
+The one-time link of an invitation (`https://…/i/…`) can be pasted instead of the server. The app asks the server about it, which does not use it up, and asks the person first when
+nobody vouches for the certificate. Then it uses the link up, shows the password once and connects. The page of the invitation also has a link
+`opsdesk://join?server=…&name=…`, which opens the app with both filled in; it has no password, and no server is asked before the person presses Next (`Invitation.kt`).
+
+Not there, compared with Windows and Ubuntu: sharing the network that the phone is on.
 
 ## What it keeps
 

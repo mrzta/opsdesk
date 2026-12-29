@@ -1,5 +1,5 @@
 # Every Monday: is there a newer WireGuard for the Windows app? Then a pull request waits for a yes, and the checks test the
-# app with it. Merging it publishes nothing by itself.
+# app with it. Merging it is a push to main, so it publishes a new version.
 version: 2
 updates:
   - package-ecosystem: gomod

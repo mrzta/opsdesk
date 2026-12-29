@@ -7,14 +7,13 @@
 <p class="muted">Nothing else is shown from this link.</p>
 {{else if and .Granted .Person}}
 <p>Install the OpsDesk VPN app,
-  <a href="https://github.com/mrzta/opsdesk-vpn/releases/latest" rel="noreferrer">for Windows</a> (the file that ends in -x64.msi) or
-  <a href="https://github.com/mrzta/opsdesk-vpn/releases?q=android" rel="noreferrer">for Android</a> (the file that ends in .apk), and type these three in it:</p>
+  <a href="https://github.com/mrzta/opsdesk-vpn/releases/latest" rel="noreferrer">for Windows, Android or Ubuntu</a> (the file that ends in -x64.msi, .apk or .snap), and type these three in it:</p>
 <dl class="login">
   <dt>Server</dt><dd>{{.Server}}</dd>
   <dt>Name</dt><dd>{{.Person}}</dd>
   <dt>Password</dt><dd>{{.Password}}</dd>
 </dl>
-<p>On Ubuntu with the app: <a href="{{.Join}}">open the app with the server and the name filled in</a>. Then you only type the password.</p>
+<p>On Android or Ubuntu with the app: <a href="{{.Join}}">open the app with the server and the name filled in</a>. Then you only type the password.</p>
 <p><strong>Write the password down now, or take a photo.</strong> It is shown only this once, and the link is used up. Lost it? Ask for a new link.</p>
 {{else if .Granted}}
 <p>This is <strong>{{.Client}}</strong>'s VPN config for <strong>{{.Hostname}}</strong>. Scan it with the WireGuard app: <b>+</b>, then <b>Create from QR code</b>.</p>

@@ -15,8 +15,8 @@ import org.json.JSONObject
 
 data class Server(val address: String, val pin: String?)
 
-/** What a sign-in gives: a device on that server for this phone. */
-class SignedIn(val server: Server, val person: String, val device: String, val settings: String)
+/** What a sign-in gives: a device on that server for this phone. The link of a device gives it without a person. */
+class SignedIn(val server: Server, val person: String?, val device: String, val settings: String)
 
 /**
  * Signing in with the name and the password that the person who runs the server gave. The password is never sent: phone and

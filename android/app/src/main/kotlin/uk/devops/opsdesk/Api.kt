@@ -1,9 +1,8 @@
 package uk.devops.opsdesk
 
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
 import org.json.JSONException
 import org.json.JSONObject
@@ -60,22 +59,10 @@ class Api(val base: String, val pin: String?) {
     private fun notOpsDesk() = ApiError("There is no OpsDesk server at $base.")
 
     private fun send(method: String, path: String, body: String? = null): Answer {
-        val conn = URL(base + path).openConnection() as HttpsURLConnection
+        val conn = Tls.open(base + path, pin)
         try {
-            if (pin != null) {
-                conn.sslSocketFactory = Tls.pinnedFactory(pin)
-                // The one certificate is the proof, also when it names another address.
-                conn.setHostnameVerifier { _, session ->
-                    Tls.fingerprint(session.peerCertificates[0] as java.security.cert.X509Certificate) == pin
-                }
-            }
             conn.requestMethod = method
-            conn.instanceFollowRedirects = false // what is sent goes to this address only
-            conn.useCaches = false
-            conn.connectTimeout = TIMEOUT_MS
-            conn.readTimeout = TIMEOUT_MS
             conn.setRequestProperty("Accept", "application/json")
-            conn.setRequestProperty("User-Agent", "OpsDesk VPN for Android")
             if (body != null) {
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
@@ -87,7 +74,7 @@ class Api(val base: String, val pin: String?) {
                 Address.movedTo(base, location)?.let { throw ApiError("This server's address is $it. Type that one.") }
             }
             val stream = if (status >= 400) conn.errorStream else conn.inputStream
-            return Answer(status, stream?.use(::text).orEmpty(), conn.getHeaderField("Retry-After"))
+            return Answer(status, stream?.use(Api::text).orEmpty(), conn.getHeaderField("Retry-After"))
         } catch (_: SSLException) {
             val seen = Tls.look(base)
             if (seen != null && seen != pin) throw UntrustedCertificate(seen)
@@ -99,21 +86,22 @@ class Api(val base: String, val pin: String?) {
         }
     }
 
-    private fun text(stream: InputStream): String {
-        val out = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(16 * 1024)
-        while (true) {
-            val n = stream.read(buffer)
-            if (n < 0) return out.toString("UTF-8")
-            out.write(buffer, 0, n)
-            if (out.size() > MAX_BYTES) throw ApiError("The server's answer is too large.")
-        }
-    }
-
     companion object {
         const val TIMEOUT_MS = 15_000
         private const val MAX_BYTES = 1024 * 1024
         const val UNREACHABLE = "The server can't be reached. Check that this phone is on its network or VPN."
+
+        /** An answer, as long as it may be. */
+        internal fun text(stream: InputStream): String {
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val n = stream.read(buffer)
+                if (n < 0) return out.toString("UTF-8")
+                out.write(buffer, 0, n)
+                if (out.size() > MAX_BYTES) throw ApiError("The server's answer is too large.")
+            }
+        }
 
         /** The first of these addresses where an OpsDesk server answers, with whatever certificate: who it is shows the sign-in. */
         fun find(addresses: List<String>): Api {

@@ -71,6 +71,42 @@ fun App(ui: Ui, phone: PhoneVpn, host: PhoneHost, model: MainViewModel, leave: (
             onClose = { model.replace(false) },
         )
     }
+    ui.invited?.let { asked ->
+        val host = asked.link.origin.substringAfter("://")
+        if (asked.own != null) {
+            Ask(
+                title = "Is this your server?",
+                text = "$host made its own certificate, as new OpsDesk servers do, so nobody else vouches for it. Continue only if the invitation came " +
+                    "from somebody you trust, and not on a strange Wi-Fi.\n\nSHA-256: ${asked.own}",
+                yes = "Continue",
+                onYes = { model.answer(true) },
+                onClose = { model.answer(false) },
+            )
+        } else {
+            Ask(
+                title = "Join this VPN?",
+                text = "The invitation is for ${asked.whom}, on $host. It works once, and this phone uses it now. The internet of this phone then goes " +
+                    "through that VPN.",
+                yes = "Join",
+                onYes = { model.answer(true) },
+                onClose = { model.answer(false) },
+            )
+        }
+    }
+    ui.got?.let { got -> PasswordOnce(ui.login.server, got, model::noted) }
+}
+
+/** The password of an invitation, which the server shows only once. Only the button closes it: a tap beside it would lose the password. */
+@Composable
+private fun PasswordOnce(server: String, got: Invitation.Opened, onNoted: () -> Unit) = OwnWindow(
+    "Write your password down",
+    {},
+    buttons = { Press("I wrote it down", onNoted, Modifier.fillMaxWidth(), PressKind.MAIN) },
+) {
+    Text("You need these three to connect another phone or a PC. The password is shown only now.", style = Words.text)
+    KeyValue("Server", server.removePrefix("https://").removeSuffix(":${Address.DEFAULT_PORT}"))
+    KeyValue("Name", got.person)
+    KeyValue("Password", got.password)
 }
 
 @Composable
@@ -94,7 +130,7 @@ private fun LoginPage(login: Login, client: String?, host: PhoneHost, model: Mai
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var server by rememberSaveable(login.server) { mutableStateOf(login.server) }
-    var name by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable(login.name) { mutableStateOf(login.name) }
     var password by remember { mutableStateOf("") } // not kept anywhere
     var shown by remember { mutableStateOf(false) }
     var file by remember { mutableStateOf<PendingImport?>(null) }
@@ -119,7 +155,8 @@ private fun LoginPage(login: Login, client: String?, host: PhoneHost, model: Mai
             if (!login.who) {
                 val next = { if (server.isNotBlank()) model.find(server) }
                 Field("Server", server, { server = it }, keys(KeyboardType.Uri, ImeAction.Go), enabled = !login.busy, onDone = next)
-                Quiet("The address of your own server, like vpn.example.com. Whoever runs it gives you this, with your name and password.")
+                Quiet("Paste the link of your invitation. No link? Type the address of the server, like vpn.example.com. Whoever runs it gives you that, with your name and password.")
+                login.note?.let { Notice(null, "From an invitation", it) }
                 problem?.let { Notice(Tone.BAD, "Not done", it) }
                 Press(if (login.busy) "Looking for the server…" else "Next", next, Modifier.fillMaxWidth(), PressKind.MAIN, server.isNotBlank(), login.busy)
                 if (client != null) Press("Cancel", model::back, Modifier.fillMaxWidth(), enabled = !login.busy)

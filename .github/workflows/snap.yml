@@ -1,13 +1,13 @@
-# Builds the Ubuntu app as a snap for every change to it, and tries it. From main it is published too, once for every version, as a release of
-# its own (linux-vX.Y.Z), under the same condition as the other apps: the repository variable RELEASE_HERE is "yes".
-# It is not marked as the latest release: that one has the app for Windows. The snap store is separate: desktop/gtk/README.md.
+# Builds the Ubuntu app as a snap, installs it and tries it: for every change to it, and for every release (release.yml calls this file, with the
+# number of that release, and publishes what is built here). The snap store is separate: desktop/gtk/README.md.
 name: snap
 on:
   pull_request:
-    paths: &paths [desktop/gtk/**, desktop/internal/window/**, desktop/internal/desk/**, desktop/internal/ui/**, desktop/internal/core/**, desktop/internal/vpn/**, desktop/cmd/linuxservice/**, desktop/go.mod, snap/**, packaging/snap.sh, .github/workflows/snap.yml, .github/version]
-  push:
-    branches: [main]
-    paths: *paths
+    paths: [desktop/gtk/**, desktop/internal/window/**, desktop/internal/desk/**, desktop/internal/ui/**, desktop/internal/core/**, desktop/internal/vpn/**, desktop/cmd/linuxservice/**, desktop/go.mod, snap/**, packaging/snap.sh, .github/workflows/snap.yml, .github/version]
+  workflow_call:
+    inputs:
+      version:
+        type: string
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +22,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - if: inputs.version
+        run: echo "$VERSION" > .github/version
+        env:
+          VERSION: ${{ inputs.version }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: desktop/go.mod
@@ -47,32 +51,3 @@ jobs:
           path: dist/*.snap
           if-no-files-found: error
           retention-days: 7
-
-  publish:
-    needs: build
-    if: vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: release
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: snap
-          path: snap-built
-      - name: Release
-        run: |
-          set -euo pipefail
-          tag=linux-v$(cat .github/version)
-          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is there already"; exit 0; fi
-          cd snap-built
-          sha256sum -- *.snap > SHA256SUMS
-          gh release create "$tag" ./*.snap SHA256SUMS --title "OpsDesk VPN for Ubuntu ${tag#linux-v}" --target "$GITHUB_SHA" --latest=false \
-            --notes "Install it: \`sudo snap install --dangerous <the file that ends in .snap>\`, then \`sudo snap connect opsdesk-vpn:network-control\`, \`sudo snap connect opsdesk-vpn:firewall-control\` and \`sudo snap restart opsdesk-vpn.service\`. To check the download, compare its SHA-256 with SHA256SUMS."

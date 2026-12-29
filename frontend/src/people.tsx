@@ -85,7 +85,7 @@ function PersonHead({ p, reload }: { p: Person; reload: Reload }) {
   );
 }
 
-const APPS = "https://github.com/mrzta/opsdesk-vpn/releases";
+const APPS = "https://github.com/mrzta/opsdesk-vpn/releases/latest";
 
 /** Somebody's devices make themselves, when the app signs in. */
 function Another({ p, close }: { p: Person; close: () => void }) {
@@ -93,7 +93,7 @@ function Another({ p, close }: { p: Person; close: () => void }) {
   if (fresh) return <NewPassword p={p} close={close} />;
   return (
     <div class="flow">
-      <p>Install the app on it, <a href={`${APPS}/latest`} target="_blank" rel="noreferrer">for Windows</a> or <a href={`${APPS}?q=android`} target="_blank" rel="noreferrer">for Android</a>, and type the same three as before. It is in this list then, up to ten for each person.</p>
+      <p>Install the app on it, <a href={APPS} target="_blank" rel="noreferrer">for Windows, Android or Ubuntu</a>, and type the same three as before. It is in this list then, up to ten for each person.</p>
       <p>Server</p><p class="mono box">{SERVER}</p>
       <p>Name</p><p class="mono box">{p.name}</p>
       <p class="muted">The password was shown once, when it was made.</p>

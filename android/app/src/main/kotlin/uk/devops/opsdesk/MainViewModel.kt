@@ -22,7 +22,12 @@ data class Login(
     val name: String = "",
     val busy: Boolean = false,
     val problem: String? = null,
+    /** Where the server and the name come from, when nobody typed them. */
+    val note: String? = null,
 )
+
+/** A question about a one-time link: about the certificate [own] that nobody vouches for, or else whether the link may be used up for [whom]. */
+class Invited(val link: Invitation.Link, val pin: String?, val own: String? = null, val whom: String = "")
 
 data class Ui(
     val login: Login = Login(),
@@ -34,6 +39,10 @@ data class Ui(
     val connect: Boolean = false,
     /** A new server's link, which belongs in the browser. */
     val link: String? = null,
+    /** An invitation was pasted: this is asked before it is used up. */
+    val invited: Invited? = null,
+    /** What it gave, until somebody wrote the password down. Then the phone signs in with it. */
+    val got: Invitation.Opened? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -51,6 +60,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun find(typed: String) {
         if (state.value.login.busy) return
+        login { it.copy(problem = null, note = null) }
+        if (Invitation.isJoin(typed)) {
+            fill(typed)
+            return
+        }
+        val invitation = try {
+            Invitation.read(typed)
+        } catch (e: ApiError) {
+            login { it.copy(problem = e.message) }
+            return
+        }
+        if (invitation != null) {
+            look(invitation, null)
+            return
+        }
         if (Address.isLink(typed)) {
             state.update { it.copy(login = it.login.copy(server = "", problem = LINK), link = typed.filterNot(Char::isWhitespace)) }
             return
@@ -66,11 +90,82 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 at = withContext(Dispatchers.IO) { Api.find(addresses) }
                 login { it.copy(who = true, busy = false) }
             } catch (e: ApiError) {
-                val held = phone.value.on && !phone.value.answered // then nothing gets out, and it is not that server's fault
-                login { it.copy(busy = false, problem = if (held) HELD else e.message) }
+                login { it.copy(busy = false, problem = why(e)) }
             }
         }
     }
+
+    /** While the VPN waits for its own server nothing gets out, and that is not the fault of the one that is asked now. */
+    private fun why(e: ApiError) = if (phone.value.on && !phone.value.answered) HELD else e.message
+
+    // ------------------------------------------------------------ invitations
+
+    /** A link opened the app. Any app can send one, so it only fills in the first page. */
+    fun opened(link: String) {
+        val now = state.value
+        if (now.login.busy || now.replace || now.got != null || !Invitation.isJoin(link)) return
+        state.update { it.copy(settings = false, invited = null, login = Login(open = true)) }
+        fill(link)
+    }
+
+    private fun fill(link: String) {
+        try {
+            val (server, name) = Invitation.join(link)
+            login { it.copy(server = server, name = name, note = "It is for $name. Go on only if you know this server. The password is on the page of the invitation.") }
+        } catch (e: ApiError) {
+            login { it.copy(problem = e.message) }
+        }
+    }
+
+    /** Asks about the one-time link without using it up. [pin] is a certificate that somebody here said yes to. */
+    private fun look(link: Invitation.Link, pin: String?) {
+        login { it.copy(busy = true) }
+        viewModelScope.launch {
+            try {
+                val found = withContext(Dispatchers.IO) { Invitation.look(link, pin) }
+                ask(Invited(link, pin, whom = found.person.ifEmpty { found.device }))
+            } catch (e: ApiError) {
+                if (e is UntrustedCertificate && pin == null) ask(Invited(link, null, own = e.sha256)) else login { it.copy(busy = false, problem = why(e)) }
+            }
+        }
+    }
+
+    private fun ask(question: Invited) = state.update { it.copy(invited = question, login = it.login.copy(busy = false)) }
+
+    /** The answer to that question. */
+    fun answer(yes: Boolean) {
+        val asked = state.value.invited ?: return
+        state.update { it.copy(invited = null) }
+        if (yes) if (asked.own != null) look(asked.link, asked.own) else join(asked.link, asked.pin)
+    }
+
+    private fun join(link: Invitation.Link, pin: String?) {
+        login { it.copy(busy = true, problem = null) }
+        viewModelScope.launch {
+            try {
+                val got = withContext(Dispatchers.IO) { Invitation.open(link, pin) }
+                if (got.settings.isNotEmpty()) {
+                    take(SignedIn(Server(link.origin, pin), null, got.device, got.settings))
+                    return@launch
+                }
+                // The server shows the password only now, and the person needs it for the next device.
+                at = Api(link.origin, pin)
+                state.update { it.copy(got = got, login = it.login.copy(server = link.origin, name = got.person, who = true, busy = false)) }
+            } catch (e: ApiError) {
+                home.log.warn("sign-in", "The invitation did not work: ${e.message}")
+                login { it.copy(busy = false, problem = e.message) }
+            }
+        }
+    }
+
+    /** The password is written down. */
+    fun noted() {
+        val got = state.value.got ?: return
+        state.update { it.copy(got = null) }
+        signIn(got.person, got.password)
+    }
+
+    // ------------------------------------------------------------ signing in
 
     fun signIn(name: String, password: String) {
         val api = at ?: return
@@ -83,17 +178,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val got = withContext(Dispatchers.IO) { Person.signIn(api, name, password, Person.phoneName(home), Person.machine(home)) }
-                val other = phone.value.client != null && !withContext(Dispatchers.IO) { home.vpn.isOf(got.server.address) }
-                if (other) {
-                    waiting = got
-                    state.update { it.copy(replace = true) }
-                } else {
-                    use(got)
-                }
+                take(got)
             } catch (e: ApiError) {
                 home.log.warn("sign-in", "Signing in did not work: ${e.message}")
                 login { it.copy(busy = false, problem = e.message) }
             }
+        }
+    }
+
+    /** What a server gave for this phone. A VPN of another server that is here already is a question. */
+    private suspend fun take(got: SignedIn) {
+        if (phone.value.client != null && !withContext(Dispatchers.IO) { home.vpn.isOf(got.server.address) }) {
+            waiting = got
+            state.update { it.copy(replace = true) }
+        } else {
+            use(got)
         }
     }
 

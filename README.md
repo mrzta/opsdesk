@@ -1,6 +1,6 @@
 # OpsDesk VPN
 
-**Your own VPN, on a server you rent or own.** One command sets it up; a Windows app and an Android app connect with one
+**Your own VPN, on a server you rent or own.** One command sets it up; the apps for Windows, Android and Ubuntu connect with one
 button. With a Private Internet Access account your devices go straight to an exit node in another country, and your own
 server never carries that traffic.
 
@@ -50,7 +50,7 @@ click in the bar at the top, press Ctrl+V and Enter.
 **TCP 8090** and **UDP 51820**. Leave all other rules as they are, above all the one for port 22: that is your own way in. *(Is the server at home? Forward
 the UDP port in your router instead.)*
 
-**4. Your PC.** Open the [newest Windows version](https://github.com/mrzta/opsdesk-vpn/releases/latest) and download the file that ends in **`-x64.msi`**. You do not
+**4. Your PC.** Open the [newest version](https://github.com/mrzta/opsdesk-vpn/releases/latest) and download the file that ends in **`-x64.msi`**. You do not
 need the others.
 
 - Your browser and Windows warn, because they do not know us yet. Go on only when the file is from this page: *Keep*, then **More info** and **Run anyway**.
@@ -58,16 +58,15 @@ need the others.
 - *Does Windows say that Smart App Control blocked it?* Leave that protection on, and see *Without our app* below.
 - Type the server and press **Next**. Then type the name and the password and press **Connect**.
 
-*Ubuntu 26.04 or newer instead?* Take the newest [Ubuntu version](https://github.com/mrzta/opsdesk-vpn/releases?q=linux), the file that ends in `.snap`. What to type is on
-that page.
+*Ubuntu 26.04 or newer instead?* On the same page, take the file that ends in **`.snap`**. What to type is there too.
 
 *You see:* **Protected**. *Does it say that the server did not answer?* Open UDP 51820 too, as in step 3.
 
 **5. Somebody else?** Press **Person** again: everybody gets a name and a password of their own, for up to ten devices. They can connect and
 choose the exit, and nothing else. Are they not beside you? Press the three dots at the person, then **Invitation link**: it works once, and shows them their password.
+On Android and Ubuntu they can also paste that link into the app, where it asks for the server.
 
-**6. Your Android phone.** On the phone, open the [Android versions](https://github.com/mrzta/opsdesk-vpn/releases?q=android). In the top one, download the file that ends
-in **`.apk`** and open it.
+**6. Your Android phone.** On the phone, open the [newest version](https://github.com/mrzta/opsdesk-vpn/releases/latest), download the file that ends in **`.apk`** and open it.
 
 - Android asks whether your browser may install apps, and warns, because the app is not in the Play Store. On a Galaxy phone, turn Auto Blocker off for this, **and
   on again afterwards**.

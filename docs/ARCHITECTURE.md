@@ -136,7 +136,11 @@ a backup of what is there, and puts that back when anything fails.
 ## Checks and releases
 
 `sh scripts/ci.sh` runs what GitHub runs: the screens' types and build, and the tests of the server. `scripts/test-image.sh` builds the image and really
-uses it: a new server's VPN, page, DNS, an exit, two attempts to leak, a restart, the host's network. A push to `main` with a new number in `.github/version`
-publishes the image and both apps, but only once all of these checks and the installed Windows trial have passed (`.github/workflows/release.yml`). The image that
+uses it: a new server's VPN, page, DNS, an exit, two attempts to leak, a restart, the host's network.
+
+Every push to `main` publishes the image and the apps for Windows, Android and Ubuntu, all with the same number, also when only one of them changed. All of these checks,
+the installed Windows trial and the installed snap have to pass first, or nothing goes out (`.github/workflows/release.yml`). The number is the one in `.github/version`; when that is out
+already, it is the next one (`packaging/next-version.sh`), because an app only takes a higher number than its own. One release on GitHub has all apps. Its tag is `desktop-v…`, which
+the Windows apps and the servers look for; the Android apps look for `android-v…`, a second release with their file only. The image that
 ran in the tests is the one that is published, last of all and just before the apps, and a number that is out never changes again (`packaging/go-live.sh`). The installer takes the compose
 files out of the image that it installs, so the two always fit.

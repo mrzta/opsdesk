@@ -196,8 +196,11 @@ class MainActivity : ComponentActivity() {
         follow(intent)
     }
 
-    /** From the menu of the app icon or the widget. Any app can send these, so they only ever open a page. */
+    /** From the menu of the app icon, the widget or the page of an invitation. Any app can send these, so they only ever open a page. */
     private fun follow(intent: Intent) {
+        // Opened again from the list of recent apps, Android sends the old link once more.
+        val old = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!old) intent.dataString?.let(model::opened)
         when (intent.getStringExtra(ShortcutLogic.EXTRA_PLACE)) {
             ShortcutLogic.PLACE_EXIT -> if (gate.locked.value) wantsExit = true else openExit()
             ShortcutLogic.PLACE_PHONE -> model.settings(false)

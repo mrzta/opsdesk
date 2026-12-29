@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.11.1 (2026-12-29)
+
+**All apps and the server have the same number from now on,** and come out together, on [one page](https://github.com/mrzta/opsdesk-vpn/releases/latest). A new version of one of
+them is a new version of all, also when nothing else is different in it.
+
+- **Android: paste your invitation link and this phone is connected,** as on Ubuntu. Or press the link on the page of your invitation: the app opens with the server and your name
+  filled in, and you only type the password.
+- **Windows and Ubuntu** are the same as 4.11.0. On the server only the links to the apps are different.
+
 ## 4.11.0 (2026-12-29)
 
 **New: the app for Ubuntu,** 26.04 or newer, as a snap. Nothing is different on the server and in the apps for Windows and Android.

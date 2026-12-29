@@ -56,6 +56,22 @@ object Tls {
 
     fun pinnedFactory(sha256: String): SSLSocketFactory = factory(Pinned(sha256))
 
+    /** A request to a server of a person, not sent yet. What is sent goes to this address only. */
+    fun open(address: String, pin: String?): HttpsURLConnection {
+        val conn = URL(address).openConnection() as HttpsURLConnection
+        if (pin != null) {
+            conn.sslSocketFactory = pinnedFactory(pin)
+            // The one certificate is the proof, also when it names another address.
+            conn.setHostnameVerifier { _, session -> fingerprint(session.peerCertificates[0] as X509Certificate) == pin }
+        }
+        conn.instanceFollowRedirects = false
+        conn.useCaches = false
+        conn.connectTimeout = Api.TIMEOUT_MS
+        conn.readTimeout = Api.TIMEOUT_MS
+        conn.setRequestProperty("User-Agent", "OpsDesk VPN for Android")
+        return conn
+    }
+
     /** The fingerprint of the certificate the server shows, or null when it can't be read. */
     fun look(base: String): String? {
         val look = Look()

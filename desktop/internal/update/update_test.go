@@ -37,7 +37,7 @@ func TestUpdate(t *testing.T) {
 		case "/" + brand.This.MSI(asked) + ".sig":
 			fmt.Fprint(w, signText())
 		case "/SHA256SUMS":
-			fmt.Fprintf(w, "%s  %s\n", hexSum, brand.This.MSI(asked))
+			fmt.Fprintf(w, "%s  %s\n%064d  the-android-app.apk\n%064d  the-ubuntu-app.snap\n", hexSum, brand.This.MSI(asked), 1, 2) // one release has all apps
 		default:
 			switch mode {
 			case "changed":
