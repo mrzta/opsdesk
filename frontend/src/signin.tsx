@@ -1,4 +1,4 @@
-// Sign-in and first setup inside the Windows app, shown over the whole window until there is a session.
+// Sign-in and first setup, shown over the whole window until there is a session.
 // The address bar is left alone, so signing in comes back to where the person was.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Fingerprint, KeyRound, ShieldCheck, UserPlus } from "lucide-preact";
@@ -151,7 +151,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
               Sign in to your server, as when you installed it, and run <code>docker exec -it opsdesk opsdesk-vpn-passwd</code>
             </details>
             {page.passkeys_at && (
-              <p class="si-note">Passkeys do not work at this address, only at {page.passkeys_at}. To use one, change the server address in the app to that.</p>
+              <p class="si-note">Passkeys do not work at this address, only at {page.passkeys_at}. To use one, open that address.</p>
             )}
           </>
         )}
@@ -176,10 +176,10 @@ export function SignIn({ onDone }: { onDone: () => void }) {
         {step === "setup" && (
           <>
             <p class="si-note">
-              {page.setup_ready ? "You are connected. Create your account to finish." : "This server is new. Paste the whole long link that its black window showed. The number alone is not enough. Is that window gone? Run the line that installed it again, and it shows the link once more."}
+              This server is new. Paste the whole long link that its black window showed. The number alone is not enough. Is that window gone? Run the line that installed it again, and it shows the link once more.
             </p>
             <form key="setup" onSubmit={submit("/setup")}>
-              {!page.setup_ready && <label>Setup link<input name="token" autoComplete="off" autocapitalize="off" autoCorrect="off" spellcheck={false} inputMode="url" enterKeyHint="next" required autoFocus /></label>}
+              <label>Setup link<input name="token" autoComplete="off" autocapitalize="off" autoCorrect="off" spellcheck={false} inputMode="url" enterKeyHint="next" required autoFocus /></label>
               <label>User name<input name="username" defaultValue="admin" autoComplete="username" autocapitalize="off" autoCorrect="off" spellcheck={false} inputMode="text" enterKeyHint="next" required pattern="[A-Za-z0-9_.\-]{1,32}" maxLength={32} /></label>
               <label>Password<input name="password" type="password" autoComplete="new-password" autocapitalize="off" autoCorrect="off" spellcheck={false} enterKeyHint="next" required minLength={10} /></label>
               <label>Password again<input name="confirm" type="password" autoComplete="new-password" autocapitalize="off" autoCorrect="off" spellcheck={false} enterKeyHint="done" required minLength={10} /></label>

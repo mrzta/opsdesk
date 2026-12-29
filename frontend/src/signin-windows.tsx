@@ -1,7 +1,7 @@
 // Windows for signing in: passwords, two-factor setup, recovery codes and signing out.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Act, useAct } from "./act";
-import { call as op, holdSignOut, IN_APP, read, signedOut } from "./api";
+import { call as op, holdSignOut, read, signedOut, signOut } from "./api";
 import { createPasskey, passkeyError, prefillPasskeyName } from "./passkey";
 
 /** A window is drawn apart from its page, so it keeps its own busy state and error; once it has worked,
@@ -93,7 +93,6 @@ export function NewRecoveryCodesWindow({ act: page, close, setLocked }: { act: A
   );
 }
 
-/** Turn off two-factor after asking for the password in the window itself. */
 export function WebOffWindow({ act: page, web, close }: { act: Act; web: { needs_code: boolean; command: string }; close: Close }) {
   const act = useWindowAction(page);
   const [code, setCode] = useState("");
@@ -103,13 +102,12 @@ export function WebOffWindow({ act: page, web, close }: { act: Act; web: { needs
     const r = await act.run(() => op("web_interface.set", { on: false, password: pw, code: code.trim() }), () => "The web interface is off.");
     if (!r) return;
     setPw("");
-    if (IN_APP) close();
-    else location.reload(); // this page is gone too
+    location.reload(); // this page is gone too
   }
   return (
     <form class="form" onSubmit={submit}>
-      <p class="muted">Browsers get no page and no sign-in form any more. {IN_APP ? "Your apps and devices keep working." : "This page closes too: check first that the Windows or Android app can sign in."} One-time links for new devices still open.</p>
-      <p class="muted">You can turn it on again here in the app, or on the server with:</p>
+      <p class="muted">Browsers get no page and no sign-in form any more, and this page closes too. Everybody stays connected, and can still sign in to the apps. One-time links for new devices still open.</p>
+      <p class="muted">To turn it on again, run this on the server:</p>
       <p class="mono">{web.command}</p>
       {act.error && <p class="error" role="alert">{act.error}</p>}
       <label class="field"><span>Password</span><input type="password" autoComplete="current-password" required value={pw} onInput={(e) => setPw(e.currentTarget.value)} /></label>
@@ -122,6 +120,7 @@ export function WebOffWindow({ act: page, web, close }: { act: Act; web: { needs
   );
 }
 
+/** Another authenticator app: the old one ends, after the password and a code. */
 export function Disable2faWindow({ act: page, close }: { act: Act; close: Close }) {
   const act = useWindowAction(page);
   const [manages, setManages] = useState(false);
@@ -135,17 +134,14 @@ export function Disable2faWindow({ act: page, close }: { act: Act; close: Close 
     e.preventDefault();
     const r = await act.run(
       () => op("security.disable_2fa", { password: pw, code: code.trim() }),
-      () => "Two-factor sign-in is off.",
+      () => "",
     );
-    if (r) {
-      setPw("");
-      close();
-    }
+    if (r) location.reload(); // it is set up again there, before anything else
   }
 
   return (
     <form class="form" onSubmit={submit}>
-      <p class="muted">Signing in will only ask for the password. Recovery codes stop working.{manages && " Connected apps that manage a PC stop working until two-factor is on again."}</p>
+      <p class="muted">For a new phone, or another authenticator app. The old codes stop working at once, and the next page sets up the new ones.{manages && " Connected apps that manage a PC stop working until then."}</p>
       {act.error && <p class="error" role="alert">{act.error}</p>}
       <label class="field">
         <span>Password</span>
@@ -164,7 +160,7 @@ export function Disable2faWindow({ act: page, close }: { act: Act; close: Close 
       </label>
       <div class="btn-row">
         <button class="btn" type="submit" disabled={act.busy || !pw || !code.trim()}>
-          Turn off
+          Go on
         </button>
         <button type="button" class="btn secondary" disabled={act.busy} onClick={() => close()}>
           Cancel
@@ -174,137 +170,50 @@ export function Disable2faWindow({ act: page, close }: { act: Act; close: Close 
   );
 }
 
-/** Two-factor setup in one window: password, QR and key and code, then recovery codes once. */
-export function Setup2faWindow({
-  act: page,
-  close,
-  setLocked,
-  pending,
-}: {
-  act: Act;
-  close: Close;
-  setLocked: Lock;
-  pending: boolean;
-}) {
-  const act = useWindowAction(page);
-  const [step, setStep] = useState<"password" | "scan" | "codes">("password");
+/** The admin's account opens everything, so it has a second factor before it opens anything. */
+export function TwoFactorFirst() {
+  const act = useAct();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
-  const [startPw, setStartPw] = useState("");
+  const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-
-  async function start2fa(e: Event) {
+  const begin = async (e: Event) => {
     e.preventDefault();
-    const r = await act.run(
-      () => op<Setup>("security.start_2fa", { password: startPw }),
-      () => "Scan the code, then enter the 6-digit code from your app.",
-    );
-    if (r) {
-      setSetup(r);
-      setStartPw("");
-      setStep("scan");
-    }
-  }
-
-  async function confirm2fa(e: Event) {
+    const r = await act.run(() => op<Setup>("security.start_2fa", { password }), () => "");
+    if (r) setSetup(r);
+  };
+  const confirm = async (e: Event) => {
     e.preventDefault();
-    setLocked(true);
-    const r = await act.run(
-      () => op<{ codes: string[] }>("security.confirm_2fa", { code }),
-      () => "Two-factor sign-in is on.",
-    );
-    if (r) {
-      setCodes(r.codes);
-      setCode("");
-      setStep("codes");
-    } else {
-      setLocked(false);
-    }
-  }
-
-  async function cancel2fa() {
-    const r = await act.run(() => op("security.cancel_2fa"), () => "Setup cancelled.");
-    if (r !== undefined) close();
-  }
-
-  if (step === "codes" && codes) return <RecoveryCodes codes={codes} close={close} />;
-
-  if (step === "scan" && setup) {
-    return (
-      <>
-        <p class="muted">
-          Scan this code with an authenticator app (or type the key), then enter the 6-digit code it shows.
-        </p>
-        {act.error && <p class="error" role="alert">{act.error}</p>}
-        {setup.qr && (
-          <p>
-            <img class="qr" src={setup.qr} alt="QR code for your authenticator app" width={200} height={200} />
-          </p>
-        )}
-        <dl>
-          <dt>Setup key</dt>
-          <dd class="mono">{setup.key}</dd>
-        </dl>
-        <form class="form" onSubmit={confirm2fa}>
-          <label class="field">
-            <span>Code from the app</span>
-            <input
-              id="sec-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={7}
-              value={code}
-              onInput={(e) => setCode(e.currentTarget.value)}
-              required
-            />
-          </label>
-          <div class="btn-row">
-            <button class="btn" type="submit" disabled={act.busy || !code.trim()}>
-              Turn on two-factor
-            </button>
-            <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void cancel2fa()}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      </>
-    );
-  }
-
+    const r = await act.run(() => op<{ codes: string[] }>("security.confirm_2fa", { code }), () => "");
+    if (r) setCodes(r.codes);
+  };
+  const error = act.error && <p class="error" role="alert">{act.error}</p>;
   return (
-    <form class="form" onSubmit={start2fa}>
-      <p class="muted">
-        Add a second step to signing in: a 6-digit code from an authenticator app on your phone. You get 8 one-time
-        recovery codes in case you lose it.
-      </p>
-      {pending && (
-        <p class="muted">
-          A two-factor setup is in progress. Its key is shown only once: start again for a new key, or cancel it.
-        </p>
-      )}
-      {act.error && <p class="error" role="alert">{act.error}</p>}
-      <label class="field">
-        <span>Password</span>
-        <input
-          id="sec-start-pw"
-          type="password"
-          autoComplete="current-password"
-          value={startPw}
-          onInput={(e) => setStartPw(e.currentTarget.value)}
-          required
-        />
-      </label>
-      <div class="btn-row">
-        <button class="btn" type="submit" disabled={act.busy || !startPw}>
-          {pending ? "Start again" : "Set up two-factor"}
-        </button>
-        {pending && (
-          <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void cancel2fa()}>
-            Cancel
-          </button>
+    <main class="main setup">
+      <p class="brand">OpsDesk VPN</p>
+      <section class="card pad flow">
+        <h1>{codes ? "Keep these recovery codes" : "Protect your account"}</h1>
+        {codes ? <RecoveryCodes codes={codes} close={() => location.reload()} /> : !setup ? (
+          <form class="form" onSubmit={begin}>
+            <p>Whoever is signed in here controls your whole VPN. So from now on signing in takes your password and a code from your phone.</p>
+            <p>You need an authenticator app on your phone for that. If you have none, install <strong>Google Authenticator</strong>, <strong>Microsoft Authenticator</strong> or <strong>Aegis</strong> now.</p>
+            {error}
+            <label class="field"><span>Your password, once more</span><input type="password" autoComplete="current-password" required value={password} onInput={(e) => setPassword(e.currentTarget.value)} /></label>
+            <div class="btn-row"><button class="btn" disabled={act.busy || !password}>{act.busy ? "One moment…" : "Next"}</button></div>
+          </form>
+        ) : (
+          <form class="form" onSubmit={confirm}>
+            <p>Open the authenticator app, tap +, and scan this picture. Then type the 6 digits that it shows.</p>
+            {setup.qr && <p><img class="qr" src={setup.qr} alt="QR code for your authenticator app" width={200} height={200} /></p>}
+            <details><summary>I can't scan it</summary><p>Type this key in the authenticator app:</p><p class="mono">{setup.key}</p></details>
+            {error}
+            <label class="field"><span>The 6 digits</span><input autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} required value={code} onInput={(e) => setCode(e.currentTarget.value)} /></label>
+            <div class="btn-row"><button class="btn" disabled={act.busy || !code.trim()}>{act.busy ? "One moment…" : "Turn it on"}</button></div>
+          </form>
         )}
-      </div>
-    </form>
+      </section>
+      {!codes && <button type="button" class="btn-link" onClick={() => void signOut()}>Sign out</button>}
+    </main>
   );
 }
 

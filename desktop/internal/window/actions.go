@@ -18,6 +18,8 @@ type Action struct {
 	Name string
 	On   bool   // set_dns, set_kill, set_startup, set_auto_update
 	Exit string // choose_exit ("" is None)
+
+	Server, Person, Password string // login_server; login. Never logged
 }
 
 var actionFields = map[string][]string{
@@ -36,9 +38,12 @@ var actionFields = map[string][]string{
 	"disconnect_all":     {},
 	"uninstall":          {},
 	"remove_wireguard":   {},
-	"back":               {},
 	"open_app":           {},
 	"use_server":         {},
+	"other_server":       {},
+	"login_server":       {"server"},
+	"login":              {"person", "password"},
+	"login_back":         {},
 	"choose_exit":        {"exit"},
 	"set_dns":            {"on"},
 	"set_kill":           {"on"},
@@ -156,6 +161,12 @@ func ParseAction(message string) (Action, error) {
 				return Action{}, errors.New("exit name is not valid")
 			}
 			a.Exit = exit
+		case "server", "person", "password":
+			var text string
+			if err := json.Unmarshal(value, &text); err != nil || !validName(text, 300) {
+				return Action{}, errors.New(field + " is not valid")
+			}
+			*map[string]*string{"server": &a.Server, "person": &a.Person, "password": &a.Password}[field] = text
 		case "on":
 			var on bool
 			if err := json.Unmarshal(value, &on); err != nil {

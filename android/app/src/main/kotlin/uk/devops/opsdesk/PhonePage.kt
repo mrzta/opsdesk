@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.hardware.biometrics.BiometricManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -15,7 +14,6 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -52,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -62,11 +61,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What the page needs from the app. [api] is null while nobody is signed in: the VPN itself still works. */
+/** What the pages need from the app. */
 class PhoneHost(
-    val vpn: Vpn, val updater: Updater, val watch: ServerWatch, val api: () -> Api?, val server: () -> Server?,
-    val open: () -> Unit, val signOut: () -> Unit, val changeServer: () -> Unit, val forget: () -> Unit,
-    val unlock: UnlockHost, val vpnFile: VpnFileHost,
+    val vpn: Vpn, val updater: Updater, val server: () -> Server?, val person: () -> String?, val web: () -> Unit, val signOut: () -> Unit,
+    val otherServer: () -> Unit, val settings: () -> Unit, val connected: () -> Unit, val unlock: UnlockHost, val vpnFile: VpnFileHost,
 )
 
 /** The VPN file that was picked. It waits in the window until this page is there to read it, also behind the lock. */
@@ -79,10 +77,10 @@ private const val EXITS_INTERVAL_MS = 30_000L
 private const val NOT_ALLOWED =
     "Android did not allow the VPN. Tap the round button again and choose OK. If Android asks nothing, another VPN app is set as Always-on VPN."
 
-/** The first page of the app ("vpn") with the VPN of this phone, and the settings of this phone ("pc"). */
+/** The VPN of this phone, or the settings of this phone. [connect]: it has just been set up, so switch it on. */
 @Composable
-fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, modifier: Modifier = Modifier) {
-    var details by remember(section) { mutableStateOf(false) } // the rest about the VPN, behind the first page
+fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Modifier = Modifier) {
+    var details by remember(settings) { mutableStateOf(false) } // the rest about the VPN, behind the first page
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -90,43 +88,30 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
     val exitController = context.app.exits
 
     val phone by host.vpn.phone.collectAsStateWithLifecycle()
-    val update by host.updater.ui.collectAsStateWithLifecycle()
     val exitState by exitController.ui.collectAsStateWithLifecycle()
+    val update by host.updater.ui.collectAsStateWithLifecycle()
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var mayInstall by remember { mutableStateOf(host.updater.allowed()) }
     var hasFinger by remember { mutableStateOf(UnlockPhone.hasFinger(context)) }
     val lockOn by host.unlock.on.collectAsStateWithLifecycle()
 
-    val seen by host.watch.ui.collectAsStateWithLifecycle()
-    var showExits by remember(section) { mutableStateOf(false) }
+    val prefs = remember { ParityPrefs(context) }
+    var autoUpdate by remember { mutableStateOf(prefs.autoUpdate) }
+    var showExits by remember(settings) { mutableStateOf(false) }
     var carOutside by remember { mutableStateOf(host.vpn.wantsCarOutside()) }
-    var showForget by remember { mutableStateOf(false) }
-    var showSetup by remember { mutableStateOf(false) }
-    var showRemove by remember { mutableStateOf(false) }
     var showSignOut by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
-    var pendingImport by remember { mutableStateOf<PendingImport?>(null) }
     var allowVpn by remember { mutableStateOf<Intent?>(null) } // Android's own question, once it was explained
     var pageMessage by remember { mutableStateOf<String?>(null) }
     var pageError by remember { mutableStateOf<String?>(null) }
-    var accountUser by remember(host.server()?.address) { mutableStateOf<String?>(null) }
 
     // A report counts only for the connection it was made of.
     var leakReport by remember(phone.on, phone.client, phone.connectedSinceMs) { mutableStateOf<LeakReport?>(null) }
     var checkingLeaks by remember { mutableStateOf(false) }
 
-    val api = host.api()
     // The exit node is this phone's own choice: nobody has to sign in for it.
     val exitApi = remember(phone.client, phone.on, phone.connectedSinceMs) { DeviceApi.of(host.vpn, host.server()?.address) }
     val server = host.server()
-
-    LaunchedEffect(api, server?.address, server?.pin, seen.reachable) {
-        val current = api
-        accountUser = if (current != null && server != null) {
-            withContext(Dispatchers.IO) { AccountLogic.user(server.address, server.pin, current.cookie) }
-        } else null
-    }
 
     /** Public addresses of the exit nodes of this server, as far as it knows them. */
     var addresses by remember(host.server()?.address) { mutableStateOf(emptyMap<String, String>()) }
@@ -136,18 +121,6 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
 
     val vpnPermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) host.vpn.switch(true) else pageError = NOT_ALLOWED
-    }
-
-    val vpnFile = host.vpnFile.picked()
-    LaunchedEffect(vpnFile) {
-        if (vpnFile == null) return@LaunchedEffect
-        pageError = null
-        val loaded = withContext(Dispatchers.IO) { readWireGuardFile(context, vpnFile) }
-        loaded.onSuccess { pendingImport = it }
-        loaded.onFailure {
-            pageError = it.message ?: "Could not read that file."
-            host.vpnFile.taken()
-        }
     }
 
     // In the app's own scope: leaving the page must not stop it halfway.
@@ -172,16 +145,15 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
     }
 
     val nodes = exitState.snapshot?.exitNodes?.map { it.name }.orEmpty()
-    LaunchedEffect(api, nodes) {
-        if (api == null || nodes.isEmpty()) return@LaunchedEffect
-        addresses = addresses + withContext(Dispatchers.IO) { ParityExit.addresses(api) }
+    LaunchedEffect(exitApi, nodes) {
+        if (exitApi == null || nodes.isEmpty()) return@LaunchedEffect
+        addresses = addresses + withContext(Dispatchers.IO) { ParityExit.addresses(exitApi) }
     }
 
     // What Android's own settings may have changed meanwhile.
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                mayInstall = host.updater.allowed()
                 hasFinger = UnlockPhone.hasFinger(context)
                 nowMs = System.currentTimeMillis()
             }
@@ -199,14 +171,20 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
         }
     }
 
+    val switchOn: () -> Unit = {
+        allowVpn = VpnService.prepare(context)
+        if (allowVpn == null) host.vpn.switch(true)
+    }
     val connectOrDisconnect: () -> Unit = {
         pageError = null
         pageMessage = null
-        if (phone.on) {
-            host.vpn.switch(false)
-        } else {
-            allowVpn = VpnService.prepare(context)
-            if (allowVpn == null) host.vpn.switch(true)
+        if (phone.on) host.vpn.switch(false) else switchOn()
+    }
+
+    LaunchedEffect(connect) {
+        if (connect) {
+            host.connected()
+            switchOn()
         }
     }
 
@@ -220,86 +198,57 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
         }
     }
 
-    val signIn: () -> Unit = { if (host.server() == null) host.changeServer() else host.open() }
-
-    val pickFile: () -> Unit = {
-        try {
-            host.vpnFile.pick()
-        } catch (_: ActivityNotFoundException) {
-            pageError = "There is no app on this phone to choose a file with."
-        }
-    }
-
-    // On the first page and in the settings alike.
-    val appVersion: @Composable () -> Unit = {
-        AppVersion(
-            update = update,
-            mayInstall = mayInstall,
-            // In the app's own scope: stopped halfway they would stay "Checking…" and "Updating…".
-            onCheckUpdates = { context.app.scope.launch { host.updater.check(now = true) } },
-            onInstallUpdate = { update.release?.let { release -> context.app.scope.launch { host.updater.install(release) } } },
-            onAllowInstall = {
-                if (!openSettings(context, ownPage(context, Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))) {
-                    pageError = "Android's install permission screen could not be opened."
-                }
-            },
-        )
-    }
-
-    BoxWithConstraints(modifier.fillMaxSize().imePadding().semantics { paneTitle = if (section == "pc") "This phone" else "VPN" }, contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(modifier.fillMaxSize().imePadding().semantics { paneTitle = if (settings) "This phone" else "VPN" }, contentAlignment = Alignment.TopCenter) {
         val wide = maxWidth > 600.dp
         BackHandler(details) { details = false }
-        key(section == "pc", details) { // each page has its own place to scroll to
+        key(settings, details) { // each page has its own place to scroll to
             Column(
                 Modifier
                     .widthIn(max = 760.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = if (wide) 24.dp else if (section == "pc") 12.dp else 20.dp, vertical = 12.dp),
+                    .padding(horizontal = if (wide) 24.dp else if (settings) 12.dp else 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (section == "pc") {
+                if (settings) {
                     Text("This phone", Modifier.semantics { heading() }, style = Words.page)
                 } else if (details) {
                     BackRow("VPN") { details = false }
                     Text("Protection and settings", Modifier.semantics { heading() }, style = Words.page)
                 } else {
-                    FirstTop { onSection("pc") }
-                    phone.client.let { client ->
-                        val (listed, lost) = if (client == null) null to false else ParityLogic.exitNow(exitState, client)
+                    FirstTop(host.settings)
+                    phone.client?.let { client ->
+                        val (listed, lost) = ParityLogic.exitNow(exitState, client)
                         val exit = phone.exit?.ifEmpty { null } ?: listed.takeIf { phone.exit == null }
-                        FirstButton(FirstLogic.words(phone, nowMs, exitState.reloadingConfig), phone.on) {
-                            if (client != null) connectOrDisconnect() else if (api != null) showSetup = true else signIn()
+                        FirstButton(FirstLogic.words(phone, nowMs, exitState.reloadingConfig), phone.on, connectOrDisconnect)
+                        if (phone.on && phone.silent) {
+                            Press("Disconnect and use another server", host.otherServer, Modifier.fillMaxWidth())
+                        } else if (!phone.on && phone.error != null) {
+                            Press("Use another server", host.otherServer, Modifier.fillMaxWidth())
                         }
-                        if (client == null) {
-                            Press("Set up from your server", { if (api != null) showSetup = true else signIn() }, Modifier.fillMaxWidth(), PressKind.MAIN)
-                            Press("Import a WireGuard file", pickFile, Modifier.fillMaxWidth())
-                        } else {
-                            if (ParityLogic.waitsLong(phone, nowMs)) {
-                                Press("Go out through your server", {
-                                    if (exitApi != null) launchExitChange("") else context.app.scope.launch { host.vpn.goStraight(null) }
-                                }, Modifier.fillMaxWidth(), enabled = !exitState.changing)
-                            }
-                            Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                                FirstRow(
-                                    if (phone.on) "Going out through" else "Will go out through",
-                                    FirstLogic.goingOut(exit, phone.traffic) + if (lost) ", not answering" else "",
-                                    lost,
-                                ) { showExits = true }
-                                if (phone.on) FirstRow("Speed", FirstLogic.speedText(phone.rxSpeed, phone.txSpeed))
-                                FirstRow("Websites see", FirstLogic.seen(phone, exit, addresses, remember(client) { host.vpn.serverAddress() }))
-                                FirstRow("Protection and settings", "") { details = true }
-                                HorizontalDivider()
-                            }
+                        if (ParityLogic.waitsLong(phone, nowMs)) {
+                            Press("Go out through your server", {
+                                if (exitApi != null) launchExitChange("") else context.app.scope.launch { host.vpn.goStraight(null) }
+                            }, Modifier.fillMaxWidth(), enabled = !exitState.changing)
                         }
-                        if (server != null) Press("Manage the server", host.open, Modifier.fillMaxWidth())
+                        Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            FirstRow(
+                                if (phone.on) "Going out through" else "Will go out through",
+                                FirstLogic.goingOut(exit, phone.traffic) + if (lost) ", not answering" else "",
+                                lost,
+                            ) { showExits = true }
+                            if (phone.on) FirstRow("Speed", FirstLogic.speedText(phone.rxSpeed, phone.txSpeed))
+                            FirstRow("Websites see", FirstLogic.seen(phone, exit, addresses, remember(client) { host.vpn.serverAddress() }))
+                            FirstRow("Protection and settings", "") { details = true }
+                            HorizontalDivider()
+                        }
                     }
-                    appVersion()
+                    AppVersion(host.updater)
                 }
 
                 pageError?.let { Notice(Tone.BAD, "Not done", it) }
                 pageMessage?.let { Notice(Tone.OK, "Done", it) }
-                if (section != "pc" && ParityLogic.mayPass(phone)) {
+                if (!settings && ParityLogic.mayPass(phone)) {
                     Notice(
                         Tone.WARN,
                         "One more step to let nothing out",
@@ -313,14 +262,7 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                         },
                     )
                 }
-                if (api != null && seen.status != null && !seen.reachable) {
-                    Notice(
-                        Tone.WARN,
-                        "OpsDesk server not reachable",
-                        "The VPN keeps its last settings. Check the internet connection or the server address.",
-                    )
-                }
-                if (section != "pc" && details) {
+                if (!settings && details) {
                     if (phone.client != null) {
                         val (exit, lost) = ParityLogic.exitNow(exitState, phone.client.orEmpty())
                         ParityFacts(phone, exit, lost)
@@ -345,51 +287,18 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                         },
                     )
                     phone.client?.let { client ->
-                        SetupGroup(phone, client, nowMs, { showSetup = true }, pickFile, { showRemove = true })
+                        SetupGroup(phone, client, nowMs)
                     }
-                } else if (section == "pc") {
-                    val noPasskey = server?.let { PasskeyRules.why(it.address, it.pin, Build.VERSION.SDK_INT) }
-                    val hasPasskey = PasskeyStore(context).of(server?.address) != null
-                    val mayAdd = server != null && noPasskey == null && !hasPasskey && hasFinger && api != null
-                    val openFinger: () -> Unit = {
-                        if (!openFingerprintSettings(context)) {
-                            pageError = "Android's fingerprint settings could not be opened on this phone."
+                } else if (settings) {
+                    Group("Account", quiet = true) {
+                        KeyValue("Server", server?.address?.substringAfter("://") ?: if (phone.client == null) "Not connected" else "From a WireGuard file")
+                        host.person()?.let { KeyValue("Signed in as", it) }
+                        if (phone.client != null) Press("Sign out…", { showSignOut = true }, small = true)
+                        if (server != null) {
+                            Quiet("Whoever runs the server finds people, devices and exit nodes on its web page. The browser warns there once, because the server made its own certificate: choose Advanced, then Continue.")
+                            Press("Manage the server on its web page", host.web, kind = PressKind.LINK)
                         }
                     }
-                    val passkeyNote = when {
-                        server == null -> "Connect to OpsDesk first."
-                        noPasskey != null -> noPasskey
-                        hasPasskey -> "This phone has one. It stays on this phone and is not copied to your Google account."
-                        !hasFinger -> "Set up a fingerprint or a strong face unlock in Android's settings first."
-                        api == null -> "This phone has none. Sign in to add one."
-                        else -> "This phone has none. With one you sign in without password and code."
-                    }
-                    val passkeyHelp: Pair<String, () -> Unit>? = when {
-                        mayAdd -> "Add a passkey" to host.unlock.addPasskey
-                        server == null -> "Connect to OpsDesk" to host.changeServer
-                        noPasskey != null -> if (
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-                            (PasskeyRules.host(server.address) == null || server.pin != null)
-                        ) {
-                            "Change server" to host.changeServer
-                        } else {
-                            null
-                        }
-                        hasPasskey -> null
-                        !hasFinger -> "Open fingerprint settings" to openFinger
-                        api == null -> "Sign in" to signIn
-                        else -> null
-                    }
-                    AccountGroup(
-                        address = server?.address,
-                        signedIn = api != null,
-                        user = accountUser,
-                        passkey = passkeyNote,
-                        passkeyButton = passkeyHelp?.first,
-                        onPasskey = passkeyHelp?.second,
-                        onChangeServer = host.changeServer,
-                        onSignOut = { showSignOut = true },
-                    )
                     UnlockGroup(
                         on = lockOn,
                         possible = hasFinger,
@@ -402,13 +311,15 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                         context.app.scope.launch { host.vpn.putCarOutside(on)?.let { pageError = it } }
                     }
                     Group("This app", quiet = true) {
-                        appVersion()
+                        AppVersion(host.updater)
                         SwitchRow(
                             "Install updates by itself",
                             "Install new versions of the app when it is not on the screen.",
-                            seen.autoUpdate,
-                            host.watch::installAlone,
-                        )
+                            autoUpdate,
+                        ) {
+                            prefs.autoUpdate = it
+                            autoUpdate = it
+                        }
                         Press("About this app", { showAbout = true }, kind = PressKind.LINK)
                     }
                     val diagnostics = PhoneMoreLogic.diagnostics(
@@ -445,15 +356,14 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
                             }
                         },
                     )
-                    ParityServer(server?.address, server?.pin, seen)
-                    RemoveGroup(
-                        onForget = { showForget = true },
-                        onUninstall = {
+                    Group("Remove", quiet = true, last = true) {
+                        Press("Uninstall…", {
                             if (!openSettings(context, ownPage(context, Settings.ACTION_APPLICATION_DETAILS_SETTINGS))) {
                                 pageError = "Android's page of this app could not be opened."
                             }
-                        },
-                    )
+                        }, kind = PressKind.DANGER, small = true)
+                        Quiet("Opens Android's page of this app.")
+                    }
                 }
             }
         }
@@ -480,6 +390,10 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
             onSelect = { if (!it.current && exitController.requestChange(it.node, client, host.vpn)) launchExitChange(it.node) },
             onClose = { showExits = false },
         ) {
+            if (read && exitState.snapshot?.exitNodes?.isEmpty() == true) { // nothing to choose from yet: say where that comes from
+                Quiet("There is no exit node yet. Whoever runs the server adds Private Internet Access on its web page, with their own account there. Then you choose it here.")
+                Press("Add one on the web page", host.web, small = true)
+            }
             if (!phone.on) {
                 Press("Connect", {
                     showExits = false
@@ -519,80 +433,20 @@ fun PhonePage(host: PhoneHost, section: String, onSection: (String) -> Unit, mod
         )
     }
 
-    if (showSetup) {
-        PhoneSetupDialog(
-            api = api,
-            vpn = host.vpn,
-            currentClient = phone.client,
-            onPickFile = {
-                showSetup = false
-                pickFile()
-            },
-            onDone = { message ->
-                showSetup = false
-                pageMessage = if (host.vpn.phone.value.on) message else "$message Tap the round button to connect."
-                pageError = null
-                details = false
-            },
-            onClose = { showSetup = false },
-        )
-    }
-
-    pendingImport?.let { imp ->
-        ImportConfirmDialog(
-            pending = imp,
-            replacing = phone.client,
-            onConfirm = { chosenName ->
-                pendingImport = null
-                host.vpnFile.taken()
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) { host.vpn.setUp(chosenName, imp.settings) }
-                        pageMessage = "Imported $chosenName on this phone. Tap the round button to connect."
-                        pageError = null
-                        details = false
-                    } catch (e: ApiError) {
-                        pageError = e.message ?: "The VPN file could not be used."
-                    }
-                }
-            },
-            onClose = {
-                pendingImport = null
-                host.vpnFile.taken()
-            },
-        )
-    }
-
-    if (showRemove && phone.client != null) {
-        Ask(
-            title = "Remove the VPN from this phone?",
-            text = "The device ${phone.client} stays on the server, so you can set it up here again.",
-            yes = "Remove",
-            onYes = {
-                showRemove = false
-                host.vpn.forget()
-                details = false
-                pageMessage = "Removed the VPN from this phone."
-            },
-            onClose = { showRemove = false },
-            danger = true,
-        )
-    }
-
     if (showSignOut) {
         Ask(
-            title = "Sign out?",
-            text = "You need your password to sign in again. This phone's VPN stays as it is.",
+            title = "Sign out on this phone?",
+            text = "The VPN is switched off, and this phone's connection is deleted. To connect again you need the server, your name and your password.",
             yes = "Sign out",
             onYes = {
                 showSignOut = false
                 host.signOut()
             },
             onClose = { showSignOut = false },
+            danger = true,
         )
     }
 
-    if (showForget) ParityForgetDialog(host.forget) { showForget = false }
     if (showAbout) AboutDialog { showAbout = false }
 }
 
@@ -661,15 +515,12 @@ private fun ProtectionGroup(
     Press(if (checking) "Checking…" else "Check for leaks", onCheck, busy = checking, small = true)
 }
 
-/** What this phone is on the server, and other settings for it. */
+/** What this phone is on the server. */
 @Composable
 private fun SetupGroup(
     phone: PhoneVpn,
     client: String,
     nowMs: Long,
-    onSetUp: () -> Unit,
-    onImport: () -> Unit,
-    onRemove: () -> Unit,
 ) = Group("VPN settings of this phone", last = true) {
     KeyValue("Device", client)
     KeyValue(
@@ -682,21 +533,25 @@ private fun SetupGroup(
     )
     KeyValue("Last contact", if (phone.lastHandshakeMs > 0L) PhoneLogic.formatAgo(phone.lastHandshakeMs, nowMs) else "Not yet")
     SettingRow("Start with Android", "The VPN comes back by itself after a restart, when it was on.")
-    Presses { side ->
-        Press("Set up again", onSetUp, side, small = true)
-        Press("Import a file", onImport, side, small = true)
-    }
-    Press("Remove from this phone…", onRemove, kind = PressKind.DANGER, small = true)
 }
 
+/** The app's own version, and the button for a new one. */
 @Composable
-private fun AppVersion(
-    update: UpdateState,
-    mayInstall: Boolean,
-    onCheckUpdates: () -> Unit,
-    onInstallUpdate: () -> Unit,
-    onAllowInstall: () -> Unit,
-) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+internal fun AppVersion(updater: Updater) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+    val context = LocalContext.current
+    val state by updater.ui.collectAsStateWithLifecycle()
+    val update = state
+    var mayInstall by remember { mutableStateOf(updater.allowed()) }
+    var noPage by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(updater) {
+        mayInstall = updater.allowed()
+        onPauseOrDispose {}
+    }
+    // In the app's own scope: stopped halfway they would stay "Checking…" and "Updating…".
+    val onCheckUpdates: () -> Unit = { context.app.scope.launch { updater.check(now = true) } }
+    val onInstallUpdate: () -> Unit = { update.release?.let { release -> context.app.scope.launch { updater.install(release) } } }
+    val onAllowInstall: () -> Unit = { noPage = !openSettings(context, ownPage(context, Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)) }
+    if (noPage) Notice(Tone.BAD, "Not done", "Android's install permission screen could not be opened.")
     val release = update.release
     Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(3.dp)) {
         Text("OpsDesk VPN ${BuildConfig.VERSION_NAME}", style = Words.card)
@@ -737,14 +592,7 @@ private fun AppVersion(
     }
 }
 
-@Composable
-private fun RemoveGroup(onForget: () -> Unit, onUninstall: () -> Unit) =
-    Group("Remove", quiet = true, last = true) { ParityRemove(onForget, onUninstall) }
-
 private fun ownPage(context: Context, action: String) = Intent(action, "package:${context.packageName}".toUri())
-
-private fun notificationSettings(context: Context) =
-    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
 
 /** False when this phone has no such page. */
 private fun openSettings(context: Context, page: Intent): Boolean = try {
@@ -754,24 +602,7 @@ private fun openSettings(context: Context, page: Intent): Boolean = try {
     false
 }
 
-@RequiresApi(Build.VERSION_CODES.R)
-private fun openBiometricEnroll(context: Context): Boolean = openSettings(
-    context,
-    Intent(Settings.ACTION_BIOMETRIC_ENROLL).putExtra(
-        Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
-        BiometricManager.Authenticators.BIOMETRIC_STRONG,
-    ),
-)
-
-/** Android's fingerprint or face settings; false when this phone has neither page. */
-private fun openFingerprintSettings(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        if (openBiometricEnroll(context)) return true
-    }
-    return openSettings(context, Intent(Settings.ACTION_SECURITY_SETTINGS))
-}
-
-private fun readWireGuardFile(context: Context, uri: Uri): Result<PendingImport> {
+internal fun readWireGuardFile(context: Context, uri: Uri): Result<PendingImport> {
     val name = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null

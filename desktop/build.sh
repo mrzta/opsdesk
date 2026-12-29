@@ -14,7 +14,6 @@ if [ "$tag" = dev ]; then product=0.0.1; else
   printf '%s' "$tag" | grep -qxE 'desktop-v(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){2}' || fail "the tag must be dev or desktop-vX.Y.Z, got: $tag"
 fi
 if [ ! -f "${DOTNET:-}" ] || [ ! -f "${WIX:-}" ]; then fail "DOTNET must be the dotnet program and WIX WiX 7's wix.dll"; fi
-[ -f internal/desk/page/dist/index.html ] || fail "the screens are missing: npm run build:desktop in frontend/ puts them in internal/desk/page/dist"
 
 payload=internal/payload/files
 stage=$(mktemp -d)

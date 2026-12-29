@@ -11,7 +11,14 @@ import (
 	"wintray/internal/core"
 	"wintray/internal/vpn/machine"
 	"wintray/internal/vpn/wire"
+	webwindow "wintray/internal/window"
 )
+
+type memoryVault map[string]string
+
+func (v memoryVault) Load(at string) (string, error) { return v[at], nil }
+func (v memoryVault) Save(at, secret string) error   { v[at] = secret; return nil }
+func (v memoryVault) Delete(at string) error         { delete(v, at); return nil }
 
 // servers is the tunnel of a PC in memory. Only the servers in alive answer.
 type servers struct {
@@ -121,7 +128,6 @@ func TestTheServerOfTheVPNBeforeIsGone(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 	vault := memoryVault{"https://10.9.0.1:8090": "token"}
 	state := &appState{vault: vault, settings: core.Settings{Address: "https://10.9.0.1:8090", PinSHA256: "x", NoStartup: true}}
-	syncDeskAddress(state, state.settings.Address)
 	if err := saveServer(state, core.Settings{}, true); err != nil || len(vault) != 0 || state.settings != (core.Settings{NoStartup: true}) {
 		t.Fatalf("the old server is still known: %v %v %+v", err, vault, state.settings)
 	}
@@ -200,29 +206,30 @@ func TestTheServerThatWasTyped(t *testing.T) {
 	}
 }
 
-// Settings from the page count only while the app waits for them, and only once.
-func TestThePagesAnswerCountsOnce(t *testing.T) {
-	const conf = "[Interface]\nPrivateKey = AgIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=\nAddress = 10.8.0.2/32\n[Peer]\n" +
-		"PublicKey = AgIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=\nEndpoint = 192.0.2.1:51820\nAllowedIPs = 0.0.0.0/0\n"
-	waiting := func() *setupRun {
-		return &setupRun{join: true, m: setupModel{Kind: fromFile, Code: true, At: stepInstalled, Page: pageLooking}}
-	}
-	for name, r := range map[string]*setupRun{"nobody asked": {m: setupModel{Page: pageLooking}}, "it is on another page": {join: true, m: setupModel{Page: pageAsk}},
-		"it has them": {join: true, conf: &wire.Settings{}, m: setupModel{Page: pageLooking}}} {
-		was := *r
-		if r.given(&appState{}, conf, ""); r.private != "" || r.m.Page != was.m.Page || r.conf != was.conf {
-			t.Errorf("%s, and the settings are taken: %+v", name, r)
+// What is typed wrong on the page that connects this PC is said there, and a step back is always possible.
+func TestTypingOnTheLoginPage(t *testing.T) {
+	state := &appState{}
+	for typed, says := range map[string]string{"": "Enter the address", "http://vpn.example.com": "https://", "vpn example": "does not look like",
+		"https://vpn.example.com:8090/setup?token=": "without a path"} {
+		if loginServer(state, typed); state.login.Busy || state.login.Who || !strings.Contains(state.login.Problem, says) {
+			t.Errorf("%q: %+v", typed, state.login)
 		}
 	}
-	for _, bad := range []string{"", "nonsense", strings.Replace(conf, "Endpoint", "Endpunkt", 1)} {
-		r := waiting()
-		if r.given(&appState{}, bad, ""); r.conf != nil || r.m.Page != pageFailed || r.m.Problem == "" || r.m.Press(btnMain) != actWork {
-			t.Errorf("%q: %+v", bad, r.m)
-		}
+	const link = "https://203.0.113.9:8090/setup?token=abc"
+	if setupLink(" https://203.0.113.9:8090/set\r\nup?token=abc ") != link || setupLink("https://203.0.113.9:8090/setup") != "" || setupLink("file:///setup?token=abc") != "" {
+		t.Error("a new server's link")
 	}
-	r, state := waiting(), &appState{}
-	state.vpn.changing.Store(true) // so that nothing is started here
-	if r.given(state, conf, ""); r.conf == nil || r.private == "" || r.m.Route == nil {
-		t.Errorf("not taken: %+v", r.m)
+	if loginPerson(state, "anna", "x"); state.login.Busy {
+		t.Error("signs in to no server")
+	}
+	state.login = login{at: "https://192.0.2.1", Login: webwindow.Login{Open: true, Who: true}}
+	if loginPerson(state, " ", "x"); state.login.Busy || state.login.Problem == "" {
+		t.Errorf("nobody signs in: %+v", state.login)
+	}
+	if loginBack(state); state.login.Who || !state.login.Open || state.login.Problem != "" {
+		t.Errorf("not back at the server: %+v", state.login)
+	}
+	if loginBack(state); state.login.Open {
+		t.Error("the page stays")
 	}
 }

@@ -31,9 +31,6 @@ dist/
 *.db-shm
 
 # the built screens of the Windows app are generated, except the placeholder
-!desktop/internal/desk/page/dist/
-desktop/internal/desk/page/dist/*
-!desktop/internal/desk/page/dist/.keep
 
 # new interface (frontend/build.sh)
 frontend/node_modules/

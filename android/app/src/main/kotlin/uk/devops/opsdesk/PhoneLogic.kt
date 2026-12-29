@@ -98,7 +98,52 @@ data class LeakReport(
     val routesSub: String,
 )
 
+/**
+ * Notices that a server died. WireGuard itself says nothing for three minutes, but whoever receives something answers within ten
+ * seconds: what only goes out for longer goes nowhere. Keepalives get no answer, and are too small to count. The same rule as
+ * desktop/internal/vpn/machine/flow.go.
+ */
+class Flow {
+    private var rx = -1L
+    private var tx = 0L
+    private var since = 0L // it only goes out; 0: not now
+    private var saw = 0L
+
+    @Synchronized
+    fun dead(nowMs: Long, rx: Long, tx: Long): Boolean {
+        val gap = nowMs - saw > GAP_MS // the phone slept: what went out before says nothing
+        saw = nowMs
+        if (rx != this.rx || tx < this.tx || gap) {
+            this.rx = rx
+            this.tx = tx
+            since = 0L
+            return false
+        }
+        if (tx == this.tx) return false
+        if (since == 0L) since = nowMs
+        return nowMs - since >= DEAD_MS && tx - this.tx >= DEAD_BYTES
+    }
+
+    private companion object {
+        const val DEAD_MS = 20_000L
+        const val DEAD_BYTES = 250L
+        const val GAP_MS = 10_000L
+    }
+}
+
 object PhoneLogic {
+    /** Whether the VPN [settings] are of the server whose page is at [address]; a name that is not known now counts as yes. */
+    fun sameServer(settings: String, address: String, lookup: (String) -> List<String>): Boolean {
+        val page = address.substringAfter("://").substringBefore('/').substringBeforeLast(':').trim('[', ']')
+        val lines = settings.lineSequence().map { it.substringBefore('#') }
+        fun value(key: String) = lines.firstOrNull { it.substringBefore('=').trim().equals(key, ignoreCase = true) }?.substringAfter('=')?.trim().orEmpty()
+        val end = value("Endpoint").substringBeforeLast(':').trim('[', ']')
+        val inside = value("DNS").split(',').map { it.trim() }
+        if (page.equals(end, ignoreCase = true) || page in inside) return true
+        val pages = lookup(page)
+        return pages.isEmpty() || pages.any { it in inside } || lookup(end).any { it in pages }
+    }
+
     private val IPV6_DEFAULT = setOf("::/0", "::0/0")
 
     /** Addresses that are no part of the internet: for private use, and those for tests, examples and groups. */

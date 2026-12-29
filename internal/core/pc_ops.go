@@ -126,11 +126,11 @@ func PCJoin(ctx context.Context, op OpContext, code, key string) (map[string]any
 	}
 	op.logFor("pc_join", device, "")
 	base := op.vpnBase(ctx)
-	return map[string]any{"settings": found, "token": token, "base": base, "cert_sha256": op.certHash()}, nil
+	return map[string]any{"settings": found, "token": token, "base": base, "cert_sha256": op.CertHash()}, nil
 }
 
-// certHash is the SHA-256 of the server's own certificate, which the PC then trusts and no other.
-func (o OpContext) certHash() string {
+// CertHash is the SHA-256 of the server's own certificate, which the PC then trusts and no other.
+func (o OpContext) CertHash() string {
 	data, err := os.ReadFile(o.Config.TLSCertFile())
 	if err != nil {
 		return ""

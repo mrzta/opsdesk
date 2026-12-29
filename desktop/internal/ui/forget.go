@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// forgetDeskSettings removes the full app's saved server address and signed-in mark.
-func forgetDeskSettings(dir string) error {
-	var problems []error
+// forgetPages removes what versions before 4.5 kept for the admin's pages inside the app: their address and browser folder.
+func forgetPages(dir string) error {
+	problems := []error{removeDir(filepath.Join(dir, "browser"), 10, 200*time.Millisecond)}
 	for _, name := range []string{"settings.json", "settings.json.damaged"} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			problems = append(problems, err)

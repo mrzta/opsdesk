@@ -178,7 +178,7 @@ interface ExitLink : ExitVpn {
  * the phone's address in the VPN, so it can only go through the tunnel, and WireGuard has proven who is at both ends.
  */
 class DeviceApi(private val link: ExitLink, private val own: String, private val server: String, private val ports: List<Int>) :
-    Api("https://$server", null) {
+    ExitApi {
     private var port = 0
     private var certificate = ""
 
@@ -211,7 +211,7 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
     }
 
     private fun list(): JSONObject {
-        val me = ask("GET", "/api/v1/device", null).optJSONObject("me") ?: throw ApiError(UNREACHABLE)
+        val me = ask("GET", "/api/v1/device", null).optJSONObject("me") ?: throw ApiError(Api.UNREACHABLE)
         val direct = strings(me, "direct")
         reachable = direct
         val given = me.optString("exit")
@@ -287,7 +287,7 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
         val s = Socket()
         try {
             s.bind(InetSocketAddress(own, 0))
-            s.connect(InetSocketAddress(server, to), TIMEOUT_MS)
+            s.connect(InetSocketAddress(server, to), Api.TIMEOUT_MS)
             s.soTimeout = ANSWER_MS
             return s
         } catch (e: IOException) {
@@ -334,7 +334,7 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
             port = 0 // the server may have a new certificate
             throw ApiError("A secure connection to the server could not be made.")
         } catch (_: IOException) {
-            throw ApiError(UNREACHABLE)
+            throw ApiError(Api.UNREACHABLE)
         }
         val page = try {
             JSONObject(text)
@@ -350,7 +350,7 @@ class DeviceApi(private val link: ExitLink, private val own: String, private val
                     "Your server is too old for this app, or something else answers at its address. Update the server, or go out through your server.",
                     "old_server",
                 )
-            error == null -> ApiError(UNREACHABLE)
+            error == null -> ApiError(Api.UNREACHABLE)
             else -> ApiError(error.optString("message").ifEmpty { "The server refused that exit node." }, error.optString("code").ifEmpty { "exit" })
         }
     }

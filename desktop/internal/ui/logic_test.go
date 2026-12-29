@@ -96,17 +96,14 @@ func checkOutage(t *testing.T) {
 	}
 }
 
-func TestPlacesAndForgetting(t *testing.T) {
-	if PlaceFor("#/pc") != "#/pc" || PlaceFor("") != "#/" || PlaceFor("/app/devices/x") != "#/" {
-		t.Fatal("PlaceFor")
-	}
+func TestForgetting(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"settings.json", "browser"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := errors.Join(forgetDeskSettings(dir), removeDir(filepath.Join(dir, "browser"), 1, 0)); err != nil {
+	if err := forgetPages(dir); err != nil {
 		t.Fatal(err)
 	}
 	if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
@@ -171,20 +168,6 @@ func TestUpdateAnswer(t *testing.T) {
 	}
 	if InUse(true, true, 0) || !InUse(false, true, time.Hour) || !InUse(false, false, time.Minute) || InUse(false, false, time.Hour) {
 		t.Fatal("InUse")
-	}
-	for _, c := range []struct {
-		row               VersionRow
-		state, next, text string
-	}{
-		{VersionRow{Staged: "2", Next: "2"}, "ready", "2", ""},
-		{VersionRow{Staged: "2", Waiting: "Waits."}, "waiting", "2", "Waits."},
-		{VersionRow{Next: "2", Said: "Could not check."}, "error", "2", "Could not check."},
-		{VersionRow{Next: "2", Said: "Version 2 is available."}, "ready", "2", "Version 2 is available."},
-		{VersionRow{Said: "Up to date. 1 is the newest version."}, "latest", "", ""},
-	} {
-		if state, next, text := c.row.State(); state != c.state || next != c.next || text != c.text {
-			t.Fatalf("%+v: %q %q %q", c.row, state, next, text)
-		}
 	}
 	newer := func(v string) bool { return v == "1.4.0" }
 	for want, st := range map[string]*core.Status{

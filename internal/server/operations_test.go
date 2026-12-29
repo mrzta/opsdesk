@@ -250,6 +250,7 @@ func play(t *testing.T, dir, area, recorded string) string {
 		p.set("file", fmt.Sprintf(`admin.json {"user": "admin", "hash": "$argon2id$v=19$m=8,t=1,p=1$c2FsdA$%s"}`, base64.RawStdEncoding.EncodeToString(sum)))
 	}
 	p.srv = New(cfg, p)
+	p.srv.passwordOnly = true
 	if strings.Contains(title, "demo") { // no provider is asked
 		p.srv.Providers = core.NewProviders(filepath.Join(dir, "vpn-providers.json"), dir)
 		p.srv.Providers.Places = func(context.Context) ([]pia.Place, error) { return places, nil }

@@ -320,14 +320,14 @@ func TestSetupWindow(t *testing.T) {
 		t.Fatalf("a code that did not work: %+v", v)
 	}
 	// Done, but nothing goes out yet: that is said.
-	m = setupModel{Kind: fromFile, Code: true, Account: true, Page: pageDone, Service: &wire.Status{Phase: "active", Want: true, Exit: "PIA", Protection: &wire.Protection{DNSHeld: true, DNS: true}}}
+	m = setupModel{Kind: fromFile, Code: true, Page: pageDone, Service: &wire.Status{Phase: "active", Want: true, Exit: "PIA", Protection: &wire.Protection{DNSHeld: true, DNS: true}}}
 	if v = m.View(); !strings.Contains(v.Problem, "connecting to PIA") || strings.Contains(v.Switches[0].Note, "no DNS server") {
 		t.Fatalf("done, while it waits: %+v", v)
 	}
 
-	// The code of a new server: two steps, then the account.
+	// The code of a new server: two steps, and it is done.
 	m = setupModel{Kind: fromFile, Code: true, Page: pageDone}
-	if v = m.View(); len(v.Steps) != 2 || v.Main != "Create your account" || m.Press(btnMain) != actClose {
+	if v = m.View(); len(v.Steps) != 2 || v.Main != "Done" || v.Heading != "The VPN is on" || m.Press(btnMain) != actClose {
 		t.Fatalf("new server: %+v", v)
 	}
 
@@ -337,19 +337,9 @@ func TestSetupWindow(t *testing.T) {
 		m.Press(btnMain) != actYes || m.Press(btnSecond) != actNo {
 		t.Fatalf("replace: %+v", v)
 	}
-	if v = (&setupModel{Kind: newPC}).View(); !strings.Contains(v.Text, "New server? Paste the long link") {
+	if v = (&setupModel{Kind: newPC}).View(); !strings.Contains(v.Text, "New server? Open the link") {
 		t.Fatalf("the link of a new server is not explained: %s", v.Text)
 	}
-	// After the account was made with the link: one yes for the VPN, and "Later" closes the window.
-	m = setupModel{Kind: fromFile, Code: true, Account: true, Page: pageReady, Route: homeSettings()}
-	if v = m.View(); v.Main != "Turn it on" || v.Second != "Later" || m.Press(btnSecond) != actClose {
-		t.Fatalf("the VPN of a new server: %+v", v)
-	}
-	m.Page = pageDone
-	if v = m.View(); v.Main != "Done" || v.Heading != "The VPN is on" {
-		t.Fatalf("the VPN of a new server is on: %+v", v)
-	}
-
 	for want, s := range map[string]*wire.Settings{
 		"All internet traffic.":  homeSettings("0.0.0.0/1", "128.0.0.0/1"),
 		"All internet traffic. ": homeSettings("::/0"),

@@ -1,4 +1,4 @@
-/* One page, light by day and dark when the system is. The apps' own windows are dark, so there it is always dark. */
+/* One page, light by day and dark when the system is. */
 @font-face { font-family: Geist; src: url("/fonts/geist.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 :root {
   color-scheme: light;
@@ -6,13 +6,6 @@
   --accent: #97281f; --accent-hover: #7d1f18; --on-accent: #fff; --good: #1d7f4f; --warn: #8a5a00; --bad: #b3261e; --badbg: #fbeae8; --wave: rgb(151 40 31 / 0.08);
 }
 @media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page: #161412; --card: #211e1b; --sunk: #2b2723; --line: #38332e; --edge: #8d857a; --text: #f3eee7; --soft: #b5aca0; --accent: #e6d3b3; --accent-hover: #f3e5cc; --on-accent: #21180c; --good: #63cfae; --warn: #f3bf5b; --bad: #ff8f77; --badbg: #3a221d; --wave: rgb(230 211 179 / 0.08); } }
-/* Inside the Windows and Android apps: their colours. The Android app checks --page against its own. */
-:root.in-app {
-  color-scheme: dark; --page: #1c1814; --card: #26201b; --sunk: #2a241e; --line: #3a3128; --edge: #8d8072;
-  --text: #f4ece2; --soft: #bfb1a0; --accent: #e6d3b3; --accent-hover: #f4e6cc; --on-accent: #21180c;
-  --good: #63cfae; --warn: #f3bf5b; --bad: #ff8264; --badbg: #3a221d; --wave: rgb(230 211 179 / 0.08);
-}
-
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.45 Geist, "Segoe UI", system-ui, sans-serif; }
 h1, h2, h3, p, ul, fieldset { margin: 0; padding: 0; }

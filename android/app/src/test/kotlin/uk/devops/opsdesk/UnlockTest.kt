@@ -2,7 +2,6 @@ package uk.devops.opsdesk
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -80,18 +79,5 @@ class UnlockTest {
         assertEquals(UnlockRules.TOO_MANY, UnlockRules.said(9))
         assertEquals(UnlockRules.NO_LOCK, UnlockRules.said(14))
         for (code in (1..20) - setOf(5, 10)) assertTrue("$code", UnlockRules.said(code).contains("password"))
-    }
-
-    @Test
-    fun `one question for both and each part only once`() {
-        fun offer(finger: Boolean = true, on: Boolean = false, asked: Boolean = false, fits: Boolean = true, askedKey: Boolean = false) =
-            UnlockRules.offer(finger, on, asked, fits, askedKey)
-        assertEquals(UnlockOffer(lock = true, passkey = true), offer())
-        assertEquals(UnlockOffer(lock = false, passkey = true), offer(asked = true))
-        assertEquals(UnlockOffer(lock = false, passkey = true), offer(on = true))
-        assertEquals(UnlockOffer(lock = true, passkey = false), offer(fits = false))
-        assertEquals(UnlockOffer(lock = true, passkey = false), offer(askedKey = true))
-        assertNull(offer(asked = true, askedKey = true))
-        assertNull(offer(finger = false))
     }
 }

@@ -1,6 +1,7 @@
 package uk.devops.opsdesk
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -14,33 +15,20 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * What the app remembers: the server, the certificate accepted for it, the session cookie and this phone's
- * VPN settings. The last two are encrypted with a key that never leaves the phone's keystore. The password
- * is never kept.
+ * What the app remembers: the server with its certificate, who signed in there, and this phone's VPN settings. Those are
+ * encrypted with a key that never leaves the phone's keystore. The password is never kept.
  */
-class SessionStore(private val context: Context) {
+class SessionStore(context: Context) {
     private val prefs = context.getSharedPreferences("server", Context.MODE_PRIVATE)
 
-    val address: String? get() = prefs.getString("address", null)
-    val pin: String? get() = prefs.getString("pin", null)
-
-    fun saveServer(address: String?, pin: String?) = prefs.edit {
-        putString("address", address)
-        putString("pin", pin)
+    init {
+        if (prefs.contains("session")) prefs.edit { remove("session") } // the admin's sign-in, of versions before 4.5
     }
 
-    var cookie: String?
-        get() = secret("session")
-        set(value) {
-            val sealed = try {
-                value?.let(::seal)
-            } catch (_: GeneralSecurityException) {
-                notKept() // and the old one goes: it is not this session
-            } catch (_: ProviderException) {
-                notKept()
-            }
-            prefs.edit { putString("session", sealed) }
-        }
+    /** Null for a WireGuard file. */
+    val address: String? get() = prefs.getString("address", null)
+    val server: Server? get() = address?.let { Server(it, prefs.getString("pin", null)) }
+    val person: String? get() = prefs.getString("person", null)
 
     val vpnClient: String? get() = prefs.getString("vpn_client", null)
     val vpnSettings: String? get() = secret("vpn")
@@ -53,15 +41,35 @@ class SessionStore(private val context: Context) {
     /** The server has answered with these settings: from then on the VPN stays on by itself. */
     var vpnWorked: Boolean
         get() = prefs.getBoolean("vpn_worked", true)
-        set(value) = prefs.edit { putBoolean("vpn_worked", value) }
+        set(value) = prefs.edit {
+            putBoolean("vpn_worked", value)
+            if (value) BEFORE.forEach(::remove)
+        }
 
     /** On until it is switched off, also over a restart. */
     var vpnWanted: Boolean
         get() = prefs.getBoolean("vpn_on", false)
         set(value) = prefs.edit { putBoolean("vpn_on", value) }
 
-    /** Throws [ApiError], and keeps what was there, when the phone's keystore fails. */
-    fun saveVpn(client: String?, settings: String?) {
+    /** New settings for the device that this phone is. Throws [ApiError], and keeps what was there, when the phone's keystore fails. */
+    fun saveVpn(client: String?, settings: String?) = save(client, settings) {}
+
+    /** These are of another device or server, so what worked until now is kept until they do. */
+    fun saveOther(client: String, settings: String, server: Server?, person: String?) = save(client, settings) {
+        val now = prefs.getString("vpn", null)
+        if (now != null && vpnWorked) {
+            putString("before_vpn", now)
+            putString("before_client", vpnClient)
+            putString("before_exit", prefs.getString("direct_exit", null))
+            putBoolean("before_on", vpnWanted)
+            for (name in SERVER) putString("before_$name", prefs.getString(name, null))
+        }
+        putString("address", server?.address)
+        putString("pin", server?.pin)
+        putString("person", person)
+    }
+
+    private fun save(client: String?, settings: String?, more: SharedPreferences.Editor.() -> Unit) {
         val sealed = try {
             settings?.let(::seal)
         } catch (_: GeneralSecurityException) {
@@ -70,10 +78,28 @@ class SessionStore(private val context: Context) {
             throw ApiError(NOT_KEPT)
         }
         prefs.edit {
+            if (settings == null) (BEFORE + SERVER).forEach(::remove)
+            more()
             putString("vpn_client", client)
             putString("vpn", sealed)
             putBoolean("vpn_on", false)
         }
+    }
+
+    /** The new settings never worked: the ones before are back. Null when there were none, else whether that VPN was on. */
+    fun vpnBack(): Boolean? {
+        val settings = prefs.getString("before_vpn", null) ?: return null
+        val on = prefs.getBoolean("before_on", false)
+        prefs.edit {
+            putString("vpn", settings)
+            putString("vpn_client", prefs.getString("before_client", null))
+            putString("direct_exit", prefs.getString("before_exit", null))
+            for (name in SERVER) putString(name, prefs.getString("before_$name", null))
+            putBoolean("vpn_worked", true)
+            putBoolean("vpn_on", on)
+            BEFORE.forEach(::remove)
+        }
+        return on
     }
 
     var updateChecked: Long
@@ -87,16 +113,11 @@ class SessionStore(private val context: Context) {
     private fun secret(name: String): String? = try {
         prefs.getString(name, null)?.let(::open)
     } catch (_: GeneralSecurityException) {
-        null // the key is gone: sign in or set up again
+        null // the key is gone: sign in again
     } catch (_: ProviderException) {
         null // the keystore itself fails: this is read when the app starts, and must not end it
     } catch (_: IllegalArgumentException) {
         null
-    }
-
-    private fun notKept(): String? {
-        context.app.log.error("sign-in", "The phone could not save the sign-in")
-        return null
     }
 
     @Synchronized
@@ -127,6 +148,9 @@ class SessionStore(private val context: Context) {
     }
 
     private companion object {
+        /** What new settings replaced, until they work. */
+        val SERVER = listOf("address", "pin", "person")
+        val BEFORE = listOf("before_vpn", "before_client", "before_exit", "before_on") + SERVER.map { "before_$it" }
         const val KEYSTORE = "AndroidKeyStore"
         const val ALIAS = "session"
         const val CIPHER = "AES/GCM/NoPadding"

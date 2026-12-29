@@ -35,6 +35,30 @@ class PhoneTest {
     )
 
     @Test
+    fun `a server that was typed is this phone's own, or another one`() {
+        val settings = "[Interface]\nDNS = 10.8.0.1\n[Peer]\nEndpoint = vpn.example.com:51820\n"
+        val names = mapOf("vpn.example.com" to listOf("192.0.2.1"), "192.0.2.1" to listOf("192.0.2.1"), "new.example.com" to listOf("192.0.2.2"))
+        for ((page, same) in mapOf(
+            "https://vpn.example.com:8090" to true, "https://192.0.2.1:8090" to true, "https://10.8.0.1:8090" to true,
+            "https://unknown.example.com:8090" to true, "https://new.example.com:8090" to false,
+        )) {
+            assertEquals(page, same, PhoneLogic.sameServer(settings, page) { names[it].orEmpty() })
+        }
+    }
+
+    @Test
+    fun `a server that dies is noticed, one that is only quiet is not`() {
+        fun first(sends: (Int) -> Pair<Long, Long>): Int {
+            val flow = Flow()
+            return (0..600 step 2).firstOrNull { s -> sends(s).let { (rx, tx) -> flow.dead(1_000_000L + s * 1000L, rx, tx) } } ?: 0
+        }
+        assertEquals(22, first { 5000L to 1000L + it * 100L })
+        assertEquals(0, first { 5000L + it / 10 * 32L to 1000L + it * 5000L })
+        assertEquals(0, first { 5000L to 1000L })
+        assertEquals(0, first { 5000L + it / 120 * 92L to 1000L + it / 25 * 32L })
+    }
+
+    @Test
     fun parsesLinksAndFiltersNonExitNodes() {
         val snap = PhoneLogic.parseLinks(sampleLinks)
         assertEquals(listOf("home-uk", "office", "backup"), snap.exitNodes.map { it.name })

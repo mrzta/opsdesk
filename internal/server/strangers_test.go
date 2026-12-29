@@ -65,7 +65,7 @@ func (c *counting) Read(p []byte) (int, error) {
 
 func TestAStrangerSendsLittle(t *testing.T) {
 	s := testServer(t, "password")
-	for _, at := range []string{"/api/v1/files/backup", "/api/v1/ops/clients.add", "/login", "/pc/join", "/api/v1/device/exit"} {
+	for _, at := range []string{"/api/v1/files/backup", "/api/v1/ops/clients.add", "/login", "/pc/join", "/api/v1/device/exit", "/api/v1/people/hello", "/api/v1/people/login"} {
 		for _, kind := range []string{"multipart/form-data; boundary=XX", "application/x-www-form-urlencoded", "application/json"} {
 			start := "--XX\r\nContent-Disposition: form-data; name=\"archive\"; filename=\"a\"\r\n\r\n"
 			body := &counting{Reader: io.MultiReader(strings.NewReader(start), strings.NewReader(strings.Repeat("a", 8<<20)))}
@@ -95,6 +95,7 @@ func (atWork) Call(ctx context.Context, argv []string, _ []byte) ([]byte, error)
 
 // restoring is a request whose body is there at once, and whose answer takes long.
 func restoring(web *httptest.Server, s *Server) (time.Duration, error) {
+	s.passwordOnly = true
 	sid, err := s.Sessions.Create("", "127.0.0.1")
 	if err != nil {
 		return 0, err

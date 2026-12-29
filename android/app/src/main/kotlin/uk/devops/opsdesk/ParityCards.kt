@@ -3,7 +3,6 @@ package uk.devops.opsdesk
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -53,10 +51,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -74,7 +72,6 @@ internal object Signs {
     private const val SHIELD = "M12 3l7 3v5c0 4.4-2.9 8.4-7 10-4.1-1.6-7-5.6-7-10V6l7-3z"
 
     val shield = sign(SHIELD)
-    val safe = sign(SHIELD, "M8.7 12.2l2.2 2.2 4.4-4.6")
     val next = sign("M9 5.3l6.7 6.7L9 18.7")
     val back = sign("M15 5.3L8.3 12l6.7 6.7")
     val power = sign("M12 3v9", "M18.4 6.6a9 9 0 1 1-12.8 0")
@@ -281,7 +278,8 @@ internal fun Field(
     options: KeyboardOptions,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    onDone: () -> Unit = {},
+    hidden: Boolean = false,
+    onDone: (() -> Unit)? = null,
 ) = Column(modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
     val colours = MaterialTheme.colorScheme
     // The field itself says its name to a screen reader.
@@ -294,7 +292,8 @@ internal fun Field(
         textStyle = Words.input,
         singleLine = true,
         keyboardOptions = options,
-        keyboardActions = KeyboardActions(onAny = { onDone() }),
+        keyboardActions = if (onDone == null) KeyboardActions.Default else KeyboardActions(onAny = { onDone() }),
+        visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
         shape = MaterialTheme.shapes.small,
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = colours.surfaceDim,
@@ -387,79 +386,7 @@ internal fun SwitchRow(label: String, note: String, on: Boolean, onChange: (Bool
     SwitchMark(on)
 }
 
-/** A line that opens something. */
-@Composable
-internal fun OpenRow(
-    title: String,
-    side: String,
-    sub: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    tone: Tone? = null,
-    warning: String = "",
-    warningTone: Tone = Tone.WARN,
-) = Row(
-    modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(vertical = 6.dp),
-    Arrangement.spacedBy(11.dp),
-    Alignment.CenterVertically,
-) {
-    if (tone != null) StatusDot(tone)
-    Column(Modifier.weight(1f)) {
-        Text(title, style = Words.name)
-        if (sub.isNotEmpty()) Quiet(sub)
-        if (warning.isNotEmpty()) Quiet(warning, color = toneColour(warningTone))
-        if (side.isNotEmpty() && largeText()) Quiet(side)
-    }
-    if (side.isNotEmpty() && !largeText()) Quiet(side)
-    Icon(Signs.next, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
 // ---------------------------------------------------------------- the page
-
-/** The top of "App and server": the server, the sign-in, and the passkey kept on this phone. */
-@Composable
-internal fun AccountGroup(
-    address: String?,
-    signedIn: Boolean,
-    user: String?,
-    passkey: String,
-    passkeyButton: String?,
-    onPasskey: (() -> Unit)?,
-    onChangeServer: () -> Unit,
-    onSignOut: () -> Unit,
-) = Group("Account", quiet = true) {
-    KeyValue("Address", address ?: "Not connected")
-    if (address != null) {
-        KeyValue(
-            if (user != null) "Signed in as" else "Signed in",
-            when {
-                user != null -> user
-                signedIn -> "Yes"
-                else -> "No"
-            },
-        )
-    }
-    val serverLabel = if (address == null) "Connect to OpsDesk" else "Change server"
-    val serverInPasskey = passkeyButton == "Connect to OpsDesk" || passkeyButton == "Change server"
-    if (!serverInPasskey || signedIn) {
-        Presses { side ->
-            if (!serverInPasskey) Press(serverLabel, onChangeServer, side, small = true)
-            if (signedIn) Press("Sign out", onSignOut, side, small = true)
-        }
-    }
-    HorizontalDivider()
-    SettingRow("Passkey for signing in", passkey)
-    if (passkeyButton != null && onPasskey != null) {
-        val main = passkeyButton == "Add a passkey"
-        Press(
-            label = passkeyButton,
-            onClick = onPasskey,
-            modifier = if (main) Modifier.fillMaxWidth() else Modifier,
-            kind = if (main) PressKind.MAIN else PressKind.PLAIN,
-            small = !main,
-        )
-    }
-}
 
 /** Internet, Downloaded and Uploaded. */
 @Composable
@@ -516,56 +443,3 @@ private fun ExitState(row: ExitRow, align: TextAlign) = Row(
         style = Words.small,
     )
 }
-
-/** [pin] is the accepted certificate; null when Android itself trusts the server's. */
-@Composable
-fun ParityServer(address: String?, pin: String?, state: WatchState) {
-    if (address == null) return
-    Group("OpsDesk server", quiet = true) {
-        val status = state.status
-        val (tone, label) = ParityLogic.server(status, state.reachable)
-        KeyValue("Server", if (status == null || status.name.isEmpty()) "Unknown" else "${status.name} ${status.version}".trim())
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            StatusDot(tone)
-            Text(label, style = Words.text)
-        }
-        if (pin == null) {
-            KeyValue("Certificate", "Checked by Android")
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Certificate", style = Words.name)
-                Fingerprint(pin, Words.small)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun Fingerprint(sha256: String, style: TextStyle) = Text(
-    ParityLogic.fingerprint(sha256),
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-    style = style.copy(fontFamily = FontFamily.Monospace),
-)
-
-@Composable
-fun ParityRemove(onForget: () -> Unit, onUninstall: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Presses { side ->
-        Press("Forget OpsDesk…", onForget, side, kind = PressKind.DANGER, small = true)
-        Press("Uninstall…", onUninstall, side, kind = PressKind.DANGER, small = true)
-    }
-    Quiet("Forget OpsDesk deletes the saved sign-in and server on this phone. Uninstall opens Android's page of this app.")
-}
-
-@Composable
-fun ParityForgetDialog(onYes: () -> Unit, onClose: () -> Unit) = Ask(
-    title = "Forget OpsDesk?",
-    text = "The sign-in, the server's address, its accepted certificate and this phone's passkey are deleted on this phone. " +
-        "The VPN stays as it is. If this phone has a passkey, first remove it in OpsDesk too: Settings, Signing in.",
-    yes = "Forget",
-    onYes = {
-        onClose()
-        onYes()
-    },
-    onClose = onClose,
-    danger = true,
-)

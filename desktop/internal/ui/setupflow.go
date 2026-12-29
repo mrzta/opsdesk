@@ -160,7 +160,6 @@ type setupModel struct {
 	FileKey bool         // finished, but still with the key from the file
 	Alone   bool         // the file is all there is: this app is not signed in to a server
 	Code    bool         // the settings came as the code of a new server, not as a file
-	Account bool         // and the app is signed in to that server already
 	Service *wire.Status // what the service said last
 	tries   int
 }
@@ -220,7 +219,7 @@ func (m *setupModel) View() setupView {
 		v.Fields, v.Main = true, "Connect"
 		v.Text = "On your server's page, press the name of this PC and then \"Connect with the Windows app\". Type the address and the one-time code you see there."
 		if m.Kind == newPC {
-			v.Text += "\n\nNew server? Paste the long link from its black window, in either box."
+			v.Text += "\n\nNew server? Open the link from its black window in your browser first."
 		}
 		if m.Kind == fromFile {
 			v.Text = "The VPN works already, so this is only if you want it. With the server's address inside the VPN and an app token, this PC makes its own key and you can delete the file."
@@ -251,12 +250,6 @@ func (m *setupModel) View() setupView {
 		v.Main = "Set up the VPN"
 		if m.Kind == fromFile {
 			v.Text, v.Main = "The app connects with your file. Windows asks once for permission.", "Connect"
-			if m.Code {
-				v.Heading, v.Main, v.Text = "Turn on the VPN on this PC?", "Turn it on", "Your server made a VPN connection for this PC."
-				if !m.Back {
-					v.Second = "Later"
-				}
-			}
 		}
 	case pageWorking:
 		v.Default = btnSecond
@@ -297,11 +290,7 @@ func (m *setupModel) View() setupView {
 				v.Text += "\n\nThe old connection may still start with Windows. The app keeps trying to switch that off."
 			}
 		case m.Code:
-			v.Heading, v.Main = "Connected to your server", "Create your account"
-			v.Text = "The last step is your account, in the app's own window."
-			if m.Account {
-				v.Heading, v.Main, v.Text = "The VPN is on", "Done", "It connects by itself when Windows starts. Exit nodes and the other choices are in the app, under VPN."
-			}
+			v.Heading, v.Main, v.Text = "The VPN is on", "Done", "It connects by itself when Windows starts. The exit node and the other choices are in the app."
 		case m.Alone:
 			v.Heading, v.Text = "The VPN is on", "It connects by itself when Windows starts. It uses the key from your file, so keep that file private."
 			v.Extra = "Connect to " + server + "..."
@@ -695,10 +684,8 @@ func exampleSetup(state string) (setupModel, bool) {
 			Protection: &wire.Protection{DNS: true, DNSHeld: true, Partial: true, Servers: home.DNS}}
 	case "replace": // a new server's code on a PC with a VPN
 		m.Page, m.Ask, m.Kind, m.Code, m.At = pageAsk, askReplace, fromFile, true, stepInstalled
-	case "newserver": // the VPN of a server that was just set up
-		m.Page, m.Kind, m.Code, m.Account, m.At = pageReady, fromFile, true, true, stepInstalled
 	case "newdone":
-		m.Page, m.Kind, m.Code, m.Account = pageDone, fromFile, true, true
+		m.Page, m.Kind, m.Code = pageDone, fromFile, true
 	case "file": // only the person's own file
 		m.Page, m.Kind, m.FileKey, m.Alone = pageDone, fromFile, true, true
 	case "connect": // a new PC

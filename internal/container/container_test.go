@@ -10,7 +10,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
@@ -288,26 +287,5 @@ func TestCertificateOfAnotherIssuer(t *testing.T) {
 	}
 	if err := c.certificate(); err != nil || readText(c.state("tls/cert.pem")) != mine {
 		t.Error("its own certificate is not kept", err)
-	}
-}
-
-// The Windows app's test reads the same file (desktop/internal/vpn/wire).
-func TestFirstDeviceCode(t *testing.T) {
-	var key [3]string
-	for i := range key {
-		key[i] = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{byte(i + 1)}, 32))
-	}
-	conf := parseProfile("[Interface]\nPrivateKey = " + key[0] + "\nAddress = 10.9.0.2/24\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = " + key[1] +
-		"\nPresharedKey = " + key[2] + "\nEndpoint = 203.0.113.9:51820\nAllowedIPs = 10.9.0.0/24, 192.168.1.0/24\n")
-	want, err := os.ReadFile("../../desktop/internal/vpn/wire/testdata/code.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := pack(conf, []byte("certificate"), "https://10.9.0.1:8090"); err != nil || got != strings.TrimSpace(string(want)) {
-		t.Errorf("%s %v", got, err)
-	}
-	delete(conf, "PublicKey")
-	if _, err := pack(conf, nil, ""); err == nil {
-		t.Error("a profile without a key passes")
 	}
 }

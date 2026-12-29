@@ -2,7 +2,6 @@ package uk.devops.opsdesk
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,13 +30,5 @@ class PhoneMoreTest {
         assertFalse(text.contains("\u0000"))
         assertTrue(PhoneMoreLogic.safeDiagnosticText("Cookie=secret\r\nPrivateKey = TOPSECRET token=abc").contains("[hidden]"))
         assertFalse(PhoneMoreLogic.safeDiagnosticText("Cookie=secret\r\nPrivateKey = TOPSECRET token=abc").contains("TOPSECRET"))
-    }
-
-    @Test
-    fun accountUserIsShownOnlyWhenSignedIn() {
-        assertEquals("alice", AccountLogic.userFrom("""{"ok":true,"result":{"user":"alice"}}"""))
-        assertNull(AccountLogic.userFrom("""{"ok":true,"result":{"user":"internal"}}"""))
-        assertNull(AccountLogic.userFrom("""{"ok":true,"result":{"user":""}}"""))
-        assertNull(AccountLogic.userFrom("not json"))
     }
 }

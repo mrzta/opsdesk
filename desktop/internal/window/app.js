@@ -9,7 +9,7 @@
   var name = ""; // the brand's name, from the view
   var seen = ""; // the last view as text: the same one is not drawn twice
   var page = "vpn"; // or "exits", "protection", "settings"
-  var turn = 0; // the last ask from outside for a page
+  var typed = { server: "", person: "", password: "", show: false }; // on the page that connects this PC
   var wv = window.chrome && window.chrome.webview ? window.chrome.webview : null;
   var fault = ""; // a failure of this window itself, shown above the app's own notices
   var waited = 0; // times "ready" was sent again because no view came
@@ -81,9 +81,13 @@
     var text = JSON.stringify(parsed);
     if (text === seen) return;
     seen = text;
+    if (!parsed.login !== !(view && view.login)) { // it comes or goes: the first page follows, and what was typed is of no more use
+      page = "vpn";
+      typed = { server: "", person: "", password: "", show: false };
+    }
+    if (parsed.login && parsed.login.server && !typed.server) typed.server = parsed.login.server;
     view = parsed;
     name = view.name || "";
-    if (view.turn !== turn) { turn = view.turn; page = view.page || "vpn"; }
     if (name) document.title = name + " VPN";
     if (busy && busy.was !== answerMark()) stopBusy();
     render();
@@ -105,6 +109,7 @@
         if (k === "text") node.textContent = String(v);
         else if (k === "class") node.className = String(v);
         else if (k === "checked" || k === "disabled" || k === "selected") node[k] = !!v;
+        else if (k === "value") node.value = v;
         else if (k === "on") {
           for (var ev in v) {
             if (Object.prototype.hasOwnProperty.call(v, ev)) node.addEventListener(ev, v[ev]);
@@ -186,7 +191,7 @@
   function go(to) {
     page = to;
     render();
-    var first = app.querySelector(to === "vpn" ? '[data-key="vpn-primary"]' : '[data-key="back"]');
+    var first = app.querySelector(to !== "vpn" ? '[data-key="back"]' : view.login ? "form input" : '[data-key="vpn-primary"]');
     if (first) first.focus();
   }
 
@@ -266,6 +271,58 @@
     );
   }
 
+  function topBar() {
+    return el("header", { class: "top" },
+      el("p", null, el("strong", { text: name + " VPN" }), " ", el("span", { class: "version", text: view.app.version })),
+      updateButtons(view.app, true),
+      el("button", { class: "icon-btn", type: "button", "aria-label": "Settings", title: "Settings", "data-key": "gear", on: { click: function () { go("settings"); } } }, icons.gear()));
+  }
+
+  function field(id, label, more) {
+    var attrs = { id: id, type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "data-key": id, value: typed[id],
+      disabled: view.login.busy, on: { input: function (e) { typed[id] = e.target.value; } } };
+    for (var k in more) attrs[k] = more[k];
+    return el("div", { class: "field" }, el("label", { for: id, text: label }), el("input", attrs));
+  }
+
+  // The page that connects this PC: first the server, then the name and the password.
+  function loginPage() {
+    var l = view.login;
+    function send(e) {
+      e.preventDefault();
+      if (l.busy) return;
+      Array.prototype.forEach.call(e.target.querySelectorAll(".field input"), function (i) { typed[i.id] = i.value; }); // also what a program filled in
+      if (l.who) post("login", { person: typed.person, password: typed.password });
+      else post("login_server", { server: typed.server });
+      if (/\/setup\?token=/i.test(typed.server)) typed.server = ""; // it opens in the browser
+    }
+    var words = !l.who ? [
+      field("server", "Server", { placeholder: "vpn.example.com" }),
+      el("p", { class: "set-desc", text: "The address of your own server. Whoever runs it gives you this, with your name and password." })
+    ] : [
+      el("p", { class: "login-at" }, "Server: ", el("strong", { text: l.server })),
+      field("person", "Name"),
+      field("password", "Password", { type: typed.show ? "text" : "password" }),
+      el("label", { class: "show" }, el("input", { type: "checkbox", checked: typed.show, "data-key": "show", on: { change: function (e) { typed.show = e.target.checked; render(); } } }), "Show the password")
+    ];
+    return pageWrap([
+      topBar(),
+      view.app.news ? el("p", { class: "set-desc", role: "status", text: view.app.text }) : null,
+      el("form", { class: "login", novalidate: true, on: { submit: send } },
+        el("h1", { text: "Connect this PC" }),
+        words,
+        fault || l.problem ? el("p", { class: "login-problem", role: "alert", text: fault || l.problem }) : null,
+        el("div", { class: "login-buttons" },
+          el("button", { class: "btn btn-large btn-primary", type: "submit", "data-key": "login-go", "aria-disabled": l.busy ? "true" : null,
+            text: l.busy ? (l.who ? "Connecting..." : "Looking for the server...") : l.who ? "Connect" : "Next" }),
+          l.back && !l.busy ? actionButton(l.who ? "Another server" : "Cancel", "btn-large", "login_back", { key: "login-back" }) : null)),
+      l.who || l.busy ? null : el("section", { class: "login-ways" },
+        el("p", { class: "set-desc", text: "No name and password? There are two other ways:" }),
+        actionButton("Use a WireGuard file", "link-btn", "import_conf", { key: "way-file" }),
+        actionButton("Use a one-time code", "link-btn", "new_token", { key: "way-code" }))
+    ]);
+  }
+
   function vpnPage() {
     var v = view.vpn;
     var exits = view.exits;
@@ -279,20 +336,14 @@
       row("Protection", view.protection.short, "protection")
     );
     return pageWrap([
-      el("header", { class: "top" },
-        el("p", null, el("strong", { text: name + " VPN" }), " ", el("span", { class: "version", text: view.app.version })),
-        updateButtons(view.app, true),
-        el("button", { class: "icon-btn", type: "button", "aria-label": "Settings", title: "Settings", "data-key": "gear", on: { click: function () { go("settings"); } } }, icons.gear())),
+      topBar(),
       view.app.news ? el("p", { class: "set-desc", role: "status", text: view.app.text }) : null,
       noticeList(),
       powerButton(),
       rows,
       view.once ? el("div", { class: "once-line" },
         el("span", { text: view.once.text }),
-        actionButton(view.once.button, "btn-small", view.once.action, { key: "once-" + view.once.action })) : null,
-      !view.can_admin ? null : el("section", { class: "admin-line" },
-        view.server_line ? el("p", { class: "set-desc", role: "status", text: view.server_line }) : null,
-        actionButton(view.server_line ? "Try the admin pages again" : "Manage the server", "link-btn", "open_app", { key: "open-admin" }))
+        actionButton(view.once.button, "btn-small", view.once.action, { key: "once-" + view.once.action })) : null
     ]);
   }
 
@@ -310,6 +361,10 @@
     return pageWrap([
       pageHead("Go out through"), noticeList(), list,
       exits.why ? el("p", { class: "set-desc", role: "status", text: exits.why }) : null,
+      // Nothing to choose from yet: say where that comes from.
+      exits.can_set && exits.options.length < 2 ? el("section", { class: "admin-line" },
+        el("p", { class: "set-desc", text: "There is no exit node yet. Whoever runs the server adds Private Internet Access on its web page, with their own account there. Then you choose it here." }),
+        actionButton("Add one on the web page", "btn-primary", "open_app", { key: "add-exit" })) : null,
       el("p", { class: "set-desc", text: "Websites see the address of what you choose here. It counts for this PC only." })
     ]);
   }
@@ -429,8 +484,9 @@
         el("span", { class: "k", text: "Server" }),
         el("span", { class: "v", text: s.server_name ? s.server_name + (s.server_version ? " " + s.server_version : "") : (view.server.label || "Unknown") })
       ),
+      !s.address ? null : el("p", { class: "set-desc", text: "Whoever runs the server finds people, devices and exit nodes on its web page. The browser warns there once, because the server made its own certificate: choose Advanced, then Continue." }),
       el("div", { class: "link-lines" },
-        view.can_admin ? button("Manage the server", "link-btn", "open_app", null, { key: "open-app" }) : null,
+        s.address ? button("Manage the server on its web page", "link-btn", "open_app", null, { key: "open-app" }) : null,
         s.can_new_token ? actionButton("Enter a new token...", "link-btn muted-link", "new_token", { key: "new-token" }) : null,
         s.can_check_cert ? actionButton("Check the certificate...", "link-btn muted-link", "check_cert", { key: "check-cert" }) : null
       )
@@ -455,10 +511,10 @@
   function removeRow() {
     return el("div", { class: "set-row" },
       el("div", { class: "settings-danger" },
-        actionButton("Forget " + name + "...", "btn-danger", "disconnect_all", { key: "disconnect-all" }),
+        view.login ? null : actionButton("Sign out...", "btn-danger", "disconnect_all", { key: "disconnect-all" }),
         actionButton("Uninstall...", "btn-danger", "uninstall", { key: "uninstall" })
       ),
-      el("p", { class: "set-desc", text: "Forget " + name + " deletes the saved token and settings on this PC. Uninstall opens Windows' list of installed apps." })
+      el("p", { class: "set-desc", text: (view.login ? "" : "Sign out switches the VPN off and deletes this PC's connection, for another server or another person. ") + "Uninstall opens Windows' list of installed apps." })
     );
   }
 
@@ -474,14 +530,6 @@
       group(name + " server", [serverRow()]),
       group("This app", [appUpdateCard(view.app), aboutRow(), removeRow()])
     ]);
-  }
-
-  // The bar above the admin pages: the way back, and whether the VPN is on.
-  function adminBar() {
-    var v = view.vpn;
-    return el("div", { class: "admin-bar" },
-      button("Back to the VPN", "", "back", null, { key: "bar-back" }),
-      el("span", { class: "bar-state" }, dot(v.tone), v.title));
   }
 
   // plain replaces the whole window with one sentence, for when the app's own pages cannot be
@@ -506,8 +554,11 @@
 
   function draw() {
     var active = focusKey(document.activeElement);
-    var at = view.bar ? "bar" : page;
-    var win = view.bar ? adminBar() : shell(at === "exits" ? exitsPage() : at === "protection" ? protectionPage() : at === "settings" ? settingsPage() : vpnPage());
+    var from = null, to = null; // of the text cursor
+    try { from = document.activeElement.selectionStart; to = document.activeElement.selectionEnd; } catch (e) { /* not a text field */ }
+    var at = view.login && page !== "settings" ? (view.login.who ? "login-who" : "login") : page;
+    var win = shell(view.login && page !== "settings" ? loginPage() : at === "exits" ? exitsPage() : at === "protection" ? protectionPage() : at === "settings" ? settingsPage() : vpnPage());
+    var first = drawn !== at && { login: "server", "login-who": "person" }[at];
     // A redraw keeps every list where it was scrolled to, on the same page.
     var scrolled = drawn === at ? scrollers().map(function (n) { return n.scrollTop; }) : [];
     app.replaceChildren(win);
@@ -519,7 +570,9 @@
         : active.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
       var again = app.querySelector('[data-key="' + escaped + '"]');
       if (again && typeof again.focus === "function") again.focus();
+      if (again && typeof from === "number" && again.setSelectionRange) again.setSelectionRange(from, to);
     }
+    if (first) document.getElementById(first).focus();
     if (live) {
       var text = (view.vpn ? view.vpn.title + ". " + view.vpn.line : "");
       if (view.notices && view.notices.length) text = view.notices[0].title + ". " + view.notices[0].text + ". " + text;
@@ -544,7 +597,7 @@
     setTimeout(waitForView, 4000);
   }
   window.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && view && !view.bar && page !== "vpn") go("vpn");
+    if (e.key === "Escape" && view && page !== "vpn") go("vpn");
   });
   waitForView();
 })();
