@@ -663,6 +663,9 @@ func (h *windowHost) startDesk() error {
 			})
 		},
 		OnCode: func(code, origin string) { post(state, func() { openCode(state, code, origin) }) },
+		OnSignedIn: func(origin, pin string) {
+			post(state, func() { joinTyped(state, core.Settings{Address: origin, PinSHA256: pin}) })
+		},
 		OnOther: func(way string) {
 			post(state, func() {
 				switch {
@@ -1150,6 +1153,10 @@ func handleDeskBridge(state *appState, host *windowHost, m bridge.Message) {
 			host.showClient("settings")
 		} else {
 			host.showClient("")
+		}
+	case "device":
+		if state.setup != nil {
+			state.setup.given(state, m.Conf, m.Said)
 		}
 	case "update":
 		updateDo(state, m.Do)

@@ -4,42 +4,39 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
 
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun"
+	"golang.zx2c4.com/wireguard/tun/netstack"
 
 	"wintray/brand"
 	"wintray/internal/vpn/win"
 	"wintray/internal/vpn/wire"
 )
 
-// nowhere is the network behind a test server: what arrives is dropped.
-type nowhere struct{ events chan tun.Event }
-
-func (n nowhere) File() *os.File                         { return nil }
-func (n nowhere) Read([][]byte, []int, int) (int, error) { <-n.events; return 0, os.ErrClosed }
-func (n nowhere) Write(b [][]byte, _ int) (int, error)   { return len(b), nil }
-func (n nowhere) MTU() (int, error)                      { return 1420, nil }
-func (n nowhere) Name() (string, error)                  { return "nowhere", nil }
-func (n nowhere) Events() <-chan tun.Event               { return n.events }
-func (n nowhere) Close() error                           { close(n.events); return nil }
-func (n nowhere) BatchSize() int                         { return 1 }
-
-// aServer is a WireGuard server on this machine, and the file of this PC for it.
-func aServer(t *testing.T, net string) (file wire.Request, die func()) {
+// aServer is a WireGuard server on this machine, and the file of this PC for it. Behind it is no internet. inside is its network.
+func aServer(t *testing.T, net string) (file wire.Request, inside *netstack.Net, die func()) {
 	key := func() *ecdh.PrivateKey {
 		k, err := ecdh.X25519().GenerateKey(rand.Reader)
 		if err != nil {
@@ -48,7 +45,11 @@ func aServer(t *testing.T, net string) (file wire.Request, die func()) {
 		return k
 	}
 	server, pc, text := key(), key(), base64.StdEncoding.EncodeToString
-	d := device.NewDevice(nowhere{make(chan tun.Event)}, conn.NewStdNetBind(), device.NewLogger(device.LogLevelError, "server: "))
+	behind, inside, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr(net + ".1")}, nil, 1420)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := device.NewDevice(behind, conn.NewStdNetBind(), device.NewLogger(device.LogLevelError, "server: "))
 	if err := d.IpcSet("private_key=" + hex.EncodeToString(server.Bytes()) + "\nlisten_port=0\npublic_key=" +
 		hex.EncodeToString(pc.PublicKey().Bytes()) + "\nallowed_ip=" + net + ".2/32\n"); err != nil {
 		t.Fatal(err)
@@ -66,7 +67,64 @@ func aServer(t *testing.T, net string) (file wire.Request, die func()) {
 	}
 	return wire.Request{Op: wire.OpImport, PrivateKey: text(pc.Bytes()), Settings: &wire.Settings{Addresses: []string{net + ".2/32"},
 		Allowed: []string{"0.0.0.0/0", "::/0"}, DNS: []string{net + ".1"}, Keepalive: 5,
-		Server: wire.Place{Endpoint: fmt.Sprintf("%s:%d", ownAddress(t), port), PublicKey: text(server.PublicKey().Bytes())}}}, d.Close
+		Server: wire.Place{Endpoint: fmt.Sprintf("%s:%d", ownAddress(t), port), PublicKey: text(server.PublicKey().Bytes())}}}, inside, d.Close
+}
+
+// aPage is the little that the app needs of a server's page, where somebody is signed in already: at this machine's own address,
+// and inside the VPN. code is its check code; added has the devices that were made.
+func aPage(t *testing.T, file wire.Request, inside *netstack.Net) (code string, added func() []string) {
+	var mu sync.Mutex
+	var names []string
+	s := file.Settings
+	conf := fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s\nDNS = %s\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 5\n",
+		file.PrivateKey, s.Addresses[0], s.DNS[0], s.Server.PublicKey, s.Server.Endpoint)
+	page := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		say := func(result any) { _ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result}) }
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/login":
+			_, _ = io.WriteString(w, `{"ok":true,"csrf":"x","no_admin":false}`)
+		case "/api/v1/session":
+			say(map[string]any{"user": "admin", "csrf": "x", "app_version": "4.4.2", "api_version": 1, "vpn_ready": true})
+		case "/api/v1/ops/clients.list":
+			say(map[string]any{"clients": []any{}})
+		case "/api/v1/ops/links.list":
+			say(map[string]any{"nodes": []any{}, "exits": map[string]string{}})
+		case "/api/v1/ops/clients.add":
+			var in struct{ Name string }
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			mu.Lock()
+			names = append(names, in.Name)
+			mu.Unlock()
+			say(map[string]string{"name": in.Name})
+		case "/api/v1/ops/clients.get_config":
+			say(map[string]string{"name": r.URL.Query().Get("name"), "config": conf})
+		case "/api/v1/device":
+			say(map[string]any{"version": "4.4.2", "server_name": "test", "me": map[string]any{"device": "pc", "scope": "device", "can_set_exit": true}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"ok":false,"error":{"code":"not_found","message":"Not here."}}`)
+		}
+	})
+	out := httptest.NewUnstartedServer(page)
+	out.Listener.Close()
+	var err error
+	if out.Listener, err = net.Listen("tcp4", net.JoinHostPort(ownAddress(t), "8090")); err != nil {
+		t.Fatal(err)
+	}
+	out.StartTLS()
+	t.Cleanup(out.Close)
+	in, err := inside.ListenTCPAddrPort(netip.AddrPortFrom(netip.MustParseAddr(s.DNS[0]), 8090))
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = http.Serve(tls.NewListener(in, out.TLS), page) }()
+	sum := sha256.Sum256(out.Certificate().Raw)
+	return strings.ReplaceAll(fmt.Sprintf("% X", sum), " ", ":"), func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(names)
+	}
 }
 
 func ownAddress(t *testing.T) string {
@@ -178,18 +236,42 @@ func TestInstalled(t *testing.T) {
 		}
 	}
 	second := func() { time.Sleep(time.Second) }
-	// texts is what the app's window shows, as Windows tells it to a screen reader.
-	texts := func() string {
+	// screen runs a line of PowerShell with the app's window as $w, as Windows gives it to a screen reader, and by() to find a thing in it.
+	screen := func(line string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; "+
+		out, err := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; "+
 			"$a=[Windows.Automation.AutomationElement]; $w=$a::RootElement.FindFirst('Children',(New-Object Windows.Automation.PropertyCondition($a::ClassNameProperty,'"+
-			brand.This.Tray+uiClass+"'))); $w.FindAll('Descendants',[Windows.Automation.Condition]::TrueCondition) | "+
-			"ForEach-Object { if(-not $_.Current.IsOffscreen){ $_.Current.Name } }").CombinedOutput()
+			brand.This.Tray+uiClass+"'))); function by($name,$kind){ $w.FindFirst('Descendants',(New-Object Windows.Automation.AndCondition("+
+			"(New-Object Windows.Automation.PropertyCondition($a::NameProperty,$name)),(New-Object Windows.Automation.PropertyCondition($a::ControlTypeProperty,"+
+			"[Windows.Automation.ControlType]::$kind))))) }; "+line).CombinedOutput()
+		return strings.ReplaceAll(string(out), "\u200b", ""), err
+	}
+	texts := func() string {
+		out, err := screen("$w.FindAll('Descendants',[Windows.Automation.Condition]::TrueCondition) | ForEach-Object { if(-not $_.Current.IsOffscreen){ $_.Current.Name } }")
 		if err != nil {
-			return "(not read: " + err.Error() + ") " + string(out)
+			return "(not read: " + err.Error() + ") " + out
 		}
-		return string(out)
+		return out
+	}
+	press := func(button string) {
+		t.Helper()
+		if out, err := screen("(by '" + button + "' 'Button').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()"); err != nil {
+			t.Fatalf("%q cannot be pressed: %v %s", button, err, out)
+		}
+	}
+	until := func(text string, most time.Duration) string {
+		t.Helper()
+		on := ""
+		for start := time.Now(); time.Since(start) < most; time.Sleep(time.Second) {
+			if on = texts(); strings.Contains(on, text) {
+				say("on the screen: %s", text)
+				return on
+			}
+		}
+		picture("missing")
+		t.Fatalf("not on the screen within %s: %q but\n%s", most, text, on)
+		return ""
 	}
 	// vpnPage says whether this PC's own VPN page fills the window: else its frame is only the bar on top, or not there.
 	vpnPage := func() bool {
@@ -237,14 +319,41 @@ func TestInstalled(t *testing.T) {
 	leave(app)
 	free("nothing set up, then Quit")
 
-	old, oldDies := aServer(t, "10.77.0")
+	// The way most people take: the server's name, its check code, the sign-in, and it is on.
+	typed, inside, typedDies := aServer(t, "10.76.0")
+	code, added := aPage(t, typed, inside)
+	app = start()
+	until("Connect this PC", 30*time.Second)
+	if out, err := screen("(by 'Link or address of your server' 'Edit').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('" + ownAddress(t) + "')"); err != nil {
+		t.Fatalf("nothing can be typed: %v %s", err, out)
+	}
+	press("Connect")
+	if on := until("It is the same", 30*time.Second); !strings.Contains(on, code) {
+		t.Fatalf("not the server's check code %s:\n%s", code, on)
+	}
+	picture("2-check-code")
+	press("It is the same")
+	until("Protected", 60*time.Second)
+	if !vpnPage() || !status().Connected || len(added()) != 1 {
+		t.Fatalf("typed a name: VPN page %v, %+v, devices made %v", vpnPage(), status(), added())
+	}
+	picture("3-protected")
+	nothing("typed a name")
+	leave(app)
+	free("typed a name, then Quit")
+	typedDies()
+	if _, err := ask(wire.Request{Op: wire.OpForget}); err != nil {
+		t.Fatal(err)
+	}
+
+	old, _, oldDies := aServer(t, "10.77.0")
 	if res := bring(ask, old, func() {}, second); res.err != nil {
 		t.Fatalf("connecting: %v", res.err)
 	}
 	time.Sleep(2 * time.Second)
 	nothing("connected")
 	app = start()
-	front("2-connected", "Connecting...")
+	front("4-connected", "Connecting...")
 	oldDies()
 	time.Sleep(3 * time.Second)
 	nothing("the server is dead")
@@ -265,11 +374,11 @@ func TestInstalled(t *testing.T) {
 	}
 	time.Sleep(3 * time.Second)
 	nothing("connecting to the dead server")
-	fresh, freshDies := aServer(t, "10.78.0")
+	fresh, _, freshDies := aServer(t, "10.78.0")
 	if res := bring(ask, fresh, func() {}, second); !errors.Is(res.err, errReplace) {
 		t.Fatalf("the old one goes without a question: %v", res.err)
 	}
-	silent, silentDies := aServer(t, "10.79.0")
+	silent, _, silentDies := aServer(t, "10.79.0")
 	silentDies()
 	silent.Replace = true
 	if res := bring(ask, silent, func() {}, second); res.old != oldKept || status().Server != old.Settings.Server.Endpoint || !status().Want {
@@ -283,7 +392,7 @@ func TestInstalled(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	nothing("connected to the new server")
 	app = start()
-	front("3-new-server", "Connecting...")
+	front("5-new-server", "Connecting...")
 	leave(app)
 	free("Quit, while connected")
 

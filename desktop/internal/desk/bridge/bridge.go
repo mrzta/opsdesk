@@ -15,12 +15,14 @@ import (
 const MaxMessage = 4096
 
 // Message is one accepted page message: a click on the update row, the "This PC's VPN" side entry,
-// the sign-in state, or whether the live link is down.
+// the sign-in state, whether the live link is down, or the device that the app asked for.
 type Message struct {
 	Action string
 	Open   string
 	On     bool
 	Do     string
+	Conf   string // the VPN settings of a device that the page made for this PC, or
+	Said   string // why it did not
 }
 
 // ParseMessage accepts only the exact messages below, with the right field types.
@@ -79,6 +81,22 @@ func ParseMessage(raw string) (Message, error) {
 			return Message{}, errors.New("bad on")
 		}
 		return Message{Action: "session", On: on}, nil
+	case "device":
+		if len(fields) != 2 {
+			return Message{}, errors.New("wrong fields")
+		}
+		if raw, ok := fields["error"]; ok {
+			said, err := text(raw)
+			if err != nil || said == "" {
+				return Message{}, errors.New("bad error")
+			}
+			return Message{Action: "device", Said: said}, nil
+		}
+		conf, err := text(fields["conf"])
+		if err != nil || conf == "" {
+			return Message{}, errors.New("bad conf")
+		}
+		return Message{Action: "device", Conf: conf}, nil
 	case "offline":
 		if len(fields) != 2 {
 			return Message{}, errors.New("wrong fields")

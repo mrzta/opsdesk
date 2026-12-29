@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"net"
 	"strings"
@@ -181,5 +182,47 @@ func TestQuitLetsGoOfEverything(t *testing.T) {
 	}
 	if letGo(busy) == nil {
 		t.Error("left although the VPN is still on")
+	}
+}
+
+// Typing the name of the server that this PC is connected to already changes nothing; another server is a question.
+func TestTheServerThatWasTyped(t *testing.T) {
+	names := map[string][]string{"vpn.example.com": {"192.0.2.1"}, "192.0.2.1": {"192.0.2.1"}, "new.example.com": {"192.0.2.2"}, "10.8.0.1": {"10.8.0.1"}}
+	lookup := func(_ context.Context, name string) ([]string, error) { return names[name], nil }
+	for origin, same := range map[string]bool{"https://vpn.example.com:8090": true, "https://192.0.2.1:8090": true, "https://10.8.0.1:8090": true,
+		"https://unknown.example.com": true, "https://new.example.com:8090": false} {
+		if sameServer("vpn.example.com:51820", origin, "10.8.0.1", lookup) != same {
+			t.Errorf("%s: not %v", origin, same)
+		}
+	}
+	if sameServer("dead.example.com:51820", "https://new.example.com:8090", "", lookup) {
+		t.Error("a dead server's name that is gone hides the new one")
+	}
+}
+
+// Settings from the page count only while the app waits for them, and only once.
+func TestThePagesAnswerCountsOnce(t *testing.T) {
+	const conf = "[Interface]\nPrivateKey = AgIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=\nAddress = 10.8.0.2/32\n[Peer]\n" +
+		"PublicKey = AgIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=\nEndpoint = 192.0.2.1:51820\nAllowedIPs = 0.0.0.0/0\n"
+	waiting := func() *setupRun {
+		return &setupRun{join: true, m: setupModel{Kind: fromFile, Code: true, Page: pageLooking}}
+	}
+	for name, r := range map[string]*setupRun{"nobody asked": {m: setupModel{Page: pageLooking}}, "it is on another page": {join: true, m: setupModel{Page: pageAsk}},
+		"it has them": {join: true, conf: &wire.Settings{}, m: setupModel{Page: pageLooking}}} {
+		was := *r
+		if r.given(&appState{}, conf, ""); r.private != "" || r.m.Page != was.m.Page || r.conf != was.conf {
+			t.Errorf("%s, and the settings are taken: %+v", name, r)
+		}
+	}
+	for _, bad := range []string{"", "nonsense", strings.Replace(conf, "Endpoint", "Endpunkt", 1)} {
+		r := waiting()
+		if r.given(&appState{}, bad, ""); r.conf != nil || r.m.Page != pageFailed || r.m.Problem == "" || r.m.Press(btnMain) != actWork {
+			t.Errorf("%q: %+v", bad, r.m)
+		}
+	}
+	r, state := waiting(), &appState{}
+	state.vpn.changing.Store(true) // so that nothing is started here
+	if r.given(state, conf, ""); r.conf == nil || r.private == "" || r.m.Route == nil {
+		t.Errorf("not taken: %+v", r.m)
 	}
 }

@@ -6,6 +6,8 @@
   internet on hold. Now it disconnects as well and gives the PC its own internet back. While the VPN is on nothing changes: a server that dies or an app
   that crashes still lets nothing past.
 - **The app's version and its update are on the front page,** on Windows and on Android, also while no server answers. New versions come from GitHub.
+- **Type your server's name, sign in, and the VPN is on.** The Windows app makes the device for this PC itself, as the phone does. The first time it
+  shows your server's check code.
 - **One box to connect a PC:** your server's link or its name. The WireGuard file and the one-time code are under "Other ways to connect".
 - **With a VPN set up, the Windows app opens on the VPN page.** It opened on "Connect this PC", as if there was none.
 - **The menu at the icon next to the clock** offers the update too, and "Disconnect", where it meant deleting the sign-in, is called "Sign out".

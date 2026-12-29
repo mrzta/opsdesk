@@ -2,10 +2,12 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
 	"net/url"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -38,6 +40,7 @@ type setupRun struct {
 	replace  bool // the person agreed that it takes the place of the VPN that is here
 	replaced bool // so the sign-in for the server before goes too
 	wanted   bool // the person opened it to move the VPN
+	join     bool // the page of the server in typed gives the settings: somebody typed its name and signed in
 }
 
 // openSetup opens the one setup window, or brings the open one to the front.
@@ -510,6 +513,89 @@ func (r *setupRun) connected(state *appState, st *core.Status) {
 	}
 }
 
+// joinTyped gives this PC the VPN of a server whose name was typed and where somebody is signed in now, as the phone does. That
+// is what "Connect" was pressed for, so only a VPN of another server that is here already is a question.
+func joinTyped(state *appState, to core.Settings) {
+	if state.setup != nil || !state.vpn.seen || !win.Installed() || state.vpn.changing.Load() {
+		return
+	}
+	st, here := state.vpn.status, serverInVPN()
+	go func() {
+		same := false
+		_ = safe.Do(appLog, "compare servers", func() {
+			same = st.There() && sameServer(st.Server, to.Address, here, net.DefaultResolver.LookupHost)
+		})
+		post(state, func() {
+			if same || state.setup != nil {
+				return
+			}
+			r := &setupRun{typed: to, join: true, m: setupModel{Kind: fromFile, Code: true, Account: true, At: stepInstalled, Address: to.Address}}
+			state.setup = r
+			if state.vpn.status.There() {
+				r.m.Page, r.m.Ask = pageAsk, askReplace
+				r.show(state)
+				return
+			}
+			r.do(state, actWork)
+		})
+	}()
+}
+
+// sameServer says whether the page at origin is of the server that the VPN's endpoint is. here is its address inside the VPN.
+func sameServer(endpoint, origin, here string, lookup func(context.Context, string) ([]string, error)) bool {
+	u, err := url.Parse(origin)
+	if err != nil {
+		return true
+	}
+	at, _, _ := net.SplitHostPort(endpoint)
+	page := u.Hostname()
+	if strings.EqualFold(page, at) || page == here {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	pages, _ := lookup(ctx, page)
+	ends, _ := lookup(ctx, at)
+	return len(pages) == 0 || slices.ContainsFunc(pages, func(a string) bool { return a == here || slices.Contains(ends, a) })
+}
+
+// fromPage asks the server's page for the settings of a new device.
+func (r *setupRun) fromPage(state *appState) {
+	r.m.Page, r.m.At, r.m.Problem = pageLooking, stepInstalled, ""
+	r.turn++
+	turn := r.turn
+	name, _ := os.Hostname()
+	if h := state.win; h != nil && h.desk != nil {
+		ask, _ := json.Marshal(map[string]string{"device": name})
+		h.desk.PostDesktop(string(ask))
+	}
+	time.AfterFunc(30*time.Second, func() {
+		r.later(state, turn, func() { r.given(state, "", "Your server did not make a connection for this PC in time.") })
+	})
+}
+
+// given takes the page's answer. Nobody else asks for one, so any other is dropped.
+func (r *setupRun) given(state *appState, conf, said string) {
+	if !r.join || r.conf != nil || r.m.Page != pageLooking {
+		return
+	}
+	r.turn++
+	if said == "" {
+		s, private, err := wire.ParseConf(conf)
+		if err != nil {
+			said = "The settings that your server gave are not valid: " + err.Error()
+		}
+		r.conf, r.private, r.m.Route, r.m.Agreed = s, private, s, s
+	}
+	if said != "" {
+		r.conf, r.m.Route, r.m.Page, r.m.Failed, r.m.Problem = nil, nil, pageFailed, oldUntouched, sentence(said)
+		appLog("[warn] setup: no device for this PC: %s", said)
+		r.show(state)
+		return
+	}
+	r.do(state, actWork)
+}
+
 // file lets the person choose a WireGuard file and shows what it would send through the VPN.
 func (r *setupRun) file(state *appState) {
 	owner := uintptr(0)
@@ -564,6 +650,10 @@ func (r *setupRun) tell(state *appState, f func()) {
 
 // work starts the run that fits: the file first, otherwise this PC's own key.
 func (r *setupRun) work(state *appState) {
+	if r.join && r.conf == nil {
+		r.fromPage(state)
+		return
+	}
 	if state.vpn.changing.Swap(true) {
 		r.m.Page, r.m.Failed, r.m.Problem = pageFailed, oldUntouched, "The VPN is being changed right now. Try again in a minute."
 		return
@@ -791,16 +881,19 @@ func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func(
 		r.imported, r.private, r.m.Final = true, "", false
 		r.m.Agreed, r.m.Service, state.vpn.status = s, res.status, res.status
 		defer tendExit(state)
+		if h := state.win; h != nil && (!r.m.Code || r.m.Account) {
+			h.showClient("") // its VPN, not the page that connects a PC
+		}
 		if r.m.Code {
 			if err := saveServer(state, r.typed, r.replaced); err != nil {
 				r.m.Problem = sentence("The VPN works, but the server's address could not be saved. " + err.Error())
+			} else if r.join {
+				r.close(state) // the window behind says that it is on
+				return
 			}
 			r.m.Page = pageDone
 			r.show(state)
 			return
-		}
-		if h := state.win; h != nil && !r.m.Code {
-			h.showClient("") // its VPN, not the page that connects a PC
 		}
 		if elsewhere { // the window finds the page of the new server through its VPN
 			if err := saveServer(state, core.Settings{}, true); err != nil {

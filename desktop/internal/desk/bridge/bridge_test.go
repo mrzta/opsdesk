@@ -20,6 +20,8 @@ func TestParseMessage(t *testing.T) {
 		{`{"action":"session","on":false}`, Message{Action: "session", On: false}},
 		{`{"action":"offline","on":true}`, Message{Action: "offline", On: true}},
 		{`{"action":"offline","on":false}`, Message{Action: "offline", On: false}},
+		{`{"action":"device","conf":"[Interface]\n"}`, Message{Action: "device", Conf: "[Interface]\n"}},
+		{`{"action":"device","error":"No room."}`, Message{Action: "device", Said: "No room."}},
 	}
 	for _, c := range good {
 		got, err := ParseMessage(c.raw)
@@ -41,6 +43,8 @@ func TestParseMessage(t *testing.T) {
 		`{"action":"vpn","open":true}`, `{"action":"vpn","open":"pc","x":1}`,
 		`{"action":"session"}`, `{"action":"session","on":1}`, `{"action":"session","on":"true"}`,
 		`{"action":"session","on":true,"x":1}`, `{"action":"session","on":null}`,
+		`{"action":"device"}`, `{"action":"device","conf":""}`, `{"action":"device","conf":5}`, `{"action":"device","error":""}`,
+		`{"action":"device","conf":"a","error":"b"}`, `{"action":"device","conf":"a","replace":true}`, `{"action":"device","name":"a"}`,
 		`{"action":"offline"}`, `{"action":"offline","on":1}`, `{"action":"offline","on":"true"}`,
 		`{"action":"offline","on":true,"x":1}`, `{"action":"offline","on":null}`,
 	}
