@@ -66,7 +66,10 @@ type Server struct {
 	CookieCodec    *auth.CookieCodec
 
 	joins, opens *auth.RequestLimiter
-	gzipped      sync.Map // static files, compressed
+	hellos       *auth.RequestLimiter
+	names        *auth.RateLimiter // of people who sign in to the apps, wherever that comes from
+	passwordOnly bool              // only for tests: what is behind the gate, without a second factor
+	gzipped      sync.Map          // static files, compressed
 
 	streamMu sync.Mutex
 	streams  []*stream
@@ -77,6 +80,7 @@ func New(cfg config.Config, hc helper.Caller) *Server {
 	s := &Server{
 		OpContext: core.NewOpContext(cfg, hc), Registry: core.NewRegistry(), CookieCodec: auth.NewCookieCodec(cfg.State),
 		joins: auth.NewRequestLimiter(30, 10*time.Minute), opens: auth.NewRequestLimiter(30, 10*time.Minute),
+		hellos: auth.NewRequestLimiter(30, 10*time.Minute), names: auth.NewRateLimiter(20),
 	}
 	return s
 }
@@ -104,6 +108,8 @@ func (s *Server) Handler() http.Handler {
 		"POST /login/passkey":                     s.handlePasskeyLogin,
 		"POST /logout":                            s.handleLogout,
 		"POST /pc/join":                           s.handlePCJoin,
+		"POST /api/v1/people/hello":               s.handlePersonHello,
+		"POST /api/v1/people/login":               s.handlePersonLogin,
 		"GET /api/agent/vpn/settings":             s.pcRoute(pcSettings),
 		"POST /api/agent/vpn/prepare":             s.pcRoute(pcPrepare),
 		"POST /api/agent/vpn/confirm":             s.pcRoute(pcConfirm),
@@ -256,7 +262,7 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request) (*http.Request, bo
 		return s.tokenGate(w, r, token)
 	}
 	signedIn := s.Auth.IsLoggedIn(sd, ip)
-	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && path != "/pc/join" && path != "/api/v1/device/exit" {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && path != "/pc/join" && path != "/api/v1/device/exit" && !isPersonPath(path) {
 		if !auth.Same(sd.CSRF, sentCSRF(r)) {
 			w.Header().Set("Vary", "Cookie")
 			if path == "/login" && r.Method == http.MethodPost {
@@ -298,16 +304,33 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request) (*http.Request, bo
 		return r, false
 	default:
 		w.Header().Set("Vary", "Cookie")
+		if strings.HasPrefix(path, "/api/") && !beforeTwoFactor(path) && s.needsTwoFactor() {
+			writeV1Error(w, http.StatusForbidden, "two_factor_needed", "Set up two-factor sign-in first.")
+			return r, false
+		}
 	}
 	if isWebPage(r) && !s.Config.WebInterfaceOn() {
 		s.renderTemplate(w, "notice.html", http.StatusForbidden, pageData{
-			Title: "Web interface off",
-			Message: "The web interface is switched off. Use the OpsDesk app for Windows or Android. To turn it on again, open Settings in the app, " +
-				"or run this on the server: " + core.WebOnCommand,
+			Title:   "Web interface off",
+			Message: "The web interface is switched off. To turn it on again, run this on the server: " + core.WebOnCommand,
 		})
 		return r, false
 	}
 	return r, true
+}
+
+// needsTwoFactor: the admin's account opens everything, so a password alone never does. Without a second factor its session is
+// good for setting one up, and for nothing else.
+func (s *Server) needsTwoFactor() bool {
+	return s.Config.Auth != "none" && !s.passwordOnly && !s.Accounts.TOTPEnabled()
+}
+
+func beforeTwoFactor(path string) bool {
+	switch path {
+	case "/api/v1/session", "/api/v1/ops/security.view", "/api/v1/ops/security.start_2fa", "/api/v1/ops/security.confirm_2fa", "/api/v1/ops/security.cancel_2fa":
+		return true
+	}
+	return false
 }
 
 // tokenGate judges a request by its token alone.
@@ -397,7 +420,15 @@ func sentCSRF(r *http.Request) string {
 	return r.PostForm.Get("csrf")
 }
 
+// isPersonPath is signing in to the apps: that has no cookie, and so nothing that another page could misuse.
+func isPersonPath(path string) bool {
+	return path == "/api/v1/people/hello" || path == "/api/v1/people/login"
+}
+
 func isPublicPath(path string) bool {
+	if isPersonPath(path) {
+		return true
+	}
 	switch path {
 	case "/api/health", "/manifest.webmanifest", "/sw.js", "/login", "/login/2fa", "/setup", "/pc/join", "/api/v1/device", "/api/v1/device/exit":
 		return true

@@ -1,6 +1,6 @@
 // Failures nobody caught: logged here in the browser, told to the server quietly (client.report_error),
-// and turned into plain words for people. Shared by the web interface and the Windows app's screens.
-import { ApiFailure, call, currentSession, IN_APP, SAY, signedIn } from "./api";
+// and turned into plain words for people.
+import { ApiFailure, call, currentSession, SAY, signedIn } from "./api";
 
 const MOST = 5; // reports per page load
 const sent = new Set<string>();
@@ -25,7 +25,7 @@ export function reportProblem(where: string, error: unknown) {
   if (reporting || sent.has(key) || sent.size >= MOST || !signedIn()) return;
   sent.add(key);
   reporting = true;
-  call("client.report_error", { where: clean(where, 80), message, stack: clean(e.stack ?? "", 2000), version: currentSession()?.app_version ?? "", app: IN_APP ? "app" : "web" })
+  call("client.report_error", { where: clean(where, 80), message, stack: clean(e.stack ?? "", 2000), version: currentSession()?.app_version ?? "", app: "web" })
     .catch(() => {
       // A report that fails is never reported again: the console line above is what remains.
     })

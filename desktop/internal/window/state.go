@@ -65,36 +65,47 @@ type Input struct {
 	ExitWhy        string // core.ExitWhy, the same words as the menu's
 	UpdaterOff     string // why the app does not update itself, "" when it does
 	Device         bool   // no token: the server knows this PC by its VPN address
-	Later          bool   // a new server's link made a VPN for this PC, which is not turned on yet
-	ServerLine     string // why the admin pages did not open
-	CanAdmin       bool   // this window can show the admin pages
-	Bar            bool   // only the bar above the admin pages is shown
-	Page           string // the page asked for from outside: "" or "settings"
-	Turn           int    // goes up with each such ask
+	Seen           bool   // the service was asked, so VPN is what is there
+	Login          Login
+}
+
+// Login is the page that connects this PC: first the server, then who.
+type Login struct {
+	Open    bool   // somebody asked for it, also when this PC has a VPN
+	Who     bool   // the server is there: now the name and the password
+	Server  string // as it was typed
+	Name    string
+	Busy    bool
+	Problem string
 }
 
 // product is the brand's name; no other place spells it.
 var product = brand.This.Name
 
 type View struct {
-	Name       string       `json:"name"`
-	Version    string       `json:"version"`
-	PC         string       `json:"pc"`
-	State      string       `json:"state"`
-	Server     ServerView   `json:"server"`
-	VPN        VPNView      `json:"vpn"`
-	Prot       ProtView     `json:"protection"`
-	Leaks      LeaksView    `json:"leaks"`
-	Exits      ExitListView `json:"exits"`
-	App        AppView      `json:"app"`
-	Setting    SettingsView `json:"settings"`
-	Notices    []NoticeView `json:"notices"`
-	Once       *OnceView    `json:"once"`
-	ServerLine string       `json:"server_line,omitempty"`
-	CanAdmin   bool         `json:"can_admin"`
-	Bar        bool         `json:"bar"`
-	Page       string       `json:"page"`
-	Turn       int          `json:"turn"`
+	Name    string       `json:"name"`
+	Version string       `json:"version"`
+	PC      string       `json:"pc"`
+	State   string       `json:"state"`
+	Server  ServerView   `json:"server"`
+	VPN     VPNView      `json:"vpn"`
+	Prot    ProtView     `json:"protection"`
+	Leaks   LeaksView    `json:"leaks"`
+	Exits   ExitListView `json:"exits"`
+	App     AppView      `json:"app"`
+	Setting SettingsView `json:"settings"`
+	Notices []NoticeView `json:"notices"`
+	Once    *OnceView    `json:"once"`
+	Login   *LoginView   `json:"login"` // this page and no other
+}
+
+type LoginView struct {
+	Who     bool   `json:"who"`
+	Server  string `json:"server"`
+	Name    string `json:"name"`
+	Busy    bool   `json:"busy"`
+	Problem string `json:"problem"`
+	Back    bool   `json:"back"`
 }
 
 type ServerView struct {
@@ -266,8 +277,8 @@ func buildNotices(in Input, now int64) []NoticeView {
 	}
 	switch in.Update.Link {
 	case core.Offline:
-		if in.ServerLine != "" || (in.VPN != nil && in.VPN.Phase == "active" && !in.VPN.Connected) {
-			break // said already, or it is only reached through the VPN
+		if in.VPN != nil && in.VPN.Phase == "active" && !in.VPN.Connected {
+			break // it is only reached through the VPN
 		}
 		text := "The VPN works, but the exit node can't be changed now. The app tries again by itself."
 		if in.Update.Why != "" && in.Device {
@@ -312,9 +323,6 @@ func vpnState(in Input, now int64) VPNView {
 	}
 	if !st.There() {
 		switch {
-		case in.Later:
-			is("not_setup", "idle", "Not set up", "Your server made a VPN connection for this PC. It is not turned on yet.")
-			v.Primary, v.PrimaryAction = "Turn on the VPN", "setup"
 		case !in.HasToken || strings.TrimSpace(in.Settings.Address) == "":
 			is("noserver", "idle", "Not set up", "Connect this PC to "+product+" to use the VPN.")
 			v.Primary, v.PrimaryAction = "Connect to "+product, "setup"
@@ -354,6 +362,9 @@ func vpnState(in Input, now int64) VPNView {
 		is("setting_up", "idle", "Setting up the VPN...", cmp.Or(said, "This can take a minute."))
 	case !st.Want:
 		is("off", "idle", "Not protected", "Your internet traffic goes directly, not through the VPN.")
+	case st.Silent:
+		is("silent", "bad", "No answer from your server", said)
+		v.Secondary, v.SecondaryAction = "Disconnect and use another server", "other_server"
 	case st.OnHold():
 		title, line := "Connecting...", "Asking your server where your internet goes out. Nothing goes out until then."
 		if st.Exit != "" {
@@ -639,8 +650,11 @@ func BuildView(in Input) View {
 	v.Setting = buildSettings(in)
 	v.Notices = buildNotices(in, now)
 	v.Once = onceAction(in)
-	v.ServerLine = Clean(in.ServerLine, maxText)
-	v.CanAdmin, v.Bar, v.Page, v.Turn = in.CanAdmin, in.Bar, in.Page, in.Turn
+	// A PC with nothing set up yet has only the page that connects it.
+	if there := in.VPN.There(); in.Login.Open || in.Seen && !there && (!in.HasToken || in.Settings.Address == "") {
+		l := in.Login
+		v.Login = &LoginView{Who: l.Who, Server: Clean(l.Server, 200), Name: Clean(l.Name, 100), Busy: l.Busy, Problem: Clean(l.Problem, 500), Back: l.Who || l.Open && there}
+	}
 	return v
 }
 

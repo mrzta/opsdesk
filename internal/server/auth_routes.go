@@ -71,12 +71,6 @@ func as(op core.OpContext, admin map[string]any) core.OpContext {
 	return op
 }
 
-// fromFirstDevice is whether this is the device that the installer connected. It may make the account.
-func (s *Server) fromFirstDevice(r *http.Request) bool {
-	ip := s.readState("first-device")
-	return ip != "" && ip == clientIP(r)
-}
-
 func (s *Server) readState(name string) string {
 	data, _ := os.ReadFile(s.Config.Path(name))
 	return strings.TrimSpace(string(data))
@@ -88,9 +82,6 @@ func (s *Server) handleFirstRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op, sd, expected, given := s.opCtx(r), s.CookieCodec.ReadRequest(r), s.readState("setup-token"), r.FormValue("token")
-	if given == "" && s.fromFirstDevice(r) {
-		given = expected
-	}
 	valid := auth.Same(expected, given)
 	page := func(status int, data pageData) {
 		if data.Valid {
@@ -124,7 +115,6 @@ func (s *Server) handleFirstRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = os.Remove(s.Config.Path("setup-token"))
-	_ = os.Remove(s.Config.Path("first-device"))
 	admin, _ := s.Accounts.Load()
 	s.signIn(w, r, admin, sd)
 	as(op, admin).Log("first_run", "", core.Field{Key: "admin", Value: user})
@@ -133,13 +123,12 @@ func (s *Server) handleFirstRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request, status int, sd auth.SessionData, data pageData) {
 	data.NoAdmin = !s.adminExists()
-	data.SetupReady = data.NoAdmin && s.fromFirstDevice(r)
 	// A browser only uses a passkey at the address it was made for; elsewhere the page links there.
 	data.PasskeysAt = core.PasskeySignInAt(s.OpContext)
 	if host, ok := strings.CutPrefix(data.PasskeysAt, "https://"); ok && strings.EqualFold(host, proxy.ClientHost(r, s.Config.TrustedProxies)) {
 		data.Passkeys, data.PasskeysAt = true, ""
 	}
-	asJSON := map[string]any{"no_admin": data.NoAdmin, "setup_ready": data.SetupReady, "passkeys": data.Passkeys, "passkeys_at": data.PasskeysAt}
+	asJSON := map[string]any{"no_admin": data.NoAdmin, "passkeys": data.Passkeys, "passkeys_at": data.PasskeysAt}
 	if data.Stale {
 		asJSON["stale"] = true
 	}
@@ -249,6 +238,7 @@ func (s *Server) handleV1Session(w http.ResponseWriter, r *http.Request) {
 	sd := s.CookieCodec.ReadRequest(r)
 	writeResult(w, map[string]any{
 		"user": cmp.Or(sd.User, "internal"), "csrf": s.withCSRF(w, sd), "app_version": s.Config.Version, "api_version": apiV1Version, "vpn_ready": s.VPNReady(r.Context()),
+		"two_factor": !s.needsTwoFactor(),
 	})
 }
 

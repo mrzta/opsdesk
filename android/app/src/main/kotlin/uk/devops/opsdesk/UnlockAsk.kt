@@ -8,13 +8,16 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
-import java.io.IOException
 import java.security.GeneralSecurityException
+import java.security.KeyPairGenerator
 import java.security.ProviderException
 import java.security.Signature
+import java.security.spec.ECGenParameterSpec
 
 /** What this phone has to ask with. */
 object UnlockPhone {
@@ -102,15 +105,12 @@ class UnlockAsk(private val activity: ComponentActivity) {
     @RequiresApi(Build.VERSION_CODES.P)
     private fun askOneByOne(title: String) {
         val proof = try {
-            PasskeyKeys.make(activity, PROOF, strongBox = false)
-            PasskeyKeys.open(PROOF)
+            proofKey()
         } catch (_: GeneralSecurityException) {
             null // nothing set up
         } catch (_: ProviderException) {
             null
         } catch (_: IllegalStateException) {
-            null
-        } catch (_: IOException) {
             null
         }
         if (proof == null) {
@@ -124,6 +124,19 @@ class UnlockAsk(private val activity: ComponentActivity) {
             .setNegativeButton("Use screen lock", activity.mainExecutor) { _, _ -> if (stop === signal) askScreenLock(title) }
             .build()
             .authenticate(BiometricPrompt.CryptoObject(proof), signal, activity.mainExecutor, Heard(signal, title))
+    }
+
+    /** Throws when no fingerprint or face is set up: such a key can't exist then. */
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun proofKey(): Signature {
+        val spec = KeyGenParameterSpec.Builder(PROOF, KeyProperties.PURPOSE_SIGN)
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setUserAuthenticationRequired(true) // for every use
+            .setInvalidatedByBiometricEnrollment(true)
+            .build()
+        val pair = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply { initialize(spec) }.generateKeyPair()
+        return Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private) }
     }
 
     @Suppress("DEPRECATION") // the way of Android 9 and 10

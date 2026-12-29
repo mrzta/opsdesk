@@ -70,6 +70,14 @@ export function usePoll<T>(load: () => Promise<T>, secs: number) {
 }
 
 export const readDevices = () => read<{ clients: Device[] }>("clients.list", { with_spark: false }).then((r) => r.clients);
+export type Person = {
+  name: string;
+  on: boolean;
+  created: number;
+  seen: number;
+  devices: { name: string; display: string; state: Device["state"]; state_text: string }[];
+};
+export const readPeople = () => read<{ people: Person[] }>("people.list").then((r) => r.people);
 export const readLinks = () => read<Links>("links.list");
 
 export function rate(perSecond: number): string {

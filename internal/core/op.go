@@ -20,6 +20,7 @@ import (
 	"github.com/mrzta/opsdesk/internal/invites"
 	"github.com/mrzta/opsdesk/internal/jsonstate"
 	"github.com/mrzta/opsdesk/internal/passkey"
+	"github.com/mrzta/opsdesk/internal/people"
 	"github.com/mrzta/opsdesk/internal/updates"
 )
 
@@ -41,6 +42,7 @@ type OpContext struct {
 	Cache      *Cache
 	Challenges *passkey.Challenges
 	PCs        *PCStore
+	People     *people.Store
 	Providers  *Providers
 	Updates    *updates.Service
 
@@ -60,7 +62,7 @@ func NewOpContext(cfg config.Config, hc helper.Caller) OpContext {
 		Accounts: accounts, Sessions: sessions, Auth: auth.NewAuthService(accounts, sessions, cfg.Auth != "none"),
 		AppTokens: apptokens.NewStore(cfg.AppTokensFile()), ActionLog: &ActionLog{Path: cfg.ActionLog},
 		Meta: NewMeta(cfg.Path("clients.json"), cached), Invites: invites.NewStore(cfg.Path("invites.json")), Cache: &Cache{},
-		Challenges: &passkey.Challenges{}, PCs: NewPCStore(cfg.Path("pc-vpn.json")),
+		Challenges: &passkey.Challenges{}, PCs: NewPCStore(cfg.Path("pc-vpn.json")), People: people.New(cfg.Path("people.json")),
 		Providers: NewProviders(cfg.Path("vpn-providers.json"), cfg.State), Updates: updates.New(cfg),
 	}
 }

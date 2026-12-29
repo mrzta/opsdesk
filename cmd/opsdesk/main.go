@@ -22,7 +22,7 @@ const usage = `usage: opsdesk COMMAND
   serve                              the web interface
   helper COMMAND                     one command of the root helper
   health                             does the web interface answer?
-  first-device make ADDRESS | code   for the installer
+  make-vpn ADDRESS                   for the installer
   set-password [USERNAME]            or --disable-2fa, --remove-passkeys, --web-on
   collect-history                    the work of one minute, now
   version`
@@ -65,14 +65,8 @@ func run(args []string) (code int, err error) {
 		return 0, serve(cfg)
 	case args[0] == "health":
 		return 0, container.Health(root.New(), cfg.AppPort)
-	case args[0] == "first-device" && len(args) == 3 && args[1] == "make":
-		return 0, container.MakeFirstDevice(root.New(), args[2])
-	case args[0] == "first-device" && len(args) == 2 && args[1] == "code":
-		text, err := container.FirstDeviceCode(root.New(), cfg.AppPort)
-		if err == nil {
-			fmt.Println(text)
-		}
-		return 0, err
+	case args[0] == "make-vpn" && len(args) == 2:
+		return 0, container.MakeVPN(root.New(), args[1])
 	case args[0] == "set-password" && os.Geteuid() == 0: // the web interface must be able to read what this writes
 		cmd := container.AsWeb(args...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr

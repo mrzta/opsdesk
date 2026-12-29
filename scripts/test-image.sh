@@ -47,12 +47,12 @@ docker stop -t 30 opsdesk >/dev/null
 healthy
 [ "$(inside sha256sum $STATE/tls/cert.pem $STATE/setup-token /run/opsdesk-master.key)" = "$before" ] || fail "the data changed"
 
-step "the first device, as the installer makes it"
+step "the VPN, as the installer makes it, and a device"
 modprobe wireguard
-inside opsdesk first-device make "$ip" || fail "first-device make"
+inside opsdesk make-vpn "$ip" || fail "make-vpn"
 docker restart opsdesk >/dev/null
 healthy
-inside opsdesk first-device code | grep -qx 'OPSDESK1[A-Z2-7]\{300,\}' || fail "first-device code"
+inside opsdesk helper add laptop full >/dev/null || fail "add"
 inside cat $STATE/tls/cert.pem > "$OPSDESK_DIR/cert.pem"
 
 server=$(inside cut -d' ' -f2 /run/opsdesk.bind)
@@ -68,10 +68,10 @@ device() { # NAME: a network of its own, whose only way out is the VPN
   ip -n "$1" link set "$1" up
   ip -n "$1" route add default dev "$1"
 }
-device first-device
+device laptop
 url=https://$server:8090/
-page ip netns exec first-device || fail "the page through the VPN"
-ip netns exec first-device dig +time=5 "@$server" opsdesk-dns-check >/dev/null || fail "DNS through the VPN"
+page ip netns exec laptop || fail "the page through the VPN"
+ip netns exec laptop dig +time=5 "@$server" opsdesk-dns-check >/dev/null || fail "DNS through the VPN"
 
 step "an exit node"
 internet=198.51.100.7 # stands for the internet: this machine answers there, to the exit node and to the container
@@ -84,7 +84,7 @@ ip address add 10.77.0.1/24 dev exit
 ip link set exit up
 inside opsdesk helper add phone full >/dev/null || fail "add"
 device phone
-pc=$(sed -n 's/^Address *= *\([0-9.]*\).*/\1/p' $keys/first-device.txt)
+pc=$(sed -n 's/^Address *= *\([0-9.]*\).*/\1/p' $keys/laptop.txt)
 other() { ip netns exec phone ping -q -c 2 -W 2 "$pc" >/dev/null; }
 ! other || fail "devices reach each other although that is off"
 inside opsdesk helper net-apply c2c=on >/dev/null

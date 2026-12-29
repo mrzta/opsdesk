@@ -91,7 +91,6 @@ func TestBuildViewStates(t *testing.T) {
 		{"noserver", func(in *Input) { in.HasToken = false; in.Settings.Address = ""; in.VPN = nil }, "noserver", "Not set up", ""},
 		{"forgotten", func(in *Input) { in.HasToken = false; in.Settings.Address = "" }, "connected", "Protected", "Not connected to OpsDesk"},
 		{"not_setup", func(in *Input) { in.VPN = nil }, "not_setup", "Not set up", ""},
-		{"later", func(in *Input) { in.VPN, in.HasToken, in.Later = nil, false, true }, "not_setup", "Not set up", ""},
 		{"refused", func(in *Input) { in.Update.Link = core.Refused }, "connected", "Protected", "Token refused"},
 		{"cert_changed", func(in *Input) { in.Update.Link = core.BadCert }, "connected", "Protected", "Certificate changed"},
 		{"dns_lost", func(in *Input) { in.VPN.Protection.Servers = nil }, "dns_lost", "DNS server missing", ""},
@@ -99,7 +98,6 @@ func TestBuildViewStates(t *testing.T) {
 		{"checking_leaks", func(in *Input) { in.CheckingLeaks = true }, "checking_leaks", "Protected", ""},
 		{"app_update_installing", func(in *Input) { in.AppUpdate.Installing = true }, "app_update_installing", "Protected", "Installing the " + brand.This.Name + " app"},
 		{"offline", func(in *Input) { in.Update.Link = core.Offline }, "connected", "Protected", "Exit nodes not available"},
-		{"offline said once", func(in *Input) { in.Update.Link = core.Offline; in.ServerLine = "Not answering." }, "connected", "Protected", ""},
 		{"other_exit", func(in *Input) { in.Status.Me.Exit = "uk" }, "connected", "Protected", ""},
 	}
 	for _, tc := range cases {
@@ -113,9 +111,6 @@ func TestBuildViewStates(t *testing.T) {
 			if v.VPN.Title != tc.title {
 				t.Fatalf("title = %q, want %q", v.VPN.Title, tc.title)
 			}
-			if tc.name == "offline said once" && len(v.Notices) > 0 {
-				t.Fatalf("unexpected notices %+v", v.Notices)
-			}
 			if tc.notice != "" {
 				found := false
 				for _, n := range v.Notices {
@@ -127,9 +122,7 @@ func TestBuildViewStates(t *testing.T) {
 					t.Fatalf("notice %q not found in %+v", tc.notice, v.Notices)
 				}
 			}
-			if (v.VPN.Primary == "Turn on the VPN") != (tc.name == "later") || tc.name == "later" && v.VPN.PrimaryAction != "setup" {
-				t.Fatalf("the VPN that waits: %+v", v.VPN)
-			}
+
 			if tc.name == "other_exit" && (v.Exits.Current != "uk" || v.VPN.Seen != "The address of uk") {
 				t.Fatalf("exit facts = %q / %q", v.Exits.Current, v.VPN.Seen)
 			}
@@ -351,4 +344,26 @@ func TestNoTokenOrKeyInJSON(t *testing.T) {
 		}
 	}
 	walk(raw)
+}
+
+// The page that connects this PC is there while there is nothing else to show, and when somebody asks for another server.
+func TestTheLoginPage(t *testing.T) {
+	for name, c := range map[string]struct {
+		set         func(*Input)
+		there, back bool
+	}{
+		"connected":                        {func(*Input) {}, false, false},
+		"the service is starting":          {func(in *Input) { in.VPN, in.HasToken, in.Seen = nil, false, false }, false, false},
+		"nothing yet":                      {func(in *Input) { in.VPN, in.HasToken = nil, false }, true, false},
+		"nothing yet, the server is known": {func(in *Input) { in.VPN, in.HasToken, in.Login.Who = nil, false, true }, true, true},
+		"another server":                   {func(in *Input) { in.Login.Open = true }, true, true},
+	} {
+		in := baseInput()
+		in.Seen = true
+		c.set(&in)
+		in.Login.Problem = "No.\x00"
+		if l := BuildView(in).Login; (l != nil) != c.there || l != nil && (l.Back != c.back || l.Problem != "No.") {
+			t.Errorf("%s: %+v", name, l)
+		}
+	}
 }

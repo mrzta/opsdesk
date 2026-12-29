@@ -14,7 +14,15 @@ export class ApiFailure extends Error {
   }
 }
 
-export type Session = { user: string; csrf: string; app_version: string; api_version: number; vpn_ready: boolean };
+export type Session = {
+  user: string;
+  csrf: string;
+  app_version: string;
+  api_version: number;
+  vpn_ready: boolean;
+  /** False: this account has no second factor yet, and opens nothing before it has. */
+  two_factor: boolean;
+};
 
 /** What people read when something fails, in one place. */
 export const SAY = {
@@ -42,11 +50,7 @@ export const currentSession = () => me;
 /** The server has answered a request of this session, and has not signed it out since. */
 export const signedIn = () => answered;
 
-/** Inside the Windows app, which has a sign-in screen of its own. */
-export const IN_APP = location.pathname.startsWith("/desktop/");
-export const SIGNED_OUT = "opsdesk:signed-out";
-
-/** The session is over: the sign-in page, or in the apps their own screen over the same place. */
+/** The session is over: the sign-in page. */
 let held = false;
 /** While a last message is being read (the password was changed), don't leave the page for the sign-in. */
 export const holdSignOut = (on: boolean) => void (held = on);
@@ -55,8 +59,7 @@ export function signedOut() {
   if (held) return;
   me = null;
   answered = false;
-  if (IN_APP) dispatchEvent(new Event(SIGNED_OUT));
-  else location.assign("/login");
+  location.assign("/login");
 }
 
 /** Sign out here, then show the sign-in. No page of the server is opened: it may serve none. */

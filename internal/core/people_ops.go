@@ -1,0 +1,224 @@
+package core
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mrzta/opsdesk/internal/people"
+)
+
+// People sign in to the apps with a name and a password that the server made up. That gives their phone or PC a device of its
+// own and nothing else: the pages of the admin know nothing of them.
+
+// RegisterPeople registers what the admin does with them.
+func RegisterPeople(r *Registry) {
+	refused := "invalid_name not_found"
+	define(r, "people.list", ModeRead, "List the people who may connect with the apps, with their devices.", "", "people:list[dict[str, Any]]", listPeople)
+	define(r, "people.add", ModeWrite, "Let somebody connect with the apps. The password is made here and shown once.",
+		refused, "name:str, password:str", addPerson)
+	define(r, "people.password", ModeWrite, "Make a new password for somebody. Their connected devices stay.", refused, "name:str, password:str", personPassword)
+	define(r, "people.switch", ModeWrite, "Switch somebody and all their devices off, or on again.", refused+" helper_failed", "name:str, on:bool, warnings:list[str]", switchPerson)
+	define(r, "people.remove", ModeWrite, "Remove somebody and all their devices.", refused+" helper_failed", "name:str, warnings:list[str]", removePerson)
+}
+
+func personFailed(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, people.ErrNobody):
+		return fail("not_found", err.Error(), 404)
+	case errors.Is(err, people.ErrName), errors.Is(err, people.ErrTaken), errors.Is(err, people.ErrFull):
+		return fail("invalid_name", err.Error(), 400)
+	}
+	return err
+}
+
+type noInput struct{}
+
+// devicesOf are the devices of somebody, with what is kept about each. That goes with a device: another one that is called the
+// same later is nobody's.
+func (o OpContext) devicesOf(ctx context.Context, name string) (map[string]map[string]any, error) {
+	snap, err := o.Snapshot(ctx)
+	if err != nil {
+		return nil, helperFailed(err)
+	}
+	known, _ := o.Meta.Devices(ctx, rows(snap["clients"]), false)
+	maps.DeleteFunc(known, func(_ string, e map[string]any) bool { return str(e["person"]) != name })
+	return known, nil
+}
+
+func listPeople(ctx context.Context, op OpContext, _ noInput) (any, error) {
+	all, err := op.People.List()
+	if err != nil {
+		return nil, err
+	}
+	devices, err := clientRows(ctx, op, false, op.nowSecs())
+	if err != nil {
+		return nil, err
+	}
+	known, out := op.Meta.Load(), []map[string]any{}
+	for _, p := range all {
+		theirs := []map[string]any{}
+		for _, d := range devices {
+			if str(known[str(d["name"])]["person"]) == p.Name {
+				theirs = append(theirs, map[string]any{"name": d["name"], "display": d["display"], "state": d["state"], "state_text": d["state_text"]})
+			}
+		}
+		out = append(out, map[string]any{"name": p.Name, "on": !p.Off, "created": p.Created, "seen": p.Seen, "devices": theirs})
+	}
+	return map[string]any{"people": out}, nil
+}
+
+func addPerson(_ context.Context, op OpContext, in nameInput) (any, error) {
+	password, err := op.People.Add(in.Name)
+	if err != nil {
+		return nil, personFailed(err)
+	}
+	op.logFor("person_add", people.Name(in.Name), "ok")
+	return map[string]any{"name": people.Name(in.Name), "password": password}, nil
+}
+
+func personPassword(_ context.Context, op OpContext, in nameInput) (any, error) {
+	password, err := op.People.NewPassword(in.Name)
+	if err != nil {
+		return nil, personFailed(err)
+	}
+	op.logFor("person_password", people.Name(in.Name), "ok")
+	return map[string]any{"name": people.Name(in.Name), "password": password}, nil
+}
+
+type switchInput struct {
+	Name string `json:"name"`
+	On   bool   `json:"on"`
+}
+
+// switchPerson keeps to this order: whoever is switched off can not sign in any more before the first device ends. Switched on
+// again are the devices that ended with it, and not one that was off already.
+func switchPerson(ctx context.Context, op OpContext, in switchInput) (any, error) {
+	name := people.Name(in.Name)
+	if err := op.People.Change(name, func(p *people.Person) error { p.Off = !in.On; return nil }); err != nil {
+		return nil, personFailed(err)
+	}
+	warnings, err := op.eachDevice(ctx, name, func(device string, e map[string]any) error {
+		c, err := op.findClient(ctx, device)
+		if err != nil {
+			return err
+		}
+		switch on := truthy(c["enabled"]); {
+		case in.On && !on && truthy(e["off_with_person"]):
+			_, err = enableClient(ctx, op, enableInput{Name: device, Expiry: "never"})
+		case !in.On && on:
+			_, err = disableClient(ctx, op, nameInput{Name: device})
+		default:
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return op.Meta.Set(device, func(e map[string]any) { e["off_with_person"] = !in.On })
+	})
+	op.logFor("person_switch", name, onOff(in.On))
+	return map[string]any{"name": name, "on": in.On, "warnings": warnings}, err
+}
+
+func removePerson(ctx context.Context, op OpContext, in nameInput) (any, error) {
+	name := people.Name(in.Name)
+	if err := op.People.Change(name, func(p *people.Person) error { p.Off = true; return nil }); err != nil {
+		return nil, personFailed(err)
+	}
+	warnings, err := op.eachDevice(ctx, name, func(device string, _ map[string]any) error {
+		_, err := removeClient(ctx, op, removeInput{Name: device, Confirm: device})
+		return err
+	})
+	if err == nil && len(warnings) == 0 { // else they stay in the list, switched off, to try again
+		err = op.People.Remove(name)
+	}
+	if err != nil {
+		return nil, personFailed(err)
+	}
+	op.logFor("person_remove", name, "ok")
+	return map[string]any{"name": name, "warnings": warnings}, nil
+}
+
+// eachDevice does something with every device of somebody, and says for which it did not work.
+func (o OpContext) eachDevice(ctx context.Context, person string, do func(device string, e map[string]any) error) ([]string, error) {
+	devices, err := o.devicesOf(ctx, person)
+	warnings := []string{}
+	for _, name := range slices.Sorted(maps.Keys(devices)) {
+		if err := do(name, devices[name]); err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s: %s", name, err))
+		}
+	}
+	return warnings, err
+}
+
+var notInName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+const devicesEach = 10
+
+// PersonDevice gives somebody who has just signed in the settings of a device for the phone or PC they sit at. It is called
+// wanted there, and machine is always the same for it: so the same phone or PC gets the device back that it had.
+func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, machine string) (map[string]any, error) {
+	op.CallerUser = p.Name
+	theirs, err := op.devicesOf(ctx, p.Name)
+	if err != nil {
+		return nil, err
+	}
+	for name, e := range theirs {
+		if machine == "" || str(e["machine"]) != machine {
+			continue
+		}
+		if c, err := op.findClient(ctx, name); err != nil || !truthy(c["enabled"]) {
+			return nil, cmp.Or(helperFailed(err), fail("forbidden", "This device is switched off on the server. Ask whoever runs it.", 403))
+		}
+		return op.personIn(ctx, p, name)
+	}
+	if len(theirs) >= devicesEach {
+		return nil, fail("limit_reached", fmt.Sprintf("You have %d devices already. Ask whoever runs the server to remove one.", len(theirs)), 409)
+	}
+	snap, err := op.Snapshot(ctx)
+	if err != nil {
+		return nil, helperFailed(err)
+	}
+	taken := map[string]bool{}
+	for _, c := range rows(snap["clients"]) {
+		taken[strings.ToLower(str(c["name"]))] = true
+	}
+	wanted = cleanText(wanted)
+	base := strings.Trim(notInName.ReplaceAllString(wanted, "-"), "-._")
+	if base = strings.TrimRight(base[:min(len(base), 15)], "-._"); !validName(base) {
+		base = "device"
+	}
+	name := base
+	for i := 2; taken[strings.ToLower(name)]; i++ {
+		end := fmt.Sprintf("-%d", i)
+		name = strings.TrimRight(base[:min(len(base), 15-len(end))], "-._") + end
+	}
+	if _, err := addClient(ctx, op, addInput{Name: name, Profile: "full", Expiry: "never"}); err != nil {
+		return nil, err
+	}
+	if err := op.Meta.Set(name, func(e map[string]any) {
+		e["person"], e["machine"], e["display_name"] = p.Name, machine, cmp.Or(wanted, name)+" ("+p.Name+")"
+	}); err != nil { // nobody could switch it off with the person
+		_, _ = removeClient(ctx, op, removeInput{Name: name, Confirm: name})
+		return nil, err
+	}
+	return op.personIn(ctx, p, name)
+}
+
+func (o OpContext) personIn(ctx context.Context, p *people.Person, name string) (map[string]any, error) {
+	found, err := getConfig(ctx, o, configInput{Name: name, LogAs: "person_device"})
+	if err != nil {
+		return nil, err
+	}
+	_ = o.People.Change(p.Name, func(q *people.Person) error { q.Seen = time.Now().Unix(); return nil })
+	conf, _ := found.(map[string]any)
+	return map[string]any{"device": name, "config": conf["config"]}, nil
+}

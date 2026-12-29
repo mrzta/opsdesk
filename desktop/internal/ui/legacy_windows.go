@@ -73,7 +73,7 @@ func forgetEverything() error {
 	if err == nil && settings.Address != "" {
 		problems = append(problems, core.NewVault().Delete(settings.Address))
 	}
-	problems = append(problems, core.NewVault().Delete(laterCode))
+	problems = append(problems, core.NewVault().Delete(oldCode))
 	problems = append(problems, core.RemoveSettings())
 	if dir := webwindow.DataDir(); dir != "" {
 		// The windows' browser caches, no secrets. An engine may hold a file for a moment.
@@ -83,8 +83,7 @@ func forgetEverything() error {
 		}
 		if local := os.Getenv("LOCALAPPDATA"); local != "" {
 			deskDir := filepath.Join(local, brand.This.Folder)
-			_ = removeDir(filepath.Join(deskDir, "browser"), 10, 200*time.Millisecond) // as above
-			problems = append(problems, forgetDeskSettings(deskDir))
+			problems = append(problems, forgetPages(deskDir))
 			for _, name := range []string{"app.log", "app.log.old"} {
 				if err := os.Remove(filepath.Join(deskDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 					problems = append(problems, err)
@@ -112,11 +111,15 @@ func uninstalling(level string) {
 			appLog("[error] notifications: could not remove registration: %v", err)
 		}
 	}
+	// What is kept is off: a new installation must not hold the internet back for a server that may be gone by then.
+	if err := letGo(ask); err != nil {
+		appLog("[error] uninstall: the VPN was not switched off: %v", err)
+	}
 	if level == "2" {
 		return
 	}
-	if messageBoxText("Also remove the saved sign-in, settings and VPN profile of this PC?\n\nNo keeps them, so that "+brand.This.Name+" works again after a new installation.",
-		"Uninstall "+brand.This.Full, MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING) != IDYES {
+	if messageBoxText("Also remove the saved sign-in, settings and VPN connection of this PC?\n\nYes: a new installation starts afresh. No: it can connect to the same server again.",
+		"Uninstall "+brand.This.Full, MB_YESNO|MB_ICONWARNING) != IDYES {
 		return
 	}
 	if err := forgetEverything(); err != nil {

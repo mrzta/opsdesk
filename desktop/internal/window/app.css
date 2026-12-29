@@ -113,12 +113,24 @@ a { color: inherit; }
 .row svg { flex: none; width: 14px; height: 14px; color: var(--soft); }
 .admin-line { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
 
-/* above the admin pages: barHeight in window_windows.go */
-.admin-bar {
-  height: 48px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  background: var(--bg); border-bottom: 1px solid var(--line);
+/* the page that connects this PC */
+.login { display: grid; gap: 14px; width: min(400px, 100%); margin: 34px auto 0; }
+.login h1 { font-size: 30px; line-height: 1.15; text-align: center; margin-bottom: 8px; }
+.field { display: grid; gap: 6px; }
+.field label { font-weight: 600; }
+.field input {
+  width: 100%; height: 46px; padding: 0 14px; font: inherit; font-size: 16px;
+  color: var(--ink); background: var(--card); border: 1px solid var(--idle); border-radius: 10px;
 }
-.bar-state { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.field input::placeholder { color: var(--idle); }
+.field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.field input:disabled { opacity: 0.65; }
+.login-at { text-align: center; color: var(--soft); overflow-wrap: anywhere; }
+.login-at strong { color: var(--ink); }
+.show { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: 14px; }
+.login-problem { padding: 11px 14px; border-radius: 10px; color: var(--warn); background: var(--warn-panel); overflow-wrap: anywhere; }
+.login-buttons { display: grid; gap: 10px; margin-top: 6px; }
+.login-ways { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 18px; }
 
 /* sections: no boxes, space and one thin line */
 .card { border: 0; border-bottom: 1px solid var(--line); }

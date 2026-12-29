@@ -100,7 +100,7 @@ class ExitController(
 
     fun clearMessage() = state.update { it.copy(result = null, error = null) }
 
-    suspend fun load(api: Api?, client: String?, vpn: ExitVpn, allowAutoReload: Boolean = true) {
+    suspend fun load(api: ExitApi?, client: String?, vpn: ExitVpn, allowAutoReload: Boolean = true) {
         val lastKnown = memory.lastExit(client)
         if (api == null || client == null) {
             state.update {
@@ -142,7 +142,7 @@ class ExitController(
             if (mine == round.get()) end = {
                 it.copy(
                     signedOut = true, snapshot = null, lastKnownExit = lastKnown, pendingConfirm = null,
-                    error = "Sign in to choose another exit node.",
+                    error = "Connect to choose another exit node.",
                 )
             }
         } catch (e: ApiError) {
@@ -212,7 +212,7 @@ class ExitController(
     }
 
     /** Call it in a scope that outlives the page: it must not stop between the server and the phone. */
-    suspend fun choose(targetNode: String, api: Api, client: String, vpn: ExitVpn) {
+    suspend fun choose(targetNode: String, api: ExitApi, client: String, vpn: ExitVpn) {
         if (!begin(targetNode)) return
         var done = Outcome()
         try {
@@ -249,8 +249,8 @@ class ExitController(
         val signedOut: Boolean = false,
     )
 
-    private suspend fun change(targetNode: String, api: Api, client: String, vpn: ExitVpn): Outcome {
-        val ended = Outcome(error = "Your sign-in has ended. Sign in to choose another exit node.", signedOut = true)
+    private suspend fun change(targetNode: String, api: ExitApi, client: String, vpn: ExitVpn): Outcome {
+        val ended = Outcome(error = "The server does not know this phone any more. Sign out, and sign in again.", signedOut = true)
         val other = try {
             apiLock.withLock { ParityExit.notThisPhone(api, client, vpn.savedSettings()) }
         } catch (_: SignedOut) {
@@ -312,7 +312,7 @@ class ExitController(
         )
     }
 
-    private suspend fun reloadSettings(api: Api, client: String, vpn: ExitVpn): String? {
+    private suspend fun reloadSettings(api: ExitApi, client: String, vpn: ExitVpn): String? {
         state.update { it.copy(reloadingConfig = true) }
         val settings = try {
             fetchSettingsWithRetry(api, client)
@@ -324,7 +324,7 @@ class ExitController(
     }
 
     /** Tries again while the way to the server settles, but not after a real answer from it. */
-    private suspend fun fetchSettingsWithRetry(api: Api, client: String): String {
+    private suspend fun fetchSettingsWithRetry(api: ExitApi, client: String): String {
         var last: ApiError? = null
         for (waitMs in SETTINGS_RETRY_DELAYS_MS) {
             if (waitMs > 0L) pause(waitMs)
@@ -341,7 +341,7 @@ class ExitController(
     }
 
     /** Reads until the list is [enough], at most [attempts] times. The last one that could be read, or null. */
-    private suspend fun readWithRetry(api: Api, attempts: Int, enough: (LinksSnapshot) -> Boolean): LinksSnapshot? {
+    private suspend fun readWithRetry(api: ExitApi, attempts: Int, enough: (LinksSnapshot) -> Boolean): LinksSnapshot? {
         var last: LinksSnapshot? = null
         for (waitMs in RETRY_DELAYS_MS.take(attempts)) {
             if (waitMs > 0L) pause(waitMs)

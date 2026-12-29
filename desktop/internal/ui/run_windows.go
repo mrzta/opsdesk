@@ -16,10 +16,11 @@ import (
 
 	"wintray/brand"
 	"wintray/internal/core"
-	"wintray/internal/desk/bridge"
 	"wintray/internal/logfile"
 	"wintray/internal/safe"
 	"wintray/internal/toast"
+	"wintray/internal/vpn/win"
+	"wintray/internal/vpn/wire"
 )
 
 var instanceName = `Local\` + brand.This.Tray + `SingleInstance`
@@ -46,17 +47,16 @@ func (s *session) take() []core.Update {
 }
 
 type appState struct {
-	settings     core.Settings
-	vault        core.Vault
-	status       *core.Status
-	update       core.Update
-	icons        map[string]uintptr
-	hwnd         uintptr
-	tray         notifyIcon
-	trayShows    TrayState
-	balloonPlace string // what a click on the last balloon opens
-	session      *session
-	gen          uintptr
+	settings  core.Settings
+	vault     core.Vault
+	status    *core.Status
+	update    core.Update
+	icons     map[string]uintptr
+	hwnd      uintptr
+	tray      notifyIcon
+	trayShows TrayState
+	session   *session
+	gen       uintptr
 
 	upd updates
 
@@ -70,7 +70,6 @@ type appState struct {
 	doMu     sync.Mutex
 	do       []func() // run on the UI thread
 
-	later     string    // the code of a new server's link whose VPN is not turned on yet
 	setup     *setupRun // the open setup window
 	installed bool      // started from the installer's last page
 
@@ -81,10 +80,10 @@ type appState struct {
 
 	win      *windowHost
 	winFail  string
-	winNoVPN bool // the window has the full app, but the VPN page could not start
+	login    login
+	findNext time.Time // when findServer may look again
 
-	appLog     *logfile.Logger
-	earlyPlace string
+	appLog *logfile.Logger
 }
 
 var (
@@ -118,7 +117,6 @@ func Run() {
 	if handleCommandArgs() {
 		return
 	}
-	place, _ := bridge.ParseArgs(os.Args, toastScheme)
 
 	exe, exeErr := os.Executable()
 	if exeErr != nil {
@@ -171,7 +169,7 @@ func Run() {
 	}
 	if callErr == syscall.Errno(ERROR_ALREADY_EXISTS) {
 		if !quietStartup() && !startedWith(wordUpdated) {
-			signalExistingWindow(place)
+			signalExistingWindow()
 		}
 		return
 	}
@@ -186,8 +184,7 @@ func Run() {
 		exe:      exe,
 		appLog:   appLogger,
 	}
-	syncDeskAddress(state, state.settings.Address)
-	state.later, _ = state.vault.Load(laterCode)
+	removeOldPages()
 	state.toastApp = notificationApp(exe)
 	if iconErr := toast.WriteIcon(state.toastApp.IconPath); iconErr != nil {
 		appLog("notifications: the icon could not be saved: %v", iconErr)
@@ -275,13 +272,6 @@ func Run() {
 	if !quietStartup() && (!startedWith(wordUpdated) || back) { // an update in the background stays quiet
 		showWindow(state)
 	}
-	if place != "" {
-		handlePlace(state, place)
-	} else if state.earlyPlace != "" {
-		place, state.earlyPlace = state.earlyPlace, ""
-		handlePlace(state, place)
-	}
-
 	pump(func(msg *winMsg) bool {
 		return state.setup != nil && state.setup.win != nil && state.setup.win.takes(msg)
 	})
@@ -368,10 +358,6 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 		return 0
 	}
 	if openWndMsg != 0 && msg == openWndMsg {
-		if wparam == 1 && state.balloonPlace != "" { // a click on a notification
-			clickedBalloon(state)
-			return 0
-		}
 		if state.winFail == "" {
 			showWindow(state)
 		}
@@ -399,7 +385,7 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 	case WM_USER:
 		switch lparam {
 		case WM_RBUTTONUP:
-			if state.winFail != "" || state.winNoVPN {
+			if state.winFail != "" {
 				showFullMenu(state, state.winFail)
 			} else {
 				showSimpleMenu(state)
@@ -411,11 +397,15 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 				showWindow(state)
 			}
 		case NIN_BALLOONUSERCLICK:
-			clickedBalloon(state)
+			if state.winFail != "" {
+				openServer(state)
+			} else {
+				showWindow(state)
+			}
 		}
 		return 0
 	case WM_RBUTTONUP:
-		if state.winFail != "" || state.winNoVPN {
+		if state.winFail != "" {
 			showFullMenu(state, state.winFail)
 		} else {
 			showSimpleMenu(state)
@@ -429,8 +419,6 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 	case WM_COMMAND:
 		handleMenuCommand(state, int(uint16(wparam&0xffff)), nil)
 		return 0
-	case wmCopyData:
-		return receivePlace(state, lparam)
 	case WM_DESTROY:
 		postQuit.Call(0)
 		return 0
@@ -617,42 +605,34 @@ func handleMenuCommand(state *appState, command int, exits []ExitChoice) {
 	}
 }
 
+// openServer opens the server's web page, where everything but this PC's own VPN is done.
 func openServer(state *appState) {
 	if state.settings.Address == "" {
 		connectPC(state)
 		return
 	}
-	openPage(state, "/app")
+	if url, err := core.PageURL(state.settings.Address, "/app"); err == nil {
+		openInBrowser(url)
+	}
 }
 
-func openPage(state *appState, path string) {
-	url, err := core.PageURL(state.settings.Address, path)
-	if err != nil {
-		return
-	}
+func openInBrowser(url string) {
 	op, _ := syscall.UTF16PtrFromString("open")
 	target, err := syscall.UTF16PtrFromString(url)
 	if err != nil {
 		return
 	}
-	shellExecute.Call(
-		0,
-		uintptr(unsafe.Pointer(op)),
-		uintptr(unsafe.Pointer(target)),
-		0, 0,
-		1,
-	)
+	shellExecute.Call(0, uintptr(unsafe.Pointer(op)), uintptr(unsafe.Pointer(target)), 0, 0, 1)
 	runtime.KeepAlive(op)
 	runtime.KeepAlive(target)
 }
 
 func showBalloon(state *appState, title, body string) {
-	show(state, "", toast.Note{ID: "tray:" + title, Group: "tray", Title: title, Body: body})
+	show(state, toast.Note{ID: "tray:" + title, Group: "tray", Title: title, Body: body})
 }
 
-// show shows a toast, or a balloon when toasts do not work. place is what a click opens; "" opens Home.
-func show(state *appState, place string, note toast.Note) {
-	note.Open = PlaceFor(place)
+// show shows a toast, or a balloon when toasts do not work. A click opens the window.
+func show(state *appState, note toast.Note) {
 	if state.toastReady {
 		err := toast.Show(state.toastApp, note)
 		if err == nil {
@@ -660,7 +640,6 @@ func show(state *appState, place string, note toast.Note) {
 		}
 		appLog("notifications: a notification could not be shown: %v", err)
 	}
-	state.balloonPlace = place
 	state.tray.Flags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_INFO
 	CopyUTF16(state.tray.InfoTitle[:], note.Title)
 	CopyUTF16(state.tray.Info[:], note.Body)
@@ -710,14 +689,23 @@ func quit(state *appState) {
 	postQuit.Call(0)
 }
 
+// disconnect signs out: this PC's connection and everything it knows of the server go, and the page that connects it is back.
 func disconnect(state *appState) {
-	answer := messageBoxText(
-		"Sign out of "+brand.This.Name+"?\n\nThe token and the sign-in of this app are deleted on this PC. Revoke the app token under Settings, Security too.",
-		"Sign out",
-		MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING,
-	)
-	if answer != IDYES {
+	if state.vpn.changing.Load() || state.setup != nil {
+		messageBoxText("The VPN is being changed right now. Try again in a minute.", "Sign out", MB_OK|MB_ICONWARNING)
 		return
+	}
+	if messageBoxText("Sign out on this PC?\n\nThe VPN is switched off, and this PC's connection is deleted. To connect again you need the server, your name and your password.",
+		"Sign out", MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING) != IDYES {
+		return
+	}
+	if win.Installed() {
+		out, err := ask(wire.Request{Op: wire.OpForget})
+		if err != nil {
+			messageBoxText("The VPN could not be switched off, so nothing was deleted. "+sentence(err.Error()), "Sign out", MB_OK|MB_ICONWARNING)
+			return
+		}
+		state.vpn.status = out.Status
 	}
 	if state.settings.Address != "" {
 		if err := state.vault.Delete(state.settings.Address); err != nil {
@@ -726,7 +714,6 @@ func disconnect(state *appState) {
 		}
 	}
 	stopClient(state)
-	keepLater(state, "")
 	_ = os.Remove(filepath.Join(dataDir(), "alerts.json")) // a list that versions before 4.0 kept
 	state.settings = core.Settings{NoAutoUpdate: state.settings.NoAutoUpdate, FailedUpdate: state.settings.FailedUpdate, NoStartup: state.settings.NoStartup, NoVPNSetup: state.settings.NoVPNSetup}
 	if err := core.SaveSettings(state.settings); err != nil {
@@ -734,12 +721,5 @@ func disconnect(state *appState) {
 	}
 	state.status = nil
 	state.update = core.Update{Link: core.Connecting}
-	state.balloonPlace = ""
-	pushWindow(state)
-	forgetFullApp(state)
-	if state.setup != nil {
-		state.setup.toStart(state)
-		return
-	}
-	openSetup(state, newPC, false)
+	connectPC(state)
 }

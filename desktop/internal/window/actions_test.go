@@ -25,12 +25,15 @@ func TestEveryFixedActionParses(t *testing.T) {
 		"remove_wireguard":   `{"action":"remove_wireguard"}`,
 		"open_app":           `{"action":"open_app"}`,
 		"use_server":         `{"action":"use_server"}`,
+		"other_server":       `{"action":"other_server"}`,
 		"choose_exit":        `{"action":"choose_exit","exit":"uk"}`,
 		"set_dns":            `{"action":"set_dns","on":true}`,
 		"set_kill":           `{"action":"set_kill","on":false}`,
 		"set_startup":        `{"action":"set_startup","on":true}`,
 		"set_auto_update":    `{"action":"set_auto_update","on":false}`,
-		"back":               `{"action":"back"}`,
+		"login_server":       `{"action":"login_server","server":"vpn.example.com"}`,
+		"login":              `{"action":"login","person":"anna","password":"ABCD-EFGH"}`,
+		"login_back":         `{"action":"login_back"}`,
 	}
 	names := ActionNames()
 	if len(names) != len(examples) {
@@ -57,6 +60,10 @@ func TestEveryFixedActionParses(t *testing.T) {
 	if a.Exit != "" {
 		t.Fatalf("empty exit refused")
 	}
+	server, _ := ParseAction(examples["login_server"])
+	if a, _ = ParseAction(examples["login"]); server.Server != "vpn.example.com" || a.Person != "anna" || a.Password != "ABCD-EFGH" {
+		t.Fatalf("login: %+v %+v", server, a)
+	}
 }
 
 func TestBadMessagesAreDropped(t *testing.T) {
@@ -71,6 +78,10 @@ func TestBadMessagesAreDropped(t *testing.T) {
 		`{"action":"launch_missiles"}`,
 		`{"action":"connect","extra":1}`,
 		`{"action":"set_dns"}`,
+		`{"action":"login","person":"anna"}`,
+		`{"action":"login","person":"anna","password":"a\nb"}`,
+		`{"action":"login","person":"` + strings.Repeat("x", 301) + `","password":"x"}`,
+		`{"action":"login_server","server":5}`,
 		`{"action":"set_dns","on":"yes"}`,
 		`{"action":"set_dns","on":true,"on":true}`,
 		`{"action":"choose_exit","exit":` + string(mustJSON(strings.Repeat("x", 101))) + `}`,

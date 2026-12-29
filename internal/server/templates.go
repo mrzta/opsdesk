@@ -20,7 +20,6 @@ type pageData struct {
 	Token      string
 	User       string
 	NoAdmin    bool
-	SetupReady bool
 	Passkeys   bool
 	PasskeysAt string
 	Client     string

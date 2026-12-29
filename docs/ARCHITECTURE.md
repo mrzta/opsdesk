@@ -15,10 +15,10 @@ Windows app, Android app, browser ──HTTPS──▶ opsdesk serve     the pag
 
 | Folder | What |
 |---|---|
-| `cmd/opsdesk`, `internal/container` | the one program of the server; start, stop, timed jobs, health check, first device |
+| `cmd/opsdesk`, `internal/container` | the one program of the server; start, stop, timed jobs, health check, the VPN of a new server |
 | `internal/root` | the root helper: the only code with rights. Fixed commands, every argument checked again, no shell, one lock for all changes |
 | `internal/server`, `internal/core` | HTTPS, sign-in and `/api/v1`; the operations behind it |
-| `frontend` | the page (Preact), also built into both apps |
+| `frontend` | the server's web page (Preact) |
 | `desktop` | the Windows app (Go, WebView2, WireGuardNT) and its service, which makes the connection |
 | `android` | the Android app (Kotlin, WireGuard's own library) |
 
@@ -64,7 +64,10 @@ A provider that forgot the key gets a new one by itself.
 
 - A PC makes its own key. The new one first works beside the old on a spare address, and only a request from that address makes it the device's
   key; then the server has no private key for that PC any more. A new PC starts with a code: hashed here, 15 minutes, one use.
-- One admin account (Argon2id), optional two-factor codes and passkeys; five wrong passwords lock an address out, each time for longer. A new
+- **People** sign in to the apps with a name and a password that the server made up (16 letters, `people.json`). It is never sent and not kept: both sides prove
+  that they know it (SCRAM with SHA-256), and the proofs cover the certificate that the app sees. That gives a device and no session: the page and its API know
+  nothing of them. Each PC and phone is recognised by a hash of its own number and gets its device back after a new installation.
+- One admin account (Argon2id), which opens nothing before it has two-factor codes; passkeys if you want; five wrong passwords lock an address out, each time for longer. A new
   password signs everybody out. A backup asks again for the password and code, or a passkey, when that is more than ten minutes
   ago: before it is downloaded, and before one replaces what is here.
 - App tokens may look, choose this device's exit, or manage this PC; nothing else. A device on the VPN may choose its own exit without any
@@ -82,7 +85,8 @@ A provider that forgot the key gets a new one by itself.
 | `/etc/opsdesk-vpn` | `server.conf`, `links/` (keys of the exits), `dnsmasq.conf` |
 | `/var/lib/opsdesk-vpn` (volume `opsdesk-state`) | below; the web interface's files are its own, the root helper's are root's |
 | `admin.json`, `sessions.json`, `app-tokens.json`, `invites.json` | sign-in; of tokens, sessions and links only the hash |
-| `clients.json` | what is known of each device: kind, tunnel, notes, when it ends |
+| `clients.json` | what is known of each device: kind, tunnel, notes, whose it is, when it ends |
+| `people.json` | who may sign in to the apps, and what checks their password |
 | `network.json` | LAN access, exits and who uses which. A damaged one is refused, not read as "no exits" |
 | `vpn-providers.json` | the provider account (sealed) |
 | `dns-settings.json`, `dns/` | DNS, blocklists |
@@ -97,5 +101,5 @@ a backup of what is there, and puts that back when anything fails.
 ## Checks and releases
 
 `sh scripts/ci.sh` runs what GitHub runs: the screens' types and build, and the tests of the server. `scripts/test-image.sh` builds the image and really
-uses it: first device, page, DNS, an exit, two attempts to leak, a restart, the host's network. A push to `main` with a new number in `.github/version`
+uses it: a new server's VPN, page, DNS, an exit, two attempts to leak, a restart, the host's network. A push to `main` with a new number in `.github/version`
 publishes the image and both apps.

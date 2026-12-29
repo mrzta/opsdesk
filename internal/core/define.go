@@ -55,7 +55,7 @@ type Registry struct{ ops map[string]Spec }
 func NewRegistry() *Registry {
 	r := &Registry{ops: map[string]Spec{}}
 	for _, register := range []func(*Registry){
-		RegisterClients, RegisterWebInterface, RegisterSecurity, RegisterDevices, RegisterInvites, RegisterPasskeys, RegisterPCs,
+		RegisterClients, RegisterWebInterface, RegisterSecurity, RegisterDevices, RegisterInvites, RegisterPasskeys, RegisterPCs, RegisterPeople,
 		RegisterLinks, RegisterProviders, RegisterAppStatus, RegisterDNS, RegisterServer, RegisterNetwork, RegisterBackups,
 		RegisterUpdates, RegisterReports,
 	} {

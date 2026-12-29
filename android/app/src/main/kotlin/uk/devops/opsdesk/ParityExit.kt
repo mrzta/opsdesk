@@ -30,7 +30,7 @@ object ParityExit {
     }
 
     /** Null when [client] on this server is this phone; otherwise why nothing may be changed. Blocks; throws [SignedOut]. */
-    fun notThisPhone(api: Api, client: String, saved: String?): String? = try {
+    fun notThisPhone(api: ExitApi, client: String, saved: String?): String? = try {
         if (sameDevice(saved, api.settings(client))) null else otherDevice(client)
     } catch (e: SignedOut) {
         throw e
@@ -42,7 +42,7 @@ object ParityExit {
         "The server has another device called $client. Set up this phone again to choose its exit node here."
 
     /** The address the internet sees for each exit node, as far as the server knows it. Blocks. */
-    fun addresses(api: Api): Map<String, String> = try {
+    fun addresses(api: ExitApi): Map<String, String> = try {
         val nodes = api.read("links.list").optJSONArray("nodes")
         (0 until (nodes?.length() ?: 0)).mapNotNull { nodes?.optJSONObject(it) }
             .associate { it.optString("name") to it.optString("address") }.filterValues { it.isNotEmpty() }
@@ -54,7 +54,7 @@ object ParityExit {
      * What to tell after [node] was chosen. As on Windows it waits until the VPN is connected, at most three minutes;
      * null when there is nothing true to tell by then.
      */
-    suspend fun told(api: Api, vpn: ExitVpn, node: String): String? = withContext(Dispatchers.IO) {
+    suspend fun told(api: ExitApi, vpn: ExitVpn, node: String): String? = withContext(Dispatchers.IO) {
         if (!vpn.phone.value.on) return@withContext "Exit node saved. This phone does not use it yet."
         val connected = withTimeoutOrNull(NEWS_MS) {
             while (true) {

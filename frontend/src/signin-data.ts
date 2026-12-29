@@ -15,7 +15,6 @@ export type Answer = {
   /** Sign-in: there is no account yet, a passkey works here, or the address where it does. */
   no_admin?: boolean;
   /** This is the first device of a new server: it needs no setup link. */
-  setup_ready?: boolean;
   passkeys?: boolean;
   passkeys_at?: string;
 };
@@ -52,7 +51,7 @@ export async function ask(path: string, csrf = "", form?: Record<string, string>
     })
     .finally(() => clearTimeout(timer));
   // The server only redirects these requests when it is used at another address (its name, not this IP).
-  if (r.type === "opaqueredirect") throw new Error("This server is used at another address. Change the server address in the app.");
+  if (r.type === "opaqueredirect") throw new Error("This server is used at another address. Open that one.");
   const body = (await r.json().catch(() => null)) as Answer | null;
   if (body?.stale) throw new Stale();
   if (body) return body;
