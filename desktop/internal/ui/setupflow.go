@@ -217,7 +217,7 @@ func (m *setupModel) View() setupView {
 	switch m.Page {
 	case pageInput:
 		v.Fields, v.Main = true, "Connect"
-		v.Text = "On your server's page, press the name of this PC and then \"Connect with the Windows app\". Type the address and the one-time code you see there."
+		v.Text = "On your server's page, press the three dots at this PC and then \"Code for the Windows app\". Type the address and the one-time code you see there."
 		if m.Kind == newPC {
 			v.Text += "\n\nNew server? Open the link from its black window in your browser first."
 		}

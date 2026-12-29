@@ -690,7 +690,8 @@ func (r *setupRun) importFile(ctx context.Context, state *appState, ensure func(
 		defer tendExit(state)
 		state.login = login{turn: state.login.turn + 1} // the window shows the VPN now
 		if r.m.Code {
-			if err := saveServer(state, r.typed, r.replaced); err != nil {
+			// Who signs in with a name has no token. One that is kept here is of the server before, also at the same address.
+			if err := saveServer(state, r.typed, r.replaced || r.join); err != nil {
 				r.m.Problem = sentence("The VPN works, but the server's address could not be saved. " + err.Error())
 			} else if r.join {
 				r.close(state) // the window behind says that it is on

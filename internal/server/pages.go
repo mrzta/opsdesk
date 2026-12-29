@@ -98,7 +98,7 @@ func (s *Server) handleManifest(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/manifest+json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"id": "/", "name": "OpsDesk", "short_name": "OpsDesk", "start_url": "/", "scope": "/",
-		"display": "standalone", "background_color": "#161412", "theme_color": "#161412",
+		"display": "standalone", "background_color": "#202020", "theme_color": "#202020",
 		"icons": []map[string]string{
 			icon("icon.svg", "any", "image/svg+xml", "any"),
 			icon("icon-192.png", "192x192", "image/png", "any"),

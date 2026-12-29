@@ -44,7 +44,7 @@ click in the bar at the top, press Ctrl+V and Enter.
 - The browser warns once, because your server made its own certificate: *Advanced*, then *Continue*.
 - Take a long password that you use nowhere else, and write it down: anyone on the internet can reach this page.
 - Then it asks for an **authenticator app** on your phone, like Google Authenticator. Scan the picture with it and type the 6 digits. Keep the recovery codes.
-- Now press **Add** next to *People*, and type your own first name. You get three things for the apps: a **server**, a **name** and a **password**. Leave that page open.
+- Now press **Person** at the top, and type your own first name. You get three things for the apps: a **server**, a **name** and a **password**. Leave that page open.
 
 *Does the page not open?* On the website of your hosting company, look for *Firewall*, *Security group* or *Network*. Let two things in, from everywhere:
 **TCP 8090** and **UDP 51820**. Leave all other rules as they are, above all the one for port 22: that is your own way in. *(Is the server at home? Forward
@@ -60,7 +60,7 @@ need the others.
 
 *You see:* **Protected**. *Does it say that the server did not answer?* Open UDP 51820 too, as in step 3.
 
-**5. Somebody else?** Press **Add** next to *People* again: everybody gets a name and a password of their own, for up to ten devices. They can connect and
+**5. Somebody else?** Press **Person** again: everybody gets a name and a password of their own, for up to ten devices. They can connect and
 choose the exit, and nothing else.
 
 **6. Your Android phone.** On the phone, open the [Android versions](https://github.com/mrzta/opsdesk/releases?q=android). In the top one, download the file that ends
@@ -78,12 +78,12 @@ connections without VPN**.
 visit. With an account of [Private Internet Access](https://www.privateinternetaccess.com) your devices go straight there instead.
 
 - Open the web page of your server again: in the app under *Settings*, **Manage the server on its web page**.
-- Press **Add** next to *Exit nodes*. Fill in the name (like `p1234567`), the password and a country.
-- Then choose it on each device: **Going out through**, and the name that starts with *PIA*.
+- Press **Add** next to *Exit Nodes*. Fill in the name (like `p1234567`), the password and a country.
+- Then press **Route all here** at it, or choose it on each device: **Going out through**, and the name that starts with *PIA*.
 
 *You see:* "Going out through PIA-…". If it stops working you have no internet until it is back, or until you press Disconnect. **After Disconnect nothing is protected.**
 
-**Without our app** (iPhone, iPad, Mac, Linux, or a PC that refuses it): on the web page press **Add** next to *Devices*, and use the code or the file in the free
+**Without our app** (iPhone, iPad, Mac, Linux, or a PC that refuses it): on the web page press **Add device**, and use the code or the file in the free
 WireGuard app. That app can't go straight to
 Private Internet Access, so your server then still sees where you go.
 
@@ -119,7 +119,7 @@ The apps update themselves. For the rest, sign in to your server as in step 1:
 | No internet, and the app waits for your server | restart the server on your hosting company's website. If you can't wait, press Disconnect, but then you are not protected |
 | Is it working? | the PC says **Protected**. Press **Protection**, then **Check for leaks** |
 | New phone or PC | step 4 or 6, with the same three. Then remove the old one on the web page |
-| Somebody forgot their password | on the web page, the round arrow next to their name makes a new one |
+| Somebody forgot their password | on the web page, the three dots next to their name: **New password** |
 | Another server, or another person on this device | Settings, **Sign out**, then sign in again |
 | Forgot your own password for the web page | `docker exec -it opsdesk opsdesk-vpn-passwd` |
 | Lost the two-factor codes, or a passkey | `docker exec opsdesk opsdesk-vpn-passwd --disable-2fa`, or `--remove-passkeys` |

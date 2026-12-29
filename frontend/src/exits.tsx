@@ -1,46 +1,130 @@
 // Exit nodes: where a device's internet traffic can leave instead of this server. Private Internet Access
 // with your own account, or the WireGuard file of any other provider or server.
-import { Globe, Plus, Trash2 } from "lucide-preact";
+import { Globe, Info, Plus, Server, X } from "lucide-preact";
 import { useEffect, useState } from "preact/hooks";
 import { Said, useAct } from "./act";
 import { call, read } from "./api";
 import { failText } from "./crash";
-import type { Exit, Links } from "./data";
+import type { Device, Exit, Links } from "./data";
+import { Menu } from "./menu";
 import { ask } from "./modal";
 
 type Reload = () => Promise<unknown>;
-const kind = (n: Exit) => (n.provider === "pia" ? `Private Internet Access, ${n.place}` : n.provider ? n.place || "WireGuard file" : "Your own server");
+const kind = (n: Exit) => (n.provider === "pia" ? `Private Internet Access · ${n.place}` : n.provider ? n.place || "WireGuard file" : "Your own server");
+export const exitNodes = (links: Links) => links.nodes.filter((n) => n.exit || n.provider);
+const used = (n: number) => `${n} ${n === 1 ? "device" : "devices"}`;
 
-/** `shown`: what each device is called on the page. */
-export function Exits({ links, shown, reload }: { links: Links | null; shown: Record<string, string>; reload: Reload }) {
-  const nodes = (links?.nodes.filter((n) => n.exit || n.provider) ?? []).map((n) => ({ ...n, devices: n.devices.map((d) => shown[d] ?? d) }));
+/** The devices whose internet goes out through node, "" for this server, and those that could. */
+function ways(links: Links, devices: Device[], node: string) {
+  const may = devices.filter((d) => links.devices.some((x) => x.name === d.name && x.full) && !links.nodes.some((n) => n.name === d.name));
+  return { here: may.filter((d) => (links.exits[d.name] ?? "") === node), away: may.filter((d) => (links.exits[d.name] ?? "") !== node) };
+}
+
+export function Exits({ links, devices, host, reload }: { links: Links | null; devices: Device[]; host: string; reload: Reload }) {
+  const nodes = links ? exitNodes(links) : [];
   const add = () => void ask<void>("Add an exit node", (close) => <Add reload={reload} close={() => close()} />);
+  const foot = (node: string, name: string) => {
+    if (!links) return null;
+    const { here, away } = ways(links, devices, node);
+    return (
+      <footer>
+        <span class={here.length ? "chip good" : "chip"} title={here.map((d) => d.display).join(", ")}>{used(here.length)}</span>
+        {away.length ? <button type="button" class="btn secondary" onClick={() => openAll(node, name, away, reload)}>Route all here</button> : !!here.length && <small>Active for all</small>}
+      </footer>
+    );
+  };
   return (
-    <section class="card" aria-labelledby="exits">
-      <header>
-        <h2 id="exits">Exit nodes</h2>
-        <button type="button" class="btn" onClick={add}><Plus size={16} aria-hidden="true" />Add</button>
+    <section aria-labelledby="exits">
+      <header class="sub-head">
+        <h2 id="exits">Exit Nodes</h2>
+        {links && <span class="chip">{nodes.length + 1}</span>}
+        <button type="button" class="btn secondary" onClick={add}><Plus size={16} aria-hidden="true" />Add</button>
       </header>
-      {links && !nodes.length && <p class="muted pad">Your devices go out to the internet through this server, so it and the company you rent it from can see which sites you visit. Add Private Internet Access or another VPN to change that, then choose it on each device.</p>}
-      <ul class="rows">
-        {nodes.map((n) => (
-          <li class="row" key={n.name}>
-            <span class={`face ${n.lost ? "lost" : "online"}`}><Globe size={20} aria-hidden="true" /><i /></span>
+      <ul class="exits">
+        <li class="card">
+          <div class="exit-top">
+            <span class="face online"><Server size={18} aria-hidden="true" /><i /></span>
             <div class="who">
-              <strong class="name">{n.name}</strong>
-              <small><span>{kind(n)}</span><span>{n.lost ? "Not answering" : "Connected"}</span>{!!n.devices.length && <span>Used by {n.devices.join(", ")}</span>}</small>
-              {!n.devices.length && <small class="warn">Added, but no device uses it yet. Choose it on each device: in the app under <b>Going out through</b>, or in the list of devices.</small>}
-              {n.problem && <small class="warn">{n.problem}</small>}
+              <span class="name"><strong>This server</strong><span class="chip">Built-in</span><span class="chip good">Default</span></span>
+              <small>Straight to the internet{host && ` · ${host}`}</small>
+              <small class="ok">Connected</small>
             </div>
-            <div class="acts">
-              <button type="button" class="icon danger" title="Remove" aria-label={`Remove ${n.name}`} onClick={() => void ask<void>(`Remove ${n.name}?`, (close) => <Remove n={n} reload={reload} close={() => close()} />)}>
-                <Trash2 size={17} aria-hidden="true" />
-              </button>
+          </div>
+          {foot("", "this server")}
+        </li>
+        {nodes.map((n) => (
+          <li class="card" key={n.name}>
+            <div class="exit-top">
+              <span class={`face ${n.lost ? "lost" : "online"}`}><Globe size={18} aria-hidden="true" /><i /></span>
+              <div class="who">
+                <span class="name"><strong>{n.name}</strong></span>
+                <small>{kind(n)}</small>
+                <small class={n.lost ? "error" : "ok"}>{n.lost ? "Not answering" : "Connected"}</small>
+                {n.problem && <small class="warn">{n.problem}</small>}
+              </div>
+              <Menu label={`More for ${n.name}`} items={[{ text: "Remove", danger: true, run: () => void ask<void>(`Remove ${n.name}?`, (close) => <Remove n={{ ...n, devices: n.devices.map((d) => devices.find((x) => x.name === d)?.display ?? d) }} reload={reload} close={() => close()} />) }]} />
             </div>
+            {n.exit && foot(n.name, n.name)}
           </li>
         ))}
       </ul>
+      <p class="muted">{nodes.length
+        ? "Exit nodes decide where a device's internet goes out. People can also choose one in the OpsDesk app."
+        : "Now this server, and the company you rent it from, can see which sites your devices visit. Add Private Internet Access or another VPN to change that, then route your devices there."}</p>
     </section>
+  );
+}
+
+const HIDDEN = "opsdesk-unused";
+
+/** An exit node was added, and no device goes out through any: the step that is easily forgotten. */
+export function Unused({ links, devices, reload }: { links: Links; devices: Device[]; reload: Reload }) {
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDDEN) ?? ""; } catch { return ""; } });
+  const n = exitNodes(links).find((x) => x.exit && !x.lost && !x.devices.length && !hidden.split(" ").includes(x.name));
+  const away = n && ways(links, devices, n.name).away;
+  if (!n || !away?.length || Object.values(links.exits).some(Boolean)) return null;
+  const hide = () => {
+    const now = `${hidden} ${n.name}`.trim();
+    setHidden(now);
+    try { localStorage.setItem(HIDDEN, now); } catch { /* then it is back after a reload */ }
+  };
+  return (
+    <div class="info" role="status">
+      <Info size={18} aria-hidden="true" />
+      <p><strong>{n.name}</strong> is connected, but no device uses it yet. Choose it at a device, or for all of them here.</p>
+      <button type="button" class="btn secondary" onClick={() => openAll(n.name, n.name, away, reload)}>Route all here</button>
+      <button type="button" class="icon" aria-label="Hide this" onClick={hide}><X size={16} aria-hidden="true" /></button>
+    </div>
+  );
+}
+
+const openAll = (node: string, name: string, away: Device[], reload: Reload) =>
+  void ask<void>(`Route all through ${name}?`, (close) => <RouteAll node={node} away={away} reload={reload} close={() => close()} />);
+
+function RouteAll({ node, away, reload, close }: { node: string; away: Device[]; reload: Reload; close: () => void }) {
+  const act = useAct(reload);
+  const [again, setAgain] = useState<string[] | null>(null);
+  if (again) return <div class="flow"><p>Done. Load the new settings once on {again.join(", ")}: press <b>Setup</b> at that device.</p><div class="btn-row"><button type="button" class="btn" onClick={close}>OK</button></div></div>;
+  return (
+    <div class="flow">
+      <p>This changes {away.map((d) => d.display).join(", ")}.</p>
+      <p>{node
+        ? "A device with the OpsDesk app goes there straight, when it is Private Internet Access, and has no internet for up to a minute. Any other device goes by way of this server, which can still see the sites it visits."
+        : "This server, and the company you rent it from, can then see the sites they visit."}</p>
+      <Said act={act} />
+      <div class="btn-row">
+        <button type="button" class="btn" disabled={act.busy} onClick={async () => {
+          const left = await act.run(async () => {
+            const fresh: string[] = [];
+            for (const d of away) if ((await call<{ new_config: boolean }>("links.set_exit", { device: d.name, node })).new_config) fresh.push(d.display);
+            return fresh;
+          }, () => "");
+          if (left?.length) setAgain(left);
+          else if (left) close();
+        }}>{act.busy ? "Changing…" : "Route all"}</button>
+        <button type="button" class="btn secondary" disabled={act.busy} onClick={close}>Cancel</button>
+      </div>
+    </div>
   );
 }
 

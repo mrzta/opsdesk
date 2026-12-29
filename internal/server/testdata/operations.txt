@@ -22,7 +22,7 @@ GET /login && GET /setup => 200 200 bb52e9d1
 ! file setup-token "tok-123\n" && GET /setup?token=tok-123 && GET /setup?token=wrong => 200 200 ce51d13a
 POST /setup username=admin&password=long-password-1&confirm=long-password-1&token=wrong => 403 58c525c2
 ! from 10.8.0.2 && GET /login && GET /setup => 200 200 1c074469
-! with Accept: text/html && GET /login && GET /setup => 200 200 c6093708
+! with Accept: text/html && GET /login && GET /setup => 200 200 f3e05f61
 ! with && POST /setup token=tok-123&username=admin&password=short&confirm=short && POST /setup token=tok-123&username=a+b&password=long-password-1&confirm=long-password-1 => 400 400 5ef1c4b4
 POST /setup token=tok-123&username=admin&password=long-password-1&confirm=long-password-1 && GET /setup && GET /api/v1/session => 200 200 200 1fb0351a
 === signed-out
@@ -31,7 +31,7 @@ GET /api/v1/session && GET /login && POST /login username=admin&password=wrong =
 ! with X-CSRF-Token: wrong && POST /login username=admin&password=correct+horse+battery+staple => 400 6cdc143d
 ! with && GET /login/2fa && POST /login username=admin&password=correct+horse+battery+staple && GET /api/v1/session => 200 200 200 e971cc90
 security.view => 200 098404fc
-! with Accept: text/html && GET /login => 200 a2904aa9
+! with Accept: text/html && GET /login => 200 e0e50e70
 ! with && security.new_recovery_codes {"password":"<password>"} && security.cancel_2fa {} && security.start_2fa {"password":"wrong"} => 400 200 403 33bd98a1
 security.start_2fa {"password":"<password>"} && security.view && security.start_2fa {"password":"<password>"} && security.confirm_2fa {"code":"12345"} => 200 200 200 400 bc373872
 security.confirm_2fa {"code":"<2fa>"} && security.view && security.start_2fa {"password":"<password>"} => 200 200 400 5b7cc55c
@@ -57,7 +57,7 @@ GET /api/v1/session && GET /login && POST /login username=admin&password=another
 === signed-out
 GET /login && POST /login username=admin&password=1 && POST /login username=admin&password=2 && POST /login username=admin&password=3 && POST /login username=admin&password=4 => 200 401 401 401 401 84743e1c
 POST /login username=admin&password=5 && POST /login username=admin&password=correct+horse+battery+staple => 401 429 e9927871
-! with Accept: text/html && POST /login username=admin&password=correct+horse+battery+staple => 429 5cb0d088
+! with Accept: text/html && POST /login username=admin&password=correct+horse+battery+staple => 429 2094f596
 ! with && ! from 192.0.2.8 && GET /login && POST /login username=admin&password=correct+horse+battery+staple => 200 200 91d4c2ed
 web_interface.set {"on":false,"password":"1"} && web_interface.set {"on":false,"password":"2"} && web_interface.set {"on":false,"password":"3"} => 403 403 403 7b1cdb94
 web_interface.set {"on":false,"password":"4"} && web_interface.set {"on":false,"password":"5"} && web_interface.set {"on":false,"password":"<password>"} => 403 403 429 f34a7cfe
@@ -65,9 +65,9 @@ web_interface.set {"on":false,"password":"4"} && web_interface.set {"on":false,"
 ! with && ! wait 301s && web_interface.set {"on":false,"password":"<password>"} => 200 5d00e6c3
 === apps
 web_interface.get && web_interface.set {"on":false,"password":"<password>"} && web_interface.get => 200 200 200 20cc2dd6
-! with Accept: text/html && GET /app => 403 4eb69909
-GET /login => 403 4eb69909
-GET /static/login.js => 403 4eb69909
+! with Accept: text/html && GET /app => 403 fc7824f9
+GET /login => 403 fc7824f9
+GET /static/login.js => 403 fc7824f9
 ! with && GET /login => 200 06a8699a
 web_interface.set {"on":true} && web_interface.set {"on":true} => 200 200 6356d56b
 security.passkey_begin {"password":"<password>"} => 400 a49c95a0
@@ -119,20 +119,20 @@ clients.list && clients.sheet_live?name=phone => 200 200 11aa6bd5
 === invites
 invites.create {"name":"nobody"} && invites.create {"name":"phone","ttl":"9y"} && invites.lookup {"token":"<token 1>"} && invites.create {"name":"phone","ttl":"1h"} => 404 200 200 200 79c8ddbb
 invites.lookup {"token":"<token 1>"} && invites.get_config {"token":"<token 2>"} && invites.open {"token":"<token 2>"} => 200 403 404 a2fbf075
-! with User-Agent: Test 1 && GET /i/<token 2>/qr.svg && GET /i/<token 2> && GET /i/xyz => 403 200 404 718645fb
-! with X-CSRF-Token: wrong && POST /i/<token 2>/open csrf=x => 400 f8c93543
-! with User-Agent: Test 1 && POST /i/<token 2>/open csrf=<csrf> && GET /i/<token 2> && GET /i/<token 2>/qr.svg && GET /i/<token 2>/download => 200 200 200 200 cfe127de
-POST /i/<token 2>/open csrf=<csrf> => 200 1aa6f6c9
-! with Cookie: none && GET /i/<token 2> && GET /i/<token 2>/download => 200 403 5b51893a
+! with User-Agent: Test 1 && GET /i/<token 2>/qr.svg && GET /i/<token 2> && GET /i/xyz => 403 200 404 970d115e
+! with X-CSRF-Token: wrong && POST /i/<token 2>/open csrf=x => 400 830655c7
+! with User-Agent: Test 1 && POST /i/<token 2>/open csrf=<csrf> && GET /i/<token 2> && GET /i/<token 2>/qr.svg && GET /i/<token 2>/download => 200 200 200 200 9f81ca5c
+POST /i/<token 2>/open csrf=<csrf> => 200 85198ee9
+! with Cookie: none && GET /i/<token 2> && GET /i/<token 2>/download => 200 403 0712bdca
 ! with && invites.get_config {"token":"<token 2>","granted_at":1798459200} => 200 20ba7c5f
-! wait 601s && GET /i/<token 2>/download => 403 58c6e8b3
+! wait 601s && GET /i/<token 2>/download => 403 7b171509
 clients.disable {"name":"phone"} => 200 4f9bd949
 invites.lookup {"token":"<token 2>"} => 200 10c8b83e
-GET /i/<token 2> => 200 5f9011ee
+GET /i/<token 2> => 200 0b1efc71
 invites.create {"name":"nas","ttl":"1h"} => 200 2add9e8d
 clients.disable {"name":"nas"} => 200 dd69ec93
 invites.lookup {"token":"<token 3>"} && invites.create {"name":"nas","ttl":"1h"} => 200 200 f047cc25
-! wait 1h && GET /i/<token 4> => 200 d117af40
+! wait 1h && GET /i/<token 4> => 200 33bfd7ad
 === exits demo
 links.list => 200 b22147a9
 app.status => 200 bf9a1e81
@@ -217,17 +217,17 @@ logs.send {"app":"windows","device":"other","lines":[{"at":1798459000,"level":"i
 # What is no operation: the app's page, static files, a device's files and what is not there.
 === pages
 ! file static/site.css "a { color: red }" && ! file static/login.js x && ! file static/icon.svg "<svg/>" && ! file static/icon-192.png x && ! with Accept: text/html && GET / => 302 be9a473e
-GET /app => 503 d49b20d8
+GET /app => 503 34c540d6
 ! file static/app/index.html "<!doctype html>the app" && GET /app && GET /app/devices/phone => 200 200 bcf52ecd
-GET /manifest.webmanifest => 200 ff2356d6
+GET /manifest.webmanifest => 200 0dbd8877
 GET /static/site.css && GET /static/icon-192.png && GET /static/app/index.html => 200 200 200 50789b9a
 ! with Accept-Encoding: gzip && GET /static/icon-192.png?v=1 && GET /static/site.css?v=1 => 200 200 d56427df
 ! with If-None-Match: "1798459200-16" && GET /static/site.css?v=1 => 304 a3ba17a1
-! with Accept: text/html && GET /static/ && GET /static/../clients.json && GET /static/%2e%2e/clients.json => 404 404 404 4ed93039
+! with Accept: text/html && GET /static/ && GET /static/../clients.json && GET /static/%2e%2e/clients.json => 404 404 404 0ad2eeac
 GET /api/v1/files/clients/phone/qr.svg && GET /api/v1/files/clients/phone/config => 200 200 ca103e36
-GET /nothing => 404 7d8edd00
+GET /nothing => 404 89faee0c
 GET /api/v1/nothing && POST /api/v1/ops/invites.open {"token":"x"} => 404 404 bb447582
-GET /login => 200 28cf3beb
+GET /login => 200 5899a310
 GET /api/stream => 404 0114e99c
 ! with Cookie: none && GET /app/devices => 302 697d112f
 GET /api/v1 => 401 4531006a
@@ -255,8 +255,8 @@ security.confirm_begin {} && security.confirm {"credential":<use phone count=2>}
 GET /api/v1/files/backup => 200 c09f15c6
 security.confirm_begin {} && security.confirm {"credential":<use phone count=2>} && security.confirm {"password":"<password>"} => 200 403 200 32c530fd
 POST /logout => 200 edacc462
-! with Accept: text/html && GET /login => 200 415c94d7
-! with Accept: text/html | Host: other.example && GET /login => 200 8719af02
+! with Accept: text/html && GET /login => 200 10835aac
+! with Accept: text/html | Host: other.example && GET /login => 200 f32b162b
 ! with && GET /login && POST /login/passkey/options {} && POST /login/passkey {"credential":<use laptop count=5>} && GET /api/v1/session && POST /logout && GET /login => 200 200 200 200 200 200 d03a174d
 POST /login/passkey/options {} && POST /login/passkey {"credential":<use stick>} => 200 200 9ffa02b0
 security.view && security.passkey_remove {"id":"x","password":"<password>"} && security.passkey_remove {"id":"x","password":"no"} => 200 404 403 efcd708f

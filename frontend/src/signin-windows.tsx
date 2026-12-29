@@ -28,7 +28,7 @@ function RecoveryCodes({ codes, close }: { codes: string[]; close: Close }) {
         Keep these somewhere safe, such as a password manager. <strong>They are shown only once</strong> and OpsDesk
         keeps only a scrambled copy. Each one works a single time if you lose your authenticator app.
       </p>
-      <ul class="code-list mono" aria-label="Recovery codes">
+      <ul class="code-list mono box" aria-label="Recovery codes">
         {codes.map((c) => (
           <li key={c}>{c}</li>
         ))}
@@ -108,7 +108,7 @@ export function WebOffWindow({ act: page, web, close }: { act: Act; web: { needs
     <form class="form" onSubmit={submit}>
       <p class="muted">Browsers get no page and no sign-in form any more, and this page closes too. Everybody stays connected, and can still sign in to the apps. One-time links for new devices still open.</p>
       <p class="muted">To turn it on again, run this on the server:</p>
-      <p class="mono">{web.command}</p>
+      <p class="mono box">{web.command}</p>
       {act.error && <p class="error" role="alert">{act.error}</p>}
       <label class="field"><span>Password</span><input type="password" autoComplete="current-password" required value={pw} onInput={(e) => setPw(e.currentTarget.value)} /></label>
       {web.needs_code && <label class="field"><span>Two-factor or recovery code</span><input autoComplete="one-time-code" required value={code} onInput={(e) => setCode(e.currentTarget.value)} /></label>}
@@ -189,7 +189,7 @@ export function TwoFactorFirst() {
   };
   const error = act.error && <p class="error" role="alert">{act.error}</p>;
   return (
-    <main class="main setup">
+    <main class="main setup alone">
       <p class="brand">OpsDesk VPN</p>
       <section class="card pad flow">
         <h1>{codes ? "Keep these recovery codes" : "Protect your account"}</h1>
@@ -204,8 +204,8 @@ export function TwoFactorFirst() {
         ) : (
           <form class="form" onSubmit={confirm}>
             <p>Open the authenticator app, tap +, and scan this picture. Then type the 6 digits that it shows.</p>
-            {setup.qr && <p><img class="qr" src={setup.qr} alt="QR code for your authenticator app" width={200} height={200} /></p>}
-            <details><summary>I can't scan it</summary><p>Type this key in the authenticator app:</p><p class="mono">{setup.key}</p></details>
+            {setup.qr && <img class="qr" src={setup.qr} alt="QR code for your authenticator app" />}
+            <details><summary>I can't scan it</summary><p>Type this key in the authenticator app:</p><p class="mono box">{setup.key}</p></details>
             {error}
             <label class="field"><span>The 6 digits</span><input autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} required value={code} onInput={(e) => setCode(e.currentTarget.value)} /></label>
             <div class="btn-row"><button class="btn" disabled={act.busy || !code.trim()}>{act.busy ? "One moment…" : "Turn it on"}</button></div>
