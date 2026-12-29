@@ -94,6 +94,7 @@ export const readDevices = () => read<{ clients: Device[] }>("clients.list", { w
 export const readHost = () => read<{ settings: { host: string } }>("server.settings").then((r) => r.settings.host);
 export type Person = {
   name: string;
+  email: string;
   on: boolean;
   created: number;
   seen: number;

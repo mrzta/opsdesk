@@ -88,7 +88,30 @@ func NewMailbox(path, state string) *Mailbox {
 func (m *Mailbox) load() savedMail {
 	var x savedMail
 	_, _ = jsonstate.ReadJSON(m.path, &x) // it logs what is wrong
+	_ = m.open(&x)                        // then it has none, and is refused where it is used
 	return x
+}
+
+// addresses are what says whose mail this is: in the file each is encrypted, as the password is. What went wrong can have one in it too.
+func (x *savedMail) addresses() []*string { return []*string{&x.User, &x.From, &x.To, &x.Problem} }
+
+const addressPurpose = "mail.address"
+
+func (m *Mailbox) open(x *savedMail) (err error) {
+	for _, a := range x.addresses() {
+		plain, wrong := secretbox.Unseal(*a, addressPurpose, m.state)
+		*a, err = plain, errors.Join(err, wrong)
+	}
+	return err
+}
+
+// Seal encrypts what an older version left in plain text.
+func (m *Mailbox) Seal() error {
+	var x savedMail
+	if there, err := jsonstate.ReadJSON(m.path, &x); err != nil || !there || !slices.ContainsFunc(x.addresses(), func(a *string) bool { return *a != "" && !secretbox.IsSealed(*a) }) {
+		return nil //nolint:nilerr // load says that a file is damaged
+	}
+	return m.change(func(*savedMail) bool { return true })
 }
 
 func (m *Mailbox) change(do func(x *savedMail) (save bool)) error {
@@ -98,8 +121,18 @@ func (m *Mailbox) change(do func(x *savedMail) (save bool)) error {
 	if there, err := jsonstate.ReadJSON(m.path, &x); err != nil && !there { // of a damaged one there is a copy
 		return err
 	}
+	unread := m.open(&x)
 	if !do(&x) {
 		return nil
+	}
+	if unread != nil && x.To == "" { // nothing new was typed: what can not be read now is not lost for it
+		return unread
+	}
+	for _, a := range x.addresses() {
+		var err error
+		if *a, err = secretbox.Seal(*a, addressPurpose, m.state); err != nil {
+			return err
+		}
 	}
 	return jsonstate.WriteJSON(m.path, x)
 }
@@ -425,7 +458,7 @@ func mailInvite(ctx context.Context, op OpContext, in mailInviteInput) (any, err
 	if x.Host == "" {
 		return nil, fail("not_found", "Set up the mail account first, under Settings.", 404)
 	}
-	link, err := op.linkOf(in.Address, in.Token)
+	link, err := op.LinkOf(in.Address, in.Token)
 	if err != nil {
 		return nil, badMail(err.Error())
 	}
@@ -437,14 +470,14 @@ func mailInvite(ctx context.Context, op OpContext, in mailInviteInput) (any, err
 	if err != nil {
 		return nil, err
 	}
-	what := "a device: " + rec.Client + ". Open the link on that device."
-	if rec.Person != "" {
-		what = "you, as " + rec.Person + ". Do you have the OpsDesk VPN app on Android or Ubuntu? Then paste the link there. Else open it when you are at the phone or PC that you want to use."
-	}
 	until := time.Unix(rec.Expires, 0).UTC().Format("2 January 2006, 15:04 MST")
-	text := "You are invited to a private VPN. This link sets it up for " + what + "\n\n" + link + "\n\nIt works once, until " + until +
-		". Do not pass it on: whoever opens it first gets the access.\n\nThe browser may warn that it does not know this server: many private servers made their own certificate. " +
-		"Not sure that this mail is real? Ask the person who invited you before you open it.\n"
+	text := "You are invited to a private VPN. This link sets it up for a device: " + rec.Client + ". Open the link on that device.\n\n" + link + "\n\n"
+	if rec.Person != "" {
+		text = "You are invited to a private VPN, as " + rec.Person + ".\n\n1. Get the app for Android, Windows or Ubuntu:\n" + AppsPage + "\n\n2. Open this link on the phone or PC that you want to use:\n" + link +
+			"\n\nOn an Android phone, press \"Connect this Android phone\" there, and it is done. On a PC the page says what to do.\n\n"
+	}
+	text += "The link works once, until " + until + ". Do not pass it on: whoever opens it first gets the access.\n\nThe browser may warn that it does not know this server: many private " +
+		"servers made their own certificate. Not sure that this mail is real? Ask the person who invited you before you open it.\n"
 	a, err := op.Mail.unsealed(x.Account)
 	if err == nil {
 		err = op.Mail.Send(ctx, a, to, "Your invitation to the VPN", text)
@@ -452,6 +485,11 @@ func mailInvite(ctx context.Context, op OpContext, in mailInviteInput) (any, err
 	if err != nil {
 		op.logFor("invite_mail", cmp.Or(rec.Client, rec.Person), "error")
 		return nil, mailFailed(err)
+	}
+	if rec.Person != "" {
+		if err := op.mailsTo(rec.Person, to); err != nil {
+			log.Printf("the mail address of %s was not kept: %v", rec.Person, err)
+		}
 	}
 	op.logFor("invite_mail", cmp.Or(rec.Client, rec.Person), "ok", field{Key: "invite", Value: rec.ID}) // not to whom
 	return map[string]any{"to": to}, nil

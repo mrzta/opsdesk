@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -86,7 +87,7 @@ func TestTheMailAccount(t *testing.T) {
 		file, _ := os.ReadFile(op.Config.Path("mail.json"))
 		log, _ := os.ReadFile(op.Config.ActionLog)
 		for what, text := range map[string]string{"the page": string(shown), "the file": string(file), "the log": string(log)} {
-			if strings.Contains(text, "secret-word") || what == "the log" && strings.Contains(text, "me@") {
+			if strings.Contains(text, "secret-word") || what != "the page" && strings.Contains(text, "@example.com") {
 				t.Errorf("%s says too much: %s", what, text)
 			}
 		}
@@ -317,6 +318,48 @@ func TestAMailGoesOutOnce(t *testing.T) {
 			t.Error("a removed account came back")
 		}
 	})
+}
+
+// The addresses are encrypted in the file: also those that an older version left there, and a key that is gone does not cost them.
+func TestTheAddressesAreEncrypted(t *testing.T) {
+	op, _, _ := postOffice(t, &exitsHelper{})
+	path := op.Config.Path("mail.json")
+	const old = `{"host":"smtp.example.com","port":587,"user":"me@example.com","password":"","from":"vpn@example.com","to":"me@example.com","on":["exit"],"waiting":null,"gone":null,"version":"","problem":"550 vpn@example.com"}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if x := op.Mail.load(); x.To != "me@example.com" || x.User != "me@example.com" {
+		t.Fatalf("what an older version saved is not read: %+v", x)
+	}
+	for range 2 {
+		if err := op.Mail.Seal(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file, _ := os.ReadFile(path)
+	if strings.Contains(string(file), "@") || !strings.Contains(string(file), "smtp.example.com") {
+		t.Errorf("%s", file)
+	}
+	if x := op.Mail.load(); x.To != "me@example.com" || x.User != "me@example.com" || x.From != "vpn@example.com" || x.Problem != "550 vpn@example.com" || !slices.Equal(x.On, []string{"exit"}) {
+		t.Errorf("%+v", x)
+	}
+
+	key := op.Config.Path("master.key")
+	if err := os.Rename(key, key+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := op.Mail.change(func(x *savedMail) bool { x.On = nil; return true }); err == nil {
+		t.Error("saved without the addresses")
+	}
+	if now, _ := os.ReadFile(path); string(now) != string(file) {
+		t.Errorf("they are lost: %s", now)
+	}
+	if err := os.Rename(key+".away", key); err != nil {
+		t.Fatal(err)
+	}
+	if x := op.Mail.load(); x.To != "me@example.com" {
+		t.Errorf("%+v", x)
+	}
 }
 
 func TestAnInvitationByMail(t *testing.T) {

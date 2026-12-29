@@ -21,13 +21,20 @@
 <a class="button" href="/i/{{.Token}}/download">Download {{.Client}}.conf</a>
 <p class="muted">This link is used up. For ten minutes you can reload this page if the scan failed; after that, ask for a new link.</p>
 {{else if .Person}}
-<p>You are invited to use the VPN on <strong>{{.Hostname}}</strong>, as <strong>{{.Person}}</strong>. This link shows your password for the app. It works once, so open it when you are at the phone or PC that you want to use, or have a pen at hand.</p>
-<p>Do you have the OpsDesk VPN app on Android or Ubuntu already? Then you need no password: do not press the button. On Android, press <strong>Scan the code</strong> in the app and point it at the code that you got. Or paste this link where the app asks for the server.</p>
+<p>You are invited to use the VPN on <strong>{{.Hostname}}</strong>, as <strong>{{.Person}}</strong>. This link works once, on the phone or PC that you want to use.</p>
+{{if .Android}}
+<p>First <a href="{{.Apps}}" rel="noreferrer">get the app</a>: the file that ends in .apk. Then:</p>
+<a class="button" href="{{.InApp}}">Connect this Android phone</a>
+{{else if .Code}}
+<p><strong>An Android phone:</strong> <a href="{{.Apps}}" rel="noreferrer">get the app</a> on it, press <strong>Scan the code</strong> there and point it here.</p>
+<img class="qr" src="{{.Code}}" alt="The code of this invitation" width="260" height="260">
+{{end}}
+<p><strong>A PC:</strong> <a href="{{.Apps}}" rel="noreferrer">get the app</a> on it. On Ubuntu, paste this link there. On Windows you type a password, which this shows you once. Write it down.</p>
 <form method="post" action="/i/{{.Token}}/open">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <button>Show my password</button>
+  <button{{if .Android}} class="secondary"{{end}}>Show my password</button>
 </form>
-<p class="muted">Whoever has it can use this VPN as you. A password that you had before stops working.</p>
+<p class="muted">Then the link is used up, and a password that you had before stops working. Whoever has the password can use this VPN as you.</p>
 {{else}}
 <p>This link gives <strong>{{.Client}}</strong> access to the VPN on <strong>{{.Hostname}}</strong>. It works once.</p>
 <p>Install the WireGuard app first:

@@ -103,7 +103,7 @@ the VPN, and the firewall lets only those devices into it, only to that network.
   nothing of them. Each PC and phone is recognised by a hash of its own number and gets its device back after a new installation.
 - **An invitation** is one link that works once, up to seven days, of which only the hash is kept. The web page shows it as a code to scan as well. An app that has it gets a device for that person
   (`people/join`, `internal/core/invite_ops.go`), or the settings of the device it was made for, and no password is made or changed. If that fails the link still counts. In a browser it gives a
-  new password. After `#` the link names the server's own certificate, which no browser sends anywhere: who shows the code or sends the link vouches for the server.
+  new password. Its page gives the link to the app: as a code to scan, or on Android with an `intent:` address that names our app, so that no other one can get it. After `#` the link names the server's own certificate, which no browser sends anywhere: who shows the code or sends the link vouches for the server.
 - One admin account (Argon2id), which opens nothing before it has two-factor codes; passkeys if you want; five wrong passwords lock an address out, each time for longer. A new
   password signs everybody out. A backup asks again for the password and code, or a passkey, when that is more than ten minutes
   ago: before it is downloaded, and before one replaces what is here.
@@ -123,10 +123,10 @@ the VPN, and the firewall lets only those devices into it, only to that network.
 | `/var/lib/opsdesk-vpn` (volume `opsdesk-state`) | below; the web interface's files are its own, the root helper's are root's |
 | `admin.json`, `sessions.json`, `app-tokens.json`, `invites.json` | sign-in; of tokens, sessions and links only the hash |
 | `clients.json` | what is known of each device: kind, tunnel, notes, whose it is, when it ends |
-| `people.json` | who may sign in to the apps, what checks their password, and what their devices may reach |
+| `people.json` | who may sign in to the apps, what checks their password, their mail address (sealed), and what their devices may reach |
 | `network.json` | LAN access, exits and who uses which. A damaged one is refused, not read as "no exits" |
 | `vpn-providers.json` | the provider account (sealed) |
-| `mail.json` | the mail account (its password sealed), what there is news about, and the news that waits |
+| `mail.json` | the mail account (its password, name and addresses sealed), what there is news about, and the news that waits |
 | `dns-settings.json`, `dns/` | DNS, blocklists |
 | `history.db` | traffic and connections for each device (minutes 7 days, hours 90 days, days 2 years) |
 | `tls/` | the server's own certificate, which the apps know |

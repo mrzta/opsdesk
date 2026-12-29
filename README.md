@@ -44,7 +44,7 @@ click in the bar at the top, press Ctrl+V and Enter.
 - The browser warns once, because your server made its own certificate: *Advanced*, then *Continue*.
 - Take a long password that you use nowhere else, and write it down: anyone on the internet can reach this page.
 - Then it asks for an **authenticator app** on your phone, like Google Authenticator. Scan the picture with it and type the 6 digits. Keep the recovery codes.
-- Now press **Add person** at the top, and type your own first name. You get a **code** for a phone, and three things for a PC: a **server**, a **name** and a **password**. Leave that page open.
+- Now press **Add person** at the top, and type your own first name and mail address. The page offers to set up mail for invitations: skip that for now if you like. You get a **code** for a phone, and under *Type it by hand* three things for a PC: a **server**, a **name** and a **password**. Leave that page open.
 
 *Does the page not open?* On the website of your hosting company, look for *Firewall*, *Security group* or *Network*. Let two things in, from everywhere:
 **TCP 8090** and **UDP 51820**. Leave all other rules as they are, above all the one for port 22: that is your own way in. *(Is the server at home? Forward
@@ -62,9 +62,9 @@ need the others.
 
 *You see:* **Protected**. *Does it say that the server did not answer?* Open UDP 51820 too, as in step 3.
 
-**5. Somebody else?** Press **Add person** again: everybody gets a name and a password of their own, for up to ten devices. They can connect and
-choose the exit, and nothing else. Are they not beside you? Press the three dots at the person, then **Invite by mail or link**: it works once. On Android and Ubuntu
-they paste that link into the app, and are connected. In a browser it shows them a password.
+**5. Somebody else?** Press **Add person** again, and type their name and mail address: the invitation goes there by itself, once your server has a mail account. It works once, and the page that it
+opens says what to do on a phone and on a PC. Everybody has up to ten devices. They can connect and choose the exit, and nothing else. A new invitation later? Press the three dots at the person, then
+**Invite by mail or link**.
 
 **6. Your Android phone.** On the phone, open the [newest version](https://github.com/mrzta/opsdesk-vpn/releases/latest), download the file that ends in **`.apk`** and open it.
 
@@ -142,7 +142,7 @@ The apps update themselves. For the rest, sign in to your server as in step 1:
 | Remove it, but keep the server | `cd /opt/opsdesk && docker compose down -v`, then delete `/opt/opsdesk`, `/etc/opsdesk-vpn` and, if nothing else uses it, `/etc/wireguard` |
 
 **Back up** `/etc/wireguard`, `/etc/opsdesk-vpn`, `/opt/opsdesk` and the volume `opsdesk-state`: they hold every key, so keep the copy safe. To
-move to another server, put them there before the first start, or press *Download* at the backup in Settings and choose *Restore a backup here* in the new server's Settings. The accounts of Private Internet Access and of your mail are not in it: add them again, the first with the same place.
+move to another server, put them there before the first start, or press *Download* at the backup in Settings and choose *Restore a backup here* in the new server's Settings. The accounts of Private Internet Access and of your mail are not in it: add them again, the first with the same place. The mail addresses of people are encrypted in it, and only the same server can read them.
 
 ## Settings
 

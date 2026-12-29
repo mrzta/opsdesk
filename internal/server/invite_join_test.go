@@ -94,6 +94,34 @@ func TestAnAppJoinsWithTheLink(t *testing.T) {
 		t.Error("there is a code for a link that was used")
 	}
 
+	// The mail address of a person: for the page, and encrypted in the file.
+	must("people.add", `{"name":"carl","email":" Carl <carl@example.com> "}`)
+	if _, err := op("people.add", `{"name":"dora","email":"dora"}`); err == nil {
+		t.Error("that is no mail address")
+	}
+	list, _ := json.Marshal(must("people.list", `{}`))
+	kept, _ := os.ReadFile(s.Config.Path("people.json"))
+	if !strings.Contains(string(list), `"email":"carl@example.com"`) || strings.Contains(string(list), "dora") || strings.Contains(string(kept), "example.com") || !strings.Contains(string(kept), "enc:v1:") {
+		t.Errorf("%s\n%s", list, kept)
+	}
+
+	// The page of the link gives it to the app: to ours and no other on a phone, and as a code on a PC.
+	hers := invite("carl")
+	for agent, want := range map[string]string{
+		"Mozilla/5.0 (Linux; Android 16) Chrome": `href="intent://invite?link=https%3A%2F%2F203.0.113.5%3A8090%2Fi%2F` + hers + `#Intent;scheme=opsdesk;package=uk.devops.opsdesk;S.browser_fallback_url=https`,
+		"Mozilla/5.0 (Windows NT 10.0)":          "Scan the code",
+	} {
+		r, w := httptest.NewRequest(http.MethodGet, "https://203.0.113.5:8090/i/"+hers, nil), httptest.NewRecorder()
+		r.Header.Set("User-Agent", agent)
+		s.Handler().ServeHTTP(w, r)
+		if page := w.Body.String(); w.Code != http.StatusOK || agent[13] == 'L' && !strings.Contains(page, want) || strings.Contains(page, "ZgotmplZ") {
+			t.Errorf("%s: %s", agent, page)
+		}
+	}
+	if s.OpContext.Invites.Lookup(hers).State() != "active" {
+		t.Error("looking at the page uses the link up")
+	}
+
 	// The link that is shown, mailed and scanned is one and the same, and says which certificate is the server's.
 	token, _ = must("invites.create", `{"name":"tablet"}`)["token"].(string)
 	const at = `,"address":" https://203.0.113.5:8090/ "}`

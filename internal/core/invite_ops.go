@@ -85,9 +85,12 @@ func inviteOf(op OpContext, token string) (*invites.Record, error) {
 	return rec, nil
 }
 
-// linkOf is the link of a token, to open, to paste and to scan. What stands after # is sent to no server: it tells the app which certificate is this
+// AppsPage is where people get the apps.
+const AppsPage = "https://github.com/mrzta/opsdesk-vpn/releases/latest"
+
+// LinkOf is the link of a token, to open, to paste and to scan. What stands after # is sent to no server: it tells the app which certificate is this
 // server's own, so that nobody has to compare it (Invitation.kt).
-func (o OpContext) linkOf(address, token string) (string, error) {
+func (o OpContext) LinkOf(address, token string) (string, error) {
 	at, err := url.Parse(strings.TrimRight(strings.TrimSpace(address), "/"))
 	if err != nil || at.Scheme != "https" || at.Host == "" || at.User != nil || at.Path != "" || at.RawQuery != "" || at.Fragment != "" || strings.ContainsAny(at.Host, " \r\n\t") {
 		return "", errors.New("The address of the page is like https://203.0.113.5:8090.")
@@ -117,7 +120,7 @@ func inviteLink(_ context.Context, op OpContext, in linkInput) (any, error) {
 	if _, err := activeInvite(op, in.Token); err != nil {
 		return nil, err
 	}
-	link, err := op.linkOf(in.Address, in.Token)
+	link, err := op.LinkOf(in.Address, in.Token)
 	if err != nil {
 		return nil, fail("invalid_input", err.Error(), 400)
 	}

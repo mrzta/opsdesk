@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -67,8 +68,25 @@ func (s *Server) invitePage(w http.ResponseWriter, r *http.Request, sd auth.Sess
 	}
 	if !granted && data.Message == "" {
 		data.CSRF = s.withCSRF(w, sd)
+		s.forApps(r, &data)
 	}
 	s.renderTemplate(w, "invite.html", http.StatusOK, data)
+}
+
+// forApps is the way of this link into the app of a person: on the phone that shows the page, or as a code for another one.
+func (s *Server) forApps(r *http.Request, data *pageData) {
+	link, err := s.opCtx(r).LinkOf("https://"+r.Host, data.Token)
+	if err != nil || data.Person == "" {
+		return
+	}
+	data.Apps = core.AppsPage
+	if data.Android = strings.Contains(r.UserAgent(), "Android"); data.Android {
+		// With the name of our app in it Android opens no other one, so the link can be in it (Invitation.kt).
+		data.InApp = template.URL("intent://invite?" + url.Values{"link": {link}}.Encode() + "#Intent;scheme=opsdesk;package=uk.devops.opsdesk;S.browser_fallback_url=" + //nolint:gosec // all of it is escaped
+			url.QueryEscape(core.AppsPage) + ";end")
+	} else if svg := core.QRCode(link); svg != nil {
+		data.Code = template.URL("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(svg)) //nolint:gosec // our own picture
+	}
 }
 
 func (s *Server) handleInvitePage(w http.ResponseWriter, r *http.Request) {

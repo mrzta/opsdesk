@@ -49,6 +49,19 @@ object Invitation {
     /** Whether the text is meant to be the link that opens the app. */
     fun isJoin(text: String): Boolean = ':' in text && text.trim().substringBefore(':').equals(SCHEME, ignoreCase = true)
 
+    /**
+     * The one-time link that the page of an invitation hands to this app, opsdesk://invite?link=…, or null. The page names this app in it, so on its way no
+     * other app sees it. But any app can send one here: the person is asked before it is used.
+     */
+    fun handed(text: String): String? = try {
+        URI(text.trim()).takeIf { it.scheme.equals(SCHEME, ignoreCase = true) && it.host == "invite" }?.rawQuery?.takeIf { it.startsWith("link=") && '&' !in it }
+            ?.let { URLDecoder.decode(it.removePrefix("link="), "UTF-8") }
+    } catch (_: URISyntaxException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
     /** The server, as the first page takes it, and the name of the person. */
     fun join(link: String): Pair<String, String> {
         val text = link.trim()

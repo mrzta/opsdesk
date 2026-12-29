@@ -89,6 +89,18 @@ class InvitationTest {
     }
 
     @Test
+    fun `the page of the invitation hands the whole link over`() {
+        val whole = "https://vpn.example.com:8090/i/$good#cert=$hash"
+        // as the server's own test has it
+        val sent = "opsdesk://invite?link=https%3A%2F%2Fvpn.example.com%3A8090%2Fi%2F$good%23cert%3D$hash"
+        assertEquals(whole, Invitation.handed(sent))
+        assertEquals(Invitation.Link("https://vpn.example.com:8090", good, pin), Invitation.read(Invitation.handed(sent)!!))
+        for (other in listOf("", "opsdesk://join?server=a.example&name=anna", "opsdesk://invite", "opsdesk://invite?x=1", "opsdesk://invite?link=a&link=b", "https://invite?link=a", "opsdesk://invite?link=%zz")) {
+            assertNull(other, Invitation.handed(other))
+        }
+    }
+
+    @Test
     fun `a server that nobody vouches for does not get the link`() {
         assertEquals(pin, assertThrows(UntrustedCertificate::class.java) { Invitation.look(link, null) }.sha256)
         assertThrows(UntrustedCertificate::class.java) { Invitation.open(link, "AA:BB") }

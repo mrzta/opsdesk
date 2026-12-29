@@ -35,6 +35,7 @@ func Collect(ctx context.Context, op OpContext) map[string]any {
 	op.Updates.Daily(ctx)
 	try("encrypting the update token", op.Updates.Seal())
 	try("encrypting the two-factor secret", op.Accounts.Seal())
+	try("encrypting the mail addresses", op.Mail.Seal())
 	try("devices that go to their exit by themselves", op.Providers.LockDirect(ctx, op.Helper))
 	_, err := op.Providers.RenewLost(ctx, op.Helper, time.Unix(op.now(), 0))
 	try("public VPN", err)

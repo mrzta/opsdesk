@@ -104,10 +104,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ invitations
 
-    /** A link opened the app. Any app can send one, so it only fills in the first page. */
+    /** A link opened the app. Any app can send one, so it only fills in the first page, or asks whether to join. */
     fun opened(link: String) {
         val now = state.value
         if (now.login.busy || now.replace || now.got != null || !Invitation.isJoin(link)) return
+        Invitation.handed(link)?.let { whole ->
+            state.update { it.copy(settings = false, invited = null, login = Login(open = true)) }
+            scanned(whole)
+            return
+        }
         state.update { it.copy(settings = false, invited = null, login = Login(open = true, typing = true)) }
         fill(link)
     }

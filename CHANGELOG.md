@@ -6,6 +6,10 @@
 
 - **Scan a code, and the phone is connected.** The web page shows it when you add a person, and at *Invite by mail or link*. In the Android app press *Scan the code*: nobody types a server, a name
   or a password. It works once.
+- **Add a person, and the invitation goes to their mail address by itself.** The address is asked for now. Does the server have no mail account yet? The person is added all the same, *Set up mail
+  and send it* is right there, and the code on the screen works without any mail.
+- **The mail on the phone itself:** open the link there and press *Connect this Android phone*. The app takes over, and no other app gets to see the invitation. On a PC the page shows the code.
+- **Mail addresses are encrypted on the server,** those of people and those of your mail account, with the same key as its password. What is saved already is encrypted when the new version starts.
 - **The code and the invitation link are the same thing,** so the link can also be sent and pasted. Both say which certificate your server has, so the app does not have to ask about it, and does
   not go on when another server answers.
 - **One button to begin with: Add person.** Their phones and PCs then come by themselves. What our app does not run on, like an iPhone or a router, is behind the three dots beside it.
@@ -15,7 +19,7 @@
 - **The Android app looks more like the one for Windows,** with the same logo, also as its icon.
 - **Gone from the Android app: setting it up with a WireGuard file.** A phone that was set up with one stays as it is. For an iPhone and everything else the web page still has the file and the
   code for the WireGuard app.
-- **Set up mail right where you invite somebody.** Does the server have no mail account yet? Then *Set up mail* is in the window of the invitation, and the link that you just made stays.
+- **Set up mail right where you invite somebody,** also from *Invite by mail or link*: the link that you just made stays.
 
 ## 4.11.1 (2026-12-29)
 

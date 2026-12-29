@@ -28,6 +28,10 @@ type pageData struct {
 	Password   string
 	Server     string
 	Join       template.URL
+	Android    bool
+	InApp      template.URL // gives this link to our app on Android, and to no other one
+	Code       template.URL // this link as a picture
+	Apps       string
 }
 
 //go:embed pages/*.html

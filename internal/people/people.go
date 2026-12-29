@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"github.com/mrzta/opsdesk/internal/jsonstate"
+	"github.com/mrzta/opsdesk/internal/secretbox"
 )
 
 const (
@@ -43,8 +45,9 @@ var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
 type Person struct {
 	Name    string `json:"name"`
 	Salt    []byte `json:"salt"`
-	Stored  []byte `json:"stored"` // to check the app's proof with
-	Server  []byte `json:"server"` // to make the server's own proof with
+	Stored  []byte `json:"stored"`          // to check the app's proof with
+	Server  []byte `json:"server"`          // to make the server's own proof with
+	Email   string `json:"email,omitempty"` // where an invitation goes, encrypted: SetEmail and Email
 	Off     bool   `json:"off,omitempty"`
 	Created int64  `json:"created"`
 	Seen    int64  `json:"seen,omitempty"`  // the last sign-in
@@ -168,6 +171,22 @@ func (s *Store) Add(name string) (password string, err error) {
 		return true, err
 	})
 	return password, err
+}
+
+const emailPurpose = "people.email"
+
+// SetEmail keeps the mail address of a person. In the file it is only encrypted, with the key that is in no backup.
+func (s *Store) SetEmail(name, email string) error {
+	sealed, err := secretbox.Seal(email, emailPurpose, filepath.Dir(s.path))
+	if err != nil {
+		return err
+	}
+	return s.Change(name, func(p *Person) error { p.Email = sealed; return nil })
+}
+
+// Email is the mail address of p, or "" when there is none, or none that this server can read: a backup of another one has it encrypted.
+func (s *Store) Email(p Person) string {
+	return secretbox.UnsealOrBlank(p.Email, emailPurpose, filepath.Dir(s.path))
 }
 
 // NewPassword replaces a password. Devices that are connected stay so.

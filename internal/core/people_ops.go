@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mrzta/opsdesk/internal/mail"
 	"github.com/mrzta/opsdesk/internal/people"
 )
 
@@ -23,7 +24,7 @@ func RegisterPeople(r *Registry) {
 	refused := "invalid_name not_found"
 	define(r, "people.list", ModeRead, "List the people who may connect with the apps, with their devices.", "", "people:list[dict[str, Any]]", listPeople)
 	define(r, "people.add", ModeWrite, "Let somebody connect with the apps. The password is made here and shown once.",
-		refused, "name:str, password:str", addPerson)
+		refused+" invalid_mail", "name:str, password:str", addPerson)
 	define(r, "people.password", ModeWrite, "Make a new password for somebody. Their connected devices stay.", refused, "name:str, password:str", personPassword)
 	define(r, "people.switch", ModeWrite, "Switch somebody and all their devices off, or on again.", refused+" helper_failed", "name:str, on:bool, warnings:list[str]", switchPerson)
 	define(r, "people.remove", ModeWrite, "Remove somebody and all their devices.", refused+" helper_failed", "name:str, warnings:list[str]", removePerson)
@@ -73,18 +74,41 @@ func listPeople(ctx context.Context, op OpContext, _ noInput) (any, error) {
 			}
 		}
 		rule := asMap(cmp.Or(p.Reach, &people.Reach{}))
-		out = append(out, map[string]any{"name": p.Name, "on": !p.Off, "created": p.Created, "seen": p.Seen, "devices": theirs, "reach": rule})
+		out = append(out, map[string]any{"name": p.Name, "email": op.People.Email(p), "on": !p.Off, "created": p.Created, "seen": p.Seen, "devices": theirs, "reach": rule})
 	}
 	return map[string]any{"people": out}, nil
 }
 
-func addPerson(_ context.Context, op OpContext, in nameInput) (any, error) {
+type personInput struct {
+	Name  string `json:"name"`
+	Email string `json:"email" def:""`
+}
+
+func addPerson(_ context.Context, op OpContext, in personInput) (any, error) {
+	email := ""
+	if strings.TrimSpace(in.Email) != "" {
+		var err error
+		if email, err = mail.Address(in.Email); err != nil {
+			return nil, badMail(err.Error())
+		}
+	}
 	password, err := op.People.Add(in.Name)
 	if err != nil {
 		return nil, personFailed(err)
 	}
+	if err := op.mailsTo(in.Name, email); err != nil {
+		return nil, err
+	}
 	op.logFor("person_add", people.Name(in.Name), "ok")
 	return map[string]any{"name": people.Name(in.Name), "password": password}, nil
+}
+
+// mailsTo remembers the mail address of a person.
+func (o OpContext) mailsTo(person, email string) error {
+	if email == "" {
+		return nil
+	}
+	return o.People.SetEmail(person, email)
 }
 
 func personPassword(_ context.Context, op OpContext, in nameInput) (any, error) {
