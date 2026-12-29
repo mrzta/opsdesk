@@ -38,6 +38,7 @@ import (
 	"golang.zx2c4.com/wireguard/tun/netstack"
 
 	"wintray/brand"
+	"wintray/internal/core"
 	"wintray/internal/vpn/win"
 	"wintray/internal/vpn/wire"
 )
@@ -509,7 +510,7 @@ func TestInstalled(t *testing.T) {
 	pageEnds()
 	again, inside, _ := aServer(t, "10.81.0")
 	asked, pageEnds = aPage(t, again, inside, ownAddress(t))
-	defer pageEnds()
+	defer func() { pageEnds() }()
 	until("No answer from your server", 60*time.Second)
 	press("Disconnect and use another server")
 	free("a server that was installed again")
@@ -520,6 +521,43 @@ func TestInstalled(t *testing.T) {
 	}
 	picture("9-installed-again")
 	nothing("connected to the server that was installed again")
+	leave(app)
+	free("Quit, before the next one")
+
+	// Once more, while this PC is disconnected and still has a sign-in from before version 4.5: the app sees the new certificate.
+	// It leads to signing in, and what was kept for the server before is gone.
+	known, err := core.LoadSettings()
+	if err != nil || known.Address == "" {
+		t.Fatalf("no server is kept: %+v %v", known, err)
+	}
+	if err := core.NewVault().Save(known.Address, strings.Repeat("a", 43)); err != nil {
+		t.Fatal(err)
+	}
+	pageEnds()
+	last, inside, _ := aServer(t, "10.82.0")
+	asked, pageEnds = aPage(t, last, inside, ownAddress(t))
+	app = start()
+	until("Sign in again", 30*time.Second)
+	picture("10-sign-in-again")
+	press("Sign in")
+	until("Password", 10*time.Second)
+	write("Name", "anna")
+	write("Password", annasPassword)
+	press("Connect")
+	until("Protected", 60*time.Second)
+	if status().Server != last.Settings.Server.Endpoint || !slices.Equal(asked(), devices) {
+		t.Fatalf("signed in again: %+v, devices asked for %q", status(), asked())
+	}
+	time.Sleep(5 * time.Second) // it has asked the new server
+	if on := texts(); strings.Contains(on, "Sign in again") || !strings.Contains(on, "Protected") {
+		picture("missing")
+		t.Fatalf("after signing in again:\n%s", on)
+	}
+	if token, err := core.NewVault().Load(known.Address); err != nil || token != "" {
+		t.Fatalf("the sign-in for the server before is still there: %v", err)
+	}
+	picture("11-signed-in-again")
+	nothing("signed in again")
 	leave(app)
 	free("Quit at the end")
 }

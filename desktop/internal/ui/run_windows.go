@@ -544,11 +544,8 @@ func showFullMenu(state *appState, why string) {
 		appendMenuItem(menu, MF_STRING, 9001, "Open "+brand.This.Name)
 	}
 	appendMenuItem(menu, MF_STRING, 9004, StartupLabel(startupEnabled(state.settings)))
-	if state.update.Link == core.Refused {
-		appendMenuItem(menu, MF_STRING, 9005, "Enter a new token...")
-	}
-	if state.update.Link == core.BadCert {
-		appendMenuItem(menu, MF_STRING, 9006, "Check the certificate...")
+	if state.update.Link == core.Refused || state.update.Link == core.BadCert {
+		appendMenuItem(menu, MF_STRING, 9006, "Sign in again...")
 	}
 	updateMenu(state, menu)
 	appendMenuItem(menu, MF_STRING, 9010, "About")
@@ -597,7 +594,7 @@ func handleMenuCommand(state *appState, command int, exits []ExitChoice) {
 	case 9005:
 		connectPC(state)
 	case 9006:
-		checkCertificate(state)
+		signInAgain(state)
 	case 9010:
 		showAbout(state)
 	default:

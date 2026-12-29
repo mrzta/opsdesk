@@ -2,6 +2,9 @@
 
 ## 4.5.1 (not published yet)
 
+- **Your server was set up again at the same address?** The Windows app says **Sign in again** and takes you there. It asked to compare a certificate and
+  then for a token, and never connected.
+- **After signing in again nothing of the server before is left.** The app kept using its old sign-in there.
 - **Setting up two-factor:** the QR code is square, where it was squashed, and the page stands in the middle, like the sign-in.
 
 ## 4.5.0 (2026-12-29)
