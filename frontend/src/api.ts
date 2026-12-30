@@ -151,6 +151,13 @@ export function fetchRaw<T>(url: string, init: RequestInit, take: (r: Response) 
   });
 }
 
+/** Puts a file that is here with the browser's downloads. */
+export function save(file: Blob, name: string) {
+  const url = URL.createObjectURL(file);
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 const pause = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 /** Only a read that got no answer, or a gateway's "not now", is asked again. */
 const again = (e: unknown) => e instanceof ApiFailure && (e.error.code === "unreachable" || e.status === 502 || e.status === 503 || e.status === 504);

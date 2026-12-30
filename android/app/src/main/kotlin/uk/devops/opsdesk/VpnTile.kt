@@ -30,7 +30,7 @@ class VpnTile : TileService() {
         val phone = app.vpn.phone.value
         when {
             phone.busy -> Unit
-            phone.client == null || (!phone.on && app.vpn.needsPermission()) -> open()
+            UnlockRules.opensApp(phone, app.vpn.needsPermission(), Unlock.gate(this).on.value) -> open()
             else -> app.vpn.switch(!phone.on)
         }
     }

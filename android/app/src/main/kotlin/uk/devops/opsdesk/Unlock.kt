@@ -65,10 +65,18 @@ object Unlock {
     fun choose(context: Context, on: Boolean) {
         PhonePrefs(context).unlock = on
         gate(context).choose(on)
+        WidgetVpnProvider.updateAll(context) // its button opens the app now, or does not any more
     }
 }
 
 object UnlockRules {
+    /**
+     * Whether a switch outside the app (Quick Settings, the widget, the menu of the icon) opens the app instead of doing it. With the lock on, nobody who
+     * holds the phone for a moment takes it off the VPN: the app asks who that is. Switching on never needs asking.
+     */
+    fun opensApp(phone: PhoneVpn, needsPermission: Boolean, lockOn: Boolean): Boolean =
+        phone.client == null || (if (phone.on) lockOn else needsPermission)
+
     const val NO_LOCK = "This phone has no screen lock any more, so it can't ask who you are. Use your password."
     const val TOO_MANY = "Too many tries. Wait half a minute, or lock and unlock the phone, then try again. Your password always works."
     private const val NO_FINGER = "No fingerprint or face is set up on this phone. Use your password."

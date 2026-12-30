@@ -2,7 +2,8 @@
 import { Download, Laptop, QrCode, Router, Server, Smartphone, Tablet, Tv } from "lucide-preact";
 import { useEffect, useState } from "preact/hooks";
 import { CopyButton, Said, Switch, useAct } from "./act";
-import { call, fetchRaw, read } from "./api";
+import { call, fetchRaw, read, save } from "./api";
+import { confirmed } from "./confirm-you";
 import { type Device, type Links, rate, readPeople, useRead } from "./data";
 import { failText } from "./crash";
 import { openInvite } from "./invite";
@@ -112,17 +113,21 @@ const fileOf = (name: string) => `/api/v1/files/clients/${encodeURIComponent(nam
 type Named = { name: string; display: string };
 
 function Qr({ d, why }: { d: Named; why?: string }) {
+  const act = useAct();
   const [svg, setSvg] = useState("");
   const [error, setError] = useState("");
+  // Both hold the device's key, so the server asks who is there when that was not shown for ten minutes.
   useEffect(() => {
-    fetchRaw(`${fileOf(d.name)}/qr.svg`, {}, (r) => r.text()).then(setSvg, (e) => setError(failText(e)));
+    confirmed(() => fetchRaw(`${fileOf(d.name)}/qr.svg`, {}, (r) => r.text())).then(setSvg, (e) => setError(failText(e)));
   }, [d.name]);
+  const download = () => act.run(() => confirmed(() => fetchRaw(`${fileOf(d.name)}/config`, {}, (r) => r.blob())), (file) => (save(file, `${d.name}.conf`), ""));
   if (error) return <p class="error" role="alert">{error}</p>;
   return (
     <div class="flow center">
       <p class="muted">{why ?? "For an Android phone or a Windows PC, add a person instead and use the OpsDesk app: it can go straight to an exit node, so this server never sees its traffic. For anything else, install the WireGuard app, tap +, and scan this code or open the file."}</p>
       {svg ? <img class="qr" src={`data:image/svg+xml,${encodeURIComponent(svg)}`} alt={`QR code of ${d.display}`} /> : <div class="qr wait" role="status" aria-label="Loading" />}
-      <a class="btn" href={`${fileOf(d.name)}/config`} download={`${d.name}.conf`}><Download size={16} aria-hidden="true" />Download the file</a>
+      <Said act={act} />
+      <button type="button" class="btn" disabled={act.busy} onClick={() => void download()}><Download size={16} aria-hidden="true" />Download the file</button>
       <p class="muted">Whoever has this code or file can use your VPN as this device.</p>
     </div>
   );

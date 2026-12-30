@@ -2,7 +2,7 @@
 import type { VNode } from "preact";
 import { useState } from "preact/hooks";
 import { Said, Switch, useAct, type Act } from "./act";
-import { call, lockedBackup, read, currentSession } from "./api";
+import { call, lockedBackup, read, currentSession, save } from "./api";
 import { confirmed } from "./confirm-you";
 import { day, useRead } from "./data";
 import { Mail } from "./mail";
@@ -261,9 +261,7 @@ function BackupWindow({ close }: { close: () => void }) {
   const make = (e: Event) => {
     e.preventDefault();
     void act.run(() => confirmed(() => lockedBackup(password)), ({ blob, name }) => {
-      const url = URL.createObjectURL(blob);
-      Object.assign(document.createElement("a"), { href: url, download: name }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      save(blob, name);
       setDone(true);
       return "";
     });

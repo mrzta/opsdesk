@@ -47,7 +47,7 @@ func RegisterDevices(r *Registry) {
 	define(r, "clients.set_expiry", ModeWrite, "Set or clear a client's automatic expiry timestamp.",
 		"invalid_name invalid_expiry", "name:str, expires:int", setExpiry)
 	define(r, "clients.get_config", ModeRead, "Read a client's WireGuard configuration text.",
-		"invalid_name not_found own_key", "name:str, config:str", getConfig)
+		"invalid_name not_found own_key confirm_needed", "name:str, config:str", showConfig)
 	define(r, "clients.sheet_live", ModeRead, "Read one client's sheet-refresh payload: cached base data plus live up/down rates.",
 		"invalid_name not_found unavailable", "payload:dict[str, Any]", sheetLive)
 }
@@ -420,6 +420,23 @@ func setExpiry(_ context.Context, op OpContext, in expiryInput) (any, error) {
 type configInput struct {
 	Name  string `json:"name"`
 	LogAs string `json:"log_as" def:""`
+}
+
+// showConfig is getConfig for a browser. The profile holds the device's key: a page that somebody left open does not give it away.
+func showConfig(ctx context.Context, op OpContext, in configInput) (any, error) {
+	said := in.LogAs
+	in.LogAs = ""
+	found, err := getConfig(ctx, op, in)
+	if err == nil {
+		err = op.needConfirmed()
+	}
+	if err != nil {
+		return nil, err
+	}
+	if said != "" {
+		op.logFor(said, in.Name, "")
+	}
+	return found, nil
 }
 
 // getConfig is the profile of a device, unless the device made its own key.

@@ -58,6 +58,7 @@ object WidgetLogic {
         lastExit: String?,
         needsPermission: Boolean,
         nowMs: Long,
+        lockOn: Boolean = false,
     ): WidgetDisplayState {
         if (phone.client == null) {
             return WidgetDisplayState(
@@ -118,9 +119,10 @@ object WidgetLogic {
             )
         }
 
-        val opensAppOnButton = !phone.on && needsPermission
+        val opensAppOnButton = UnlockRules.opensApp(phone, needsPermission, lockOn)
         val (buttonText, buttonEnabled, buttonDesc) = when {
             phone.busy -> Triple("…", false, "Please wait.")
+            phone.on && opensAppOnButton -> Triple("Turn off", true, "Turn off VPN. Opens OpsDesk VPN, which asks who you are.")
             phone.on -> Triple("Turn off", true, "Turn off VPN.")
             opensAppOnButton -> Triple("Turn on", true, "Turn on VPN. Opens OpsDesk VPN to allow permission.")
             else -> Triple("Turn on", true, "Turn on VPN.")

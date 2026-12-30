@@ -115,6 +115,7 @@ class WidgetVpnProvider : AppWidgetProvider() {
                 lastExit = lastExit,
                 needsPermission = needsPermission,
                 nowMs = System.currentTimeMillis(),
+                lockOn = Unlock.gate(context).on.value,
             )
 
             val views = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -242,7 +243,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         val phone = vpn.phone.value
         when {
             phone.busy -> Unit
-            phone.client == null || (!phone.on && vpn.needsPermission()) -> {
+            UnlockRules.opensApp(phone, vpn.needsPermission(), Unlock.gate(context).on.value) -> {
                 // Android can refuse to open the app from here: drawn again, the button opens it itself.
                 WidgetVpnProvider.updateAll(context)
                 openApp(context)

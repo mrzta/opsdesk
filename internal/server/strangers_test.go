@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -304,5 +306,43 @@ func TestStrangersAskRootLittle(t *testing.T) {
 	}
 	if n := root.snapshot.Load(); n > 5 {
 		t.Errorf("the devices were read %d times", n)
+	}
+}
+
+// A page that somebody left open: a device's file holds its key, so ten minutes later whoever sits there shows who they are first.
+func TestADevicesFileAsksWhoIsThere(t *testing.T) {
+	b := &box{online: map[string]bool{}, devices: []map[string]any{{"name": "tv", "ip": "10.8.0.9", "pubkey": "PUB-tv"}}}
+	s := serverWith(t, b, 8, 1, "")
+	s.passwordOnly = true
+	admin, _ := s.Accounts.Load()
+	sid, err := s.Sessions.Create("test", "192.0.2.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	me := auth.SessionData{SID: sid, User: "admin", FP: auth.Fingerprint(admin), CSRF: "c"}
+	const file = "/api/v1/files/clients/tv/config"
+	if w := send(s, "GET", file, "", me); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "PrivateKey") {
+		t.Fatalf("just signed in: %d %s", w.Code, w.Body)
+	}
+	saved := filepath.Join(s.Config.State, "sessions.json")
+	text, err := os.ReadFile(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := regexp.MustCompile(`"confirmed": ?[0-9.e+]+`).ReplaceAll(text, []byte(`"confirmed":1`))
+	if bytes.Equal(old, text) {
+		t.Fatalf("no time in %s", text)
+	}
+	if err := os.WriteFile(saved, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []string{file, "/api/v1/files/clients/tv/qr.svg", "/api/v1/ops/clients.get_config?name=tv"} {
+		if w := send(s, "GET", at, "", me); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "confirm_needed") || strings.Contains(w.Body.String(), "PrivateKey") {
+			t.Errorf("%s of a page that was left open: %d %s", at, w.Code, w.Body)
+		}
+	}
+	s.Sessions.Confirm(sid)
+	if w := send(s, "GET", file, "", me); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "PrivateKey") {
+		t.Errorf("after that: %d %s", w.Code, w.Body)
 	}
 }

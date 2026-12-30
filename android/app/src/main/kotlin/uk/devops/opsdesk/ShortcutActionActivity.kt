@@ -19,7 +19,7 @@ class ShortcutActionActivity : Activity() {
         val phone = vpn.phone.value
         when {
             phone.busy -> Unit
-            phone.client == null || (!phone.on && vpn.needsPermission()) -> openApp()
+            UnlockRules.opensApp(phone, vpn.needsPermission(), Unlock.gate(this).on.value) -> openApp()
             else -> {
                 vpn.switch(!phone.on)
                 WidgetVpnProvider.updateAll(this)

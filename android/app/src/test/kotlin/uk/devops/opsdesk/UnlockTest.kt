@@ -80,4 +80,20 @@ class UnlockTest {
         assertEquals(UnlockRules.NO_LOCK, UnlockRules.said(14))
         for (code in (1..20) - setOf(5, 10)) assertTrue("$code", UnlockRules.said(code).contains("password"))
     }
+
+    @Test
+    fun `with the lock on nothing outside the app takes the phone off its VPN`() {
+        val on = PhoneVpn(client = "pixel", on = true)
+        val off = PhoneVpn(client = "pixel", on = false)
+        assertTrue(UnlockRules.opensApp(on, needsPermission = false, lockOn = true))
+        assertFalse(UnlockRules.opensApp(on, needsPermission = false, lockOn = false))
+        assertFalse(UnlockRules.opensApp(off, needsPermission = false, lockOn = true)) // on is always fine
+        assertTrue(UnlockRules.opensApp(off, needsPermission = true, lockOn = false))
+        assertTrue(UnlockRules.opensApp(PhoneVpn(), needsPermission = false, lockOn = false)) // nothing is set up
+
+        // Android does not let a widget open the app by itself later, so its button does that at once.
+        assertTrue(WidgetLogic.describe(on, null, false, 0, lockOn = true).opensAppOnButton)
+        assertFalse(WidgetLogic.describe(on, null, false, 0).opensAppOnButton)
+        assertFalse(WidgetLogic.describe(off, null, false, 0, lockOn = true).opensAppOnButton)
+    }
 }
