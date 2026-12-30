@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	cookieName    = "opsdeskvpn"
+	cookieName    = "__Host-opsdeskvpn" // so a browser takes it from this very server only, and over https
 	cookieVersion = "v1"
 	signedInFor   = 12 * time.Hour // since the last request
 )

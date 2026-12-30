@@ -569,7 +569,7 @@ func (p *player) headers(h http.Header) {
 		if p.with.Get("Cookie") == "" {
 			p.cookie = cookie
 		}
-		p.line("cookie " + how + " " + p.shown(compact(p.srv.CookieCodec.Decode(strings.TrimPrefix(cookie, "opsdeskvpn=")))))
+		p.line("cookie " + how + " " + p.shown(compact(p.srv.CookieCodec.Decode(strings.TrimPrefix(cookie, "__Host-opsdeskvpn=")))))
 	}
 }
 

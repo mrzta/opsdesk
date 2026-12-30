@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -364,17 +365,57 @@ func TestTheAppsOwnKey(t *testing.T) {
 
 func TestGuessingAPersonsPassword(t *testing.T) {
 	s := serverWith(t, &box{online: map[string]bool{}}, 8, 1, "")
-	if _, err := s.People.Add("anna"); err != nil {
+	password, err := s.People.Add("anna")
+	if err != nil {
 		t.Fatal(err)
 	}
-	checked := 0
-	for range 12 {
-		if code, _ := app(t, s, "anna", "AAAA-BBBB-CCCC-DDDD", "x", "m"); code == http.StatusForbidden {
-			checked++
+	guess := func(from, word string) int {
+		t.Helper()
+		asked := s.Handler()
+		login := func(at string, body map[string]string) *httptest.ResponseRecorder {
+			data, _ := json.Marshal(body)
+			r, w := httptest.NewRequest(http.MethodPost, at, strings.NewReader(string(data))), httptest.NewRecorder()
+			r.RemoteAddr = netip.AddrPortFrom(netip.MustParseAddr(from), 40000).String()
+			asked.ServeHTTP(w, r)
+			return w
+		}
+		const nonce = "0123456789abcdef0123456789abcdef"
+		var said struct {
+			Result struct {
+				ID, Salt, Nonce string
+				Rounds          int
+			}
+		}
+		_ = json.Unmarshal(login("/api/v1/people/hello", map[string]string{"name": "anna", "nonce": nonce, "bound": "trusted"}).Body.Bytes(), &said)
+		proof, _, err := people.Prove("anna", word, nonce, people.Hello{ID: said.Result.ID, Salt: said.Result.Salt, Rounds: said.Result.Rounds, Nonce: said.Result.Nonce}, "trusted")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return login("/api/v1/people/login", map[string]string{"name": "anna", "id": said.Result.ID, "proof": base64.StdEncoding.EncodeToString(proof), "device": "x", "machine": "m"}).Code
+	}
+	// One address, and one IPv6 connection with all the addresses that it has.
+	for name, from := range map[string]func(i int) string{
+		"one address":            func(int) string { return "203.0.113.9" },
+		"one network of 2^64":    func(i int) string { return fmt.Sprintf("2001:db8:1:2:%x::1", i+1) },
+		"the same, as a whole":   func(i int) string { return fmt.Sprintf("2001:db8:1:2::%x", i+1) },
+		"another one is another": func(int) string { return "2001:db8:1:3::1" },
+	} {
+		checked := 0
+		for i := range 12 {
+			if guess(from(i), "AAAA-BBBB-CCCC-DDDD") == http.StatusForbidden {
+				checked++
+			}
+		}
+		if checked > 5 {
+			t.Errorf("%s: %d guesses were checked", name, checked)
 		}
 	}
-	if checked > 5 {
-		t.Errorf("%d guesses were checked", checked)
+	// Whoever guesses from many addresses does not keep her out.
+	for i := range 40 {
+		guess(fmt.Sprintf("198.51.100.%d", i+1), "AAAA-BBBB-CCCC-DDDD")
+	}
+	if code := guess("192.0.2.7", password); code != http.StatusOK {
+		t.Errorf("anna can not get in while others guess: %d", code)
 	}
 }
 

@@ -3,7 +3,9 @@ package auth
 import (
 	"fmt"
 	"maps"
+	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -23,6 +25,24 @@ type lock struct {
 	told       bool // somebody was refused already
 }
 
+// counted is the key that a limit counts for one with an address at its end. Whoever has an IPv6 connection has a whole /64 of addresses, so those count as one.
+// Devices inside the VPN have private ones, and count by themselves.
+func counted(key string) string {
+	for at := 0; ; {
+		if ip, err := netip.ParseAddr(key[at:]); err == nil {
+			if ip = ip.Unmap().WithZone(""); ip.Is6() && ip.IsGlobalUnicast() && !ip.IsPrivate() {
+				return key[:at] + netip.PrefixFrom(ip, 64).Masked().String()
+			}
+			return key
+		}
+		next := strings.IndexByte(key[at:], ':')
+		if next < 0 {
+			return key
+		}
+		at += next + 1
+	}
+}
+
 // RateLimiter locks a key out after too many wrong tries in five minutes: for five minutes, and each time for twice as
 // long. A try counts before it is checked, or many at the same moment would all be checked.
 type RateLimiter struct {
@@ -40,7 +60,7 @@ func NewRateLimiter(most int) *RateLimiter {
 func (r *RateLimiter) RetryAfter(key string) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.wait(key)
+	return r.wait(counted(key))
 }
 
 func (r *RateLimiter) wait(key string) int {
@@ -53,6 +73,7 @@ func (r *RateLimiter) wait(key string) int {
 // Try counts a try, which may be checked when wait is 0. One that was right is taken back with Undo or Reset. first is
 // for the log: nobody was refused since this lock began.
 func (r *RateLimiter) Try(key string) (wait int, first bool) {
+	key = counted(key)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	wait = r.wait(key)
@@ -75,6 +96,7 @@ func (r *RateLimiter) Try(key string) (wait int, first bool) {
 
 // Undo takes back a try that was right, or that nobody could check. The others still count.
 func (r *RateLimiter) Undo(key string) {
+	key = counted(key)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	tries := r.tries[key]
@@ -93,6 +115,7 @@ func (r *RateLimiter) Undo(key string) {
 
 // Reset forgets the failures of key, once it got in.
 func (r *RateLimiter) Reset(key string) {
+	key = counted(key)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.tries, key)
@@ -129,6 +152,7 @@ func NewRequestLimiter(most int, window time.Duration) *RequestLimiter {
 
 // Allow is whether key may go on, and counts it when it may.
 func (l *RequestLimiter) Allow(key string) bool {
+	key = counted(key)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	makeRoom(l.hits, l.window)

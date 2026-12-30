@@ -36,6 +36,7 @@ func serve(cfg config.Config) error {
 	web := &http.Server{
 		Handler: srv.Handler(), TLSConfig: secure,
 		ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10,
+		ReadTimeout: 10 * time.Minute, WriteTimeout: 10 * time.Minute, // a backup on a slow line takes a while, but nobody holds a connection for ever
 		IdleTimeout: 75 * time.Second, // a page that is open asks again and again: no new connection each time
 	}
 	web.RegisterOnShutdown(srv.EndStreams)

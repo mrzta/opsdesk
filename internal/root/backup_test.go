@@ -222,6 +222,23 @@ func TestBackupThereAndBack(t *testing.T) {
 	}
 }
 
+// A backup does not choose a folder on this server: copies of the profiles go where they went before, or nowhere.
+func TestABackupChoosesNoFolder(t *testing.T) {
+	const theirs = "INTERFACE=wg1\nPROFILE_HOME=/srv/theirs\nPORT=51820\n"
+	for own, want := range map[string]string{
+		"": "INTERFACE=wg1\nPORT=51820\n", "/srv/ours": "INTERFACE=wg1\nPORT=51820\nPROFILE_HOME=/srv/ours\n", "/srv/theirs": theirs,
+	} {
+		a, err := readArchive(crafted(t, small(serverArc, theirs), nil), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.keepHome(own)
+		if got := string(a.files[serverArc].data); got != want || a.server["PROFILE_HOME"] != own || a.server["PORT"] != "51820" {
+			t.Errorf("%q: %q %v", own, got, a.server)
+		}
+	}
+}
+
 func TestTwoFactorInBackup(t *testing.T) {
 	c := testCall(t)
 	secret, err := secretbox.Seal("TOTPSECRET", "admin.totp", c.State)

@@ -67,9 +67,8 @@ type Server struct {
 
 	joins, opens *auth.RequestLimiter
 	hellos       *auth.RequestLimiter
-	names        *auth.RateLimiter // of people who sign in to the apps, wherever that comes from
-	passwordOnly bool              // only for tests: what is behind the gate, without a second factor
-	gzipped      sync.Map          // static files, compressed
+	passwordOnly bool     // only for tests: what is behind the gate, without a second factor
+	gzipped      sync.Map // static files, compressed
 
 	streamMu sync.Mutex
 	streams  []*stream
@@ -80,7 +79,7 @@ func New(cfg config.Config, hc helper.Caller) *Server {
 	s := &Server{
 		OpContext: core.NewOpContext(cfg, hc), Registry: core.NewRegistry(), CookieCodec: auth.NewCookieCodec(cfg.State),
 		joins: auth.NewRequestLimiter(30, 10*time.Minute), opens: auth.NewRequestLimiter(30, 10*time.Minute),
-		hellos: auth.NewRequestLimiter(30, 10*time.Minute), names: auth.NewRateLimiter(20),
+		hellos: auth.NewRequestLimiter(30, 10*time.Minute),
 	}
 	return s
 }
@@ -566,9 +565,12 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	defer s.closeStream(slot)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
+	conn := http.NewResponseController(w)
+	_ = conn.SetReadDeadline(time.Time{}) // this one stays open, and nothing more comes in
 	send := func(text string) bool {
+		_ = conn.SetWriteDeadline(time.Now().Add(time.Minute))
 		_, err := io.WriteString(w, text)
-		return errors.Join(err, http.NewResponseController(w).Flush()) == nil
+		return errors.Join(err, conn.Flush()) == nil
 	}
 	send("retry: 5000\n\n")
 	next := time.NewTicker(streamCheck)

@@ -5,8 +5,10 @@ import (
 	"maps"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // What each device may reach here besides the internet: other devices, the networks that they share, and the network that this server is
@@ -231,27 +233,40 @@ func (p *netPlan) endOld(before, after string) {
 	}
 }
 
-// applySix is for an old server whose VPN has an IPv6 network as well. A device with a rule has no IPv6 there: it uses IPv4, where the rule is.
+// applySix is for an old server whose VPN has an IPv6 network as well. All rules are about IPv4, so nothing of IPv6 goes on from the VPN: not to other devices,
+// not to the network here, not to the internet. Devices use IPv4 for that at once. One with a rule of its own does not reach this server itself over IPv6 either.
 func (p *netPlan) applySix() {
 	if p.err != nil || p.server["SUBNET6"] == "" {
 		return
 	}
-	text := "*filter\n:" + fwdChain + " - [0:0]\n"
-	none := text
+	text := "*filter\n:" + fwdChain + " - [0:0]\n:" + inChain + " - [0:0]\n"
+	ruled := false
 	for _, device := range p.here() {
 		if ip, err := netip.ParseAddr(p.devices[device].IP); err == nil && !p.free(device) {
-			text += fmt.Sprintf("-A %s -s %s -i %s -j DROP\n", fwdChain, p.ip6(ip), p.iface)
+			text += fmt.Sprintf("-A %s -s %s -i %s -j DROP\n", inChain, p.ip6(ip), p.iface)
+			ruled = true
 		}
 	}
-	if text == none { // no rule: as before there were any
-		p.try("ip6tables", "--wait", "-F", fwdChain)
-		return
-	}
-	p.must("ip6tables-restore", text+"COMMIT\n", "ip6tables-restore", "--noflush", "--wait")
-	for _, chain := range []string{"FORWARD", "INPUT"} {
-		if p.try("ip6tables", "--wait", "-C", chain, "-j", fwdChain).code != 0 {
-			p.must("ip6tables -I "+chain, "", "ip6tables", "--wait", "-I", chain, "1", "-j", fwdChain)
+	const no = " -j REJECT --reject-with icmp6-adm-prohibited" // an answer, so that nobody waits for one
+	text += "-A " + fwdChain + " -i " + p.iface
+	restore := []string{"ip6tables-restore", "--noflush", "--wait"}
+	if p.runFor(time.Minute, text+no+"\nCOMMIT\n", restore...).code != 0 {
+		r := p.runFor(time.Minute, text+" -j DROP\nCOMMIT\n", restore...)
+		if r.code != 0 && !ruled && strings.TrimSpace(readText(filepath.Join(p.Sys, "net", "ipv6", "conf", "all", "forwarding"))) != "1" {
+			return // this machine has no firewall for IPv6, and passes none of it on
 		}
+		if r.code != 0 {
+			p.err = die("ip6tables-restore failed: %s", r.why())
+			return
+		}
+	}
+	for _, hook := range [][2]string{{"FORWARD", fwdChain}, {"INPUT", inChain}} {
+		if p.try("ip6tables", "--wait", "-C", hook[0], "-j", hook[1]).code != 0 {
+			p.must("ip6tables -I "+hook[0], "", "ip6tables", "--wait", "-I", hook[0], "1", "-j", hook[1])
+		}
+	}
+	if p.try("ip6tables", "--wait", "-C", "INPUT", "-j", fwdChain).code == 0 { // from a version before this
+		p.must("ip6tables -D INPUT", "", "ip6tables", "--wait", "-D", "INPUT", "-j", fwdChain)
 	}
 }
 

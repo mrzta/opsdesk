@@ -660,13 +660,36 @@ func handOver(tmp, arc, home string, mode fs.FileMode) error {
 	return errors.Join(err, os.Chmod(tmp, cmp.Or(mode, 0o600)))
 }
 
+// keepHome puts this server's own folder for copies of the profiles into the settings of the backup: no file may choose where root writes.
+func (a *archive) keepHome(own string) {
+	f, was := a.files[serverArc], a.server["PROFILE_HOME"]
+	if own == was {
+		return
+	}
+	var out strings.Builder
+	for line := range strings.Lines(string(f.data)) {
+		if key, _, _ := strings.Cut(line, "="); strings.TrimSpace(key) != "PROFILE_HOME" {
+			out.WriteString(line)
+		}
+	}
+	if own != "" {
+		if text := out.String(); text != "" && !strings.HasSuffix(text, "\n") {
+			out.WriteString("\n")
+		}
+		out.WriteString("PROFILE_HOME=" + own + "\n")
+	}
+	f.data = []byte(out.String())
+	a.files[serverArc], a.server["PROFILE_HOME"] = f, own
+}
+
 // cmdBackupRestore first makes a backup of what is here now, which is also what is put back when anything fails.
 func (c *Call) cmdBackupRestore(args []string) error {
 	a, asked, err := c.asked(args)
 	if err != nil {
 		return err
 	}
-	home := cmp.Or((&Call{server: a.server}).homeCopies(), c.homeCopies()) // the one the backup names, if it is here
+	home := c.homeCopies()
+	a.keepHome(c.server["PROFILE_HOME"])
 	before, data, err := c.pack(home, asked)
 	saved := ""
 	if err == nil {

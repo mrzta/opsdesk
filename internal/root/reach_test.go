@@ -1,10 +1,12 @@
 package root
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -244,28 +246,64 @@ func TestReachIsChecked(t *testing.T) {
 	}
 }
 
-// An old server with an IPv6 network: without a rule nobody touches it, with one that device has none.
-func TestIPv6OfADeviceWithARule(t *testing.T) {
+// An old server with an IPv6 network: the rules are about IPv4, so nothing of IPv6 goes on from the VPN, and a device with a rule has none at all.
+func TestIPv6OfAnOldServer(t *testing.T) {
 	c, k := threeDevices(t)
-	six, inner := "", c.Stand
+	six, inner, fails := "", c.Stand, 0
 	c.Stand = func(stdin string, argv []string) result {
 		if strings.HasPrefix(argv[0], "ip6tables") {
-			six += strings.Join(argv, " ") + "\n" + stdin
-			return result{}
+			line := strings.Join(argv, " ")
+			six += line + "\n" + stdin
+			switch {
+			case argv[0] == "ip6tables-restore" && fails > 0:
+				fails--
+				return result{code: 1, err: "no such target"}
+			case strings.Contains(line, " -C FORWARD") || strings.Contains(line, " -C INPUT -j "+inChain):
+				return result{code: 1} // not there yet
+			}
+			return result{} // the hook of an older version is
 		}
 		return inner(stdin, argv)
 	}
+	const onward = "-A OPSDESK-FWD -i wg0 -j REJECT --reject-with icmp6-adm-prohibited\n"
 	c.mayReach(t, `{"phone":["?","nas"]}`)
-	if strings.Contains(six, "restore") || strings.Contains(six, "DROP") {
-		t.Error("changed without a rule:", six)
+	for _, want := range []string{onward, "-I FORWARD 1 -j OPSDESK-FWD\n", "-I INPUT 1 -j OPSDESK-IN\n", "-D INPUT -j OPSDESK-FWD\n"} {
+		if !strings.Contains(six, want) {
+			t.Errorf("no %q in %s", want, six)
+		}
 	}
+	if strings.Contains(six, "-j DROP") {
+		t.Error("a device without a rule can not ask this server:", six)
+	}
+	six = ""
 	c.mayReach(t, `{"guest":["nas"]}`)
-	const guest = "-s fd11:5ee::a08:4 -i wg0 -j DROP" // the network is in the settings of these tests
-	if strings.Count(six, "-j DROP") != 1 || !strings.Contains(six, guest) {
+	const guest = "-A OPSDESK-IN -s fd11:5ee::a08:4 -i wg0 -j DROP\n" // the network is in the settings of these tests
+	if strings.Count(six, "-j DROP") != 1 || !strings.Contains(six, guest) || !strings.Contains(six, onward) {
 		t.Errorf("no %q in %s", guest, six)
 	}
 	if k.through("filter FORWARD", packet{from: guestIP, to: phoneIP, out: "wg0", port: "22"}) != "DROP" {
 		t.Error("and over IPv4")
+	}
+
+	// A machine whose firewall can not refuse drops. One without a firewall for IPv6 is only fine when it passes nothing on and there is no rule to keep.
+	six, fails = "", 1
+	c.mayReach(t, `{"phone":["?"]}`)
+	if !strings.Contains(six, "-A OPSDESK-FWD -i wg0 -j DROP\n") {
+		t.Error(six)
+	}
+	fails = 2
+	c.mayReach(t, `{"phone":["?"]}`)
+	fails = 2
+	if err := c.told(t, "names-set", `{"names":{"nas":"10.8.0.3","phone":"10.8.0.2"},"reach":{"guest":["nas"]}}`); err == nil {
+		t.Error("the rule of a device was not kept, and nobody heard of it")
+	}
+	forwarding := filepath.Join(c.Sys, "net", "ipv6", "conf", "all", "forwarding")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(forwarding), 0o700), os.WriteFile(forwarding, []byte("1\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	fails = 2
+	if err := c.told(t, "names-set", `{"names":{"nas":"10.8.0.3","phone":"10.8.0.2"},"reach":{}}`); err == nil {
+		t.Error("it passes IPv6 on without any rule, and nobody heard of it")
 	}
 }
 
