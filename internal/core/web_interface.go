@@ -29,12 +29,16 @@ func RegisterWebInterface(r *Registry) {
 		})
 	define(r, "web_interface.set", ModeWrite, "Switch the web interface on, or off after checking the password (and 2FA code).",
 		"invalid_input rate_limited invalid_password invalid_code", "on:bool", webInterfaceSet)
-	define(r, "web_interface.certificate", ModeWrite, "Ask again, now, for the certificate that browsers trust.", "not_found rate_limited", "",
+	define(r, "web_interface.certificate", ModeWrite, "Ask again, now, for the certificate that browsers trust.", "not_found port_taken rate_limited", "",
 		func(_ context.Context, op OpContext, _ none) (any, error) {
 			if op.Config.Domain == "" {
 				return nil, fail("not_found", "This server has no name yet.", 404)
 			}
-			if minutes := op.Domain.Again(); minutes > 0 {
+			minutes, problem := op.Domain.Again()
+			if problem != "" {
+				return nil, fail("port_taken", problem, 409)
+			}
+			if minutes > 0 {
 				return nil, fail("rate_limited", fmt.Sprintf("Let's Encrypt refuses everything when it is asked too often. Try again in %d minutes.", minutes), 429)
 			}
 			return map[string]any{}, nil

@@ -280,7 +280,48 @@ func TestCertificate(t *testing.T) {
 	if s := k.State(); s.URL != "" || !strings.Contains(s.Problem, "port 443") || k.URL() != "" {
 		t.Errorf("the port is taken: %+v", s)
 	}
+	if _, problem := k.Again(); !strings.Contains(problem, "port 443") {
+		t.Errorf("asked again without the port: %q", problem)
+	}
 	k.Run(t.Context()) // it ends at once
+}
+
+// A certificate that is good for long is not asked for a second time, however often somebody presses the button.
+func TestAgain(t *testing.T) {
+	a := newAuthority(t)
+	k := a.server(filepath.Join(t.TempDir(), "domain"))
+	go k.Run(t.Context())
+	until(t, "no certificate", func() bool { return k.Leads() != "" })
+	k.again <- struct{}{} // it was on its way when the certificate came
+	for range 10 {
+		if minutes, problem := k.Again(); minutes != 0 || problem != "" {
+			t.Fatal(minutes, problem)
+		}
+	}
+	until(t, "it was not looked at", func() bool { return len(k.again) == 0 })
+	time.Sleep(50 * time.Millisecond)
+	if a.asked != 1 || len(k.note.Tried) != 1 {
+		t.Errorf("asked %d times, %v", a.asked, k.note.Tried)
+	}
+}
+
+// A disk that is full takes nothing away: the old file stays whole, and the new certificate counts until the next start.
+func TestFullDisk(t *testing.T) {
+	a, dir := newAuthority(t), t.TempDir()
+	k := a.server(dir)
+	k.try(t.Context())
+	first := k.cert.Leaf.SerialNumber
+	was, _ := os.ReadFile(k.certFile())
+	if err := os.Remove(k.certFile()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(k.certFile(), "in the way"), 0o700); err != nil { // nothing can be put there now
+		t.Fatal(err)
+	}
+	k.try(t.Context())
+	if k.Leads() == "" || k.State().Problem != "" || k.cert.Leaf.SerialNumber.Cmp(first) == 0 || k.wait(time.Now()) < 24*time.Hour || len(was) == 0 {
+		t.Errorf("not saved, and so not used: %+v", k.State())
+	}
 }
 
 func TestRenewal(t *testing.T) {
@@ -298,7 +339,7 @@ func TestRenewal(t *testing.T) {
 	// A renewal that fails takes nothing away.
 	a.refuse = &acme.Error{ProblemType: "connection"}
 	k.try(t.Context())
-	if _, err := a.visit(name); err != nil || k.URL() == "" || k.State().Problem == "" || k.cert.Leaf.SerialNumber.Cmp(first) != 0 {
+	if _, err := a.visit(name); err != nil || k.URL() == "" || k.Leads() != "" || k.State().Problem == "" || k.cert.Leaf.SerialNumber.Cmp(first) != 0 {
 		t.Errorf("after a failure: %v %+v", err, k.State())
 	}
 	a.refuse = nil
@@ -309,7 +350,7 @@ func TestRenewal(t *testing.T) {
 	// Past its end nobody is sent there, and shortly before the owner hears of it.
 	a.life = 10 * time.Second
 	k.try(t.Context())
-	if k.URL() != "" || k.Ending() == 0 || k.State().Until == 0 {
+	if k.URL() != "" || k.Leads() != "" || k.Ending() == 0 || k.State().Until == 0 {
 		t.Errorf("at the end: %q %d", k.URL(), k.Ending())
 	}
 }
@@ -335,7 +376,7 @@ func TestFailures(t *testing.T) {
 	if s := New(name, a.URL, dir).State(); s.Problem != k.State().Problem || s.Next == 0 {
 		t.Errorf("read: %+v", s)
 	}
-	if k.Again() == 0 || k.wait(time.Now()) < 40*time.Minute {
+	if minutes, _ := k.Again(); minutes == 0 || k.wait(time.Now()) < 40*time.Minute {
 		t.Errorf("again at once, the next in %v", k.wait(time.Now()))
 	}
 	if k = a.server(dir); k.wait(time.Now()) < 40*time.Minute {
@@ -371,6 +412,7 @@ func TestPauses(t *testing.T) {
 		{0, []int64{ago(50 * time.Minute), ago(4 * time.Minute), ago(3 * time.Minute), ago(2 * time.Minute)}, 10 * time.Minute},
 		{0, []int64{ago(70 * time.Minute), ago(4 * time.Minute), ago(3 * time.Minute), ago(2 * time.Minute)}, 0},
 		{0, []int64{ago(-time.Hour), ago(-time.Hour), ago(-time.Hour), ago(-time.Hour)}, 0}, // the clock was wrong
+		{2, []int64{ago(-9000 * time.Hour)}, 0},
 	} {
 		k := New("", "", "")
 		k.note.Failed, k.note.Tried = x.failed, x.tried

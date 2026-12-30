@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -46,19 +47,19 @@ func serve(cfg config.Config) error {
 		return s
 	}
 	web, named := pages(secure), pages(srv.Domain.TLS(secure))
-	failed, worked := make(chan error, len(cfg.BindAddresses)+1), make(chan struct{})
+	failed, worked := make(chan error, 2*len(cfg.BindAddresses)), make(chan struct{})
 	for _, host := range cfg.BindAddresses {
-		l, err := listen(net.JoinHostPort(host, strconv.Itoa(cfg.AppPort)))
+		l, err := container.Listen(net.JoinHostPort(host, strconv.Itoa(cfg.AppPort)))
 		if err != nil {
 			return err
 		}
 		go func() { failed <- web.ServeTLS(l, "", "") }()
 	}
 	if cfg.Domain != "" {
-		door := container.Door()
-		srv.Domain.Opened(door != nil)
-		if door != nil {
-			go func() { failed <- named.ServeTLS(door, "", "") }()
+		doors := container.Doors()
+		srv.Domain.Opened(len(doors) > 0)
+		for _, l := range doors {
+			go func() { failed <- named.ServeTLS(l, "", "") }()
 		}
 		go srv.Domain.Run(ctx)
 	}
@@ -75,21 +76,15 @@ func serve(cfg config.Config) error {
 	}
 	most, cancel := context.WithTimeout(context.Background(), container.AtMost)
 	defer cancel()
-	_, _ = named.Shutdown(most), web.Shutdown(most)
+	var ending sync.WaitGroup
+	for _, s := range []*http.Server{web, named} {
+		ending.Go(func() { _ = s.Shutdown(most) })
+	}
+	ending.Wait()
 	select {
 	case <-worked:
 	case <-most.Done():
 	}
 	logs.Notice("OpsDesk VPN stopped")
 	return err
-}
-
-// listen waits for an address that this machine does not have yet: the network can come up later than the container.
-func listen(address string) (net.Listener, error) {
-	for end := time.Now().Add(30 * time.Second); ; time.Sleep(500 * time.Millisecond) {
-		l, err := net.Listen("tcp", address)
-		if !errors.Is(err, syscall.EADDRNOTAVAIL) || time.Now().After(end) {
-			return l, err
-		}
-	}
 }

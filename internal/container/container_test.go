@@ -132,12 +132,12 @@ func TestPrepare(t *testing.T) {
 
 // Root opens the port, and another process answers there.
 func TestDoor(t *testing.T) {
-	if os.Getenv(doorIs) != "" { // that process
-		l := Door()
-		if l == nil {
-			t.Fatal("no port")
+	if os.Getenv(doorsAre) != "" { // that process
+		l := Doors()
+		if len(l) != 2 {
+			t.Fatal("no two ports: ", l)
 		}
-		conn, err := l.Accept()
+		conn, err := l[1].Accept()
 		if err == nil {
 			_, err = conn.Write([]byte("here"))
 			err = errors.Join(err, conn.Close())
@@ -148,26 +148,31 @@ func TestDoor(t *testing.T) {
 		return
 	}
 	c, _ := sandbox(t)
-	if c.door("127.0.0.1:0") != nil || Door() != nil {
+	two := []string{"127.0.0.1", "127.0.0.2"}
+	if c.doors(two, "0") != nil || Doors() != nil {
 		t.Error("a port without a name")
 	}
 	c.cfg.Domain = "vpn.example.com"
-	f := c.door("127.0.0.1:0")
-	if f == nil {
-		t.Fatal("no port")
+	files := c.doors(two, "0")
+	if len(files) != 2 {
+		t.Fatal("no two ports: ", files)
 	}
-	defer f.Close()
-	mine, err := net.FileListener(f)
+	defer files[0].Close()
+	defer files[1].Close()
+	mine, err := net.FileListener(files[1])
 	if err != nil {
 		t.Fatal(err)
 	}
 	at := mine.Addr().String()
 	mine.Close()
-	if c.door(at) != nil {
-		t.Error("a port that is taken")
+	_, port, _ := net.SplitHostPort(at)
+	if one := c.doors(two, port); len(one) != 1 { // the VPN and the other address go on
+		t.Errorf("with one port that is taken: %v", one)
+	} else {
+		one[0].Close()
 	}
 	web := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDoor$") //nolint:gosec // this test
-	web.Env, web.ExtraFiles, web.Stderr = append(os.Environ(), doorIs+"=3"), []*os.File{f}, os.Stderr
+	web.Env, web.ExtraFiles, web.Stderr = append(os.Environ(), doorsAre+"=2"), files, os.Stderr
 	if err := web.Start(); err != nil {
 		t.Fatal(err)
 	}

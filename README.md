@@ -180,7 +180,10 @@ curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/docker/insta
 - *No certificate?* The installer and the page say what is wrong, mostly the record or the port. The server tries again by itself, and the old address goes on working meanwhile.
 - With *Only from inside the VPN* on, your own page stays at `https://10.8.0.1:8090`, with the server's own certificate. The invitations have the name.
 - A renewal that fails for weeks is in the mails about *This server*, if you have those on. The VPN does not depend on it.
-- To stop with it, run the line with nothing after `OPSDESK_VPN_DOMAIN=`. Sign in with your password then: a passkey belongs to the name.
+- Keep port 443 free of other web servers. After a restart of the machine whoever starts first has it, and when that is another one OpsDesk does not start. Then run the line of step 2 again: it goes on
+  without the name, and says so.
+- To stop with it, run the line with nothing after `OPSDESK_VPN_DOMAIN=`. Sign in with your password then: a passkey belongs to the name. Devices that joined with an invitation to the name stay connected; when
+  somebody signs in on one again, they type the server's address.
 
 ## For developers
 

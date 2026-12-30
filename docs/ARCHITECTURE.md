@@ -113,8 +113,8 @@ the VPN, and the firewall lets only those devices into it, only to that network.
   new password. Its page gives the link to the app: as a code to scan, or on Android with an `intent:` address that names our app, so that no other one can get it. After `#` the link names the server's own certificate, which no browser sends anywhere: who shows the code or sends the link vouches for the server. The mail sends people to the app and not to a browser, unless the server has a certificate that browsers trust.
 - **A name** (`OPSDESK_VPN_DOMAIN`, `internal/domain`) gives the server a second certificate, from Let's Encrypt, on a second door: port 443, which answers only to who asks for that name. Port 8090 keeps the
   server's own certificate, so an app that knows it never sees another one. The proof goes over port 443 itself (TLS-ALPN-01), so port 80 stays closed. It renews when a third of the time is left; after a failure
-  it waits longer each time, also across restarts, and never asks more than four times an hour. Links, mails and passkeys take the name only while its certificate is good, and such a link has no
-  `#`. A browser from the internet that comes to the bare address is sent to the name; apps, private networks and the VPN are not. A wrong name or a failed renewal never stops the VPN.
+  it waits longer each time, and it never asks more than four times an hour, also when the server starts again and again. Links, mails and passkeys take the name only while its certificate is good, and such a link has no
+  `#`. A browser from the internet that comes to the bare address is sent to the name, unless the last renewal failed; apps, private networks and the VPN are not. A wrong name or a failed renewal never stops the VPN.
 - One admin account (Argon2id), which opens nothing before it has two-factor codes; passkeys if you want; five wrong passwords lock an address out, each time for longer. A new
   password signs everybody out. A backup asks again for the password and code, or a passkey, when that is more than ten minutes
   ago: before it is downloaded, and before one replaces what is here.

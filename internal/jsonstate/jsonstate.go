@@ -37,6 +37,11 @@ func WriteJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
+	return Write(path, append(data, '\n'))
+}
+
+// Write puts a file there in one piece, readable by its owner only. When that fails, what was there stays.
+func Write(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -45,7 +50,7 @@ func WriteJSON(path string, v any) error {
 		return err
 	}
 	defer os.Remove(tmp.Name()) // nothing is there any more when all went well
-	_, err = tmp.Write(append(data, '\n'))
+	_, err = tmp.Write(data)
 	if err := errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
 		return err
 	}

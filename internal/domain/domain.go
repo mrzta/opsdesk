@@ -116,11 +116,7 @@ func (k *Keeper) use(pair *tls.Certificate) {
 
 // save writes the note. When that fails only a new start knows less.
 func (k *Keeper) save() {
-	err := os.MkdirAll(k.dir, 0o700)
-	if err == nil {
-		err = jsonstate.WriteJSON(k.noteFile(), k.note)
-	}
-	if err != nil {
+	if err := jsonstate.WriteJSON(k.noteFile(), k.note); err != nil {
 		log.Printf("WARNING the state of the certificate was not saved: %v", err)
 	}
 }
@@ -135,12 +131,27 @@ func (k *Keeper) URL() string {
 	return k.url(time.Now())
 }
 
+// Leads is that address while nothing says that the name goes somewhere else now, so that a browser can be sent there.
+func (k *Keeper) Leads() string {
+	if k == nil {
+		return ""
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.note.Failed > 0 {
+		return ""
+	}
+	return k.url(time.Now())
+}
+
 func (k *Keeper) url(now time.Time) string {
 	if k.cert == nil || !k.trusted || k.note.Closed || !now.Before(k.cert.Leaf.NotAfter) {
 		return ""
 	}
 	return "https://" + k.name
 }
+
+const taken = "Another program on this server has port 443, so nobody gets to this server by its name. Stop that program, and then run the line again that installed OpsDesk."
 
 // State is how it goes now.
 func (k *Keeper) State() State {
@@ -153,7 +164,7 @@ func (k *Keeper) State() State {
 	s := State{Name: k.name, URL: k.url(now), Problem: k.note.Problem, Busy: k.busy}
 	switch {
 	case k.note.Closed:
-		s.Problem = "Another program on this server has port 443, so nobody gets to this server by its name. Stop that program, and then run the line again that installed OpsDesk."
+		s.Problem = taken
 	case k.cert != nil && !k.trusted && s.Problem == "":
 		s.Problem = "The certificate is from an authority that browsers do not trust, as for a test."
 	}
@@ -185,20 +196,26 @@ func (k *Keeper) Ending() int64 {
 
 // wait is how long until the next try: with a third of the certificate's time left, and not too often when it fails.
 func (k *Keeper) wait(now time.Time) time.Duration {
-	var at time.Time
-	if k.cert != nil {
-		at = k.cert.Leaf.NotAfter.Add(-k.cert.Leaf.NotAfter.Sub(k.cert.Leaf.NotBefore) / 3)
-	}
+	at := k.due()
 	later := func(t time.Time) {
 		if t.After(at) {
 			at = t
 		}
 	}
-	if n := len(k.note.Tried); n > 0 && k.note.Failed > 0 {
+	if n := len(k.note.Tried); n > 0 && k.note.Failed > 0 && k.note.Tried[n-1] <= now.Unix() { // else the clock was wrong then
 		later(time.Unix(k.note.Tried[n-1], 0).Add(pauses[min(k.note.Failed, len(pauses))-1]))
 	}
 	later(k.free(now))
 	return max(0, at.Sub(now))
+}
+
+// due is when the certificate should be renewed: long ago, when there is none.
+func (k *Keeper) due() time.Time {
+	if k.cert == nil {
+		return time.Time{}
+	}
+	from, end := k.cert.Leaf.NotBefore, k.cert.Leaf.NotAfter
+	return end.Add(-end.Sub(from) / 3)
 }
 
 // free is when there may be another try at all.
@@ -225,13 +242,19 @@ func (k *Keeper) Opened(is bool) {
 	k.save()
 }
 
-// Again asks now, or says how many minutes that has to wait.
-func (k *Keeper) Again() (minutes int) {
+// Again asks now, or says how many minutes that has to wait, or why it is of no use. With a certificate that is good for long there is nothing to ask.
+func (k *Keeper) Again() (minutes int, problem string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := time.Now()
+	if k.note.Closed {
+		return 0, taken
+	}
+	if now.Before(k.due()) {
+		return 0, ""
+	}
 	if wait := k.free(now).Sub(now); wait > 0 {
-		return int(wait/time.Minute) + 1
+		return int(wait/time.Minute) + 1, ""
 	}
 	if !k.busy {
 		select {
@@ -239,7 +262,7 @@ func (k *Keeper) Again() (minutes int) {
 		default:
 		}
 	}
-	return 0
+	return 0, ""
 }
 
 // Run gets the certificate and renews it, until it is told to stop.
@@ -259,6 +282,12 @@ func (k *Keeper) Run(ctx context.Context) {
 			return
 		case <-k.again:
 			t.Stop()
+			k.mu.Lock()
+			done := time.Now().Before(k.due()) // it came just before the other one was asked
+			k.mu.Unlock()
+			if done {
+				continue
+			}
 		case <-t.C:
 			if wait > time.Hour {
 				continue
@@ -292,15 +321,15 @@ func (k *Keeper) try(ctx context.Context) {
 	if ctx.Err() != nil { // the server stops: that says nothing about the name
 		return
 	}
-	if err == nil {
-		err = k.keep(pair)
-	}
 	if err != nil {
 		k.note.Failed++
 		k.note.Problem = Why(err, k.name)
 		log.Printf("WARNING no certificate for %s: %v", k.name, err)
 	} else {
-		k.note.Failed, k.note.Problem, k.note.Tried = 0, "", nil
+		if err := k.keep(pair); err != nil { // it is good until this server starts again, which is better than asking for more of them
+			log.Printf("WARNING the certificate for %s was not saved: %v", k.name, err)
+		}
+		k.note.Failed, k.note.Problem = 0, ""
 		k.use(pair)
 		logs.Notice("%s has a certificate until %s", k.name, pair.Leaf.NotAfter.UTC().Format(time.DateOnly))
 	}
@@ -409,7 +438,7 @@ func (k *Keeper) account() (*ecdsa.PrivateKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	return key, write(k.keyFile(), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	return key, jsonstate.Write(k.keyFile(), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 }
 
 func (k *Keeper) keep(pair *tls.Certificate) error {
@@ -421,13 +450,7 @@ func (k *Keeper) keep(pair *tls.Certificate) error {
 	for _, c := range pair.Certificate {
 		text = append(text, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c})...)
 	}
-	return write(k.certFile(), text)
-}
-
-// write puts a secret there in one piece.
-func write(path string, text []byte) error {
-	tmp := path + ".new"
-	return errors.Join(os.WriteFile(tmp, text, 0o600), os.Rename(tmp, path))
+	return jsonstate.Write(k.certFile(), text)
 }
 
 // TLS is for port 443. Who asks for no name, or for another one, sees no certificate and so does not learn what this server is.

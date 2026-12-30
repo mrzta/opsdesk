@@ -72,11 +72,13 @@ func Start(cfg config.Config) int {
 
 	web := AsWeb("serve")
 	web.Env = append(os.Environ(), "OPSDESK_VPN_BIND="+strings.Join(bind, " "))
-	if door := c.door(net.JoinHostPort(bind[0], "443")); door != nil {
-		web.ExtraFiles = []*os.File{door} // number 3
-		web.Env = append(web.Env, doorIs+"=3")
-		defer door.Close()
-	}
+	web.ExtraFiles = c.doors(bind, "443") // from number 3 on
+	web.Env = append(web.Env, doorsAre+"="+strconv.Itoa(len(web.ExtraFiles)))
+	defer func() {
+		for _, f := range web.ExtraFiles {
+			f.Close()
+		}
+	}()
 	web.Stdout, web.Stderr = os.Stdout, os.Stderr
 	if err := web.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, "the web interface did not start:", err)
@@ -175,11 +177,11 @@ func (c *container) prepare() (bind []string, err error) {
 	return bind, errors.Join(c.certificate(), c.setupLink(at), c.owners())
 }
 
-// doorIs names the file of the web interface that is port 443.
-const doorIs = "OPSDESK_DOOR"
+// doorsAre says how many files of the web interface are port 443.
+const doorsAre = "OPSDESK_DOORS"
 
-// door opens port 443 for the name of this server. That takes root, so the web interface gets it when it is open.
-func (c *container) door(at string) *os.File {
+// doors opens port 443 for the name of this server. That takes root, so the web interface gets it when it is open.
+func (c *container) doors(hosts []string, port string) (files []*os.File) {
 	if c.cfg.Domain == "" {
 		return nil
 	}
@@ -187,37 +189,48 @@ func (c *container) door(at string) *os.File {
 		warn("OPSDESK_VPN_PORT is 443, so nobody gets to this server at %s. Take that line out of .env", c.cfg.Domain)
 		return nil
 	}
-	l, err := net.Listen("tcp", at)
-	if err != nil {
-		warn("nobody gets to this server at %s, because its port 443 is taken: %v", c.cfg.Domain, err)
-		return nil
+	for _, host := range hosts {
+		l, err := Listen(net.JoinHostPort(host, port))
+		if err != nil {
+			warn("nobody gets to this server at %s over %s, because its port 443 is taken: %v", c.cfg.Domain, host, err)
+			continue
+		}
+		f, err := l.(*net.TCPListener).File()
+		if err = errors.Join(err, l.Close()); err != nil { // the file stays open
+			warn("port 443: %v", err)
+			continue
+		}
+		files = append(files, f)
 	}
-	defer l.Close() // the file stays open
-	f, err := l.(*net.TCPListener).File()
-	if err != nil {
-		warn("port 443: %v", err)
-		return nil
-	}
-	return f
+	return files
 }
 
-// Door is that port in the web interface, or nil.
-func Door() net.Listener {
-	number, err := strconv.Atoi(os.Getenv(doorIs))
-	if err != nil {
-		return nil
+// Listen waits for an address that this machine does not have yet: the network can come up later than the container.
+func Listen(address string) (net.Listener, error) {
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(500 * time.Millisecond) {
+		l, err := net.Listen("tcp", address)
+		if !errors.Is(err, syscall.EADDRNOTAVAIL) || time.Now().After(end) {
+			return l, err
+		}
 	}
-	f := os.NewFile(uintptr(number), "port 443") //nolint:gosec // a small number
-	if f == nil {
-		return nil
+}
+
+// Doors are those ports in the web interface.
+func Doors() (all []net.Listener) {
+	number, _ := strconv.Atoi(os.Getenv(doorsAre))
+	for i := range min(number, 100) {
+		f := os.NewFile(uintptr(3+i), "port 443") //nolint:gosec // a small number
+		if f == nil {
+			continue
+		}
+		l, err := net.FileListener(f)
+		if err = errors.Join(err, f.Close()); err != nil {
+			log.Printf("ERROR port 443: %v", err)
+			continue
+		}
+		all = append(all, l)
 	}
-	defer f.Close()
-	l, err := net.FileListener(f)
-	if err != nil {
-		log.Printf("ERROR port 443: %v", err)
-		return nil
-	}
-	return l
+	return all
 }
 
 // checkRights says plainly what this container was not given, before a command fails for it.

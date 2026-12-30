@@ -24,7 +24,8 @@ func TestBrowsersGoToTheName(t *testing.T) {
 		return w
 	}
 	const page = "/i/abc?x=1"
-	if w := ask(stranger, address, http.MethodGet, page); w.Code == http.StatusPermanentRedirect {
+	opens := []string{"Sec-Fetch-Mode", "navigate", "Accept", "text/html,*/*;q=0.8"} // what a browser says when somebody opens a page
+	if w := ask(stranger, address, http.MethodGet, page, opens...); w.Code == http.StatusPermanentRedirect {
 		t.Fatal("sent to a name that is not there")
 	}
 	s.Domain = domain.Sandbox("vpn.example.com", time.Now(), time.Now().Add(time.Hour))
@@ -33,7 +34,7 @@ func TestBrowsersGoToTheName(t *testing.T) {
 		more                   []string
 		goes                   bool
 	}{
-		{stranger, address, http.MethodGet, page, nil, true},
+		{stranger, address, http.MethodGet, page, opens, true},
 		{stranger, address, http.MethodHead, "/app/devices", nil, true},
 		{stranger, address, http.MethodGet, "/setup?token=x", nil, true},
 		{stranger, address, http.MethodGet, "/login", nil, true},
@@ -42,11 +43,13 @@ func TestBrowsersGoToTheName(t *testing.T) {
 		{stranger, "vpn.example.com", http.MethodGet, "/login", nil, false},
 		{stranger, "VPN.example.com:443", http.MethodGet, "/login", nil, false}, // it would go round in circles
 		{stranger, "other.example.com:8090", http.MethodGet, "/login", nil, false},
-		{home, address, http.MethodGet, page, nil, false}, // the name may not lead back in from there
-		{"100.64.3.4:5000", address, http.MethodGet, page, nil, false},
-		{"[fd00::7]:5000", address, http.MethodGet, page, nil, false},
-		{"127.0.0.1:5000", address, http.MethodGet, page, nil, false},
+		{home, address, http.MethodGet, page, opens, false}, // the name may not lead back in from there
+		{"100.64.3.4:5000", address, http.MethodGet, page, opens, false},
+		{"[fd00::7]:5000", address, http.MethodGet, page, opens, false},
+		{"127.0.0.1:5000", address, http.MethodGet, page, opens, false},
 		// What the apps ask, with the certificate that they know.
+		{stranger, address, http.MethodGet, page, nil, false}, // Windows and Ubuntu look at an invitation
+		{stranger, address, http.MethodGet, page, []string{"User-Agent", "OpsDesk VPN for Android"}, false},
 		{stranger, address, http.MethodGet, "/login", []string{"Accept", "application/json"}, false},
 		{stranger, address, http.MethodGet, "/api/health", nil, false},
 		{stranger, address, http.MethodPost, "/api/v1/people/hello", nil, false},
@@ -64,7 +67,7 @@ func TestBrowsersGoToTheName(t *testing.T) {
 	}
 	// Past its end nobody is sent to a warning.
 	s.Domain = domain.Sandbox("vpn.example.com", time.Now().Add(-2*time.Hour), time.Now().Add(-time.Hour))
-	if w := ask(stranger, address, http.MethodGet, page); w.Code == http.StatusPermanentRedirect {
+	if w := ask(stranger, address, http.MethodGet, page, opens...); w.Code == http.StatusPermanentRedirect {
 		t.Error("sent to a certificate that has ended")
 	}
 }
