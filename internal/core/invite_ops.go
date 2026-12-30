@@ -15,7 +15,7 @@ import (
 // a person is only made when the link is opened: until then there is none that somebody could read.
 func RegisterInvites(r *Registry) {
 	define(r, "invites.create", ModeWrite, "Create a one-time invite link for an existing VPN client.",
-		"invalid_name not_found helper_failed",
+		"invalid_name not_found own_key helper_failed",
 		"name:str, invite_id:str, token:str, ttl:str, ttl_label:str, created:int, expires:int", createInvite)
 	define(r, "people.invite", ModeWrite, "Create a one-time link that gives a person a new password for the apps. Their old one works until it is opened.",
 		"invalid_name not_found", "name:str, invite_id:str, token:str, ttl:str, ttl_label:str, created:int, expires:int", invitePerson)
@@ -49,6 +49,9 @@ type createInviteInput struct {
 func createInvite(ctx context.Context, op OpContext, in createInviteInput) (any, error) {
 	if _, err := known(ctx, op, in.Name); err != nil {
 		return nil, err
+	}
+	if conf, err := op.helperText(ctx, "conf", in.Name); err == nil && !strings.Contains(conf, "PrivateKey") { // the link would open nothing
+		return nil, fail("own_key", ownKey, 409)
 	}
 	return madeInvite(op, in.Name, in.Name, "", in.TTL)
 }
@@ -129,7 +132,12 @@ func inviteLink(_ context.Context, op OpContext, in linkInput) (any, error) {
 
 // Join uses a link up for the phone or PC that an app runs on, and is the settings of its device. It needs nothing else, and the password of a person stays
 // as it is: that is new only when the link is opened in a browser.
-func Join(ctx context.Context, op OpContext, token, wanted, machine, agent string) (map[string]any, error) {
+//
+// key is the public half of the key that the app made. Then the private one never was here, or is deleted now. An app from before that has none.
+func Join(ctx context.Context, op OpContext, token, wanted, machine, key, agent string) (map[string]any, error) {
+	if key != "" && !keyRe.MatchString(key) {
+		return nil, errBadKey
+	}
 	rec, err := inviteOf(op, token)
 	if err != nil {
 		return nil, err
@@ -154,9 +162,11 @@ func Join(ctx context.Context, op OpContext, token, wanted, machine, agent strin
 	}
 	var out map[string]any
 	if rec.Person != "" {
-		out, err = PersonDevice(ctx, op, &p, wanted, machine)
+		out, err = PersonDevice(ctx, op, &p, wanted, machine, key)
 	} else {
-		out, err = op.inviteDevice(ctx, rec)
+		if out, err = op.inviteDevice(ctx, rec); err == nil && key != "" {
+			out["config"], err = op.takeKey(ctx, rec.Client, key)
+		}
 	}
 	if err != nil { // the link is not used up for nothing
 		return nil, errors.Join(err, op.Invites.GiveBack(rec.ID))

@@ -1,5 +1,7 @@
 package uk.devops.opsdesk
 
+import com.wireguard.crypto.Key
+import com.wireguard.crypto.KeyPair
 import java.net.InetAddress
 import java.util.Base64
 import okhttp3.mockwebserver.Dispatcher
@@ -15,7 +17,19 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** The public half of the key in these settings. */
+internal fun ownKey(settings: String): String =
+    KeyPair(Key.fromBase64(settings.lines().single { it.startsWith("PrivateKey = ") }.substringAfter(" = "))).publicKey.toBase64()
+
 class PersonTest {
+    @Test
+    fun `the phone puts its own key into the settings`() {
+        val own = KeyPair()
+        val line = "PrivateKey = ${own.privateKey.toBase64()}"
+        assertEquals("[Interface]\n$line\nAddress = 10.8.0.2/24\n\n[Peer]\n", Person.withKey("[Interface]\nAddress = 10.8.0.2/24\n\n[Peer]\n", own))
+        for (kept in listOf("", "[Interface]\nAddress = 10.8.0.2/24\nprivatekey=ITS\n")) assertEquals(kept, Person.withKey(kept, own)) // the second is an older server
+    }
+
     private val text = Base64.getEncoder()::encodeToString
 
     /** The same as in internal/people/vector_test.go of the server and desktop/internal/core/person_test.go. */
@@ -54,7 +68,8 @@ class PersonTest {
         try {
             val api = Api("https://127.0.0.1:${server.port}", pin)
             val got = Person.signIn(api, "Anna", "ab-cd", "Pixel", "android-id")
-            assertEquals(listOf("anna", "pixel", "[Interface]"), listOf(got.person, got.device, got.settings))
+            assertEquals(listOf("anna", "pixel"), listOf(got.person, got.device))
+            assertTrue("the private key stays here", ownKey(got.settings) in sent && got.settings.lines().size == 2 && got.settings.substringAfter(" = ") !in sent)
             assertEquals(Server(api.base, pin), got.server)
             assertEquals(pin.replace(":", "").lowercase(), asked.getString("bound"))
             assertFalse("abcd" in sent.toString().lowercase() || "android-id" in sent)

@@ -204,7 +204,10 @@ const devicesEach = 10
 
 // PersonDevice gives somebody who has just signed in the settings of a device for the phone or PC they sit at. It is called
 // wanted there, and machine is always the same for it: so the same phone or PC gets the device back that it had.
-func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, machine string) (map[string]any, error) {
+func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, machine, key string) (map[string]any, error) {
+	if key != "" && !keyRe.MatchString(key) {
+		return nil, errBadKey
+	}
 	op.CallerUser = p.Name
 	theirs, err := op.devicesOf(ctx, p.Name)
 	if err != nil {
@@ -216,6 +219,14 @@ func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, m
 		}
 		if c, err := op.findClient(ctx, name); err != nil || !truthy(c["enabled"]) {
 			return nil, cmp.Or(helperFailed(err), fail("forbidden", "This device is switched off on the server. Ask whoever runs it.", 403))
+		}
+		if key != "" { // it runs on this device now, and whoever held the earlier key does not
+			conf, err := op.takeKey(ctx, name, key)
+			if err != nil {
+				return nil, err
+			}
+			op.seen(p.Name)
+			return map[string]any{"device": name, "config": conf}, nil
 		}
 		return op.personIn(ctx, p, name)
 	}
@@ -240,7 +251,7 @@ func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, m
 		end := fmt.Sprintf("-%d", i)
 		name = strings.TrimRight(base[:min(len(base), 15-len(end))], "-._") + end
 	}
-	if _, err := addClient(ctx, op, addInput{Name: name, Profile: "full", Expiry: "never"}); err != nil {
+	if _, err := addDevice(ctx, op, addInput{Name: name, Profile: "full", Expiry: "never"}, key); err != nil {
 		return nil, err
 	}
 	undo := func(err error) error { // also when whoever asked is gone
@@ -264,11 +275,24 @@ func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, m
 			return nil, undo(helperFailed(err))
 		}
 	}
-	out, err := op.personIn(ctx, p, name)
-	if err != nil {
-		return nil, undo(err)
+	if key == "" {
+		out, err := op.personIn(ctx, p, name)
+		if err != nil {
+			return nil, undo(err)
+		}
+		return out, nil
 	}
-	return out, nil
+	conf, err := op.helperText(ctx, "conf", name)
+	if err != nil {
+		return nil, undo(helperFailed(err))
+	}
+	op.logFor("person_device", name, "")
+	op.seen(p.Name)
+	return map[string]any{"device": name, "config": conf}, nil
+}
+
+func (o OpContext) seen(person string) {
+	_ = o.People.Change(person, func(q *people.Person) error { q.Seen = time.Now().Unix(); return nil })
 }
 
 func (o OpContext) personIn(ctx context.Context, p *people.Person, name string) (map[string]any, error) {
@@ -279,7 +303,7 @@ func (o OpContext) personIn(ctx context.Context, p *people.Person, name string) 
 	if err != nil {
 		return nil, err
 	}
-	_ = o.People.Change(p.Name, func(q *people.Person) error { q.Seen = time.Now().Unix(); return nil })
+	o.seen(p.Name)
 	conf, _ := found.(map[string]any)
 	return map[string]any{"device": name, "config": conf["config"]}, nil
 }

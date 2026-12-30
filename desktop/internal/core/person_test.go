@@ -27,7 +27,7 @@ func TestTheProofIsTheServers(t *testing.T) {
 
 func TestSigningIn(t *testing.T) {
 	var asked map[string]string
-	sent, answer, status := "", "", http.StatusOK
+	sent, key, answer, status := "", "", "", http.StatusOK
 	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := map[string]string{}
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -39,6 +39,7 @@ func TestSigningIn(t *testing.T) {
 			asked = body
 			_, _ = w.Write([]byte(`{"ok":true,"result":{"id":"1","salt":"AAECAwQFBgcICQoLDA0ODw==","rounds":100000,"nonce":"n"}}`))
 		case "/api/v1/people/login":
+			key = body["key"]
 			if answer != "" {
 				w.WriteHeader(status)
 				_, _ = w.Write([]byte(answer))
@@ -55,7 +56,7 @@ func TestSigningIn(t *testing.T) {
 		return SignIn(ctx, s.URL, "Anna", "ab-cd", "PC", "guid")
 	}
 	conf, where, err := in()
-	if err != nil || conf != "[Interface]" || where.Address != s.URL || len(where.PinSHA256) != 64 || asked["bound"] != where.PinSHA256 {
+	if err != nil || !ownKeyIn(conf, key) || where.Address != s.URL || len(where.PinSHA256) != 64 || asked["bound"] != where.PinSHA256 {
 		t.Fatalf("%q %+v %v", conf, where, err)
 	}
 	if strings.Contains(strings.ToUpper(sent), "ABCD") || strings.Contains(sent, "guid") {

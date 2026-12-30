@@ -15,7 +15,7 @@ import (
 // What the admin does with a device.
 
 const (
-	ownKey = "This PC made its own key, which never leaves it. For another device or a fresh start, add a new device."
+	ownKey = "This device made its own key, which never leaves it. For another device or a fresh start, add a new device."
 
 	ownDevice = "You are connected through this device now. Turned off here it loses the VPN, and it cannot turn itself " +
 		"on again. To stop using the VPN, disconnect on the device itself."
@@ -160,6 +160,11 @@ type addInput struct {
 }
 
 func addClient(ctx context.Context, op OpContext, in addInput) (any, error) {
+	return addDevice(ctx, op, in, "")
+}
+
+// addDevice is addClient; key is the public half of the key that the device made itself, or "": then the server makes both.
+func addDevice(ctx context.Context, op OpContext, in addInput, key string) (any, error) {
 	name := strings.TrimSpace(in.Name)
 	if !validName(name) {
 		return nil, fail("invalid_name", "Invalid name: 1-15 chars, letters/digits/._- , must start with a letter or "+
@@ -182,7 +187,11 @@ func addClient(ctx context.Context, op OpContext, in addInput) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := op.tell(ctx, "add", "add", name, field{Key: "profile", Value: in.Profile}); err != nil {
+	said := []field{{Key: "profile", Value: in.Profile}}
+	if key != "" {
+		said = append(said, field{Key: "pubkey", Value: key})
+	}
+	if err := op.tell(ctx, "add", "add", name, said...); err != nil {
 		return nil, couldNot("add", name, err)
 	}
 	op.dropState("client:" + name)

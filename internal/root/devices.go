@@ -23,6 +23,7 @@ var deviceCommands = map[string]command{
 	"remove":             {(*Call).cmdRemove, true},
 	"conf":               {run: (*Call).cmdConf},
 	"client-settings":    {run: (*Call).cmdClientSettings},
+	"client-key":         {(*Call).cmdKey, true},
 	"client-key-prepare": {(*Call).cmdKeyPrepare, true},
 	"client-key-confirm": {(*Call).cmdKeyConfirm, true},
 	"info":               {run: (*Call).cmdInfo},
@@ -90,6 +91,9 @@ func (c *Call) newProfile(tunnel string, defaults map[string]string, priv, psk, 
 		keepalive = ""
 	}
 	text := fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s\n\n[Peer]\nPublicKey = %s\nPresharedKey = %s\n", priv, address, server, psk)
+	if priv == "" { // the device has it
+		text = setLine(text, "Interface", "PrivateKey", "")
+	}
 	for _, line := range [][3]string{
 		{"Interface", "MTU", mtu},
 		{"Interface", "DNS", dns},
@@ -211,6 +215,7 @@ func addLines(text, format string, args ...any) string {
 	return text + fmt.Sprintf(format, args...)
 }
 
+// cmdAdd makes a device: NAME PROFILE [PUBKEY]. With a key of its own nothing here ever knows the private half.
 func (c *Call) cmdAdd(args []string) error {
 	if len(args) == 0 || !validName(args[0]) {
 		return die("invalid client name")
@@ -222,9 +227,20 @@ func (c *Call) cmdAdd(args []string) error {
 	if len(args) < 2 || args[1] != "full" && args[1] != "split" {
 		return die("profile must be full or split")
 	}
+	own := ""
+	if len(args) > 2 {
+		if own = args[2]; len(args) > 3 || !publicKeyRe.MatchString(own) {
+			return die("that is not a WireGuard public key")
+		}
+	}
 	all, conf, listed, err := c.lists()
 	if err != nil {
 		return err
+	}
+	if own != "" {
+		if err := c.unusedKey(own, conf, all); err != nil {
+			return err
+		}
 	}
 	if slices.ContainsFunc(all, func(d device) bool { return d.Name == name }) || exists(c.profile(name)) {
 		return die("client already exists")
@@ -242,9 +258,15 @@ func (c *Call) cmdAdd(args []string) error {
 	}
 	files, copied := c.deviceFiles(name)
 	return c.ok(c.changeWireGuard(files, func() error {
-		priv, err1 := c.key("genkey", "")
+		priv, pub, err1 := "", own, error(nil)
+		if own == "" {
+			priv, err1 = c.key("genkey", "")
+		}
 		psk, err2 := c.key("genpsk", "")
-		pub, err3 := c.key("pubkey", priv+"\n")
+		var err3 error
+		if own == "" {
+			pub, err3 = c.key("pubkey", priv+"\n")
+		}
 		server, err4 := c.serverKey(conf)
 		profile, err5 := c.newProfile(args[1], defaults, priv, psk, server, ip)
 		if err := cmp.Or(err1, err2, err3, err4, err5); err != nil {
@@ -256,7 +278,7 @@ func (c *Call) cmdAdd(args []string) error {
 		}
 		return errors.Join(
 			c.keysFolder(),
-			writeNew(c.keyFile(name, "priv"), priv+"\n", 0o600),
+			c.privateKey(name, priv),
 			writeNew(c.keyFile(name, "pub"), pub+"\n", 0o600),
 			writeNew(c.keyFile(name, "psk"), psk+"\n", 0o600),
 			writeNew(c.profile(name), profile, 0o600),
@@ -266,6 +288,14 @@ func (c *Call) cmdAdd(args []string) error {
 			writeOver(c.clientsFile(), addLines(listed, "%s %s %d %d\n", name, pub, time.Now().Unix(), ipNumber(ip))),
 		)
 	}))
+}
+
+// privateKey keeps the private key of a device that did not make its own.
+func (c *Call) privateKey(name, priv string) error {
+	if priv == "" {
+		return removeFile(c.keyFile(name, "priv")) // of an earlier device with this name
+	}
+	return writeNew(c.keyFile(name, "priv"), priv+"\n", 0o600)
 }
 
 // newCopy gives a profile to the user whose folder it goes to.

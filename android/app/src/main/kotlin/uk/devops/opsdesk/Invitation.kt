@@ -1,5 +1,6 @@
 package uk.devops.opsdesk
 
+import com.wireguard.crypto.KeyPair
 import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
@@ -119,7 +120,9 @@ object Invitation {
      * Blocks. [machine] is always the same for this phone, as in [Person.signIn].
      */
     fun enter(link: Link, found: Found, device: String, machine: String): SignedIn? {
+        val own = KeyPair() // made here, and only its public half is sent
         val asked = JSONObject().put("token", link.token).put("device", device).put("machine", Person.machineOf(found.person, machine))
+            .put("key", own.publicKey.toBase64())
         val got = try {
             Api(link.origin, found.pin).post("/api/v1/people/join", asked, once = true)
         } catch (_: SignedOut) {
@@ -128,7 +131,7 @@ object Invitation {
             if (e.code in OLDER) return null // a link that is not known is told by [open] too
             throw e
         }
-        return SignedIn(Server(link.origin, found.pin), found.person.ifEmpty { null }, got.optString("device"), got.optString("config"))
+        return SignedIn(Server(link.origin, found.pin), found.person.ifEmpty { null }, got.optString("device"), Person.withKey(got.optString("config"), own))
     }
 
     private val OLDER = setOf("not_found", "bad_request")

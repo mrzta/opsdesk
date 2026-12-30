@@ -137,7 +137,9 @@ class InvitationTest {
             MockResponse().setBody("""{"ok":true,"result":{"device":"pixel","person":"anna","config":"[Interface]"}}""")
         }
         val got = Invitation.enter(link, Invitation.Found(person = "anna", pin = pin), "Pixel", "android-id")!!
-        assertEquals(listOf("anna", "pixel", "[Interface]", Server(link.origin, pin)), listOf(got.person, got.device, got.settings, got.server))
+        assertEquals(listOf("anna", "pixel", Server(link.origin, pin)), listOf(got.person, got.device, got.server))
+        assertEquals("only the public half is sent", ownKey(got.settings), sent.getString("key"))
+        assertEquals(setOf("token", "device", "machine", "key"), sent.keys().asSequence().toSet())
         // The same as when the person signs in: so it is the same device again.
         assertEquals(listOf(good, "Pixel", Person.machineOf("anna", "android-id")), listOf("token", "device", "machine").map(sent::getString))
         assertNull(Invitation.enter(link, Invitation.Found(device = "tablet", pin = pin), "Pixel", "x")!!.person)

@@ -15,7 +15,7 @@ import (
 
 // Signing in to the apps, in two steps (internal/people): it is open to anyone, and gives a device's settings, never a session.
 
-func personBody(r *http.Request) (in struct{ Name, Nonce, Bound, ID, Proof, Device, Machine string }) {
+func personBody(r *http.Request) (in struct{ Name, Nonce, Bound, ID, Proof, Device, Machine, Key string }) {
 	_ = json.NewDecoder(r.Body).Decode(&in) // what is none is refused as a wrong password is
 	return in
 }
@@ -48,9 +48,9 @@ func (s *Server) handlePersonJoin(w http.ResponseWriter, r *http.Request) {
 		writeV1Error(w, http.StatusTooManyRequests, "rate_limited", "Too many tries. Try again in ten minutes.")
 		return
 	}
-	var in struct{ Token, Device, Machine string }
+	var in struct{ Token, Device, Machine, Key string }
 	_ = json.NewDecoder(r.Body).Decode(&in) // what is none has no token, and is not found
-	found, err := core.Join(r.Context(), s.opCtx(r), in.Token, in.Device, logs.Cut(in.Machine, 100), r.UserAgent())
+	found, err := core.Join(r.Context(), s.opCtx(r), in.Token, in.Device, logs.Cut(in.Machine, 100), in.Key, r.UserAgent())
 	if err != nil {
 		refuse(w, err)
 		return
@@ -87,7 +87,7 @@ func (s *Server) handlePersonLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Auth.Limiter.Reset(from)
 	s.names.Reset(whom)
-	found, err := core.PersonDevice(r.Context(), op, p, in.Device, logs.Cut(in.Machine, 100))
+	found, err := core.PersonDevice(r.Context(), op, p, in.Device, logs.Cut(in.Machine, 100), in.Key)
 	if err != nil {
 		log.Printf("no device for %s: %v", p.Name, err)
 		refuse(w, err)

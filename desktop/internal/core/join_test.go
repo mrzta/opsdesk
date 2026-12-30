@@ -6,11 +6,46 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"crypto/ecdh"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 )
+
+// ownKeyIn is whether the settings hold the private half of the key that was sent, and nothing else.
+func ownKeyIn(conf, sent string) bool {
+	private, ok := strings.CutPrefix(conf, "[Interface]\nPrivateKey = ")
+	raw, err := base64.StdEncoding.DecodeString(private)
+	if !ok || err != nil {
+		return false
+	}
+	key, err := ecdh.X25519().NewPrivateKey(raw)
+	return err == nil && base64.StdEncoding.EncodeToString(key.PublicKey().Bytes()) == sent && raw[0]&7 == 0 && raw[31]&192 == 64
+}
+
+func TestThePrivateKeyStaysOnThisPC(t *testing.T) {
+	seen := map[string]bool{}
+	for range 20 {
+		private, public, err := newKey()
+		if err != nil || seen[private] || !ownKeyIn(withKey("[Interface]", private), public) {
+			t.Fatal(private, public, err)
+		}
+		seen[private] = true
+	}
+	for given, want := range map[string]string{
+		"[Interface]\nAddress = 10.8.0.2/24\n\n[Peer]\n":       "[Interface]\nPrivateKey = MINE\nAddress = 10.8.0.2/24\n\n[Peer]\n",
+		"# made by hand\n [interface] \r\nDNS = 10.8.0.1\r\n":  "# made by hand\n [interface] \r\nPrivateKey = MINE\nDNS = 10.8.0.1\r\n",
+		"[Interface]\nAddress = 10.8.0.2/24\nprivatekey=ITS\n": "[Interface]\nAddress = 10.8.0.2/24\nprivatekey=ITS\n", // a server from before this
+		"": "",
+	} {
+		if got := withKey(given, "MINE"); got != want {
+			t.Errorf("%q: %q", given, got)
+		}
+	}
+}
 
 func TestJoin(t *testing.T) {
 	status, answer, asked := 200, `{"ok":true,"result":{"device":"pc","person":"anna","config":"[Interface]"}}`, map[string]string{}
@@ -26,7 +61,7 @@ func TestJoin(t *testing.T) {
 	sum := sha256.Sum256(s.Certificate().Raw)
 	pin := hex.EncodeToString(sum[:])
 	conf, where, err := Join(t.Context(), s.URL, pin, "token", " Anna", "LENOVO", "m1")
-	if err != nil || conf != "[Interface]" || where.Address != s.URL || where.PinSHA256 != pin {
+	if err != nil || !ownKeyIn(conf, asked["key"]) || where.Address != s.URL || where.PinSHA256 != pin {
 		t.Errorf("%q %+v %v", conf, where, err)
 	}
 	if asked["token"] != "token" || asked["device"] != "LENOVO" || asked["machine"] != machineOf("anna", "m1") || len(asked["machine"]) != 32 {

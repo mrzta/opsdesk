@@ -97,9 +97,11 @@ the VPN, and the firewall lets only those devices into it, only to that network.
 
 ## Keys and sign-in
 
-- A Windows PC that is set up with a one-time code makes its own key. With a name and a password, or an invitation, the server makes the key of the device and keeps it, readable for root only: whoever
-  controls the server has it. A key that a PC makes itself first works beside the old on a spare address, and only a request from that address makes it the device's
-  key; then the server has no private key for that PC any more. A new PC starts with a code: hashed here, 15 minutes, one use.
+- **The apps make their own key,** and only its public half reaches the server: with a name and a password, with an invitation, and with a one-time code. Whoever signs in on the same phone or PC again
+  gives the device a new key, and the one before ends at once. So neither the server nor a backup has a private key of such a device, and the page has no code or file for it.
+  The server still makes the key, and keeps it readable for root only, for a device that is set up with a QR code or a file for the WireGuard app, and for an app from before 4.16.
+- With a one-time code (hashed here, 15 minutes, one use) a PC that has a VPN already changes over without a gap: the new key first works beside the old on a spare address, and only a
+  request from that address makes it the device's key.
 - **People** sign in to the apps with a name and a password that the server made up (16 letters, `people.json`). It is never sent and not kept: both sides prove
   that they know it (SCRAM with SHA-256), and the proofs cover the certificate that the app sees. That gives a device and no session: the page and its API know
   nothing of them. Each PC and phone is recognised by a hash of its own number and gets its device back after a new installation.
@@ -136,7 +138,7 @@ the VPN, and the firewall lets only those devices into it, only to that network.
 | `backups/` | uploads for an hour, and the last five made before a change |
 | `/var/log/opsdesk-vpn` (volume `opsdesk-logs`) | `actions.log`: what an admin did, sign-ins and exits. The rest is in `docker logs` |
 
-A backup holds the VPN with **all its private keys**, the settings and the admin account. The web page only gives one that is locked with a password of the
+A backup holds the VPN with **the private keys of the server and of the devices that did not make their own**, the settings and the admin account. The web page only gives one that is locked with a password of the
 person's own (`internal/secretbox/file.go`: Argon2id and AES-256-GCM); the plain file is for programs with the admin's sign-in, at `GET /api/v1/files/backup`. Restoring checks every name, size and checksum first, makes
 a backup of what is there, and puts that back when anything fails.
 

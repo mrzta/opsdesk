@@ -4,6 +4,8 @@
 
 - **An update waits a day before it installs by itself,** on Windows and on Android. Should somebody ever publish a version in the owner's name, that is the time in which it can be taken back.
   *Install* does not wait, so press it when a version fixes something that matters to you. On Ubuntu the snap store decides when.
+- **The apps make their own key,** also with an invitation or a name and a password. The private half never leaves the phone or PC, so whoever gets into the server, or gets a backup, cannot
+  pose as that device. A device that is there already changes over when somebody signs in on it again; the server deletes the old key then.
 
 ## 4.15.0 (2026-12-30)
 

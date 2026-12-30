@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/ecdh"
 	"crypto/hmac"
 	"crypto/pbkdf2"
 	"crypto/rand"
@@ -19,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -99,6 +101,35 @@ func machineOf(name, machine string) string {
 	return hex.EncodeToString(id[:16])
 }
 
+// newKey makes the WireGuard key of this PC. Only the public half is ever sent.
+func newKey() (private, public string, err error) {
+	made, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return "", "", errors.New("This PC could not make a key.")
+	}
+	raw := made.Bytes()
+	raw[0], raw[31] = raw[0]&248, raw[31]&127|64 // as wg writes it: the same key
+	text := base64.StdEncoding.EncodeToString
+	return text(raw), text(made.PublicKey().Bytes()), nil
+}
+
+// withKey puts this PC's own key into the settings that the server gave. A server from before that made the key itself, and then it is in there.
+func withKey(conf, private string) string {
+	lines, at := strings.Split(conf, "\n"), -1
+	for i, line := range lines {
+		name, _, _ := strings.Cut(line, "=")
+		if name = strings.TrimSpace(name); strings.EqualFold(name, "PrivateKey") {
+			return conf
+		} else if at < 0 && strings.EqualFold(name, "[Interface]") {
+			at = i + 1
+		}
+	}
+	if at < 0 {
+		return conf // no settings: whoever reads them says so
+	}
+	return strings.Join(slices.Insert(lines, at, "PrivateKey = "+private), "\n")
+}
+
 // ErrNoJoin says that the server is from before Join.
 var ErrNoJoin = errors.New("the server does not take an invitation from an app yet")
 
@@ -111,12 +142,17 @@ func Join(ctx context.Context, address, pin, token, person, device, machine stri
 		return "", where, err
 	}
 	defer c.CloseIdleConnections()
+	private, public, err := newKey()
+	if err != nil {
+		return "", where, err
+	}
 	var got struct{ Config string }
-	err = c.post(ctx, "/api/v1/people/join", map[string]string{"token": token, "device": device, "machine": machineOf(person, machine)}, &got)
+	err = c.post(ctx, "/api/v1/people/join", map[string]string{"token": token, "device": device, "machine": machineOf(person, machine),
+		"key": public}, &got)
 	if no, ok := errors.AsType[*saidNo](err); errors.Is(err, errOlder) || ok && no.code == "bad_request" {
 		err = ErrNoJoin
 	}
-	return got.Config, where, err
+	return withKey(got.Config, private), where, err
 }
 
 // saidNo is a no of the server, in words for the person.
@@ -152,15 +188,19 @@ func SignIn(ctx context.Context, address, name, password, device, machine string
 	if err != nil {
 		return "", where, err
 	}
+	private, public, err := newKey()
+	if err != nil {
+		return "", where, err
+	}
 	var got struct{ Config, Proof string }
 	if err := c.post(ctx, "/api/v1/people/login", map[string]string{"name": ask["name"], "id": h.ID, "proof": base64.StdEncoding.EncodeToString(proof),
-		"device": device, "machine": machineOf(name, machine)}, &got); err != nil {
+		"device": device, "machine": machineOf(name, machine), "key": public}, &got); err != nil {
 		return "", where, err
 	}
 	if own, err := base64.StdEncoding.DecodeString(got.Proof); err != nil || !hmac.Equal(own, want) {
 		return "", where, errPosing
 	}
-	return got.Config, where, nil
+	return withKey(got.Config, private), where, nil
 }
 
 // post sends something and reads the result. What the server says about a no is for the person.

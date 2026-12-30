@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/netip"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -123,6 +124,71 @@ func TestAddRefusals(t *testing.T) {
 	}
 	if readText(c.wgConf()) != wgText || exists(c.profile("tv")) || exists(c.keyFile("tv", "priv")) {
 		t.Error("something of the device stayed")
+	}
+}
+
+// A device that made its own key: here is only the public half, from the start or from when it is handed in.
+func TestTheDevicesOwnKey(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs a shell")
+	}
+	c := deviceCall(t)
+	if _, why := ask(t, c, "client-key", "phone", freshKey); why != "nothing was changed: wg genpsk failed: wg is not installed" {
+		t.Error(why)
+	}
+	const madeKey, secret = "MADEMADEMADEMADEMADEMADEMADEMADEMADEMADEMAA=", "PSKPSKPSKPSKPSKPSKPSKPSKPSKPSKPSKPSKPSKPSKA="
+	script := "#!/bin/sh\ncase \"$1\" in genpsk) echo " + secret + " ;; genkey|pubkey) echo " + madeKey + "; echo \"$1\" >> " + filepath.Join(c.WG, "made") + " ;; *) exit 1 ;; esac\n"
+	if err := writeNew(filepath.Join(c.Tools[0], "wg"), script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]string{
+		{"that is not a WireGuard public key", "add", "tv", "full", "x"}, {"that is not a WireGuard public key", "add", "tv", "full", ""},
+		{"that is not a WireGuard public key", "add", "tv", "full", freshKey, "more"}, {"that key is already in use", "add", "tv", "full", phoneKey},
+		{"that key is already in use", "add", "tv", "full", serverPub}, {"that key is already in use", "client-key", "phone", nasKey},
+		{"that key is already in use", "client-key", "phone", serverPub}, {"that is not a WireGuard public key", "client-key", "phone"},
+		{"no such client", "client-key", "tv", freshKey},
+	} {
+		if _, why := ask(t, c, bad[1:]...); why != bad[0] {
+			t.Errorf("%v: %s", bad, why)
+		}
+	}
+	if readText(c.wgConf()) != wgText {
+		t.Fatal("a refused key changed something")
+	}
+
+	if _, why := ask(t, c, "add", "tv", "full", freshKey); why != "" {
+		t.Fatal(why)
+	}
+	profile := readText(c.profile("tv"))
+	if strings.Contains(profile, "PrivateKey") || !strings.HasPrefix(profile, "[Interface]\nAddress = ") || !strings.Contains(profile, "PresharedKey = "+secret) {
+		t.Error(profile)
+	}
+	if d, err := c.device("tv"); err != nil || d.Pubkey != freshKey || exists(c.keyFile("tv", "priv")) || exists(filepath.Join(c.WG, "made")) {
+		t.Error("the server made or kept a private key", d, err)
+	}
+
+	// One whose key was made here, as every app before this one had it.
+	const next = "NEXTNEXTNEXTNEXTNEXTNEXTNEXTNEXTNEXTNEXTNEA="
+	out, err := c.Do([]string{"client-key", "phone", next}, nil)
+	if text := string(out); err != nil || text != readText(c.profile("phone")) || strings.Contains(text, "PrivateKey") || !strings.Contains(text, "PresharedKey = "+secret) {
+		t.Fatalf("%q %v", out, err)
+	}
+	conf := readText(c.wgConf())
+	if d, err := c.device("phone"); err != nil || d.Pubkey != next || !d.Enabled || d.IP != "10.8.0.2" || strings.Contains(conf, phoneKey) || !strings.Contains(conf, next) {
+		t.Error(d, err, conf)
+	}
+	if exists(c.keyFile("phone", "priv")) || exists(filepath.Join(c.WG, "made")) {
+		t.Error("the old private key is still there")
+	}
+	if _, why := ask(t, c, "off", "phone"); why != "" {
+		t.Fatal(why)
+	}
+	if _, why := ask(t, c, "client-key", "phone", phoneKey); why != "phone is switched off" {
+		t.Error(why)
+	}
+	// The one without a key of its own still gets one here.
+	if _, why := ask(t, c, "add", "printer", "full"); why != "" || !strings.HasPrefix(readText(c.profile("printer")), "[Interface]\nPrivateKey = "+madeKey+"\n") {
+		t.Error(why, readText(c.profile("printer")))
 	}
 }
 

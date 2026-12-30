@@ -43,12 +43,26 @@ func (b *box) Call(_ context.Context, argv []string, _ []byte) ([]byte, error) {
 		if at(argv[1]) >= 0 {
 			return nil, errors.New("it is there")
 		}
-		b.devices = append(b.devices, map[string]any{"name": argv[1], "pubkey": "PUB-" + argv[1], "ip": "10.8.0.9", "enabled": true, "created": 1})
+		pub := "PUB-" + argv[1]
+		if len(argv) > 3 {
+			pub = argv[3]
+		}
+		b.devices = append(b.devices, map[string]any{"name": argv[1], "pubkey": pub, "ip": "10.8.0.9", "enabled": true, "created": 1})
 	case "conf":
 		if at(argv[1]) < 0 {
 			return nil, errors.New("not there")
 		}
+		if pub, _ := b.devices[at(argv[1])]["pubkey"].(string); !strings.HasPrefix(pub, "PUB-") { // the device made it
+			return []byte("[Interface]\nAddress = of " + argv[1] + "\n"), nil
+		}
 		return []byte("[Interface]\nPrivateKey = SECRET-" + argv[1] + "\n"), nil
+	case "client-key":
+		i := at(argv[1])
+		if i < 0 || slices.ContainsFunc(b.devices, func(d map[string]any) bool { return d["pubkey"] == argv[2] }) {
+			return nil, errors.New("that key is already in use")
+		}
+		b.devices[i]["pubkey"] = argv[2]
+		return []byte("[Interface]\nAddress = of " + argv[1] + "\n"), nil
 	case "on", "off":
 		if i := at(argv[1]); i >= 0 {
 			b.devices[i]["enabled"] = argv[0] == "on"
@@ -79,6 +93,12 @@ func (b *box) names() (all []string) {
 // app is what the apps do: a stranger's requests, with nothing but the name and the password.
 func app(t *testing.T, s *Server, name, password, device, machine string) (status int, conf string) {
 	t.Helper()
+	return appWith(t, s, name, password, device, machine, "")
+}
+
+// appWith is that with a key which the app made: one from before 4.16 has none.
+func appWith(t *testing.T, s *Server, name, password, device, machine, key string) (status int, conf string) {
+	t.Helper()
 	post := func(at string, body map[string]string) (int, map[string]any) {
 		data, _ := json.Marshal(body)
 		r, w := httptest.NewRequest(http.MethodPost, at, strings.NewReader(string(data))), httptest.NewRecorder()
@@ -100,7 +120,7 @@ func app(t *testing.T, s *Server, name, password, device, machine string) (statu
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, got := post("/api/v1/people/login", map[string]string{"name": name, "id": hello.ID, "proof": base64.StdEncoding.EncodeToString(proof), "device": device, "machine": machine})
+	code, got := post("/api/v1/people/login", map[string]string{"name": name, "id": hello.ID, "proof": base64.StdEncoding.EncodeToString(proof), "device": device, "machine": machine, "key": key})
 	if code == http.StatusOK && got["proof"] != base64.StdEncoding.EncodeToString(want) {
 		t.Error("the server does not prove that it knows the password")
 	}
@@ -182,6 +202,91 @@ func TestPeopleConnect(t *testing.T) {
 		}
 	}
 	gets("with all devices in use", "bob", other, "LENOVO", "m1", "LENOVO-3")
+}
+
+// The apps make the key themselves: the server hands out no private one, and whoever held an earlier key of the device is out.
+func TestTheAppsOwnKey(t *testing.T) {
+	b := &box{online: map[string]bool{}}
+	s := serverWith(t, b, 8, 1, "")
+	op := func(id, in string) map[string]any {
+		t.Helper()
+		got, err := s.Registry.Execute(t.Context(), id, s.OpContext, json.RawMessage(in))
+		if err != nil {
+			t.Fatalf("%s %s: %v", id, in, err)
+		}
+		out, _ := got.(map[string]any)
+		s.Fresh()
+		return out
+	}
+	key := func(letter string) string { return strings.Repeat(letter, 42) + "A=" }
+	password, _ := op("people.add", `{"name":"anna"}`)["password"].(string)
+	device := func(when, name, pub string) {
+		t.Helper()
+		s.Fresh()
+		list, _ := op("people.list", `{}`)["people"].([]map[string]any)
+		theirs, _ := list[0]["devices"].([]map[string]any)
+		if len(b.devices) != 1 || b.devices[0]["name"] != name || b.devices[0]["pubkey"] != pub || len(theirs) != 1 {
+			t.Fatalf("%s: %v, of anna %v", when, b.devices, theirs)
+		}
+		if e := s.Meta.Load()[name]; e["pubkey"] != pub || e["next_pubkey"] != nil || e["person"] != "anna" {
+			t.Errorf("%s: known as %v", when, e)
+		}
+	}
+	const settings = "[Interface]\nAddress = of pixel\n"
+	if code, conf := appWith(t, s, "anna", password, "pixel", "m1", key("F")); code != 200 || conf != settings {
+		t.Fatalf("a new device: %d %q", code, conf)
+	}
+	device("a new device", "pixel", key("F"))
+	if code, conf := appWith(t, s, "anna", password, "pixel", "m1", key("G")); code != 200 || conf != settings {
+		t.Fatalf("the same one again: %d %q", code, conf)
+	}
+	device("the same one again", "pixel", key("G"))
+	for _, bad := range []string{"x", key("G") + "\n", key("G")[:43]} {
+		if code, conf := appWith(t, s, "anna", password, "pixel", "m1", bad); code != 400 || conf != "" {
+			t.Errorf("%q: %d %q", bad, code, conf)
+		}
+	}
+	if code, conf := appWith(t, s, "anna", password, "pixel", "m1", key("G")); code == 200 || conf != "" {
+		t.Errorf("a key that is in use: %d %q", code, conf)
+	}
+	device("after the refused ones", "pixel", key("G"))
+	// Nobody can get a private key out of the server for it, and an app from before this hears why.
+	if _, err := s.Registry.Execute(t.Context(), "clients.get_config", s.OpContext, json.RawMessage(`{"name":"pixel"}`)); err == nil || !strings.Contains(err.Error(), "made its own key") {
+		t.Errorf("the admin's download: %v", err)
+	}
+	if code, conf := app(t, s, "anna", password, "pixel", "m1"); code != http.StatusConflict || conf != "" {
+		t.Errorf("an older app: %d %q", code, conf)
+	}
+
+	// The link of a device that the admin made: its key was made here, and ends when the app uses the link. A second link for it opens nothing.
+	op("people.remove", `{"name":"anna"}`)
+	op("clients.add", `{"name":"tablet","profile":"full","expiry":"never"}`)
+	first, _ := op("invites.create", `{"name":"tablet"}`)["token"].(string)
+	join := func(token, key string) (int, string) {
+		body, _ := json.Marshal(map[string]string{"token": token, "device": "phone", "machine": "m9", "key": key})
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "https://203.0.113.5:8090/api/v1/people/join", strings.NewReader(string(body))))
+		s.Fresh()
+		return w.Code, w.Body.String()
+	}
+	if code, body := join(first, "x"); code != 400 {
+		t.Errorf("a key that is none: %d %s", code, body)
+	}
+	if code, body := join(first, key("H")); code != 200 || strings.Contains(body, "PrivateKey") || !strings.Contains(body, "of tablet") {
+		t.Errorf("the link of a device: %d %s", code, body)
+	}
+	if b.devices[0]["name"] != "tablet" || b.devices[0]["pubkey"] != key("H") {
+		t.Errorf("%v", b.devices)
+	}
+	op("clients.add", `{"name":"laptop","profile":"full","expiry":"never"}`)
+	left, _ := op("invites.create", `{"name":"laptop"}`)["token"].(string)
+	b.devices[1]["pubkey"] = key("J") // it was set up with a code meanwhile
+	if code, _ := join(left, key("I")); code != http.StatusForbidden || b.devices[1]["pubkey"] != key("J") {
+		t.Errorf("a link that was left over takes a device with its own key: %d %v", code, b.devices)
+	}
+	if _, err := s.Registry.Execute(t.Context(), "invites.create", s.OpContext, json.RawMessage(`{"name":"tablet"}`)); err == nil || !strings.Contains(err.Error(), "made its own key") {
+		t.Errorf("a link that opens nothing: %v", err)
+	}
 }
 
 func TestGuessingAPersonsPassword(t *testing.T) {

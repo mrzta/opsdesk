@@ -156,6 +156,82 @@ func (c *Call) deviceAndKey(args []string, count int) (device, error) {
 	return d, err
 }
 
+func keyTaken(pub, server string, all []device, keys map[string]newKey) bool {
+	taken := pub == server || slices.ContainsFunc(all, func(d device) bool { return d.Pubkey == pub })
+	for _, k := range keys {
+		taken = taken || k.Pub == pub
+	}
+	return taken
+}
+
+// unusedKey refuses a key that something here has already.
+func (c *Call) unusedKey(pub, conf string, all []device) error {
+	server, err := c.serverKey(conf)
+	if err == nil && keyTaken(pub, server, all, c.newKeys()) {
+		err = die("that key is already in use")
+	}
+	return err
+}
+
+// cmdKey gives a device another key at once: NAME PUBKEY. For whoever just proved who they are, with the password or a one-time link: they would
+// otherwise be handed the private key of the device. The answer is its profile.
+func (c *Call) cmdKey(args []string) error {
+	d, err := c.deviceAndKey(args, 2)
+	if err != nil {
+		return err
+	}
+	pub := args[1]
+	all, conf, listed, err := c.lists()
+	if err == nil {
+		err = c.unusedKey(pub, conf, all)
+	}
+	if err != nil {
+		return err
+	}
+	psk, err := c.key("genpsk", "")
+	if err != nil {
+		return die("nothing was changed: %s", err)
+	}
+	files, write, err := c.takeKey(d.Name, pub, psk, conf, listed)
+	if err == nil {
+		err = c.changeWireGuard(files, write)
+	}
+	if err != nil {
+		return err
+	}
+	return c.cmdConf(args[:1])
+}
+
+// takeKey makes pub the only key of a device: which files that changes, and how.
+func (c *Call) takeKey(name, pub, psk, conf, listed string) (files []string, write func() error, err error) {
+	from, to, err := c.block(conf, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	old, err := os.ReadFile(c.profile(name))
+	if err != nil {
+		return nil, nil, err
+	}
+	block := setLine(setLine(conf[from:to], "Peer", "PublicKey", pub), "Peer", "PresharedKey", psk)
+	profile := setLine(setLine(string(old), "Interface", "PrivateKey", ""), "Peer", "PresharedKey", psk)
+	files, copied := c.deviceFiles(name)
+	return files, func() error {
+		err := errors.Join(
+			writeOver(c.wgConf(), conf[:from]+block+conf[to:]),
+			writeOver(c.clientsFile(), regexp.MustCompile(`(?m)^`+regexp.QuoteMeta(name)+` \S+`).ReplaceAllLiteralString(listed, name+" "+pub)),
+			writeOver(c.profile(name), profile),
+			c.keysFolder(),
+			writeNew(c.keyFile(name, "pub"), pub+"\n", 0o600),
+			writeNew(c.keyFile(name, "psk"), psk+"\n", 0o600),
+			removeFile(c.keyFile(name, "priv")),
+		)
+		if regular(copied) { // also one that was edited: its private key is of no use any more
+			err = errors.Join(err, writeOver(copied, profile))
+		}
+		return err
+	}, nil
+}
+
 // cmdKeyPrepare lets a device's new key in on a spare address for ten minutes: NAME PUBKEY.
 func (c *Call) cmdKeyPrepare(args []string) error {
 	d, err := c.deviceAndKey(args, 2)
@@ -170,11 +246,7 @@ func (c *Call) cmdKeyPrepare(args []string) error {
 	}
 	pub, keys := args[1], c.newKeys()
 	delete(keys, d.Name) // an earlier try ends, and its address is free again
-	taken := pub == server || slices.ContainsFunc(all, func(d device) bool { return d.Pubkey == pub })
-	for _, k := range keys {
-		taken = taken || k.Pub == pub
-	}
-	if taken {
+	if keyTaken(pub, server, all, keys) {
 		return die("that key is already in use")
 	}
 	if len(keys) >= tryKeysMost {
@@ -228,35 +300,13 @@ func (c *Call) cmdKeyConfirm(args []string) error {
 	if err != nil {
 		return err
 	}
-	from, to, err := c.block(conf, name)
+	files, write, err := c.takeKey(name, pub, k.PSK, conf, listed)
 	if err != nil {
 		return err
 	}
-	old, err := os.ReadFile(c.profile(name))
-	if err != nil {
-		return err
-	}
-	block := setLine(setLine(conf[from:to], "Peer", "PublicKey", pub), "Peer", "PresharedKey", k.PSK)
-	profile := setLine(setLine(string(old), "Interface", "PrivateKey", ""), "Peer", "PresharedKey", k.PSK)
 	k.Until = time.Now().Unix() + keepKeySecs
 	keys[name] = k
-	files, copied := c.deviceFiles(name)
-	err = c.changeWireGuard(append(files, c.newKeysFile()), func() error {
-		err := errors.Join(
-			writeOver(c.wgConf(), conf[:from]+block+conf[to:]),
-			writeOver(c.clientsFile(), regexp.MustCompile(`(?m)^`+regexp.QuoteMeta(name)+` \S+`).ReplaceAllLiteralString(listed, name+" "+pub)),
-			writeOver(c.profile(name), profile),
-			c.keysFolder(),
-			writeNew(c.keyFile(name, "pub"), pub+"\n", 0o600),
-			writeNew(c.keyFile(name, "psk"), k.PSK+"\n", 0o600),
-			removeFile(c.keyFile(name, "priv")),
-			c.saveNewKeys(keys),
-		)
-		if regular(copied) { // also one that was edited: its private key is of no use any more
-			err = errors.Join(err, writeOver(copied, profile))
-		}
-		return err
-	})
+	err = c.changeWireGuard(append(files, c.newKeysFile()), func() error { return errors.Join(write(), c.saveNewKeys(keys)) })
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
+import com.wireguard.crypto.KeyPair
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -59,31 +60,41 @@ object Person {
     /** What the server knows this phone by, so that [who] gets the same device back. It is another one for each person. */
     fun machineOf(who: String, machine: String): String = hex(sha256("opsdesk-device\n$who\n$machine".toByteArray()).copyOf(16))
 
+    /** The settings that the server gave, with this phone's own key. A server from before that made the key itself, and then it is in there. */
+    fun withKey(settings: String, own: KeyPair): String {
+        val lines = settings.split("\n")
+        val names = lines.map { it.substringBefore('=').trim().lowercase() }
+        val at = names.indexOf("[interface]")
+        if (at < 0 || "privatekey" in names) return settings
+        return (lines.take(at + 1) + "PrivateKey = ${own.privateKey.toBase64()}" + lines.drop(at + 1)).joinToString("\n")
+    }
+
     /** Blocks. [machine] is always the same for this phone; only a hash of it is sent. */
     fun signIn(api: Api, name: String, password: String, device: String, machine: String): SignedIn {
         val bound = api.pin?.replace(":", "")?.lowercase() ?: "trusted"
         val who = name(name)
         val nonce = hex(ByteArray(24).also(SecureRandom()::nextBytes))
+        val own = KeyPair() // made here, and only its public half is sent
         val got = try {
             val o = api.post("/api/v1/people/hello", JSONObject().put("name", who).put("nonce", nonce).put("bound", bound))
             val hello = Hello(o.optString("id"), o.optString("salt"), o.optInt("rounds"), o.optString("nonce"))
             val (proof, want) = prove(who, password, nonce, hello, bound)
             val sent = JSONObject().put("name", who).put("id", hello.id).put("proof", Base64.getEncoder().encodeToString(proof)).put("device", device)
-                .put("machine", machineOf(who, machine))
+                .put("machine", machineOf(who, machine)).put("key", own.publicKey.toBase64())
             api.post("/api/v1/people/login", sent).also {
-                val own = try {
+                val known = try {
                     Base64.getDecoder().decode(it.optString("proof"))
                 } catch (_: IllegalArgumentException) {
                     ByteArray(0)
                 }
-                if (!MessageDigest.isEqual(own, want)) throw ApiError(POSING)
+                if (!MessageDigest.isEqual(known, want)) throw ApiError(POSING)
             }
         } catch (_: SignedOut) {
             throw ApiError(OLDER)
         } catch (e: ApiError) {
             throw if (e.code == "not_found") ApiError(OLDER) else e
         }
-        return SignedIn(Server(api.base, api.pin), who, got.optString("device"), got.optString("config"))
+        return SignedIn(Server(api.base, api.pin), who, got.optString("device"), withKey(got.optString("config"), own))
     }
 
     /** What the owner calls this phone, for the list of devices on the server. */

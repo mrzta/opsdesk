@@ -23,6 +23,8 @@ var (
 	portRe = regexp.MustCompile(`^[0-9]+$`)
 )
 
+var errBadKey = fail("invalid_input", "That is not a WireGuard public key.", 400)
+
 // RegisterPCs registers connecting a PC with the app.
 func RegisterPCs(r *Registry) {
 	refused := "invalid_input rate_limited invalid_password invalid_code"
@@ -99,6 +101,31 @@ func PCConfirm(ctx context.Context, op OpContext, device, key, tokenID string) e
 	return nil
 }
 
+// takeKey makes key the only key of a device at once, and is its settings from then on, without the private half. For an app that just proved who it is for.
+func (o OpContext) takeKey(ctx context.Context, device, key string) (string, error) {
+	// Said before it happens, as in PCConfirm. An app connects to an exit node by itself with its key: that is this one then.
+	err := o.Meta.Set(device, func(e map[string]any) {
+		if e["next_pubkey"] = key; e["app"] != nil && e["app"] == e["pubkey"] {
+			e["app"] = key
+		}
+	})
+	if err != nil {
+		return "", err
+	}
+	conf, err := o.helperText(ctx, "client-key", device, key)
+	if err != nil {
+		o.logFor("device_key", device, "refused: "+err.Error())
+		_ = o.Meta.Set(device, func(e map[string]any) { delete(e, "next_pubkey") })
+		return "", helperFailed(err)
+	}
+	if err := o.Meta.Set(device, func(e map[string]any) { e["pubkey"] = key; delete(e, "next_pubkey") }); err != nil {
+		return "", err
+	}
+	o.dropState()
+	o.logFor("device_key", device, "")
+	return conf, nil
+}
+
 // PCJoin lets in a PC with a one-time code: its key is prepared and it gets its token, which ends in ten
 // minutes unless the key is confirmed.
 func PCJoin(ctx context.Context, op OpContext, code, key string) (map[string]any, error) {
@@ -106,7 +133,7 @@ func PCJoin(ctx context.Context, op OpContext, code, key string) (map[string]any
 		return nil, fail("rate_limited", "Too many attempts. Try again in ten minutes.", 429)
 	}
 	if !keyRe.MatchString(key) {
-		return nil, fail("invalid_input", "That is not a WireGuard public key.", 400)
+		return nil, errBadKey
 	}
 	if op.AppTokens.EnsureRoom() != nil { // said before the code is used up
 		op.logFor("pc_join", "", "refused: too many connected apps")
