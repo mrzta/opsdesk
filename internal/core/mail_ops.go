@@ -297,10 +297,26 @@ func (x *savedMail) exits(nodes []map[string]any, now int64) bool {
 
 // SignedIn is news about somebody at the page of the admin. It goes out at once: an intruder could take the account away.
 func SignedIn(op OpContext, agent string) {
+	op.atOnce("signin", "Somebody signed in", fmt.Sprintf("Somebody signed in to the admin page, from the address %s, with %s. Was that not you? Change your password on the page, "+
+		"under Settings: that signs everybody else out.", op.CallerIP, describeAgent(agent)))
+}
+
+// Guessed is news about somebody who tries passwords, from one address or from many.
+func Guessed(op OpContext, wrong int) {
+	op.atOnce("signin", "Somebody guesses your password", fmt.Sprintf("In the last hour there were %d wrong passwords at the admin page, the last one from the address %s. Nobody got in with those. "+
+		"Was that not you? A long password that you use nowhere else is safe. To close the page for the internet, switch on \"Only from inside the VPN\" under Settings, Web interface.", wrong, op.CallerIP))
+}
+
+// Knows is news about somebody who has the password already, and stands before the second factor.
+func Knows(op OpContext, wrong int) {
+	op.atOnce("signin", "Somebody knows your password", fmt.Sprintf("Somebody typed the right password at the admin page and then %d wrong two-factor codes, the last one from the address %s. "+
+		"Nobody got in with those. Was that not you? Change your password now, on the page under Settings.", wrong, op.CallerIP))
+}
+
+func (op OpContext) atOnce(kind, subject, text string) {
 	told := false
 	err := op.Mail.change(func(x *savedMail) bool {
-		told = x.add("signin", "Somebody signed in", fmt.Sprintf("Somebody signed in to the admin page, from the address %s, with %s. Was that not you? Change your password on the page, "+
-			"under Settings: that signs everybody else out.", op.CallerIP, describeAgent(agent)))
+		told = x.add(kind, subject, text)
 		return told
 	})
 	if err != nil {

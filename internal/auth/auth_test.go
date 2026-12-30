@@ -298,3 +298,31 @@ func TestLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestTheOwnerHearsOfGuessing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		x := Tally{Most: 20, In: time.Hour}
+		told := func(n int, every time.Duration) (times int) {
+			for range n {
+				time.Sleep(every)
+				if x.Add() {
+					times++
+				}
+			}
+			return times
+		}
+		if told(100, 4*time.Minute) != 0 {
+			t.Error("somebody who mistypes now and then")
+		}
+		time.Sleep(time.Hour)
+		if told(19, time.Second) != 0 || told(1, time.Second) != 1 {
+			t.Error("not at the twentieth")
+		}
+		if told(5000, time.Second) != 0 || len(x.at) > 20 {
+			t.Error("a mail for every wrong password, or a list without an end:", len(x.at))
+		}
+		if time.Sleep(24 * time.Hour); told(20, time.Second) != 1 {
+			t.Error("the next day")
+		}
+	})
+}

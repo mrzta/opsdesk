@@ -473,8 +473,8 @@ func tellServer(ctx context.Context, settings core.Settings, token, exit string)
 }
 
 // deviceClient is this PC asking for itself. The saved address can mean a port that is not there inside the VPN, and with
-// only a file there is none. Then it is the usual port at the server's own address, with whatever certificate it has:
-// WireGuard proves that this is the server, and nothing secret is sent.
+// only a file there is none. Then it is the usual port at the server's own address, with the certificate that is known. When none
+// is, with whatever it has: WireGuard proves that this is the server, and nothing secret is sent.
 func deviceClient(ctx context.Context, settings core.Settings) (*core.Client, error) {
 	saved, err := core.NewDevice(settings, vpnHost)
 	if err == nil {
@@ -484,7 +484,7 @@ func deviceClient(ctx context.Context, settings core.Settings) (*core.Client, er
 		saved.CloseIdleConnections()
 	}
 	at := "https://" + net.JoinHostPort(vpnHost(ctx), "8090")
-	pin := probe.OwnCertificate(ctx, at)
+	pin := cmp.Or(settings.PinSHA256, probe.OwnCertificate(ctx, at))
 	if pin == "" {
 		return nil, errors.New("Your server's page does not answer inside the VPN, so nothing goes out yet. " +
 			"If you use no exit node, or this is not an " + brand.This.Name + " server, press \"Go out through your server\".")

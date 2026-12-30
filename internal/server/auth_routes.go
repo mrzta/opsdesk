@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
@@ -164,6 +165,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !right {
 		time.Sleep(failDelay)
 		op.Log("login", "failed")
+		if s.guesses.Add() {
+			op.Log("login", fmt.Sprintf("%d wrong passwords within an hour", s.guesses.Most))
+			core.Guessed(op, s.guesses.Most)
+		}
 		s.loginPage(w, r, http.StatusUnauthorized, sd, pageData{Error: "Invalid username or password."})
 		return
 	}
@@ -214,6 +219,9 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 	if how == "" {
 		time.Sleep(failDelay)
 		op.Log("login", "2fa failed")
+		if s.codes.Add() {
+			core.Knows(op, s.codes.Most)
+		}
 		page(http.StatusUnauthorized, "That code is not right.")
 		return
 	}

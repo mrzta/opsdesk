@@ -126,6 +126,8 @@ func TestTheMailAccount(t *testing.T) {
 			t.Fatal(err)
 		}
 		SignedIn(op, "")
+		Guessed(op, 20)
+		Knows(op, 5)
 		_, err = removeMail(ctx, op, noInput{})
 		synctest.Wait()
 		all := ""
@@ -133,7 +135,7 @@ func TestTheMailAccount(t *testing.T) {
 			all += m.to + " " + m.text
 		}
 		if err != nil || op.Mail.load().Host != "" || op.Mail.load().Password != "" || !strings.Contains(all, "other@example.com") ||
-			!strings.Contains(all, "Somebody signed in") || !strings.Contains(all, "its last mail") {
+			!strings.Contains(all, "Somebody signed in") || !strings.Contains(all, "20 wrong passwords") || !strings.Contains(all, "5 wrong two-factor codes") || !strings.Contains(all, "its last mail") {
 			t.Error(err, all)
 		}
 		if _, err := os.Stat(op.Config.Path("mail.json")); err == nil {

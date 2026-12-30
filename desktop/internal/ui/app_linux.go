@@ -416,8 +416,8 @@ func (a *app) follow() {
 	}()
 }
 
-// device is this PC asking for itself, inside the VPN. When the saved port is not there, it is the usual one at the server's own address
-// with whatever certificate it has: WireGuard proves that it is the server, and nothing secret is sent.
+// device is this PC asking for itself, inside the VPN. When the saved port is not there, it is the usual one at the server's own address, with the
+// certificate that is known. When none is, with whatever it has: WireGuard proves that it is the server, and nothing secret is sent.
 func device(ctx context.Context, settings core.Settings) (*core.Client, error) {
 	saved, err := core.NewDevice(settings, inVPN)
 	if err == nil {
@@ -427,7 +427,7 @@ func device(ctx context.Context, settings core.Settings) (*core.Client, error) {
 		saved.CloseIdleConnections()
 	}
 	at := "https://" + inVPN(ctx) + ":" + loginPort
-	pin := probe.OwnCertificate(ctx, at)
+	pin := cmp.Or(settings.PinSHA256, probe.OwnCertificate(ctx, at))
 	if pin == "" {
 		return nil, errors.New("Your server's page does not answer inside the VPN, so nothing goes out yet. If you use no exit node, press \"Go out through your server\".")
 	}
