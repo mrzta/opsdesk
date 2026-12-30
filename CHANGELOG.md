@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.18.0
+## 4.18.0 (2026-12-30)
 
 **A certificate that browsers trust.** Do you have a domain name? Then your web page and your invitations open without a warning.
 
