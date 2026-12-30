@@ -237,16 +237,10 @@ jobs:
           |---|---|
           | Windows | the file that ends in \`-x64.msi\` |
           | Android | the file that ends in \`.apk\` |
-          | Ubuntu 26.04 or newer | the file that ends in \`.snap\` |
+          | Ubuntu 26.04 or newer | nothing: type \`sudo snap install opsdesk-vpn\` in a terminal |
 
-          On Ubuntu, type this in the folder where the file is:
-
-          \`\`\`
-          sudo snap install --dangerous ./OpsDesk-VPN-$VERSION-amd64.snap
-          sudo snap connect opsdesk-vpn:network-control
-          sudo snap connect opsdesk-vpn:firewall-control
-          sudo snap restart opsdesk-vpn.service
-          \`\`\`
+          On Ubuntu the app says what is still to be allowed. The file that ends in \`.snap\` is only for a PC that can not use the snap store:
+          \`sudo snap install --dangerous ./OpsDesk-VPN-$VERSION-amd64.snap\`.
 
           $more
           EOF

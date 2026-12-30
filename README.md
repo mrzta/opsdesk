@@ -58,7 +58,7 @@ need the others.
 - *Does Windows say that Smart App Control blocked it?* Leave that protection on, and see *Without our app* below.
 - Type the server and press **Next**. Then type the name and the password and press **Connect**.
 
-*Ubuntu 26.04 or newer instead?* On the same page, take the file that ends in **`.snap`**. What to type is there too.
+*Ubuntu 26.04 or newer instead?* Open a terminal and type `sudo snap install opsdesk-vpn`. Start the app: it says what Ubuntu still has to allow. It then updates itself.
 
 *You see:* **Protected**. *Does it say that the server did not answer?* Open UDP 51820 too, as in step 3.
 

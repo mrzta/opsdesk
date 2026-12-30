@@ -61,7 +61,7 @@ when it has them (`snap/hooks`):
 
 ## The snap store
 
-After every release `.github/workflows/store.yml` puts the snap into the store, for everybody (`packaging/snap-store.sh`). It does nothing until its owner has done this, once:
+After every release `.github/workflows/store.yml` puts the snap into the store, for everybody, and its icon and texts on its page (`packaging/snap-store.sh`). It does nothing until its owner has done this, once:
 
 1. Sign in at [snapcraft.io](https://snapcraft.io) and [register the name](https://snapcraft.io/register-snap) `opsdesk-vpn`.
 2. Make the key that uploads this one snap and may do nothing else. On Ubuntu:

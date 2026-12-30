@@ -20,7 +20,7 @@ license: Proprietary
 website: https://github.com/mrzta/opsdesk-vpn
 source-code: https://github.com/mrzta/opsdesk-vpn
 issues: https://github.com/mrzta/opsdesk-vpn/issues
-icon: static/icon-512.png
+icon: snap/local/icon.png # static/icon.svg, with its round corners
 platforms:
   amd64:
 

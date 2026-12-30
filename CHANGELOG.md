@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.12.2 (2026-12-30)
+
+**Only the app for Ubuntu is different.**
+
+- **It is in the snap store:** `sudo snap install opsdesk-vpn`, and from then on Ubuntu installs new versions by itself. Did you install it from a file? `sudo snap refresh --amend opsdesk-vpn`
+  goes over to the store, and your connection stays.
+- **Its icon has round corners,** as in the other apps, and the page in the store shows it.
+
 ## 4.12.1 (2026-12-30)
 
 **Only the app for Ubuntu is different.**
