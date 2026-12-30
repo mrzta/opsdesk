@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.18.0
+
+**A certificate that browsers trust.** Do you have a domain name? Then your web page and your invitations open without a warning.
+
+- **Your server gets the certificate by itself,** from Let's Encrypt, free of charge, and renews it. Give it a name once: *Settings*, *Web interface*, *How* says what to do and makes the line to run.
+  It needs TCP port 443. Without a name everything stays as it is.
+- **The apps notice nothing.** They go on knowing your server by its own certificate, at its own port.
+- **Passkeys and invitations take the name** as soon as the certificate is there, and the address in a code no longer has to be typed when you are inside the VPN.
+- **When something is wrong the page says what,** in plain words, and tries again by itself. A renewal that keeps failing is in the mails about *This server*.
+- **The VPN comes first:** a wrong name, a closed port or another web server on port 443 never keeps it from starting.
+
 ## 4.17.0 (2026-12-30)
 
 **Airtight, the rest of it.** Update the server first, then the apps.

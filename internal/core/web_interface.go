@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"os"
 
 	"github.com/mrzta/opsdesk/internal/config"
@@ -23,10 +24,21 @@ func RegisterWebInterface(r *Registry) {
 			return map[string]any{"part": map[string]any{
 				"on": op.Config.WebInterfaceOn(), "password_sign_in": op.Auth.Enabled, "needs_code": op.Accounts.TOTPEnabled(), "command": WebOnCommand,
 				"inside_only": op.Config.InsideOnly(), "vpn_address": op.vpnBase(ctx),
+				"domain": op.Domain.State(),
 			}}, nil
 		})
 	define(r, "web_interface.set", ModeWrite, "Switch the web interface on, or off after checking the password (and 2FA code).",
 		"invalid_input rate_limited invalid_password invalid_code", "on:bool", webInterfaceSet)
+	define(r, "web_interface.certificate", ModeWrite, "Ask again, now, for the certificate that browsers trust.", "not_found rate_limited", "",
+		func(_ context.Context, op OpContext, _ none) (any, error) {
+			if op.Config.Domain == "" {
+				return nil, fail("not_found", "This server has no name yet.", 404)
+			}
+			if minutes := op.Domain.Again(); minutes > 0 {
+				return nil, fail("rate_limited", fmt.Sprintf("Let's Encrypt refuses everything when it is asked too often. Try again in %d minutes.", minutes), 429)
+			}
+			return map[string]any{}, nil
+		})
 	define(r, "web_interface.inside_only", ModeWrite, "Open the admin's pages only from inside the VPN, or from everywhere. Switched on from inside only.",
 		"not_inside confirm_needed", "on:bool", insideOnlySet)
 }

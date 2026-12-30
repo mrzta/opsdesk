@@ -194,7 +194,9 @@ func (p *netPlan) rules() (fwd, nat, dns []string) {
 		// The network of this server itself, and what a hosting company answers at 169.254.169.254, only when that is on.
 		does := map[bool]string{true: " -j ACCEPT", false: " -j DROP"}[p.st.LANAccess]
 		if host := hostAddress(); host.IsValid() { // the page, at the address that people know
-			fwd = append(fwd, fmt.Sprintf("%s -d %s/32 -p tcp --dport %s -j ACCEPT", out, host.Addr(), pagePort()))
+			for _, port := range pagePorts() {
+				fwd = append(fwd, fmt.Sprintf("%s -d %s/32 -p tcp --dport %s -j ACCEPT", out, host.Addr(), port))
+			}
 		}
 		fwd = append(fwd, p.notHome(card)...)
 		for _, n := range notInternet {

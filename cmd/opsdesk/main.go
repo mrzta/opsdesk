@@ -11,6 +11,7 @@ import (
 
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/container"
+	"github.com/mrzta/opsdesk/internal/domain"
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/logs"
 	"github.com/mrzta/opsdesk/internal/root"
@@ -22,6 +23,7 @@ const usage = `usage: opsdesk COMMAND
   serve                              the web interface
   helper COMMAND                     one command of the root helper
   health                             does the web interface answer?
+  domain                             where browsers trust this server, or what is wrong
   make-vpn ADDRESS                   for the installer
   set-password [USERNAME]            or --disable-2fa, --remove-passkeys, --web-on
   collect-history                    the work of one minute, now
@@ -65,6 +67,8 @@ func run(args []string) (code int, err error) {
 		return 0, serve(cfg)
 	case args[0] == "health":
 		return 0, container.Health(root.New(), cfg.AppPort)
+	case args[0] == "domain":
+		return showDomain(cfg), nil
 	case args[0] == "make-vpn" && len(args) == 2:
 		return 0, container.MakeVPN(root.New(), args[1])
 	case args[0] == "set-password" && os.Geteuid() == 0: // the web interface must be able to read what this writes
@@ -85,4 +89,18 @@ func run(args []string) (code int, err error) {
 		return 0, nil
 	}
 	return 2, errors.New(usage)
+}
+
+// showDomain tells the installer how it goes with the certificate for this server's name: 0 with the address, 1 with what is wrong, 3 while it is not known yet.
+func showDomain(cfg config.Config) int {
+	s := domain.New(cfg.Domain, cfg.Authority, cfg.DomainDir()).State()
+	switch {
+	case s.URL != "":
+		fmt.Println(s.URL)
+		return 0
+	case s.Problem != "":
+		fmt.Println(s.Problem)
+		return 1
+	}
+	return 3
 }

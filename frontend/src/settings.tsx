@@ -1,10 +1,10 @@
 // The settings window: the VPN server, signing in, the apps that may connect, and OpsDesk itself.
 import type { VNode } from "preact";
-import { useState } from "preact/hooks";
-import { Said, Switch, useAct, type Act } from "./act";
+import { useEffect, useState } from "preact/hooks";
+import { CopyButton, Said, Switch, useAct, type Act } from "./act";
 import { call, lockedBackup, read, currentSession, save } from "./api";
 import { confirmed } from "./confirm-you";
-import { day, useRead } from "./data";
+import { day, readHost, useRead } from "./data";
 import { Mail } from "./mail";
 import { ask } from "./modal";
 import { BlockLists, Names } from "./names";
@@ -187,7 +187,8 @@ function Apps() {
   );
 }
 
-type Web = { on: boolean; password_sign_in: boolean; needs_code: boolean; command: string; inside_only: boolean; vpn_address: string };
+type Domain = { name: string; url: string; until: number; problem: string; busy: boolean; next: number };
+type Web = { on: boolean; password_sign_in: boolean; needs_code: boolean; command: string; inside_only: boolean; vpn_address: string; domain: Domain };
 
 /** Whether a browser gets these pages at all. The apps do not need them. */
 function WebInterface() {
@@ -219,7 +220,64 @@ function WebInterface() {
         </span>
         <Switch on={data.inside_only} label="Only from inside the VPN" busy={act.busy} onChange={inside} />
       </div>
+      <Certificate at={data.domain} act={act} again={again} />
     </section>
+  );
+}
+
+/** The certificate that browsers trust, which the server gets for a name of its own. */
+function Certificate({ at, act, again }: { at: Domain; act: Act; again: () => unknown }) {
+  const waits = !!at.name && !at.problem && !at.url;
+  useEffect(() => { // it comes within two minutes, or says what is wrong
+    if (!at.busy && !waits) return;
+    const t = setInterval(() => void again(), 3000);
+    return () => clearInterval(t);
+  }, [at.busy, waits]);
+  if (!at.name) {
+    if (currentSession()?.address) return null; // the owner's own proxy has one
+    return (
+      <div class="line">
+        <span><strong>A certificate that browsers trust</strong><small>Do you have a name for this server, like vpn.example.com? Then the warning of the browser goes away</small></span>
+        <button type="button" class="btn secondary" onClick={() => void ask<void>("A name for this server", (close) => <NameWindow close={() => close()} />)}>How…</button>
+      </div>
+    );
+  }
+  const retry = () => act.run(() => call("web_interface.certificate"), () => "The server asks Let's Encrypt again. That can take two minutes.").then(() => setTimeout(() => void again(), 1000));
+  return (
+    <div class="line">
+      <span>
+        <strong>{at.name}</strong>
+        {at.url && <small>{at.url === location.origin ? "This page" : <a href={at.url}>{at.url}</a>} opens without a warning. {at.problem ? `The certificate ends on ${day(at.until)}` : `The certificate is good until ${day(at.until)}, and is renewed long before`}</small>}
+        {at.busy || waits ? <small role="status">Getting the certificate from Let's Encrypt…</small> : at.problem && <small class="warn" role="alert">{at.problem}</small>}
+      </span>
+      {at.problem && !at.busy && <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void retry()}>Try again</button>}
+    </div>
+  );
+}
+
+const INSTALL = "curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/docker/install.sh";
+const NAME = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+
+function NameWindow({ close }: { close: () => void }) {
+  const { data: host } = useRead(readHost);
+  const [own, setTyped] = useState<string | null>(null);
+  const byName = !!host && /[a-z]$/i.test(host); // the devices know this server by a name already
+  const typed = own ?? (byName ? host : "");
+  const name = typed.trim().toLowerCase().replace(/^https:\/\//, "").replace(/[/.]*$/, "");
+  const good = NAME.test(name);
+  const line = `${INSTALL} | OPSDESK_VPN_DOMAIN=${name} sh`;
+  return (
+    <div class="flow">
+      <p>Your server then gets a certificate from Let's Encrypt, free of charge, and renews it by itself. This page and your invitations open without a warning. The apps that are connected notice nothing.</p>
+      <label class="field"><span>The name</span><input autocapitalize="off" autocomplete="off" spellcheck={false} placeholder="vpn.example.com" value={typed} onInput={(e) => setTyped(e.currentTarget.value)} /></label>
+      {typed && !good && <p class="muted">Type a whole name, like vpn.example.com.</p>}
+      <p><strong>1. Let the name lead to this server.</strong> At the company where you have the name, add an <strong>A record</strong> for it{host && !byName ? <> with <span class="mono">{host}</span></> : " with this server's address"}, if there is none yet. No proxy in between.</p>
+      <p><strong>2. Open TCP port 443,</strong> from everywhere: at your hosting company under Firewall, or in your router at home.</p>
+      <p><strong>3. Sign in to your server</strong> and run this line. The VPN stops for a few seconds.</p>
+      {good ? <><p class="mono box">{line}</p><div class="btn-row"><CopyButton text={line} label="Copy the line" primary /></div></> : <p class="muted">The line comes here when you have typed the name.</p>}
+      <p class="muted">The name becomes public, because every certificate is in a public list. You accept <a href="https://letsencrypt.org/repository/" target="_blank" rel="noreferrer">the terms of Let's Encrypt</a> with it.</p>
+      <div class="btn-row"><button type="button" class="btn secondary" onClick={close}>Close</button></div>
+    </div>
   );
 }
 

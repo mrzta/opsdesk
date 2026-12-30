@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/mrzta/opsdesk/internal/domain"
 )
 
 func TestFromEnv(t *testing.T) {
@@ -39,6 +41,18 @@ func TestFromEnv(t *testing.T) {
 	} {
 		if c, _ := read("OPSDESK_VPN_CANONICAL_URL=" + set); c.CanonicalURL != want {
 			t.Errorf("%s: %s", set, c.CanonicalURL)
+		}
+	}
+	if c, _ := read(); c.Domain != "" || c.Authority != domain.LetsEncrypt || !strings.HasPrefix(c.Authority, "https://") {
+		t.Errorf("without a name: %q %q", c.Domain, c.Authority)
+	}
+	for set, want := range map[string]string{
+		"vpn.example.com": "vpn.example.com", " VPN.Example.com. ": "vpn.example.com", "https://vpn.example.com/": "vpn.example.com", "a.xn--p1ai": "a.xn--p1ai",
+		"vpn": "", "203.0.113.5": "", "vpn.example.com:8443": "", "https://vpn.example.com/app": "", "-a.example.com": "", "a..example.com": "", "*.example.com": "", "a_b.example.com": "",
+		"vpn.example.com other": "", "[::1]": "", strings.Repeat("a", 64) + ".example.com": "", strings.Repeat("a.", 130) + "com": "",
+	} { // one that is wrong does not end the VPN
+		if c, err := read("OPSDESK_VPN_DOMAIN="+set, "OPSDESK_VPN_ACME=http://ca.example.com"); err != nil || c.Domain != want || c.Authority != domain.LetsEncrypt {
+			t.Errorf("%s: %q %q %v", set, c.Domain, c.Authority, err)
 		}
 	}
 	for _, bad := range []string{"OPSDESK_VPN_BIND=0.0.0.0", "OPSDESK_VPN_BIND=127.0.0.1 ::", "OPSDESK_VPN_BIND=home", "OPSDESK_VPN_AUTH=magic"} {

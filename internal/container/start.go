@@ -72,6 +72,11 @@ func Start(cfg config.Config) int {
 
 	web := AsWeb("serve")
 	web.Env = append(os.Environ(), "OPSDESK_VPN_BIND="+strings.Join(bind, " "))
+	if door := c.door(net.JoinHostPort(bind[0], "443")); door != nil {
+		web.ExtraFiles = []*os.File{door} // number 3
+		web.Env = append(web.Env, doorIs+"=3")
+		defer door.Close()
+	}
 	web.Stdout, web.Stderr = os.Stdout, os.Stderr
 	if err := web.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, "the web interface did not start:", err)
@@ -121,9 +126,9 @@ func (c *container) prepare() (bind []string, err error) {
 	hostIP, _, _ := strings.Cut(os.Getenv("OPSDESK_HOST_IP"), "/") // set when the container has its own network
 	webIP := os.Getenv("OPSDESK_WEB_IP")
 	c.checkRights()
-	if c.cfg.Auth == "none" && webIP != "127.0.0.1" && webIP != "::1" {
+	if c.cfg.Auth == "none" && (c.cfg.Domain != "" || webIP != "127.0.0.1" && webIP != "::1") {
 		return nil, errors.New("refusing to start: OPSDESK_VPN_AUTH=none would put the VPN's admin page, with no sign-in, on the network.\n" +
-			"  Remove it from .env (the default is a password), or set WEB_IP=127.0.0.1 to keep the page on this server only.")
+			"  Remove it from .env (the default is a password), or set WEB_IP=127.0.0.1 and no OPSDESK_VPN_DOMAIN to keep the page on this server only.")
 	}
 	if err := c.masterKey(); err != nil {
 		return nil, err
@@ -168,6 +173,51 @@ func (c *container) prepare() (bind []string, err error) {
 	}
 	c.addresses = append([]string{hostIP, webIP}, bind...)
 	return bind, errors.Join(c.certificate(), c.setupLink(at), c.owners())
+}
+
+// doorIs names the file of the web interface that is port 443.
+const doorIs = "OPSDESK_DOOR"
+
+// door opens port 443 for the name of this server. That takes root, so the web interface gets it when it is open.
+func (c *container) door(at string) *os.File {
+	if c.cfg.Domain == "" {
+		return nil
+	}
+	if c.cfg.AppPort == 443 {
+		warn("OPSDESK_VPN_PORT is 443, so nobody gets to this server at %s. Take that line out of .env", c.cfg.Domain)
+		return nil
+	}
+	l, err := net.Listen("tcp", at)
+	if err != nil {
+		warn("nobody gets to this server at %s, because its port 443 is taken: %v", c.cfg.Domain, err)
+		return nil
+	}
+	defer l.Close() // the file stays open
+	f, err := l.(*net.TCPListener).File()
+	if err != nil {
+		warn("port 443: %v", err)
+		return nil
+	}
+	return f
+}
+
+// Door is that port in the web interface, or nil.
+func Door() net.Listener {
+	number, err := strconv.Atoi(os.Getenv(doorIs))
+	if err != nil {
+		return nil
+	}
+	f := os.NewFile(uintptr(number), "port 443") //nolint:gosec // a small number
+	if f == nil {
+		return nil
+	}
+	defer f.Close()
+	l, err := net.FileListener(f)
+	if err != nil {
+		log.Printf("ERROR port 443: %v", err)
+		return nil
+	}
+	return l
 }
 
 // checkRights says plainly what this container was not given, before a command fails for it.

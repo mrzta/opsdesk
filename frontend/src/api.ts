@@ -22,6 +22,8 @@ export type Session = {
   vpn_ready: boolean;
   /** False: this account has no second factor yet, and opens nothing before it has. */
   two_factor: boolean;
+  /** Where browsers trust this server, or "": then people take the address of this page. */
+  address: string;
 };
 
 /** What people read when something fails, in one place. */

@@ -1,13 +1,13 @@
 # operations_test.go says how to read this and how to record it again.
 === auth=none
-GET /api/health && GET /api/v1 => 200 200 e724fb1f
-GET /api/v1/session => 200 6eef4bd9
-web_interface.get && web_interface.get?bogus=1 && web_interface.get {} => 200 400 200 629521a5
+GET /api/health && GET /api/v1 => 200 200 99921047
+GET /api/v1/session => 200 487a4696
+web_interface.get && web_interface.get?bogus=1 && web_interface.get {} => 200 400 200 cd6a5e22
 ! with X-CSRF-Token: wrong && web_interface.get {} => 400 eef8f1f8
 ! with && does.not.exist {} => 404 8709b56e
 clients.add && clients.list?with_spark=false&now=1798459300.5 && clients.list?now=x && clients.add [1] => 405 200 400 400 c4007d1e
 security.view => 200 97fc36e7
-web_interface.get && web_interface.set {"on":false} => 200 400 44a5777f
+web_interface.get && web_interface.set {"on":false} => 200 400 5fd149fc
 app_tokens.list => 200 1a4c6ad1
 GET /login => 302 13cfc857
 GET /api/stream => 404 3229699e
@@ -24,12 +24,12 @@ POST /setup username=admin&password=long-password-1&confirm=long-password-1&toke
 ! from 10.8.0.2 && GET /login && GET /setup => 200 200 1c074469
 ! with Accept: text/html && GET /login && GET /setup => 200 200 f3e05f61
 ! with && POST /setup token=tok-123&username=admin&password=short&confirm=short && POST /setup token=tok-123&username=a+b&password=long-password-1&confirm=long-password-1 => 400 400 5ef1c4b4
-POST /setup token=tok-123&username=admin&password=long-password-1&confirm=long-password-1 && GET /setup && GET /api/v1/session => 200 200 200 1fb0351a
+POST /setup token=tok-123&username=admin&password=long-password-1&confirm=long-password-1 && GET /setup && GET /api/v1/session => 200 200 200 b1c6d16b
 === signed-out
 GET /api/health => 200 dfe1f6ea
 GET /api/v1/session && GET /login && POST /login username=admin&password=wrong => 401 200 401 d07e8d25
 ! with X-CSRF-Token: wrong && POST /login username=admin&password=correct+horse+battery+staple => 400 6cdc143d
-! with && GET /login/2fa && POST /login username=admin&password=correct+horse+battery+staple && GET /api/v1/session => 200 200 200 e971cc90
+! with && GET /login/2fa && POST /login username=admin&password=correct+horse+battery+staple && GET /api/v1/session => 200 200 200 75e0d46c
 security.view => 200 098404fc
 ! with Accept: text/html && GET /login => 200 e0e50e70
 ! with && security.new_recovery_codes {"password":"<password>"} && security.cancel_2fa {} && security.start_2fa {"password":"wrong"} => 400 200 403 33bd98a1
@@ -37,7 +37,7 @@ security.start_2fa {"password":"<password>"} && security.view && security.start_
 security.confirm_2fa {"code":"<2fa>"} && security.view && security.start_2fa {"password":"<password>"} => 200 200 400 5b7cc55c
 POST /logout && GET /api/v1/session && GET /login && POST /login username=admin&password=correct+horse+battery+staple && GET /api/v1/session && GET /login/2fa => 200 401 200 200 401 200 7094b973
 POST /login/2fa code=12345 && POST /login/2fa code=<2fa> => 401 401 c3d8cf6b
-! wait 30s && POST /login/2fa code=<2fa> && GET /api/v1/session => 200 200 21978f85
+! wait 30s && POST /login/2fa code=<2fa> && GET /api/v1/session => 200 200 7c8f43f0
 security.new_recovery_codes {"password":"<password>","code":"12345"} && security.new_recovery_codes {"password":"<password>","code":"<codes 1>"} => 403 200 9f81eb85
 security.disable_2fa {"password":"<password>","code":"<codes 1>"} => 403 66a2baf7
 security.confirm_begin {} && security.confirm {"password":"<password>"} && security.confirm {"password":"<password>","code":"<codes 11>"} => 200 403 200 b813df2e
@@ -64,12 +64,13 @@ web_interface.set {"on":false,"password":"4"} && web_interface.set {"on":false,"
 ! with Authorization: Bearer odk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx && app.status && app.status && app.status && app.status && app.status && app.status => 401 401 401 401 401 429 54939246
 ! with && ! wait 301s && web_interface.set {"on":false,"password":"<password>"} => 200 5d00e6c3
 === apps
-web_interface.get && web_interface.set {"on":false,"password":"<password>"} && web_interface.get => 200 200 200 6b4b326a
+web_interface.get && web_interface.set {"on":false,"password":"<password>"} && web_interface.get => 200 200 200 33a546a6
 ! with Accept: text/html && GET /app => 403 fc7824f9
 GET /login => 403 fc7824f9
 GET /static/login.js => 403 fc7824f9
 ! with && GET /login => 200 06a8699a
 web_interface.set {"on":true} && web_interface.set {"on":true} => 200 200 6356d56b
+web_interface.certificate {} => 404 25ab0b25
 security.passkey_begin {"password":"<password>"} => 400 a49c95a0
 app_tokens.list => 200 57d05fc0
 ! token look && ! wait 1s && ! token exit phone && app_tokens.list => 200 7deee2dd
@@ -194,7 +195,7 @@ POST /api/v1/files/backup "--XX\r\nContent-Disposition: form-data; name=\"file\"
 backups.restore {"backup_id":"../x","ack":true} && backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d","ack":true} => 404 200 d9570b7f
 ! wait 601s && backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d","ack":true} && GET /api/v1/files/backup && security.confirm {"password":"no"} => 403 403 403 d25e42d2
 security.confirm_begin {} && security.confirm {"password":"<password>"} && backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d","ack":true} => 200 200 200 77af13a7
-! helper server-ready {"configured":false} && GET /api/v1/session => 200 06b4742c
+! helper server-ready {"configured":false} && GET /api/v1/session => 200 2fa86d66
 backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d","ack":true} => 200 f2a09fc2
 ! fail backup-create backup-stage backup-preview backup-restore && GET /api/v1/files/backup => 502 5462ef44
 ! with Content-Type: multipart/form-data; boundary=XX => e3b0c442
@@ -260,7 +261,7 @@ security.confirm_begin {} && security.confirm {"credential":<use phone count=2>}
 POST /logout => 200 edacc462
 ! with Accept: text/html && GET /login => 200 10835aac
 ! with Accept: text/html | Host: other.example && GET /login => 200 f32b162b
-! with && GET /login && POST /login/passkey/options {} && POST /login/passkey {"credential":<use laptop count=5>} && GET /api/v1/session && POST /logout && GET /login => 200 200 200 200 200 200 d03a174d
+! with && GET /login && POST /login/passkey/options {} && POST /login/passkey {"credential":<use laptop count=5>} && GET /api/v1/session && POST /logout && GET /login => 200 200 200 200 200 200 8992d708
 POST /login/passkey/options {} && POST /login/passkey {"credential":<use stick>} => 200 200 9ffa02b0
 security.view && security.passkey_remove {"id":"x","password":"<password>"} && security.passkey_remove {"id":"x","password":"no"} => 200 404 403 efcd708f
 security.passkey_remove {"id":"<id 2>","password":"<password>"} => 200 059ffe95

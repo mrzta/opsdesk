@@ -1,0 +1,9 @@
+# Port 443, for a server with a name of its own, like vpn.example.com. The server gets a certificate that browsers trust, and
+# needs this port for it: Let's Encrypt looks there. The installer sets it up when you give it the name:
+#   curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/docker/install.sh | OPSDESK_VPN_DOMAIN=vpn.example.com sh
+# By hand: OPSDESK_VPN_DOMAIN=vpn.example.com and COMPOSE_FILE=compose.yaml:compose.domain.yaml in .env (with
+# :compose.secrets.yaml after it, if that is there now). compose.host.yaml does not need this file.
+services:
+  opsdesk:
+    ports:
+      - "${WEB_IP:-${HOST_IP:?put HOST_IP=<this server's address> in .env}}:443:443"

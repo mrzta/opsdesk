@@ -37,11 +37,12 @@ It asks to install Docker, the program that OpsDesk runs in. Press Enter. A lot 
 - **Never send this link to anyone:** whoever opens it first owns the server. After step 3 it is of no more use.
 - *"curl: command not found"?* Run `apt update && apt install -y curl`, then the line again.
 - *Is your name on the server not root?* End the line with `| sudo sh`.
+- *Do you have a domain name?* Then the server can get a certificate that browsers trust, and nobody sees a warning. You can do that now or at any time later: [a name for your server](#a-name-for-your-server).
 
 **3. Make your account.** In the black window, drag with the mouse over the whole link, from `https` to the last letter, and press Ctrl+C. Open your browser,
 click in the bar at the top, press Ctrl+V and Enter.
 
-- The browser warns once, because your server made its own certificate. In the black window stands the **check code of this server**. In the browser, click on *Not secure* and then on the
+- The browser warns once, because your server made its own certificate (with a name it does not). In the black window stands the **check code of this server**. In the browser, click on *Not secure* and then on the
   certificate: its *SHA-256 fingerprint* has to be the same. Then *Advanced* and *Continue*. Is it another one? Stop: somebody is in between.
 - Take a long password that you use nowhere else, and write it down: anyone on the internet can reach this page.
 - Then it asks for an **authenticator app** on your phone, like Google Authenticator. Scan the picture with it and type the 6 digits. Keep the recovery codes.
@@ -130,7 +131,7 @@ The apps update themselves. For the rest, sign in to your server as in step 1:
 
 | | |
 |---|---|
-| Update the server, about once a month | run the line from step 2 again. It also shows the check code again |
+| Update the server, about once a month | run the line from step 2 again, without a name: it knows yours. Without one it also shows the check code again |
 | No internet, and the app waits for your server | restart the server on your hosting company's website. If you can't wait, press Disconnect, but then you are not protected |
 | Is it working? | the PC says **Protected**. Press **Protection**, then **Check for leaks** |
 | New phone or PC | step 6 with a new code, or step 4 with the same three. Then remove the old one on the web page |
@@ -155,10 +156,31 @@ All of them, with what they mean, are in [`docker/env.example`](docker/env.examp
 
 - **Close the page to the internet:** `WEB_IP=127.0.0.1`. It then opens through the VPN only, and nobody new can sign in to the apps from outside, so
   connect your devices first. Open is fine too: your account needs a code from your phone.
-- **A trusted certificate,** which passkeys need: put your own reverse proxy in front, and set `OPSDESK_TRUSTED_PROXY` to its address and
-  `OPSDESK_VPN_CANONICAL_URL` to the name in the browser. It must pass on `Host`, `X-Forwarded-For` and WebSocket upgrades, without buffering.
+- **A trusted certificate,** which passkeys need: give your server [a name](#a-name-for-your-server). Does another web server have port 443 on it? Then let that one be the reverse proxy in front, and set
+  `OPSDESK_TRUSTED_PROXY` to its address and `OPSDESK_VPN_CANONICAL_URL` to the name in the browser. It must pass on `Host`, `X-Forwarded-For` and WebSocket upgrades, without buffering.
 - **The server itself on the VPN address,** for SSH for example: use [`compose.host.yaml`](compose.host.yaml) as `compose.yaml`. Devices then also stay
   connected during an update. Port 53 on the VPN address must be free.
+
+### A name for your server
+
+With a domain name, like `example.com`, your server gets a certificate from [Let's Encrypt](https://letsencrypt.org), free of charge, and renews it by itself. The web page and your invitations then open without a
+warning, and passkeys work. Your apps and devices notice nothing. Without a name everything stays as it is.
+
+1. At the company where you have the domain, add an **A record**: the name `vpn`, and as its value the address of your server. No proxy in between: at Cloudflare, *DNS only*.
+2. Let **TCP 443** in from everywhere, beside the two of step 3 above. Is the server at home? Forward it in your router.
+3. Run the line of step 2 again, with your name in it. After `| sudo` it goes in the same place, before `sh`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/docker/install.sh | OPSDESK_VPN_DOMAIN=vpn.example.com sh
+```
+
+*You see:* `OpsDesk is running: https://vpn.example.com/`. Take that address from now on, without a number at the end. The same is on the page under *Settings*, *Web interface*, which also makes the line for you.
+
+- The name becomes public, because every certificate is in a public list. Whoever finds it there finds the sign-in page, or nothing when the page only opens from inside the VPN.
+- *No certificate?* The installer and the page say what is wrong, mostly the record or the port. The server tries again by itself, and the old address goes on working meanwhile.
+- With *Only from inside the VPN* on, your own page stays at `https://10.8.0.1:8090`, with the server's own certificate. The invitations have the name.
+- A renewal that fails for weeks is in the mails about *This server*, if you have those on. The VPN does not depend on it.
+- To stop with it, run the line with nothing after `OPSDESK_VPN_DOMAIN=`. Sign in with your password then: a passkey belongs to the name.
 
 ## For developers
 

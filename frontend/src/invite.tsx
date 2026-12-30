@@ -1,7 +1,7 @@
 // An invitation that works once: it sets up a device, or the app of a person. As a code to scan, and as a link to copy or to send by mail.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CopyButton, Said, useAct } from "./act";
-import { call, read } from "./api";
+import { call, currentSession, read } from "./api";
 import { confirmed } from "./confirm-you";
 import { failText } from "./crash";
 import { readHost, useRead } from "./data";
@@ -22,15 +22,17 @@ export function Ready({ who, token, brief, auto }: { who: Who; token: string; br
   const { data, again } = useRead(() => read<MailAccount>("mail.view"));
   const act = useAct();
   const [to, setTo] = useState(who.email ?? "");
-  const [at, setAt] = useState(INSIDE ? "" : location.origin); // "": not known yet
+  const named = currentSession()?.address ?? ""; // it works from everywhere, and without a warning
+  const guess = INSIDE && !named;
+  const [at, setAt] = useState(named || (INSIDE ? "" : location.origin)); // "": not known yet
   const [made, setMade] = useState<{ link: string; svg: string } | null>(null);
   const [error, setError] = useState("");
-  const [known, setKnown] = useState(!INSIDE); // the address is one for outside, and nobody is just typing it
+  const [known, setKnown] = useState(!guess); // the address is one for outside, and nobody is just typing it
   const [sent, setSent] = useState(false);
   const tried = useRef(false);
   // Opened at home or through the VPN: a new phone is in neither, so begin with the address that devices connect to.
   useEffect(() => {
-    if (!INSIDE) return;
+    if (!guess) return;
     readHost().then((host) => {
       const outside = !!host && !inside(host);
       setAt(outside ? `https://${host.includes(":") ? `[${host}]` : host}${location.port ? `:${location.port}` : ""}` : location.origin);
@@ -83,7 +85,7 @@ export function Ready({ who, token, brief, auto }: { who: Who; token: string; br
         {made && !made.svg ? <p class="error" role="alert">Your server could not draw the code. The link does the same.</p> : made ? <img class="qr" src={`data:image/svg+xml,${encodeURIComponent(made.svg)}`} alt={`Code of the invitation for ${who.display}`} /> : <div class="qr wait" role="status" aria-label="Loading" />}
       </div>
       {error && <p class="error" role="alert">{error}</p>}
-      {INSIDE && (
+      {guess && (
         <label class="field">
           <span>Address in the code</span>
           <input inputMode="url" autocapitalize="off" spellcheck={false} value={at} onInput={(e) => (setAt(e.currentTarget.value), setKnown(false))} />

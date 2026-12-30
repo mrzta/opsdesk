@@ -220,6 +220,59 @@ echo "$shown" | grep -q "Password set for 'admin'" || fail "opsdesk-vpn-passwd"
 ! echo "$shown" | grep -q "$word" || fail "the password is shown while it is typed"
 [ "$(inside stat -c '%a %u' $STATE/admin.json)" = "600 10001" ] || fail "the owner of the admin account"
 
+step "a name, and a certificate that browsers trust"
+# Pebble is the test server of Let's Encrypt itself: it asks for the same proof, on port 443 of this machine.
+name=vpn.example.com
+ca=$OPSDESK_DIR/pebble
+mkdir "$ca"
+cat > "$ca/config.json" <<END
+{"pebble": {"listenAddress": "0.0.0.0:14000", "managementListenAddress": "127.0.0.1:15000", "certificate": "/test/certs/localhost/cert.pem",
+ "privateKey": "/test/certs/localhost/key.pem", "httpPort": 5002, "tlsPort": 443, "retryAfter": {"authz": 1, "order": 1},
+ "profiles": {"default": {"description": "90 days", "validityPeriod": 7776000}}}}
+END
+docker run -d --rm --name names --network host ghcr.io/letsencrypt/pebble-challtestsrv:2.10.3@sha256:0152c8cb506e2ecba2900ed47d23932e27e3e6575a7d2c8ef93c7719ee3dea4c \
+  -http01 "" -https01 "" -tlsalpn01 "" -doh "" -defaultIPv4 "$ip" -defaultIPv6 "" >/dev/null
+docker run -d --rm --name pebble --network host -v "$ca/config.json:/config.json:ro" ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef \
+  -config /config.json -dnsserver 127.0.0.1:8053 >/dev/null
+docker cp -q pebble:/test/certs/pebble.minica.pem "$ca/its-own.pem"
+curl -fsS --retry 10 --retry-all-errors --retry-delay 1 --cacert "$ca/its-own.pem" https://localhost:15000/roots/0 > "$ca/root.pem"
+cat "$ca/its-own.pem" "$ca/root.pem" > "$ca/both.pem"
+cat > "$OPSDESK_DIR/compose.pebble.yaml" <<END
+services:
+  opsdesk:
+    extra_hosts: ["pebble:$ip"]
+    environment: {SSL_CERT_FILE: /pebble.pem}
+    volumes: ["$ca/both.pem:/pebble.pem:ro"]
+END
+sed -i 's/^COMPOSE_FILE=.*/&:compose.pebble.yaml/' "$OPSDESK_DIR/.env"
+grep -q '^COMPOSE_FILE=.*pebble' "$OPSDESK_DIR/.env" || fail "this test does not reach .env"
+echo OPSDESK_VPN_ACME=https://pebble:14000/dir >> "$OPSDESK_DIR/.env"
+named() { curl -sS -o /dev/null -m 10 --resolve "$name:443:$ip" --cacert "$ca/root.pem" -w '%{http_code}' "https://$name/login"; }
+own() { curl -fsS -o /dev/null -m 10 --retry 3 --retry-all-errors --cacert "$OPSDESK_DIR/cert.pem" "https://$ip:8090/login"; }
+docker run -d --rm -p "$ip:443:5000" --name taken registry:2 >/dev/null
+said=$(OPSDESK_VPN_DOMAIN=$name sh docker/install.sh 2>&1) || fail "the installer, while another program has port 443: $said"
+echo "$said" | grep -q "goes on without the name" || fail "it does not say that port 443 is taken: $said"
+! grep -q "^OPSDESK_VPN_DOMAIN\|compose.domain" "$OPSDESK_DIR/.env" || fail "the name stays, so the next start fails"
+own || fail "the VPN server is gone because port 443 was taken"
+docker stop taken >/dev/null
+said=$(OPSDESK_VPN_DOMAIN=https://VPN.example.com/ sh docker/install.sh 2>&1) || fail "the installer with a name: $said"
+echo "$said" | grep -q "OpsDesk is running: https://$name/" || fail "no certificate: $said"
+cmp compose.domain.yaml "$OPSDESK_DIR/compose.domain.yaml" || fail "compose.domain.yaml is not the one of this version"
+[ "$(named)" = 200 ] || fail "the page by its name, with the certificate"
+own || fail "the server's own certificate is gone, which the apps know"
+! curl -ksS -o /dev/null -m 10 "https://$ip/login" 2>/dev/null || fail "port 443 answers who does not know the name"
+[ "$(inside stat -c '%a %u' $STATE/tls/domain/cert.pem $STATE/tls/domain/account.pem | xargs)" = "600 10001 600 10001" ] || fail "the keys of the certificate"
+was=$(inside sha256sum $STATE/tls/domain/cert.pem)
+docker restart opsdesk >/dev/null
+healthy
+[ "$(named)" = 200 ] && [ "$(inside sha256sum $STATE/tls/domain/cert.pem)" = "$was" ] || fail "after a restart it asks for another one"
+OPSDESK_VPN_DOMAIN='' sh docker/install.sh >/dev/null || fail "the installer, to take the name away"
+! named >/dev/null 2>&1 || fail "port 443 stays open without the name"
+own || fail "the page without the name"
+docker stop pebble names >/dev/null
+sed -i 's/:compose.pebble.yaml//; /^OPSDESK_VPN_ACME=/d' "$OPSDESK_DIR/.env"
+healthy
+
 step "the installer again, with an image from before it held these files"
 printf "FROM opsdesk:test\nRUN rm -r /usr/lib/opsdesk-vpn/install\n" | docker build -q -t opsdesk:before - >/dev/null
 OPSDESK_IMAGE=opsdesk:before OPSDESK_RAW="file://$PWD" sh docker/install.sh >/dev/null || fail "the installer with an older image"

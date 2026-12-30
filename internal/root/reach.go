@@ -198,7 +198,10 @@ func (p *netPlan) inside() (in []string) {
 			if p.reachesHome(device) {
 				continue
 			}
-			open := []string{"-m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY", "-p icmp", "-p tcp --dport " + pagePort()}
+			open := []string{"-m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY", "-p icmp"}
+			for _, port := range pagePorts() {
+				open = append(open, "-p tcp --dport "+port)
+			}
 			for _, l := range p.links {
 				if l.Name == device && l.Provider == "" { // the link on which it shares its own network
 					open = append(open, "-p udp --dport "+l.table())
@@ -272,12 +275,16 @@ func (p *netPlan) applySix() {
 	}
 }
 
-// pagePort is where the web interface is.
-func pagePort() string {
+// pagePorts are where the web interface is: one, and 443 when this server has a name of its own.
+func pagePorts() []string {
+	ports := []string{"8090"}
 	if port := os.Getenv("OPSDESK_VPN_PORT"); validPort(port) {
-		return port
+		ports[0] = port
 	}
-	return "8090"
+	if os.Getenv("OPSDESK_VPN_DOMAIN") != "" {
+		ports = append(ports, "443")
+	}
+	return ports
 }
 
 // goodReach is what the web interface said, in order, and without devices that are gone.

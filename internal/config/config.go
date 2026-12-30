@@ -4,13 +4,16 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/mrzta/opsdesk/internal/domain"
 	"github.com/mrzta/opsdesk/internal/proxy"
 )
 
@@ -21,6 +24,8 @@ type Config struct {
 	Auth           string // "password" or "none"
 	ServerName     string
 	CanonicalURL   string
+	Domain         string // this server's own name, for which it gets a certificate itself (internal/domain)
+	Authority      string // where it asks for that
 	BindAddresses  []string
 	TrustedProxies []netip.Prefix
 	AppPort        int
@@ -35,6 +40,7 @@ func (c Config) SessionsFile() string        { return c.Path("sessions.json") }
 func (c Config) AppTokensFile() string       { return c.Path("app-tokens.json") }
 func (c Config) WebInterfaceOffFile() string { return c.Path("web-interface-off") }
 func (c Config) TLSCertFile() string         { return c.Path("tls/cert.pem") }
+func (c Config) DomainDir() string           { return c.Path("tls/domain") }
 
 // InsideOnlyFile is there when the owner wants the admin's pages only from inside the VPN.
 func (c Config) InsideOnlyFile() string { return c.Path("inside-only") }
@@ -78,6 +84,17 @@ func address(text string) string {
 	return p.Scheme + "://" + strings.ToLower(p.Host)
 }
 
+var nameRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])$`) // so an IP address is none
+
+// domainName is a name like vpn.example.com, also when it was pasted as an address.
+func domainName(text string) (string, error) {
+	name := strings.TrimSuffix(strings.TrimRight(strings.TrimPrefix(strings.ToLower(text), "https://"), "/"), ".")
+	if name != "" && (len(name) > 253 || !nameRe.MatchString(name)) {
+		return "", fmt.Errorf("OPSDESK_VPN_DOMAIN is not a name like vpn.example.com: %q", text)
+	}
+	return name, nil
+}
+
 // FromEnv reads it with a function like os.Getenv. The version is the program's own.
 func FromEnv(version string, getenv func(string) string) (Config, error) {
 	get := func(name string) string { return strings.TrimSpace(getenv("OPSDESK_" + name)) }
@@ -102,6 +119,14 @@ func FromEnv(version string, getenv func(string) string) (Config, error) {
 	}
 	c.ServerName = c.ServerName[:min(len(c.ServerName), 63)]
 	var err error
-	c.BindAddresses, err = bindAddresses(get("VPN_BIND"))
-	return c, err
+	if c.BindAddresses, err = bindAddresses(get("VPN_BIND")); err != nil {
+		return c, err
+	}
+	if c.Domain, err = domainName(get("VPN_DOMAIN")); err != nil {
+		log.Printf("WARNING %v. This server goes on without a name", err) // a typing error must not end the VPN
+	}
+	if c.Authority = get("VPN_ACME"); !strings.HasPrefix(c.Authority, "https://") {
+		c.Authority = domain.LetsEncrypt
+	}
+	return c, nil
 }

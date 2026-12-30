@@ -36,7 +36,7 @@ func (o OpContext) PasskeyParty() *passkey.Party {
 	if !o.Auth.Enabled {
 		return nil
 	}
-	return passkey.PartyOf(o.Config.CanonicalURL)
+	return passkey.PartyOf(o.PublicURL())
 }
 
 func (o OpContext) passkeysWhy() string {

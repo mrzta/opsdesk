@@ -10,7 +10,7 @@ const NEWS = [
   { id: "exit", title: "Exit nodes", text: "One has not answered for 5 minutes, or is back" },
   { id: "device", title: "Devices", text: "A new one was added, or the time of one is up" },
   { id: "signin", title: "Signing in to this page", text: "Says when, from which address and with which browser" },
-  { id: "update", title: "New versions of OpsDesk", text: "Once for each version" },
+  { id: "update", title: "This server", text: "A new version of OpsDesk is out, or the certificate for its name can not be renewed" },
 ];
 type Typed = { host: string; port: string; user: string; password: string; from: string; to: string };
 

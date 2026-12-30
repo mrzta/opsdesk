@@ -52,6 +52,7 @@ type savedMail struct {
 	Waiting      []news           `json:"waiting"`
 	Gone         map[string]int64 `json:"gone"`    // exit nodes that the owner knows are gone, and since when they answer again
 	Version      string           `json:"version"` // the newest one that the owner knows of
+	Ending       int64            `json:"ending"`  // the end of the certificate that the owner knows is not renewed
 	Problem      string           `json:"problem"`
 }
 
@@ -261,6 +262,13 @@ func (o OpContext) mailNews(ctx context.Context, events []history.Event, expired
 			if x.add("update", "Version "+version+" is out", "OpsDesk VPN "+version+" is out, and this server has "+o.Config.Version+". To update, sign in to the server and run the line "+
 				"again that installed it. What is new: https://github.com/mrzta/opsdesk-vpn/blob/main/CHANGELOG.md") {
 				x.Version, fresh = version, true
+			}
+		}
+		if end := o.Domain.Ending(); end > 0 && end != x.Ending {
+			name := o.Domain.State()
+			if x.add("update", "The certificate of "+name.Name+" ends soon", "The certificate for "+name.Name+" can not be renewed, and ends on "+time.Unix(end, 0).UTC().Format("2 January 2006")+
+				". Browsers then no longer open this server's page by that name, and new invitations do not work. The VPN goes on.\n\n"+name.Problem) {
+				x.Ending, fresh = end, true
 			}
 		}
 		return fresh
@@ -473,7 +481,8 @@ type mailInviteInput struct {
 // invitation is the mail for a link. In a browser that can not check the server somebody on the same network can take the link away, and the warning looks the
 // same as ever. So only a server with a certificate that browsers trust sends people there. The apps check the certificate that the link names.
 func (o OpContext) invitation(rec *invites.Record, link string) string {
-	trusted := o.Config.CanonicalURL != "" && strings.HasPrefix(link, o.Config.CanonicalURL+"/")
+	at, _, _ := strings.Cut(link, "/i/")
+	trusted := o.trustedAt(at)
 	const warned = "The browser says that it does not know this server. Go on only in a network that you trust, like at home, and never on a public Wi-Fi: there it can mean that " +
 		"somebody is in between, who then gets the access."
 	text := "You are invited to a private VPN. This link sets it up for a device: " + rec.Client + ". Open the link on that device.\n\n" + link + "\n\n"

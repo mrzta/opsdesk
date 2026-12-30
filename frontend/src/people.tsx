@@ -2,7 +2,7 @@
 import { Plus } from "lucide-preact";
 import { useState } from "preact/hooks";
 import { CopyButton, Said, useAct } from "./act";
-import { call, read } from "./api";
+import { call, read, currentSession } from "./api";
 import { type Device, type Links, moment, type Person, useRead } from "./data";
 import { DeviceRow } from "./devices";
 import { APPS, openInvite, PhoneCode } from "./invite";
@@ -104,7 +104,7 @@ function Another({ p, close }: { p: Person; close: () => void }) {
       <div class="btn-row"><button type="button" class="btn" onClick={() => setCode(true)}>Show the code</button></div>
       <p class="muted">An invitation that you sent {p.name} before ends then.</p>
       <p><strong>A PC:</strong> install the app on it, <a href={APPS} target="_blank" rel="noreferrer">for Windows or Ubuntu</a>, and type the same three as before. Up to ten devices for each person.</p>
-      <p>Server</p><p class="mono box">{SERVER}</p>
+      <p>Server</p><p class="mono box">{server()}</p>
       <p>Name</p><p class="mono box">{p.name}</p>
       <p class="muted">The password was shown once, when it was made.</p>
       <div class="btn-row">
@@ -115,16 +115,16 @@ function Another({ p, close }: { p: Person; close: () => void }) {
   );
 }
 
-const SERVER = location.host.replace(/:8090$/, "");
+const server = () => (currentSession()?.address.replace("https://", "") || location.host).replace(/:8090$/, "");
 
 /** Shown once: the server does not keep the password itself. With `email` somebody is new, and is invited there. */
 function Login({ name, password, email, close }: { name: string; password: string; email?: string; close: () => void }) {
   const three = (
     <>
-      <p>Server</p><p class="mono box">{SERVER}</p>
+      <p>Server</p><p class="mono box">{server()}</p>
       <p>Name</p><p class="mono box">{name}</p>
       <p>Password</p><p class="mono box">{password}</p>
-      <div class="btn-row"><CopyButton text={`Server: ${SERVER}\nName: ${name}\nPassword: ${password}`} label="Copy all three" /></div>
+      <div class="btn-row"><CopyButton text={`Server: ${server()}\nName: ${name}\nPassword: ${password}`} label="Copy all three" /></div>
     </>
   );
   return (

@@ -3,6 +3,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/mrzta/opsdesk/internal/auth"
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/dnsfilter"
+	"github.com/mrzta/opsdesk/internal/domain"
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/history"
 	"github.com/mrzta/opsdesk/internal/invites"
@@ -48,6 +50,7 @@ type OpContext struct {
 	Updates    *updates.Service
 	Mail       *Mailbox
 	Hidden     *dnsfilter.Filter
+	Domain     *domain.Keeper
 
 	AppToken   *apptokens.Token // the app that asks; nil for a person
 	CallerIP   string
@@ -69,7 +72,16 @@ func NewOpContext(cfg config.Config, hc helper.Caller) OpContext {
 		Challenges: &passkey.Challenges{}, PCs: NewPCStore(cfg.Path("pc-vpn.json")), People: people.New(cfg.Path("people.json")),
 		Providers: NewProviders(cfg.Path("vpn-providers.json"), cfg.State), Updates: updates.New(cfg),
 		Mail: NewMailbox(cfg.Path("mail.json"), cfg.State), Hidden: dnsfilter.New(),
+		Domain: domain.New(cfg.Domain, cfg.Authority, cfg.DomainDir()),
 	}
+}
+
+// PublicURL is the address at which browsers trust this server, or "": the name for which it has a certificate, or what the owner set for a proxy.
+func (o OpContext) PublicURL() string { return cmp.Or(o.Domain.URL(), o.Config.CanonicalURL) }
+
+// trustedAt is whether browsers trust the server that answers at this address.
+func (o OpContext) trustedAt(origin string) bool {
+	return origin != "" && (strings.EqualFold(origin, o.Domain.URL()) || strings.EqualFold(origin, o.Config.CanonicalURL))
 }
 
 func (o OpContext) nowSecs() float64 { return float64(time.Now().UnixNano()) / 1e9 }

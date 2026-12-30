@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
@@ -33,20 +34,33 @@ func serve(cfg config.Config) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	web := &http.Server{
-		Handler: srv.Handler(), TLSConfig: secure,
-		ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10,
-		ReadTimeout: 10 * time.Minute, WriteTimeout: 10 * time.Minute, // a backup on a slow line takes a while, but nobody holds a connection for ever
-		IdleTimeout: 75 * time.Second, // a page that is open asks again and again: no new connection each time
+	handler := srv.Handler()
+	pages := func(secure *tls.Config) *http.Server {
+		s := &http.Server{
+			Handler: handler, TLSConfig: secure,
+			ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10,
+			ReadTimeout: 10 * time.Minute, WriteTimeout: 10 * time.Minute, // a backup on a slow line takes a while, but nobody holds a connection for ever
+			IdleTimeout: 75 * time.Second, // a page that is open asks again and again: no new connection each time
+		}
+		s.RegisterOnShutdown(srv.EndStreams)
+		return s
 	}
-	web.RegisterOnShutdown(srv.EndStreams)
-	failed, worked := make(chan error, len(cfg.BindAddresses)), make(chan struct{})
+	web, named := pages(secure), pages(srv.Domain.TLS(secure))
+	failed, worked := make(chan error, len(cfg.BindAddresses)+1), make(chan struct{})
 	for _, host := range cfg.BindAddresses {
 		l, err := listen(net.JoinHostPort(host, strconv.Itoa(cfg.AppPort)))
 		if err != nil {
 			return err
 		}
 		go func() { failed <- web.ServeTLS(l, "", "") }()
+	}
+	if cfg.Domain != "" {
+		door := container.Door()
+		srv.Domain.Opened(door != nil)
+		if door != nil {
+			go func() { failed <- named.ServeTLS(door, "", "") }()
+		}
+		go srv.Domain.Run(ctx)
 	}
 	go srv.Hidden.Run(ctx, func() netip.Addr { return core.OwnAddress(ctx, srv.OpContext) })
 	go func() {
@@ -61,7 +75,7 @@ func serve(cfg config.Config) error {
 	}
 	most, cancel := context.WithTimeout(context.Background(), container.AtMost)
 	defer cancel()
-	_ = web.Shutdown(most)
+	_, _ = named.Shutdown(most), web.Shutdown(most)
 	select {
 	case <-worked:
 	case <-most.Done():

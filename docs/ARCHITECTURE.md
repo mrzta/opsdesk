@@ -23,7 +23,7 @@ Windows app, Android app, browser ──HTTPS──▶ opsdesk serve     the pag
 | `android` | the Android app (Kotlin, WireGuard's own library) |
 
 Docker is the only way to run the server: `compose.yaml` gives it a network of its own, `compose.host.yaml` uses the host's, where WireGuard
-outlives the container and no device drops during an update. A web interface that ends takes the container with it, and Docker starts it again.
+outlives the container and no device drops during an update. `compose.domain.yaml` adds port 443, for a server with a name. A web interface that ends takes the container with it, and Docker starts it again.
 
 ## Nothing leaks
 
@@ -111,6 +111,10 @@ the VPN, and the firewall lets only those devices into it, only to that network.
 - **An invitation** is one link that works once, up to seven days, of which only the hash is kept. The web page shows it as a code to scan as well. An app that has it gets a device for that person
   (`people/join`, `internal/core/invite_ops.go`), or the settings of the device it was made for, and no password is made or changed. If that fails the link still counts. In a browser it gives a
   new password. Its page gives the link to the app: as a code to scan, or on Android with an `intent:` address that names our app, so that no other one can get it. After `#` the link names the server's own certificate, which no browser sends anywhere: who shows the code or sends the link vouches for the server. The mail sends people to the app and not to a browser, unless the server has a certificate that browsers trust.
+- **A name** (`OPSDESK_VPN_DOMAIN`, `internal/domain`) gives the server a second certificate, from Let's Encrypt, on a second door: port 443, which answers only to who asks for that name. Port 8090 keeps the
+  server's own certificate, so an app that knows it never sees another one. The proof goes over port 443 itself (TLS-ALPN-01), so port 80 stays closed. It renews when a third of the time is left; after a failure
+  it waits longer each time, also across restarts, and never asks more than four times an hour. Links, mails and passkeys take the name only while its certificate is good, and such a link has no
+  `#`. A browser from the internet that comes to the bare address is sent to the name; apps, private networks and the VPN are not. A wrong name or a failed renewal never stops the VPN.
 - One admin account (Argon2id), which opens nothing before it has two-factor codes; passkeys if you want; five wrong passwords lock an address out, each time for longer. A new
   password signs everybody out. A backup asks again for the password and code, or a passkey, when that is more than ten minutes
   ago: before it is downloaded, and before one replaces what is here.
@@ -138,6 +142,7 @@ the VPN, and the firewall lets only those devices into it, only to that network.
 | `history.db` | traffic and connections for each device (minutes 7 days, hours 90 days, days 2 years) |
 | `inside-only`, `web-interface-off` | there when the admin's pages only open from inside the VPN, or not at all |
 | `tls/` | the server's own certificate, which the apps know |
+| `tls/domain/` | with a name: the certificate that browsers trust and its key, the account at Let's Encrypt, and when it was last asked |
 | `backups/` | uploads for an hour, and the last five made before a change |
 | `/var/log/opsdesk-vpn` (volume `opsdesk-logs`) | `actions.log`: what an admin did, sign-ins and exits. The rest is in `docker logs` |
 

@@ -216,6 +216,9 @@ func (w *answer) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // canonicalTarget is where a visit by bare IP has to go instead, or "": the address that the owner set. Devices keep
 // using the VPN address, where they know the certificate.
 func (s *Server) canonicalTarget(r *http.Request) string {
+	if s.toName(r) {
+		return s.Domain.URL() + r.URL.RequestURI()
+	}
 	at := r.URL.Path
 	if s.Config.CanonicalURL == "" || at == "/api/health" || strings.HasPrefix(at, "/pc/") || strings.HasPrefix(at, "/api/v1/device") ||
 		!isIPHost(proxy.StripPort(proxy.ClientHost(r, s.Config.TrustedProxies))) {
@@ -226,6 +229,27 @@ func (s *Server) canonicalTarget(r *http.Request) string {
 		return ""
 	}
 	return s.Config.CanonicalURL + r.URL.RequestURI()
+}
+
+// toName is whether a browser should ask for this page by the name that has a certificate. At home the name may lead to a router that does not
+// send it back in, so only who comes from the internet has to: that is where the authority saw it work. The apps stay where they are.
+func (s *Server) toName(r *http.Request) bool {
+	name, isNamed := strings.CutPrefix(s.Domain.URL(), "https://")
+	host := strings.TrimSuffix(strings.ToLower(proxy.ClientHost(r, s.Config.TrustedProxies)), ":443")
+	if !isNamed || host == name || !isIPHost(proxy.StripPort(host)) && proxy.StripPort(host) != name || r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	from, err := netip.ParseAddr(clientIP(r))
+	if _, app := apptokens.Bearer(r.Header.Get("Authorization")); err != nil || app || wantsJSON(r) || !onTheInternet(from.Unmap()) {
+		return false
+	}
+	return isWebPage(r) || strings.HasPrefix(r.URL.Path, "/i/")
+}
+
+var shared = netip.MustParsePrefix("100.64.0.0/10") // behind the router of a provider
+
+func onTheInternet(a netip.Addr) bool {
+	return a.IsGlobalUnicast() && !a.IsPrivate() && !shared.Contains(a)
 }
 
 func (s *Server) securityHeaders(w http.ResponseWriter, r *http.Request) {

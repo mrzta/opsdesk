@@ -247,7 +247,7 @@ func (s *Server) handleV1Session(w http.ResponseWriter, r *http.Request) {
 	sd := s.CookieCodec.ReadRequest(r)
 	writeResult(w, map[string]any{
 		"user": cmp.Or(sd.User, "internal"), "csrf": s.withCSRF(w, sd), "app_version": s.Config.Version, "api_version": apiV1Version, "vpn_ready": s.VPNReady(r.Context()),
-		"two_factor": !s.needsTwoFactor(),
+		"two_factor": !s.needsTwoFactor(), "address": s.PublicURL(),
 	})
 }
 

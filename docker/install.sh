@@ -20,12 +20,29 @@ get() {
   { { docker run --rm --network none --entrypoint cat "$IMAGE" "/usr/lib/opsdesk-vpn/install/${1##*/}" > "$2.new" 2>/dev/null ||
     curl -fsSL "$RAW/$1" -o "$2.new"; } && mv "$2.new" "$2"; } || die "The download failed. $again"
 }
+setting() { sed -n "s/^$1=//p" .env 2>/dev/null | tail -n1 | sed "s/[[:space:]]#.*//; s/[\"'[:space:]]//g"; } # what .env says
+# use_name puts the name of this server into .env, or takes it away. Docker then opens port 443 as well, or not; in the host's network that takes no file.
+use_name() {
+  [ -z "$(tail -c1 .env)" ] || echo >> .env
+  sed -i '/^OPSDESK_VPN_DOMAIN=/d' .env
+  [ -z "$1" ] || echo "OPSDESK_VPN_DOMAIN=$1" >> .env
+  had=$(setting COMPOSE_FILE)
+  files=$(printf %s "$had" | sed 's/:compose\.domain\.yaml//')
+  if [ -n "$1" ] && [ "$file" = compose.yaml ]; then
+    if [ -z "$files" ]; then
+      files=compose.yaml
+      [ ! -f compose.override.yaml ] || files=$files:compose.override.yaml # what Docker takes by itself
+    fi
+    files=$files:compose.domain.yaml
+  fi
+  [ "$files" = "$had" ] || { sed -i '/^COMPOSE_FILE=/d' .env; [ -z "$files" ] || echo "COMPOSE_FILE=$files" >> .env; }
+}
 is_public() { # an address on the internet, not one of a home, office or provider network
   case "$1" in
     "" | 10.* | 127.* | 169.254.* | 192.168.* | 172.1[6-9].* | 172.2?.* | 172.3[01].* | 100.6[4-9].* | 100.[7-9]?.* | 100.1[01]?.* | 100.12[0-7].*) return 1 ;;
   esac
 }
-[ "$(id -u)" -eq 0 ] || die "You are signed in as $(id -un), not as root. Run the same line again, but with  | sudo sh  at the end."
+[ "$(id -u)" -eq 0 ] || die "You are signed in as $(id -un), not as root. Run the same line again, but with  | sudo ${OPSDESK_VPN_DOMAIN:+OPSDESK_VPN_DOMAIN=$OPSDESK_VPN_DOMAIN }sh  at the end."
 case $(uname -m) in x86_64 | amd64) ;; *) die "OpsDesk needs a server with an Intel or AMD processor (x86), and this one is $(uname -m). Order another one, not ARM." ;; esac
 command -v curl >/dev/null || die "curl is missing: apt install curl"
 if ! docker compose version >/dev/null 2>&1; then
@@ -48,7 +65,7 @@ fi
 mkdir -p "$DIR"
 cd "$DIR"
 # The one that Docker will take too: from this line, from .env, or the newest.
-IMAGE=${OPSDESK_IMAGE:-$(sed -n 's/^OPSDESK_IMAGE=//p' .env 2>/dev/null | tail -n1 | sed "s/[[:space:]]#.*//; s/[\"'[:space:]]//g")}
+IMAGE=${OPSDESK_IMAGE:-$(setting OPSDESK_IMAGE)}
 IMAGE=${IMAGE:-ghcr.io/mrzta/opsdesk:latest}
 if [ -z "${OPSDESK_IMAGE:-}" ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   echo "Downloading OpsDesk. This can take a few minutes ..."
@@ -107,6 +124,23 @@ if [ "$file" = compose.yaml ] && grep -q '^WEB_IP=127.0.0.1$' .env &&
     echo "The page now opens on this server's own address, so you can create your account."
   fi
 fi
+# The name of this server, from this line or from before. An empty one on this line takes it away.
+name=$(setting OPSDESK_VPN_DOMAIN)
+if [ -n "${OPSDESK_VPN_DOMAIN+set}" ]; then
+  name=$(printf %s "$OPSDESK_VPN_DOMAIN" | tr '[:upper:]' '[:lower:]' | sed 's|^https://||; s|[/.]*$||')
+  [ -z "$name" ] || printf %s "$name" | grep -Eqx '([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]' ||
+    die "OPSDESK_VPN_DOMAIN has to be a name like vpn.example.com, and not: $OPSDESK_VPN_DOMAIN"
+  unset OPSDESK_VPN_DOMAIN # Docker takes it from .env
+  if [ -n "$name" ]; then
+    case "$(setting WEB_IP)" in 127.* | ::1) die "WEB_IP in $DIR/.env closes the page to everybody but this server, and a name opens it. Remove that line first, or go without a name." ;; esac
+    [ "$(setting OPSDESK_VPN_PORT)" != 443 ] || die "The name needs port 443, which is the port of the page now. Remove the line OPSDESK_VPN_PORT=443 from $DIR/.env, and run the same line again."
+    [ "$(setting OPSDESK_VPN_AUTH)" != none ] || die "OPSDESK_VPN_AUTH=none in $DIR/.env lets anybody in, and a name leads them there. Remove that line first, or go without a name."
+    echo "The certificate for $name comes from Let's Encrypt. Its terms: https://letsencrypt.org/repository/"
+    echo "The name becomes public, in the list that has every certificate. Whoever finds it there only finds the sign-in page."
+  fi
+fi
+[ -z "$name" ] || [ "$file" != compose.yaml ] || get compose.domain.yaml compose.domain.yaml
+use_name "$name"
 
 first="" moving=""
 before=$(docker inspect -f '{{.Image}}' opsdesk 2>/dev/null) || before="" # the version that runs now
@@ -169,7 +203,20 @@ wait_healthy() {
   done
 }
 echo "Starting ..."
-docker compose --progress quiet up -d || go_back "OpsDesk did not start (see above). Does it say that a port is in use? Then another program on this server has it. Take another one for the page or for the VPN, with one of these lines, and then run the same line again:
+no_name="" started=1
+docker compose --progress quiet up -d || started=""
+if [ -z "$started" ] && [ -n "$name" ]; then # the VPN comes first
+  use_name ""
+  if docker compose --progress quiet up -d; then
+    started=1
+    no_name="Another program on this server has port 443, often a web server like nginx, Apache or Caddy. So OpsDesk goes on without the name $name.
+Stop that program, or let it pass the page on (README, under Settings). Then run the same line again, with the name."
+    name=""
+  else
+    use_name "$name"
+  fi
+fi
+[ -n "$started" ] || go_back "OpsDesk did not start (see above). Does it say that a port is in use? Then another program on this server has it. Take another one for the page or for the VPN, with one of these lines, and then run the same line again:
   echo OPSDESK_VPN_PORT=8091 >> $DIR/.env
   echo VPN_PORT=51821 >> $DIR/.env"
 wait_healthy
@@ -184,11 +231,11 @@ if [ -f /etc/opsdesk-vpn/server.conf ]; then
   systemctl disable "wg-quick@$(sed -n 's/^INTERFACE=//p' /etc/opsdesk-vpn/server.conf | tr -d '"')" >/dev/null 2>&1 || true
 fi
 # A new server with a public address gets its VPN here, so one link is all that is left.
-link="" cert=""
+link="" cert="" token=""
 fingerprint() { # of the certificate that the page has now
   cert=$(docker exec opsdesk cat /var/lib/opsdesk-vpn/tls/cert.pem | sed -n '/BEGIN CERT/,/END CERT/p;/END CERT/q' | grep -v -e '-----' | base64 -d | sha256sum | cut -c1-64) || cert=""
 }
-port=$(sed -n 's/^OPSDESK_VPN_PORT=//p' .env | tr -d '"' | tail -n1)
+port=$(setting OPSDESK_VPN_PORT)
 port=${port:-8090}
 host=$(sed -n 's/^HOST_IP=//p' .env | tail -n1)
 web=$(sed -n 's/^WEB_IP=//p' .env | tail -n1)
@@ -205,14 +252,30 @@ if ! docker exec opsdesk test -f $STATE/admin.json; then
     fi
   fi
   token=$(docker exec opsdesk cat $STATE/setup-token 2>/dev/null) || token=""
-  [ -z "$token" ] || link="https://$web:$port/setup?token=$token"
 fi
+page=https://$web:$port trusted=""
+if [ -n "$name" ]; then
+  for i in $(seq 60); do
+    code=0
+    said=$(docker exec opsdesk opsdesk domain) || code=$?
+    [ "$code" = 3 ] || break
+    [ "$i" != 1 ] || echo "Getting the certificate for $name. This can take two minutes ..."
+    sleep 2
+  done
+  case $code in
+    0) page=$said trusted=1 ;;
+    1) no_name="There is no certificate for $name yet, so take the address above for now. $said
+OpsDesk tries again by itself. The page says how it goes, under Settings, Web interface." ;;
+    *) no_name="There is no certificate for $name yet, so take the address above for now. The page says how it goes, under Settings, Web interface." ;;
+  esac
+fi
+[ -z "$token" ] || link="$page/setup?token=$token"
 udp=$(sed -n 's/^VPN_PORT=//p' .env | tail -n1 | grep . || echo 51820)
 fingerprint
-firewall="on your hosting company's website, under Firewall: let TCP port $port and UDP port $udp in from everywhere. Leave the other rules as they are."
+firewall="on your hosting company's website, under Firewall: let TCP port $port${name:+, TCP port 443} and UDP port $udp in from everywhere. Leave the other rules as they are."
 if [ -z "$link" ]; then
   echo
-  echo "OpsDesk is running: https://$web:$port/"
+  echo "OpsDesk is running: $page/"
 elif [ "$web" = 127.0.0.1 ]; then
   echo "OpsDesk is running, but its page only opens on this server, because WEB_IP is 127.0.0.1 in $DIR/.env."
   echo "Remove that line and run the same line again to get a link for your computer."
@@ -223,13 +286,17 @@ else
   echo "$link"
   echo
   echo "1. To copy it, drag over all of it with the mouse, from https to the last letter, and press Ctrl+C."
-  echo "2. Open it in the browser on your PC. The browser warns once, because the server made its own certificate:"
-  echo "   compare it with the check code below, then choose Advanced and Continue."
+  if [ -n "$trusted" ]; then
+    echo "2. Open it in the browser on your PC. It opens without a warning. Does the browser warn? Then stop: somebody is in between."
+  else
+    echo "2. Open it in the browser on your PC. The browser warns once, because the server made its own certificate:"
+    echo "   compare it with the check code below, then choose Advanced and Continue."
+  fi
   echo "3. Make your account there, and then a person for yourself. You get a server, a name and a password for the app:"
   echo "   https://github.com/mrzta/opsdesk-vpn/releases/latest"
   echo "Never send this link to anyone: whoever opens it first owns the server."
   echo
-  if is_public "$web"; then
+  if [ -n "$trusted" ] || is_public "$web"; then
     echo "Does the page not open? Then open its door $firewall"
   elif outside=$(curl -4 -fsS -m 5 https://checkip.amazonaws.com 2>/dev/null) && is_public "$outside"; then
     # Amazon, Google, Oracle and Azure give a server a private address and pass its public one on.
@@ -242,6 +309,7 @@ else
   echo
 fi
 [ -z "$moving" ] || echo "The old package is off but still installed, in case you want to go back."
-[ -z "$cert" ] || { echo "Check code of this server. The certificate that your browser shows has the same one, as SHA-256; if not, somebody is in between:"; echo "$cert" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//'; }
+[ -z "$no_name" ] || { echo "$no_name"; echo; }
+[ -z "$cert" ] || [ -n "$trusted" ] || { echo "Check code of this server. The certificate that your browser shows has the same one, as SHA-256; if not, somebody is in between:"; echo "$cert" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//'; }
 echo
 echo "To update OpsDesk later, run the same line again. Settings: $DIR/.env"

@@ -14,11 +14,14 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -119,6 +122,64 @@ func TestPrepare(t *testing.T) {
 	}
 	t.Setenv("OPSDESK_WEB_IP", "127.0.0.1")
 	if _, err := c.prepare(); err != nil {
+		t.Error(err)
+	}
+	c.cfg.Domain = "vpn.example.com" // people come there from the internet
+	if _, err := c.prepare(); err == nil || !strings.HasPrefix(err.Error(), "refusing to start") {
+		t.Error("no sign-in at the name:", err)
+	}
+}
+
+// Root opens the port, and another process answers there.
+func TestDoor(t *testing.T) {
+	if os.Getenv(doorIs) != "" { // that process
+		l := Door()
+		if l == nil {
+			t.Fatal("no port")
+		}
+		conn, err := l.Accept()
+		if err == nil {
+			_, err = conn.Write([]byte("here"))
+			err = errors.Join(err, conn.Close())
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	c, _ := sandbox(t)
+	if c.door("127.0.0.1:0") != nil || Door() != nil {
+		t.Error("a port without a name")
+	}
+	c.cfg.Domain = "vpn.example.com"
+	f := c.door("127.0.0.1:0")
+	if f == nil {
+		t.Fatal("no port")
+	}
+	defer f.Close()
+	mine, err := net.FileListener(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := mine.Addr().String()
+	mine.Close()
+	if c.door(at) != nil {
+		t.Error("a port that is taken")
+	}
+	web := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDoor$") //nolint:gosec // this test
+	web.Env, web.ExtraFiles, web.Stderr = append(os.Environ(), doorIs+"=3"), []*os.File{f}, os.Stderr
+	if err := web.Start(); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.Dial("tcp", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if said, err := io.ReadAll(conn); string(said) != "here" || err != nil {
+		t.Errorf("%q %v", said, err)
+	}
+	if err := web.Wait(); err != nil {
 		t.Error(err)
 	}
 }

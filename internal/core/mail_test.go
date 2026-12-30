@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mrzta/opsdesk/internal/config"
+	"github.com/mrzta/opsdesk/internal/domain"
 	"github.com/mrzta/opsdesk/internal/history"
 	"github.com/mrzta/opsdesk/internal/invites"
 	"github.com/mrzta/opsdesk/internal/mail"
@@ -234,6 +235,15 @@ func TestNews(t *testing.T) {
 		released("5.0.1")
 		minute("Version 5.0.1 is out", "this server has 4.9.0")
 		minute()
+		// The certificate should have been renewed long ago. That is told once, and again when another one ends.
+		op.Domain = domain.Sandbox("vpn.example.com", time.Now().AddDate(0, 0, -30), time.Now().AddDate(0, 0, 60))
+		minute()
+		op.Domain = domain.Sandbox("vpn.example.com", time.Now().AddDate(0, 0, -80), time.Now().AddDate(0, 0, 10))
+		minute("The certificate of vpn.example.com ends soon", "The VPN goes on")
+		minute()
+		op.Domain = domain.Sandbox("vpn.example.com", time.Now().AddDate(0, 0, -80), time.Now().AddDate(0, 0, 9))
+		minute("ends soon")
+		op.Domain = nil
 		choose("device")
 		if err := op.Meta.Set("phone", func(e map[string]any) { e["person"], e["display_name"] = "anna", "Pixel" }); err != nil {
 			t.Fatal(err)
