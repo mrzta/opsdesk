@@ -46,7 +46,7 @@ func insideOnlySet(ctx context.Context, op OpContext, in insideOnlyInput) (any, 
 		return map[string]any{"on": false}, nil
 	}
 	// Who asks from inside has just shown that it works, and is not locked out.
-	if DeviceAt(ctx, op, op.CallerIP) == "" {
+	if op.Inside == nil || !op.Inside() {
 		return nil, fail("not_inside", "First open this page through the VPN: switch the VPN on here, go to "+op.vpnBase(ctx)+" and sign in. Then switch this on there.", 409)
 	}
 	if !op.Config.InsideOnly() {

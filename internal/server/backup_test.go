@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mrzta/opsdesk/internal/core"
 	"github.com/mrzta/opsdesk/internal/secretbox"
 )
 
@@ -65,6 +66,14 @@ func TestALockedBackup(t *testing.T) {
 	}
 	if _, no := op("backups.stage", map[string]any{"data": file, "password": "a long password"}); no != "" || string(k.staged) != plainBackup {
 		t.Errorf("%q, given on: %q", no, k.staged)
+	}
+	// The largest backup that can be restored can also be locked.
+	big := bytes.Repeat([]byte("a"), core.BackupMost)
+	if _, no := op("backups.stage", map[string]any{"data": secretbox.LockFile(big, "a long password"), "password": "a long password"}); no != "" || len(k.staged) != len(big) {
+		t.Errorf("the largest: %q, given on: %d bytes", no, len(k.staged))
+	}
+	if _, no := op("backups.stage", map[string]any{"data": append(big, 'a')}); !strings.Contains(no, "32 MiB") {
+		t.Errorf("one byte more: %q", no)
 	}
 	k.staged = nil // one from before this
 	if _, no := op("backups.stage", map[string]any{"data": []byte(plainBackup)}); no != "" || string(k.staged) != plainBackup {

@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 
 	"github.com/mrzta/opsdesk/internal/core"
 	"github.com/mrzta/opsdesk/internal/proxy"
@@ -15,22 +16,28 @@ import (
 const deviceHeader = "X-OpsDesk-Device"
 
 // inside is the device that a request comes from through the VPN, or "".
+//
+// Only the connection itself counts. What a proxy says about who asks can be what a stranger wrote, when the proxy passes it on.
 func (s *Server) inside(r *http.Request) string {
-	// Behind a proxy nobody named in OPSDESK_TRUSTED_PROXY everyone has the proxy's address, maybe a device's.
-	for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "Forwarded", "Via"} {
-		if r.Header.Get(h) != "" && !proxy.IsTrusted(proxy.StripPort(r.RemoteAddr), s.Config.TrustedProxies) {
-			return ""
-		}
+	peer := proxy.StripPort(r.RemoteAddr)
+	if proxied(r) || proxy.IsTrusted(peer, s.Config.TrustedProxies) {
+		return ""
 	}
-	return core.DeviceAt(r.Context(), s.OpContext, clientIP(r))
+	return core.DeviceAt(r.Context(), s.OpContext, peer)
+}
+
+func proxied(r *http.Request) bool {
+	return slices.ContainsFunc([]string{"X-Forwarded-For", "X-Real-IP", "Forwarded", "Via"}, func(h string) bool { return r.Header.Get(h) != "" })
 }
 
 // device is the context of the device that asks, or false once the refusal is written.
 func (s *Server) device(w http.ResponseWriter, r *http.Request) (core.OpContext, bool) {
 	op := s.opCtx(r)
 	op.SessionID, op.CallerUser = "", ""
-	if r.Header.Get(deviceHeader) == "1" {
-		if name := s.inside(r); name != "" {
+	// Behind a proxy nobody named in OPSDESK_TRUSTED_PROXY everyone has the proxy's address, maybe a device's.
+	unknownProxy := proxied(r) && !proxy.IsTrusted(proxy.StripPort(r.RemoteAddr), s.Config.TrustedProxies)
+	if r.Header.Get(deviceHeader) == "1" && !unknownProxy {
+		if name := core.DeviceAt(r.Context(), op, op.CallerIP); name != "" {
 			op.CallerUser, op.AppToken = "device:"+name, core.DeviceToken(name)
 			return op, true
 		}

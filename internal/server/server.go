@@ -485,6 +485,7 @@ func wantsJSON(r *http.Request) bool { return r.Header.Get("Accept") == "applica
 func (s *Server) opCtx(r *http.Request) core.OpContext {
 	op := s.OpContext
 	op.CallerIP, op.Straight = clientIP(r), r.Header.Get("X-OpsDesk-Straight") == "1"
+	op.Inside = func() bool { return s.inside(r) != "" }
 	if op.AppToken = appToken(r); op.AppToken != nil {
 		op.CallerUser = "app:" + op.AppToken.Name
 		return op
@@ -497,7 +498,7 @@ func (s *Server) opCtx(r *http.Request) core.OpContext {
 // handleHealth tells a stranger, like the container's own check, no more than whether the VPN works.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	h := core.HealthStatus(r.Context(), s.OpContext)
-	if !s.Auth.IsLoggedIn(s.CookieCodec.ReadRequest(r), clientIP(r)) {
+	if !s.Auth.IsLoggedIn(s.CookieCodec.ReadRequest(r), clientIP(r)) || s.Config.InsideOnly() && s.inside(r) == "" {
 		writeJSON(w, http.StatusOK, map[string]string{"state": h.State})
 		return
 	}

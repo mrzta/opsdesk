@@ -51,7 +51,8 @@ type OpContext struct {
 
 	AppToken   *apptokens.Token // the app that asks; nil for a person
 	CallerIP   string
-	Straight   bool // the app of the device that asks connects to an exit node by itself when it is told to
+	Inside     func() bool // whether the request came through the VPN; nil when there is none
+	Straight   bool        // the app of the device that asks connects to an exit node by itself when it is told to
 	CallerUser string
 	SessionID  string
 }

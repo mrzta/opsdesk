@@ -19,6 +19,9 @@ const (
 	fileHead = "OpsDesk VPN locked file 1\n"
 	saltLen  = 16
 	nonceLen = 12
+
+	// FileMore is how much longer the locked file is.
+	FileMore = len(fileHead) + saltLen + nonceLen + 16
 )
 
 // ErrPassword is another password, or a file that was changed: nobody can tell which.

@@ -466,12 +466,19 @@ func (a *app) invited(link string) {
 		return
 	}
 	a.openLogin()
-	l, ok, err := invitation.ReadLink(strings.TrimSpace(link))
-	if !ok || err != nil {
-		a.server(link)
+	// Anything can open a link, so no server hears from this PC before the person said yes.
+	l, ok, err := invitation.ReadLink(link)
+	switch {
+	case err != nil:
+		a.says(err.Error())
+		return
+	case !ok && invitation.Is(link):
+		a.server(link) // that only fills the page in
+		return
+	case !ok:
+		a.says("that is not the link of an invitation. Paste the server's address here instead")
 		return
 	}
-	// Anything can open a link, so no server hears from this PC before the person said yes.
 	a.ask("Join this VPN?", handedText(l.Origin), "Join", "Cancel", false, func(yes bool) {
 		if yes {
 			a.invitation(l, true)

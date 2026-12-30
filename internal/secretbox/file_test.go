@@ -12,6 +12,9 @@ func TestLockedFile(t *testing.T) {
 	if bytes.Contains(one, []byte("PrivateKey")) || bytes.Equal(one, two) || !IsLocked(one) || IsLocked(plain) {
 		t.Fatal("not locked, or twice the same")
 	}
+	if len(one) != len(plain)+FileMore {
+		t.Errorf("%d bytes more", len(one)-len(plain))
+	}
 	if got, err := OpenFile(one, "a long password"); err != nil || !bytes.Equal(got, plain) {
 		t.Fatalf("%q %v", got, err)
 	}

@@ -83,7 +83,11 @@ func backupStage(ctx context.Context, op OpContext, in backupStageInput) (any, e
 	if len(in.Data) == 0 {
 		return nil, fail("empty_file", "Choose a backup file to upload.", 400)
 	}
-	if len(in.Data) > BackupMost {
+	most := BackupMost
+	if secretbox.IsLocked(in.Data) {
+		most += secretbox.FileMore
+	}
+	if len(in.Data) > most {
 		return nil, fail("too_large", "That file is larger than 32 MiB: not a backup from this app.", 413)
 	}
 	size := field{Key: "size", Value: fmt.Sprint(len(in.Data))}

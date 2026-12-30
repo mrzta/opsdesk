@@ -9,6 +9,7 @@ import (
 
 	"github.com/mrzta/opsdesk/internal/auth"
 	"github.com/mrzta/opsdesk/internal/core"
+	"github.com/mrzta/opsdesk/internal/proxy"
 )
 
 // The owner can close the admin's pages to everybody outside the VPN. Nothing that the apps and the invited need goes with them.
@@ -48,6 +49,10 @@ func TestTheAdminOnlyFromInside(t *testing.T) {
 	}
 	if w := ask(outside, http.MethodGet, "/login", ""); w.Code != http.StatusOK {
 		t.Fatalf("the sign-in page before: %d", w.Code)
+	}
+	// Through a proxy on a device of the VPN it would be closed from the next request on.
+	if w := ask(inside, http.MethodPost, "/api/v1/ops/web_interface.inside_only", `{"on":true}`, "Content-Type", "application/json", "X-Forwarded-For", "203.0.113.7"); w.Code != http.StatusConflict || s.Config.InsideOnly() {
+		t.Fatalf("somebody behind a proxy locks themselves out: %d %s", w.Code, w.Body)
 	}
 	if code, text := turn(inside, "true"); code != http.StatusOK || !s.Config.InsideOnly() {
 		t.Fatalf("switching it on: %d %s", code, text)
@@ -96,6 +101,24 @@ func TestTheAdminOnlyFromInside(t *testing.T) {
 	if w := ask(outside, http.MethodGet, "/api/v1/device", "", "X-OpsDesk-Device", "1"); w.Code != http.StatusForbidden {
 		t.Errorf("a stranger as a device: %d", w.Code)
 	}
+
+	// Not even with the admin's session does a stranger hear more than whether it works.
+	if w := ask(outside, http.MethodGet, "/api/health", ""); strings.Contains(w.Body.String(), "version") {
+		t.Errorf("outside with a session: %s", w.Body)
+	}
+	if w := ask(inside, http.MethodGet, "/api/health", ""); !strings.Contains(w.Body.String(), "version") {
+		t.Errorf("inside with a session: %s", w.Body)
+	}
+	// A proxy of the owner that passes on what a stranger claims, or that is on the VPN itself, opens nothing.
+	s.Config.TrustedProxies = proxy.ParseNetworks("192.0.2.1 10.8.0.9")
+	for _, from := range []string{"192.0.2.1:5000", inside} {
+		for _, more := range [][]string{nil, {"X-Forwarded-For", "10.8.0.9"}, {"X-Forwarded-For", "10.8.0.9, 203.0.113.7"}} {
+			if w := ask(from, http.MethodGet, "/api/v1/session", "", more...); w.Code != http.StatusForbidden {
+				t.Errorf("through the proxy at %s with %v: %d", from, more, w.Code)
+			}
+		}
+	}
+	s.Config.TrustedProxies = nil
 
 	// Inside it is as before, also when a name for outside is set.
 	s.Config.CanonicalURL = "https://vpn.example.com"
