@@ -164,7 +164,7 @@ func (a *app) push() {
 	pc, _ := os.Hostname()
 	in := window.Input{Settings: a.settings, PCName: pc, Update: a.update, Status: withOwnExit(a.status, a.vpn), VPN: a.vpn, VPNInstalled: true, Payload: true,
 		ConnectedSince: a.since, ExitSaid: a.exitSaid, ShareSaid: a.shareSaid, Addresses: a.exits, Leaks: a.leaks, CheckingLeaks: a.checking, StartupEnabled: true,
-		ExitWhy: core.ExitWhy(a.status, a.update.Link == core.Live), UpdaterOff: "New versions are on the project's page",
+		ExitWhy: core.ExitWhy(a.status, a.update.Link == core.Live), UpdaterOff: linux.Updates(),
 		Device: a.settings.Address != "" && a.vpn.There(), Seen: a.seen, Login: a.login}
 	if in.Login.Problem == "" {
 		in.Login.Problem = a.away
@@ -311,8 +311,16 @@ func (a *app) request(r wire.Request) {
 
 // watch looks at the service every few seconds, and every second while somebody waits for it.
 func (a *app) watch() {
+	allowed := false
 	for {
 		out, err := askService(wire.Request{Op: wire.OpStatus})
+		if !allowed {
+			if todo := linux.Missing(); todo != "" {
+				err = errors.New(todo)
+			} else {
+				allowed = true
+			}
+		}
 		a.post(func() {
 			a.seen, a.away = true, ""
 			if err != nil {

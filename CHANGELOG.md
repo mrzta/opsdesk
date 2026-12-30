@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.12.1 (2026-12-30)
+
+**Only the app for Ubuntu is different.**
+
+- **It says what Ubuntu still has to allow:** the two lines to type, where it only said that a part of it is not running. It works as soon as they are typed, without a restart.
+- **Ready for the snap store.** Once it is there, Ubuntu installs new versions by itself.
+
 ## 4.12.0 (2026-12-29)
 
 **Update the server first, then the apps.** The apps for Windows and Ubuntu are the same as 4.11.1.

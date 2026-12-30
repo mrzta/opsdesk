@@ -34,16 +34,18 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libadwaita-1-0 shellcheck >/dev/null
-          shellcheck packaging/snap.sh snap/hooks/pre-refresh desktop/internal/vpn/linux/leaks.sh
+          shellcheck packaging/snap.sh packaging/snap-store.sh snap/hooks/* desktop/internal/vpn/linux/leaks.sh
           cd desktop && go vet ./gtk/... ./cmd/linuxservice ./internal/ui ./internal/vpn/linux
           go test ./gtk/... ./internal/window ./internal/desk/... ./internal/ui ./internal/core ./internal/vpn/...
       - run: sh packaging/snap.sh
       - name: Install it
         run: |
           sudo snap install --dangerous dist/*.snap
+          run() { systemctl show -p InvocationID --value snap.opsdesk-vpn.service.service; }
+          before=$(run)
           for i in network-control firewall-control; do sudo snap connect "opsdesk-vpn:$i"; done
-          sudo snap restart opsdesk-vpn.service
           sleep 3
+          [ "$(run)" != "$before" ] # connecting started it again (snap/hooks)
           snap services opsdesk-vpn.service | grep -w active
       - uses: actions/upload-artifact@v7
         with:

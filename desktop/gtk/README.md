@@ -51,19 +51,37 @@ To try it with the snap installed:
 ## The snap
 
 `sh packaging/snap.sh` builds `dist/OpsDesk-VPN-<version>-amd64.snap` with Docker. `.github/workflows/snap.yml` does the same for every change and
-installs it; a push to main publishes it in the release with all apps. Installed from a file, it gets its two permissions by hand, once:
+installs it; a push to main publishes it in the release with all apps. Installed from a file, it gets its two permissions by hand, once. The app says so too, and the service begins
+when it has them (`snap/hooks`):
 
     sudo snap install --dangerous dist/OpsDesk-VPN-<version>-amd64.snap
     sudo snap connect opsdesk-vpn:network-control
     sudo snap connect opsdesk-vpn:firewall-control
-    sudo snap restart opsdesk-vpn.service
     snap logs opsdesk-vpn.service              # what the service says
 
-To the snap store, with the account that is to own the name:
+## The snap store
 
-    sudo snap install snapcraft --classic
-    snapcraft login
-    snapcraft register opsdesk-vpn             # once
-    snapcraft upload --release=edge dist/OpsDesk-VPN-<version>-amd64.snap
+After every release `.github/workflows/store.yml` puts the snap into the store, for everybody (`packaging/snap-store.sh`). It does nothing until its owner has done this, once:
 
-The store's reviewers have to allow `network-control` and `firewall-control` to connect by themselves: ask on forum.snapcraft.io, with the reason for each.
+1. Sign in at [snapcraft.io](https://snapcraft.io) and [register the name](https://snapcraft.io/register-snap) `opsdesk-vpn`.
+2. Make the key that uploads this one snap and may do nothing else. On Ubuntu:
+
+       sudo snap install snapcraft --classic
+       snapcraft export-login --snaps=opsdesk-vpn --acls=package_access,package_push,package_release,package_update snap-store.txt
+
+3. On GitHub, under Settings, Environments, `release`, add the secret `SNAPCRAFT_STORE_CREDENTIALS` with what is in `snap-store.txt`, and delete that file. It ends after a year: then make a new one.
+4. Under Actions, *snap store*, press *Run workflow*. The newest release goes into the store, and every later one by itself.
+
+**The two permissions** come by themselves only when the store allows it. Until then people type the two lines above, without `--dangerous` anywhere. Ask for it on
+[forum.snapcraft.io](https://forum.snapcraft.io/c/store-requests/19), in the category *store-requests*:
+
+> **Auto-connection of network-control and firewall-control for opsdesk-vpn**
+>
+> OpsDesk VPN is a WireGuard client for a VPN server that the user runs: https://github.com/mrzta/opsdesk-vpn. The snap has a desktop app and a small service.
+>
+> - `network-control`: the service makes a WireGuard interface, gives it addresses and routes, sets policy routing rules and sets the DNS of that link in systemd-resolved.
+> - `firewall-control`: the service has one nftables table of its own. While the VPN is on it lets nothing go past it, also when the connection breaks. It is gone after Disconnect.
+>
+> Without them the app can do nothing at all: it is a VPN client and has no other function. Both are only used by the service, and only after the user connects.
+
+**From a file to the store:** `sudo snap refresh --amend opsdesk-vpn` keeps the connection and the permissions. From then on Ubuntu installs new versions by itself.

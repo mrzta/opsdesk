@@ -266,3 +266,9 @@ jobs:
             gh release list --limit 100 --json tagName --jq '.[].tagName' | grep "^$kind-v" | sort -Vr | tail -n +11 \
               | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
           done
+
+  # Last and apart: the store checks on its own, and can take its time or say no. This job alone can be started again.
+  store:
+    needs: publish
+    uses: ./.github/workflows/store.yml
+    secrets: inherit

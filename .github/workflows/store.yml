@@ -1,0 +1,38 @@
+# Puts the Ubuntu app of the newest release into the snap store: after every release (release.yml calls this file), or started by hand under Actions.
+# It needs the secret SNAPCRAFT_STORE_CREDENTIALS in the environment "release" (desktop/gtk/README.md says how to make it). Until that is there it
+# does nothing. The release itself is out before this, and stays, whatever the store says.
+name: snap store
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: snap-store
+  cancel-in-progress: false
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    env:
+      SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]; then
+            echo "::notice::Not in the snap store yet: the secret SNAPCRAFT_STORE_CREDENTIALS is missing (desktop/gtk/README.md)"
+            exit 0
+          fi
+          mkdir store
+          gh release download --pattern '*-amd64.snap' --pattern SHA256SUMS --dir store
+          (cd store && sha256sum --ignore-missing -c SHA256SUMS)
+          sh packaging/snap-store.sh store/*-amd64.snap
