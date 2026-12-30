@@ -178,8 +178,8 @@ func (handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status cha
 		}
 		return out
 	}
-	// A fault while answering one request must not end the service: the firewall rules end with
-	// its process, so a crash would open the network. The request gets a plain error instead.
+	// A fault while answering one request must not end the service: the tunnel ends with its process, and only the rules
+	// that firewall.Keep left would hold. The request gets a plain error instead.
 	answer := func(r wire.Request) (out wire.Response) {
 		err := safe.Call(f.log, "pipe request", func() error { out = handle(r); return nil })
 		if err != nil {
@@ -291,7 +291,7 @@ func Ask(r wire.Request) (wire.Response, error) {
 	}
 	c, err := (&namedpipe.DialConfig{ExpectedOwner: system}).DialTimeout(pipePath(), 3*time.Second)
 	if err != nil {
-		return out, errors.New("The VPN part of this app is not running.")
+		return out, errors.New("The VPN part of this app is not running. Restart the PC. If that does not help, uninstall the app: that always opens the internet again.")
 	}
 	defer c.Close()
 	if err := c.SetDeadline(time.Now().Add(60 * time.Second)); err != nil {
@@ -327,7 +327,7 @@ func serviceConfig(c mgr.Config) mgr.Config {
 }
 
 // configureSelf also makes Windows start the service as early as it can and again at once
-// after a crash: without it the rules are gone.
+// after a crash: without it this PC has no VPN, and stays closed when the person wants one.
 // again means that Windows did not know the service had an account of its own, which the protection
 // rules need. That is so after a failed update was taken back. It gets one at its next start.
 func configureSelf() (again bool, err error) {

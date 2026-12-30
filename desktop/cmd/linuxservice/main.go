@@ -17,6 +17,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "--clear" { // the hook that removes the app, and a person whose service does not start any more
+		if err := linux.Clear(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := linux.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

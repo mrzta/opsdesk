@@ -1,6 +1,9 @@
 package linux
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/wgctrl"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
@@ -261,6 +265,82 @@ func TestNothingLeaks(t *testing.T) {
 	check("off", try{"", "tcp4", web, "", true}, try{"", "tcp6", six, "", true}, try{"", "udp4", "192.168.50.1:53", "", true}, try{"box", "tcp4", web, "", true})
 	if l := e.FindLeaks(); l.DNSBlocked || !l.Around || l.IPv6Blocked {
 		t.Errorf("the check finds no leak without a VPN: %+v", l)
+	}
+	if left := run(t, "ip rule; ip -6 rule; ip -br link; nft list tables"); strings.Contains(left, "opsdesk") || strings.Contains(left, "5183") {
+		t.Errorf("something stays behind: %s", left)
+	}
+}
+
+// TestService is the service itself, for TestStopped.
+func TestService(t *testing.T) {
+	if os.Getenv("SERVICE") == "" {
+		t.Skip("TestStopped runs it")
+	}
+	hostsFile = filepath.Join(os.Getenv("SNAP_COMMON"), "hosts")
+	if err := Run(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStopped: a service that is stopped or killed leaves this PC closed for a person who wants to be connected, as at a shutdown.
+// For everybody else, and when the app is removed, it leaves nothing.
+func TestStopped(t *testing.T) {
+	if os.Getenv("OPSDESK_NETNS") == "" {
+		t.Skip("leaks.sh runs it, as root and in a network of its own")
+	}
+	private, _ := key(t)
+	const web, names = "198.51.100.7:80", "127.0.0.1 localhost\n"
+	for _, x := range []struct {
+		want   bool
+		signal os.Signal
+	}{{true, unix.SIGTERM}, {true, unix.SIGKILL}, {false, unix.SIGTERM}} {
+		dir := t.TempDir()
+		hostsFile = filepath.Join(dir, "hosts")
+		state, err := json.Marshal(machine.State{Phase: machine.Active, Want: x.want, Current: &machine.Profile{Private: private, Settings: wire.Settings{Addresses: []string{"10.8.0.2/32"},
+			DNS: []string{"10.8.0.1"}, Allowed: []string{"0.0.0.0/0"}, Server: wire.Place{Endpoint: "203.0.113.1:51820", PublicKey: strings.TrimSpace(os.Getenv("SERVER_PUB"))}}}})
+		if err := errors.Join(err, os.WriteFile(hostsFile, []byte(names), 0o600), os.Mkdir(filepath.Join(dir, "data"), 0o700), os.WriteFile(filepath.Join(dir, "data", "state.json"), state, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		c := exec.Command(os.Args[0], "-test.run", "TestService")
+		var said bytes.Buffer
+		c.Env, c.Stdout, c.Stderr = append(os.Environ(), "SERVICE=1", "SNAP_COMMON="+dir), &said, &said
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		for range 100 {
+			if _, err := os.Stat(filepath.Join(dir, "run", "service.sock")); err == nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		time.Sleep(2 * time.Second)
+		if open := reaches("", "tcp4", web, "lan0"); open == x.want {
+			t.Errorf("%+v: the service runs, and past the VPN: %v\n%s", x, open, said.String())
+		}
+		_ = c.Process.Signal(x.signal)
+		if err := c.Wait(); err != nil && x.signal != unix.SIGKILL {
+			t.Errorf("%+v: it did not end well: %v\n%s", x, err, said.String())
+		}
+		for _, to := range []string{"lan0", ""} {
+			if open := reaches("", "tcp4", web, to); open && x.want || !open && !x.want {
+				t.Errorf("%+v: it is stopped, and a website over %q: %v\n%s", x, to, open, said.String())
+			}
+		}
+		if !x.want {
+			continue
+		}
+		if err := (&Engine{}).Names(map[string]string{"other": "10.8.0.3"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := Clear(); err != nil { // what the hook that removes the app does
+			t.Errorf("%+v: %v", x, err)
+		}
+		if !reaches("", "tcp4", web, "") {
+			t.Errorf("%+v: the app is removed, and there is no internet", x)
+		}
+		if text, err := os.ReadFile(hostsFile); err != nil || string(text) != names {
+			t.Errorf("%+v: the names stay behind: %q %v", x, text, err)
+		}
 	}
 	if left := run(t, "ip rule; ip -6 rule; ip -br link; nft list tables"); strings.Contains(left, "opsdesk") || strings.Contains(left, "5183") {
 		t.Errorf("something stays behind: %s", left)

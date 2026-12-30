@@ -41,6 +41,10 @@ apps:
     stop-timeout: 30s
     plugs: [network, network-bind, network-control, firewall-control]
 
+hooks:
+  remove:
+    plugs: [network-control, firewall-control]
+
 parts:
   opsdesk-vpn:
     plugin: nil

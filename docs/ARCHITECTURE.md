@@ -46,9 +46,10 @@ These rules are the point of the product. Every change to routes, firewall or DN
   server closes: `exit-direct` in the root helper (`exit_direct` in `network.json`) leaves it no internet, no DNS and no exit here, also after a start
   and when the exit is taken away, until another exit is chosen for it.
 - **On Windows** the service closes everything but the VPN and the home network while it is on, also for connections that were open before and for
-  programs that pick another network card. DNS goes to the VPN only (`desktop/README.md`). An update of the app and a shutdown leave no gap.
+  programs that pick another network card. DNS goes to the VPN only (`desktop/README.md`). A crash, a stopped service, an update, a shutdown and a start of the PC leave
+  no gap: rules that need no tunnel stay in Windows until the person disconnects.
 - **On Ubuntu** the service (`desktop/internal/vpn/linux`) makes the same rules out of the same plan, in nftables, with policy routes beside them. They stay when it
-  crashes and during an update, but not from a shutdown until it has started again.
+  crashes, is stopped, at a shutdown and during an update. While the PC starts there are none until it runs.
 - **On Android** there is one tunnel, so until the exit is there everything goes to a WireGuard peer that nobody has, DNS too
   (`DirectExit.kt`). While the tunnel starts or switches Android itself can let traffic past it for a moment: only its own "Block connections
   without VPN" closes that, and the app says so.

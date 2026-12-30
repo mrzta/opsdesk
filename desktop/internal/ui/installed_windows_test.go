@@ -272,6 +272,7 @@ func TestInstalled(t *testing.T) {
 		}
 	}
 	program := filepath.Join(os.Getenv("ProgramFiles"), brand.This.ServiceFolder, brand.This.Tray+".exe")
+	service := filepath.Join(os.Getenv("ProgramFiles"), brand.This.ServiceFolder, "OpsDeskVPN.exe")
 	window := func() uintptr {
 		at, _, _ := findWindowEx.Call(0, 0, uintptr(unsafe.Pointer(ptr(brand.This.Tray+"Window"))), 0)
 		return at
@@ -373,6 +374,7 @@ func TestInstalled(t *testing.T) {
 		_ = run("taskkill", "/F", "/IM", brand.This.Tray+".exe")
 		if letGo(ask) != nil {
 			_ = run("net", "stop", brand.This.Service)
+			_ = run(service, "--lift")
 		}
 	})
 
@@ -525,6 +527,61 @@ func TestInstalled(t *testing.T) {
 		t.Fatal(err)
 	}
 	soon("connected again", 20*time.Second, func() bool { return serverThere(status()) })
+
+	// Without its service this PC stays closed: only the person opens it.
+	closed := func(when string) {
+		t.Helper()
+		if out := past(); len(out) != 0 {
+			t.Fatalf("%s: past the VPN: %v", when, out)
+		}
+		say("%s: closed", when)
+	}
+	back := func(when string) {
+		t.Helper()
+		soon(when+": connected by itself", 40*time.Second, func() bool {
+			out, err := ask(wire.Request{Op: wire.OpStatus})
+			return err == nil && out.Status != nil && serverThere(out.Status)
+		})
+		nothing(when)
+	}
+	if err := run("taskkill", "/F", "/IM", filepath.Base(service)); err != nil {
+		t.Fatalf("the service cannot be killed: %v", err)
+	}
+	closed("the service crashed")
+	back("after the crash")
+	stop := func() {
+		t.Helper()
+		if err := run("net", "stop", brand.This.Service); err != nil {
+			t.Fatalf("the service cannot be stopped: %v", err)
+		}
+	}
+	begin := func() {
+		t.Helper()
+		if err := run("net", "start", brand.This.Service); err != nil {
+			t.Fatalf("the service does not start: %v", err)
+		}
+	}
+	stop()
+	closed("the service is stopped")
+	// They are the kind that Windows keeps over a restart, which this machine cannot do.
+	kept := filepath.Join(t.TempDir(), "filters.xml")
+	if out, err := exec.Command("netsh", "wfp", "show", "filters", "file="+kept).CombinedOutput(); err != nil {
+		t.Fatalf("Windows does not show its rules: %v %s", err, out)
+	}
+	if text, err := os.ReadFile(kept); err != nil || !slices.ContainsFunc(strings.Split(string(text), "<item>"), func(e string) bool {
+		return strings.Contains(e, "Block everything else") && strings.Contains(e, "FWPM_FILTER_FLAG_PERSISTENT")
+	}) {
+		t.Fatalf("the rules without the service would not outlast a restart: %v", err)
+	}
+	if err := run(service, "--lift"); err != nil {
+		t.Fatalf("the way out does not work: %v", err)
+	}
+	soon("opened by hand: websites and names work", 15*time.Second, func() bool { return len(past()) == 2 })
+	begin()
+	back("started again")
+	stop()
+	begin()
+	back("stopped and started")
 	freshDies()
 	time.Sleep(2 * time.Second)
 	nothing("before uninstalling")

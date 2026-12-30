@@ -196,9 +196,13 @@ func Unregister() error {
 // Uninstalled is the last step of removing the program. A saved VPN profile stays; when the
 // person chose to remove it, the app already made the service forget it.
 func Uninstalled() error {
+	lifted := firewall.Lift() // before anything can go wrong: the service left them for a person who wants to be connected
 	f, err := dataFiles()
 	if err != nil {
-		return err
+		return errors.Join(err, lifted)
+	}
+	if lifted != nil {
+		f.log("[error] the rules that hold without the service could not be taken away: %v. Restart the PC: Windows leaves them out then.", lifted)
 	}
 	_ = (&Engine{}).Names(nil) // when the service ended without taking them away
 	_ = os.RemoveAll(filepath.Join(f.dir, "update"))

@@ -22,6 +22,8 @@ func main() {
 		err = win.Unregister()
 	case slices.Equal(args, []string{"--uninstalled"}):
 		err = win.Uninstalled()
+	case slices.Equal(args, []string{"--lift"}): // by the installer when it takes an update back, and by hand when the service is broken
+		err = win.Lift()
 	case slices.Equal(args, []string{win.ShareArg}): // for the shared network, by the service
 		err = win.Share()
 	case len(args) == 2 && args[0] == win.ApplyArg:

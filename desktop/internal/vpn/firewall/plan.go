@@ -137,6 +137,13 @@ func Plan(r machine.Rules, tunnel, exit uint64) []Rule {
 	return out
 }
 
+// Floor is the part of the plan that needs no tunnel, and so the part that can stay in Windows while no service runs:
+// after a crash, while it is stopped, and when the PC starts. Every line of it is in Plan too, so the two never disagree.
+func Floor(r machine.Rules) []Rule { return Plan(r, 0, 0) }
+
+// FloorMost is how many rules Windows is asked to forget before new ones are kept: one line makes up to four.
+const FloorMost = 256
+
 // Replaces says whether the rules in place must go: new ones were made, or none are wanted any
 // more. Only when Windows refused the new ones do the old ones stay.
 func Replaces(made bool, err error) bool { return made || err == nil }

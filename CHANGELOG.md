@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.14.0 (unreleased)
+
+**Only you open this PC.** Until now a PC that wanted to be in the VPN was open while the VPN part of the app did not run.
+
+- **Windows stays closed** when that part crashes or is stopped, while you run an installer yourself, at a shutdown, and when the PC starts. Disconnect opens it, and so does uninstalling.
+- **Ubuntu stays closed** when that part is stopped and at a shutdown. Removing the app opens it. While the PC starts there is still a moment without protection.
+- **Sharing your home network does not get stuck any more.** Fast transfers through a PC that shares its network could stand still for several seconds.
+- **Should the app ever break,** uninstall it: that always gives the internet back. `desktop/README.md` has the other ways.
+
 ## 4.13.0 (2026-12-30)
 
 **OpsDesk VPN is open source now,** under the GNU Affero General Public License, version 3 or later. Anybody may use, change and fork it, and carry on should this project ever stop:

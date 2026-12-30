@@ -429,7 +429,7 @@ func (r *setupRun) ensure(state *appState) func() error {
 			return nil
 		}
 		return errors.New("The VPN part of " + brand.This.Name + " is not running. Restart the PC, or repair " +
-			brand.This.Name + " in Windows' list of installed apps.")
+			brand.This.Name + " in Windows' list of installed apps. Uninstalling it there always opens the internet again.")
 	}
 }
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# leaks.sh: runs TestNothingLeaks in a container of its own, so that no network of this computer is touched. The kernel needs WireGuard.
+# leaks.sh: runs TestNothingLeaks and TestStopped in a container of its own, so that no network of this computer is touched. The kernel needs WireGuard.
 #   lan0 (this PC) -- br0/router "net", which is the home router, the internet, the VPN's server and the exit node at once
 #   box: a container on this PC, whose traffic only passes through it
 set -eu
@@ -52,4 +52,4 @@ tunnel wgx 10.9.0.1/24
 SERVE=1 ip netns exec net /w/test -test.run TestServe >/tmp/serve 2>&1 &
 sleep 1
 grep -q serving /tmp/serve || { cat /tmp/serve; exit 1; }
-SERVER_PUB=$(wg pubkey < /tmp/wgs) EXIT_PUB=$(wg pubkey < /tmp/wgx) OPSDESK_NETNS=1 /w/test -test.v -test.run 'TestNothingLeaks|TestNames'
+SERVER_PUB=$(wg pubkey < /tmp/wgs) EXIT_PUB=$(wg pubkey < /tmp/wgx) OPSDESK_NETNS=1 /w/test -test.v -test.run 'TestNothingLeaks|TestStopped|TestNames'

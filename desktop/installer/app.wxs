@@ -122,6 +122,8 @@
          that step is no reason to take an update back. -->
     <CustomAction Id="Unregister" FileRef="ServiceExe" ExeCommand="--unregister" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="Configure" FileRef="ServiceExe" ExeCommand="--configure &quot;[UserSID]&quot;" Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- An installation that is taken back: a service from before 4.14 does not know the rules that this one leaves in Windows. -->
+    <CustomAction Id="LiftBack" FileRef="ServiceExe" ExeCommand="--lift" Execute="rollback" Impersonate="no" Return="ignore" />
     <CustomAction Id="WrongFolder" Error="[ProductName] can only be installed inside [ProgramFiles64Folder]" />
     <CustomAction Id="Uninstalled" FileRef="ServiceExe" ExeCommand="--uninstalled" Execute="deferred" Impersonate="no" Return="ignore" />
     <CustomAction Id="Uninstalling" FileRef="AppExe" ExeCommand="--uninstalling [UILevel]" Return="ignore" />
@@ -149,6 +151,7 @@
       <Custom Action="Uninstalled" After="DeleteServices" Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
       <Custom Action="Unregister" After="InstallFiles" Condition="NOT Installed AND NOT OLDFOUND" />
       <Custom Action="Configure" After="InstallServices" Condition='NOT (REMOVE="ALL")' />
+      <Custom Action="LiftBack" Before="StartServices" Condition='NOT (REMOVE="ALL")' />
     </InstallExecuteSequence>
 
     <UIRef Id="Pages" />

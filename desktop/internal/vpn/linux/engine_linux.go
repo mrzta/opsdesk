@@ -369,7 +369,7 @@ func (e *Engine) NewKey() (private, public string, err error) {
 func Clear() error {
 	err := errors.Join(remove(Adapter), remove(ExitAdapter))
 	unsteer()
-	return errors.Join(err, unprotect())
+	return errors.Join(err, unprotect(), (&Engine{}).Names(nil))
 }
 
 // uplinks are the DNS servers of this PC's own networks. A test has its own.

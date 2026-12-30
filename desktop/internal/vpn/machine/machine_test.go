@@ -568,8 +568,13 @@ func TestEveryday(t *testing.T) {
 			t.Fatalf("both switched off: %+v", w.rules)
 		}
 		w.must(wire.OpLeaks, on)
+		// A service that is stopped leaves a person who wants to be connected closed: only Disconnect opens.
+		if w.m.Stop(); !w.rules.Only {
+			t.Fatalf("stopped while connected: %+v", w.rules)
+		}
+		w.must(wire.OpDown, nil)
 		if w.m.Stop(); !w.rules.None() {
-			t.Fatal("rules without the service")
+			t.Fatal("rules without the service, after Disconnect")
 		}
 
 		// The first switch-over: while the old connection is stopped nothing goes past the VPN, and once it is back or

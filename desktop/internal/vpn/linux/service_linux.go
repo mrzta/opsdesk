@@ -173,8 +173,12 @@ func Run() error {
 	close(stop)
 	l.Close()
 	<-stopped
-	if _, err := os.Stat(keep); err == nil {
-		logLine("stopped for an update: the VPN stays as it is meanwhile")
+	// Only Disconnect opens this PC. A person who wants to be connected keeps the tunnel and the rules: through a shutdown, where the
+	// network is there for some seconds more, through an update (the hook's file says so too), and when the service is stopped by hand.
+	// They are in the kernel, so a restart of the PC without this service ends them, and so does the hook that removes the app.
+	_, update := os.Stat(keep)
+	if st := m.Handle(wire.Request{Op: wire.OpStatus}).Status; update == nil || st != nil && st.Want {
+		logLine("stopped: the VPN and its rules stay as they are")
 		return nil
 	}
 	m.Stop()

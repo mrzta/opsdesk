@@ -39,7 +39,7 @@ jobs:
           go test ./gtk/... ./internal/window ./internal/desk/... ./internal/ui ./internal/core ./internal/vpn/...
       - name: Try to leak
         run: |
-          sudo apt-get install -y -qq --no-install-recommends wireguard-tools >/dev/null
+          sudo apt-get install -y -qq --no-install-recommends wireguard-tools nftables >/dev/null
           sudo modprobe wireguard
           sh desktop/internal/vpn/linux/leaks.sh
       - run: sh packaging/snap.sh
@@ -52,6 +52,12 @@ jobs:
           sleep 3
           [ "$(run)" != "$before" ] # connecting started it again (snap/hooks)
           snap services opsdesk-vpn.service | grep -w active
+      - name: Remove it
+        run: |
+          sudo nft 'add table inet opsdesk_vpn; add chain inet opsdesk_vpn leaving { type filter hook output priority 0; }' # as a stopped service leaves it
+          sudo snap remove opsdesk-vpn
+          left=$(sudo nft list tables)
+          case $left in *opsdesk*) echo "the rules stay behind: $left"; exit 1 ;; esac # the hook opens this PC
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: snap

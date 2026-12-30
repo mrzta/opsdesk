@@ -325,7 +325,7 @@ func (e *Engine) Answers(from, to string) bool {
 }
 
 // Protect puts new rules in place and only then takes the old ones away, so there is never a
-// moment without. Windows drops them by itself when this process ends.
+// moment without. When this process ends, what firewall.Keep left still holds.
 func (e *Engine) Protect(r machine.Rules) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -337,9 +337,11 @@ func (e *Engine) Protect(r machine.Rules) error {
 	if e.exit != nil {
 		exit = uint64(e.exit.LUID())
 	}
+	// First what holds without this process: it is in the rules below too, so it closes nothing that they leave open.
+	kept := firewall.Keep(r)
 	set, err := firewall.New(r, tunnel, exit)
 	if !firewall.Replaces(set != nil, err) {
-		return err
+		return errors.Join(err, kept)
 	}
 	e.rules.Close()
 	e.rules = set // nil when nothing is wanted: then nothing may stay blocked
@@ -349,7 +351,13 @@ func (e *Engine) Protect(r machine.Rules) error {
 			flushDNS.Call() // answers from before came from another DNS server
 		}
 	}
-	return err // nil, or a warning: the rules are in place but for one
+	switch {
+	case kept == nil:
+		return err // nil, or a warning: the rules are in place but for one
+	case r.None():
+		return kept // old ones may still close this PC: it is tried again every second
+	}
+	return firewall.Warning(fmt.Sprintf("they would not hold if the VPN service stopped: %v", kept))
 }
 
 var flushDNS = windows.NewLazySystemDLL("dnsapi.dll").NewProc("DnsFlushResolverCache")

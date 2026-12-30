@@ -38,6 +38,7 @@ const (
 	typeV6AddrMask         = 257
 
 	sessionDynamic   = 1 // Windows removes every rule when the session or this process ends
+	persistent       = 1 // FWPM_PROVIDER_FLAG_PERSISTENT, FWPM_SUBLAYER_FLAG_PERSISTENT, FWPM_FILTER_FLAG_PERSISTENT: it stays until it is deleted
 	clearActionRight = 8
 	isLoopback       = 1
 	authnWinNT       = 10
@@ -161,6 +162,15 @@ var (
 	_ [17]byte  = [unsafe.Sizeof(v6AddrMask{})]byte{}
 )
 
+// What Windows answers when something is there already, or was not there.
+const (
+	filterNotFound   = syscall.Errno(0x80320003)
+	providerNotFound = syscall.Errno(0x80320005)
+	sublayerNotFound = syscall.Errno(0x80320007)
+	alreadyExists    = syscall.Errno(0x80320009)
+	inUse            = syscall.Errno(0x8032000A)
+)
+
 var (
 	fwpuclnt         = windows.NewLazySystemDLL("fwpuclnt.dll")
 	engineOpen       = fwpuclnt.NewProc("FwpmEngineOpen0")
@@ -170,6 +180,9 @@ var (
 	providerAdd      = fwpuclnt.NewProc("FwpmProviderAdd0")
 	sublayerAdd      = fwpuclnt.NewProc("FwpmSubLayerAdd0")
 	filterAdd        = fwpuclnt.NewProc("FwpmFilterAdd0")
+	filterDelete     = fwpuclnt.NewProc("FwpmFilterDeleteByKey0")
+	sublayerDelete   = fwpuclnt.NewProc("FwpmSubLayerDeleteByKey0")
+	providerDelete   = fwpuclnt.NewProc("FwpmProviderDeleteByKey0")
 	appIDFromFile    = fwpuclnt.NewProc("FwpmGetAppIdFromFileName0")
 	freeMemory       = fwpuclnt.NewProc("FwpmFreeMemory0")
 )

@@ -21,7 +21,8 @@ show, one JSON message on each line, and it answers with a fixed list of words. 
 ## Protection
 
 While the VPN is on, the service's nftables rules let nothing go past it: not when the connection breaks, not for a program that picks another network card, not for containers on this
-PC, and no question for names. The rules and the tunnel stay when the service crashes and while the snap is updated. What they can not cover:
+PC, and no question for names. The rules and the tunnel stay when the service crashes or is stopped, at a shutdown, and while the snap is updated: only Disconnect and removing the app
+open this PC. Should the service not come back, `sudo snap remove opsdesk-vpn` or a restart gives the internet back. What they can not cover:
 
 - **While the PC starts,** until the service runs, traffic can go out as without a VPN.
 - **Another program with root rights** can change the rules.

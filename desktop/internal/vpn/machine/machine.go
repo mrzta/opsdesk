@@ -196,7 +196,7 @@ func (m *Machine) Start() error {
 		m.revert()
 		m.s.Refused = nil
 	}
-	m.protect(false) // before the server is even looked for
+	m.protect(true) // before the server is even looked for; also when nothing is wanted: what a service before this one kept has to go
 	return m.save()
 }
 
@@ -884,7 +884,8 @@ func (m *Machine) status() *wire.Status {
 	return st
 }
 
-// Stop ends the tunnel and lifts every rule, for an update or uninstall. The state on disk stays as it is.
+// Stop ends the tunnel, for an update, an uninstall or a service that is stopped by hand. The state on disk stays as it is,
+// and so do the rules of a person who wants to be connected: without a tunnel they let nothing through. Only Disconnect opens.
 func (m *Machine) Stop() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -897,11 +898,5 @@ func (m *Machine) Stop() {
 		m.Engine.ExitDown()
 		m.exit.on = false
 	}
-	m.down()
-	m.rules = Rules{}
-	// Whatever the person wants, nothing is held back without the service. Windows lifts the
-	// rules by itself when the process ends, so a failure here is only noted.
-	if err := m.Engine.Protect(m.rules); err != nil {
-		m.Log("the protection rules could not be lifted: %v", err)
-	}
+	m.down() // sets the rules once more, for no tunnel
 }

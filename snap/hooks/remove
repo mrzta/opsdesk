@@ -1,0 +1,3 @@
+#!/bin/sh
+# Removing the app opens this PC again: the service leaves the tunnel and its rules for a person who wants to be connected.
+"$SNAP/bin/opsdesk-service" --clear || true

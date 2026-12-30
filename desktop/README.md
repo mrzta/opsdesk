@@ -102,8 +102,11 @@ hold while you want to be connected, so also when the VPN dropped. New rules are
   server, and when the settings start to carry all traffic, in one piece or many. Only "Your server", or an exit that only the server reaches, lets it out
   there; a server that does not know the question does not.
 - **A file that never worked** is taken back after 30 seconds, so that a closed port does not take the internet away.
-- **Everything ends** with Disconnect, stopping the service and uninstalling. The rules belong to the service's process: nothing stays after a crash. At a
-  shutdown they hold until Windows ends that process.
+- **Only the person opens the PC**: with Disconnect, or by uninstalling. While somebody wants to be connected, the rules that need no tunnel also stay in Windows without the
+  service (`firewall.Keep`): after a crash, while it is stopped, during an installer that somebody runs by hand, at a shutdown, and from the moment Windows' own firewall service starts at
+  the next start of the PC. Devices at home stay in reach unless "Close the home network too" is on.
+- **When the service does not come back**, the PC stays closed. Uninstalling the app opens it, and so does `"%ProgramFiles%\OpsDesk VPN\OpsDeskVPN.exe" --lift` as administrator. If the
+  program is gone but not uninstalled: `sc config OpsDeskVPN start= disabled` as administrator, and restart. Windows leaves the rules out when their service does not start with it.
 - **Windows refuses the rules**: nothing is shown as on, the menu says so, and it is tried again every second.
 - **Check for leaks** tries addresses that belong to nobody (192.0.2.53, 2001:db8::53), as an ordinary program. It asks no outside service.
 
@@ -112,7 +115,7 @@ Not covered:
 - A browser with DNS over HTTPS of its own goes around the DNS rule, but inside the VPN. The server answers "does not exist" for
   `use-application-dns.net`, so Firefox uses the system's DNS unless told otherwise.
 - Virtual machines, WSL and Hyper-V have their own way to the network, which these rules do not see.
-- While the service does not run there are no rules: the first seconds of a PC start, the moment after a crash, an installer you run yourself.
+- The first moment of a PC start, until Windows' own firewall service (the Base Filtering Engine) runs.
 - A strange Wi-Fi can offer a proxy at a private address, and a program may use it while the devices at home are in reach. Switch on "Close the home
   network too" when you are not at home.
 - A network that somebody shares, like `192.168.1.0/24`, is reached directly when the network that this PC is on has the same addresses. In a strange Wi-Fi that is somebody else's: switch on
