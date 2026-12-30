@@ -225,6 +225,8 @@ step "a name, and a certificate that browsers trust"
 name=vpn.example.com
 ca=$OPSDESK_DIR/pebble
 mkdir "$ca"
+inside cat /etc/ssl/certs/ca-certificates.crt > "$ca/usual.pem"
+openssl storeutl -noout -text -certs "$ca/usual.pem" | grep "ISRG Root X1" >/dev/null || fail "the image does not know Let's Encrypt, so its certificate would count for nothing"
 cat > "$ca/config.json" <<END
 {"pebble": {"listenAddress": "0.0.0.0:14000", "managementListenAddress": "127.0.0.1:15000", "certificate": "/test/certs/localhost/cert.pem",
  "privateKey": "/test/certs/localhost/key.pem", "httpPort": 5002, "tlsPort": 443, "retryAfter": {"authz": 1, "order": 1},

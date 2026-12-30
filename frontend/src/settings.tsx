@@ -250,7 +250,7 @@ function Certificate({ at, act, again }: { at: Domain; act: Act; again: () => un
         {at.url && <small>{at.url === location.origin ? "This page" : <a href={at.url}>{at.url}</a>} opens without a warning. {at.problem ? `The certificate ends on ${day(at.until)}` : `The certificate is good until ${day(at.until)}, and is renewed long before`}</small>}
         {at.busy || waits ? <small role="status">Getting the certificate from Let's Encrypt…</small> : at.problem && <small class="warn" role="alert">{at.problem}</small>}
       </span>
-      {at.problem && !at.busy && <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void retry()}>Try again</button>}
+      {at.next > 0 && !at.busy && <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void retry()}>Try again</button>}
     </div>
   );
 }
