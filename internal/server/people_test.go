@@ -22,6 +22,20 @@ type box struct {
 	mu      sync.Mutex
 	devices []map[string]any
 	online  map[string]bool
+	next    map[string]string // the keys that wait until they connect
+	lost    bool              // it does what it is asked, and its answer does not arrive
+}
+
+// connects is what the root helper does when a device has connected with the key that waits.
+func (b *box) connects(name string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, d := range b.devices {
+		if key := b.next[name]; d["name"] == name && key != "" {
+			d["pubkey"] = key
+			delete(b.next, name)
+		}
+	}
 }
 
 func (b *box) Call(_ context.Context, argv []string, _ []byte) ([]byte, error) {
@@ -61,7 +75,12 @@ func (b *box) Call(_ context.Context, argv []string, _ []byte) ([]byte, error) {
 		if i < 0 || slices.ContainsFunc(b.devices, func(d map[string]any) bool { return d["pubkey"] == argv[2] }) {
 			return nil, errors.New("that key is already in use")
 		}
-		b.devices[i]["pubkey"] = argv[2]
+		if b.next == nil {
+			b.next = map[string]string{}
+		}
+		if b.next[argv[1]] = argv[2]; b.lost {
+			return nil, errors.New("helper unavailable: i/o timeout")
+		}
 		return []byte("[Interface]\nAddress = of " + argv[1] + "\n"), nil
 	case "on", "off":
 		if i := at(argv[1]); i >= 0 {
@@ -240,6 +259,10 @@ func TestTheAppsOwnKey(t *testing.T) {
 	if code, conf := appWith(t, s, "anna", password, "pixel", "m1", key("G")); code != 200 || conf != settings {
 		t.Fatalf("the same one again: %d %q", code, conf)
 	}
+	if b.devices[0]["pubkey"] != key("F") {
+		t.Fatal("the key that works ended before the new one was used: whoever cannot connect with that has no VPN")
+	}
+	b.connects("pixel")
 	device("the same one again", "pixel", key("G"))
 	for _, bad := range []string{"x", key("G") + "\n", key("G")[:43]} {
 		if code, conf := appWith(t, s, "anna", password, "pixel", "m1", bad); code != 400 || conf != "" {
@@ -250,6 +273,34 @@ func TestTheAppsOwnKey(t *testing.T) {
 		t.Errorf("a key that is in use: %d %q", code, conf)
 	}
 	device("after the refused ones", "pixel", key("G"))
+
+	// However it goes, the device stays theirs: its key is one that they hold, so switching them off must reach it. Here an answer of the helper is lost, they
+	// try again twice, and the page looks at the devices all the time. Then the key that waited last connects.
+	b.lost = true
+	if code, _ := appWith(t, s, "anna", password, "pixel", "m1", key("K")); code == 200 {
+		t.Error("no answer, and still it went well")
+	}
+	b.lost = false
+	op("clients.list", `{}`)
+	b.connects("pixel") // so the key of the lost answer works after all
+	op("clients.list", `{}`)
+	if e := s.Meta.Load()["pixel"]; e["person"] != "anna" || e["machine"] != "m1" || e["pubkey"] != key("K") {
+		t.Errorf("after a lost answer: %v", e)
+	}
+	var both sync.WaitGroup
+	for _, letter := range []string{"L", "M"} {
+		both.Go(func() { _, _ = appWith(t, s, "anna", password, "pixel", "m1", key(letter)) })
+	}
+	both.Wait()
+	op("clients.list", `{}`)
+	last := b.next["pixel"]
+	b.connects("pixel")
+	device("two at once", "pixel", last)
+	op("people.switch", `{"name":"anna","on":false}`)
+	if got := b.names(); len(got) != 1 || got[0] != "pixel off" {
+		t.Errorf("anna is switched off, and her devices are %v", got)
+	}
+	op("people.switch", `{"name":"anna","on":true}`)
 	// Nobody can get a private key out of the server for it, and an app from before this hears why.
 	if _, err := s.Registry.Execute(t.Context(), "clients.get_config", s.OpContext, json.RawMessage(`{"name":"pixel"}`)); err == nil || !strings.Contains(err.Error(), "made its own key") {
 		t.Errorf("the admin's download: %v", err)
@@ -275,6 +326,13 @@ func TestTheAppsOwnKey(t *testing.T) {
 	if code, body := join(first, key("H")); code != 200 || strings.Contains(body, "PrivateKey") || !strings.Contains(body, "of tablet") {
 		t.Errorf("the link of a device: %d %s", code, body)
 	}
+	// Until it has connected the admin can make another link, for when the answer got lost.
+	again, _ := op("invites.create", `{"name":"tablet"}`)["token"].(string)
+	if code, body := join(again, key("H")); code != 200 {
+		t.Errorf("another link: %d %s", code, body)
+	}
+	b.connects("tablet")
+	s.Fresh()
 	if b.devices[0]["name"] != "tablet" || b.devices[0]["pubkey"] != key("H") {
 		t.Errorf("%v", b.devices)
 	}

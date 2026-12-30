@@ -41,6 +41,7 @@ type PCStore struct {
 	path  string
 	mu    sync.Mutex
 	limit *auth.RequestLimiter
+	keys  sync.Mutex // one device says its next key at a time
 }
 
 // NewPCStore keeps its codes in path.

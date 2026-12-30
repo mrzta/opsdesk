@@ -24,6 +24,7 @@ var deviceCommands = map[string]command{
 	"conf":               {run: (*Call).cmdConf},
 	"client-settings":    {run: (*Call).cmdClientSettings},
 	"client-key":         {(*Call).cmdKey, true},
+	"client-key-used":    {(*Call).cmdKeyUsed, true},
 	"client-key-prepare": {(*Call).cmdKeyPrepare, true},
 	"client-key-confirm": {(*Call).cmdKeyConfirm, true},
 	"info":               {run: (*Call).cmdInfo},
@@ -238,7 +239,7 @@ func (c *Call) cmdAdd(args []string) error {
 		return err
 	}
 	if own != "" {
-		if err := c.unusedKey(own, conf, all); err != nil {
+		if err := c.unusedKey(own, conf, all, c.newKeys(), c.nextKeys()); err != nil {
 			return err
 		}
 	}
@@ -419,6 +420,9 @@ func (c *Call) enabledKeys() []string {
 // health is what the interface does now. What is not known is null.
 func (c *Call) health() map[string]any {
 	port, peers, _ := c.dump()
+	for _, k := range c.nextKeys() { // no device is missing because its next key is here as well
+		peers = slices.DeleteFunc(peers, func(p peer) bool { return p.Pubkey == k.Pub })
+	}
 	st := map[string]any{"unit": "wg-quick@" + c.iface, "port": nil, "peer_count": len(peers), "expected_peers": nil}
 	if port > 0 {
 		st["port"] = port

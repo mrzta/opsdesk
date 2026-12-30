@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -75,13 +76,24 @@ func TestUpdate(t *testing.T) {
 		dir := t.TempDir()
 		v := u
 		v.Key = c.key
-		_, err := v.Fetch(context.Background(), Source{c.version, srv.URL + "/"}, dir)
+		_, err := v.Fetch(context.Background(), Source{Version: c.version, URL: srv.URL + "/"}, dir)
 		if (err == nil) != c.ok {
 			t.Errorf("%s: err = %v", c.name, err)
 		}
 		if left, _ := os.ReadDir(dir); !c.ok && len(left) != 0 {
 			t.Errorf("%s: a file was left behind", c.name)
 		}
+	}
+
+	// The one that waited is the only one that installs by itself.
+	signer, signed, asked, mode = key, "1.3.0", "1.3.0", ""
+	src := Source{Version: "1.3.0", URL: srv.URL + "/", Sum: hexSum}
+	if s, err := u.Fetch(context.Background(), src, t.TempDir()); err != nil || !s.Same(src) || s.Same(Source{Version: "1.3.0", Sum: "ab"}) || s.Same(Source{}) {
+		t.Errorf("the file that waited: %+v %v", s, err)
+	}
+	src.Sum = strings.Repeat("0", 64)
+	if _, err := u.Fetch(context.Background(), src, t.TempDir()); err == nil || !strings.Contains(err.Error(), "replaced") {
+		t.Errorf("a file that was replaced meanwhile: %v", err)
 	}
 
 	// The service's half trusts nothing about the path, the version or the signature it is given.
@@ -143,6 +155,11 @@ func TestReasons(t *testing.T) {
 func TestPublished(t *testing.T) {
 	list := ""
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Date", "Mon, 04 Jan 2027 08:00:00 GMT")
+		if v, ok := strings.CutPrefix(path.Dir(r.URL.Path), "/releases/download/desktop-v"); ok && path.Base(r.URL.Path) == "SHA256SUMS" {
+			fmt.Fprintf(w, "AB%s  %s\n", v, brand.This.MSI(v))
+			return
+		}
 		if r.URL.Path != "/releases.atom" {
 			t.Error(r.URL.Path)
 		}
@@ -164,7 +181,7 @@ func TestPublished(t *testing.T) {
 		list = tags
 		got, err := u.Published(context.Background())
 		if got.Version != want || (err != nil) != (want == "") ||
-			want != "" && got.URL != srv.URL+"/releases/download/desktop-v"+want+"/" {
+			want != "" && (got.URL != srv.URL+"/releases/download/desktop-v"+want+"/" || got.Sum != "ab"+want || got.At.Unix() != 1799049600) {
 			t.Errorf("%q: %+v %v", tags, got, err)
 		}
 	}

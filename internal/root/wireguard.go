@@ -2,6 +2,7 @@ package root
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -216,7 +217,7 @@ func (c *Call) syncWith(outside map[string]string) error {
 	// In WireGuard's own folder: AppArmor on the server lets wg read files there and nowhere else.
 	path := filepath.Join(c.WG, ".opsdesk-sync")
 	defer os.Remove(path) //nolint:errcheck // it holds the server's key
-	if err := writeNew(path, c.withOutside(c.withNewKeys(r.out), outside), 0o600); err != nil {
+	if err := writeNew(path, c.withOutside(c.withNextKeys(c.withNewKeys(r.out)), outside), 0o600); err != nil {
 		return err
 	}
 	if r = c.run("wg", "syncconf", c.iface, path); r.code != 0 {
@@ -251,7 +252,11 @@ func (c *Call) startWireGuard() error {
 	if r := c.run("wg-quick", "up", c.iface); r.code != 0 {
 		return fmt.Errorf("WireGuard did not start: %s", r.why())
 	}
-	return writeNew(c.sinceFile(), time.Now().Format("Mon 2006-01-02 15:04:05 MST")+"\n", 0o644)
+	err := writeNew(c.sinceFile(), time.Now().Format("Mon 2006-01-02 15:04:05 MST")+"\n", 0o644)
+	if len(c.nextKeys()) > 0 { // they are not in the file that was just read
+		err = errors.Join(err, c.syncWireGuard())
+	}
+	return err
 }
 
 func (c *Call) stopWireGuard() error {

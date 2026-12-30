@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -78,7 +79,9 @@ func PCPrepare(ctx context.Context, op OpContext, device, key string) (map[strin
 // PCConfirm makes the new key the PC's only one, once it answered through the new tunnel.
 func PCConfirm(ctx context.Context, op OpContext, device, key, tokenID string) error {
 	// Said before it happens: whoever looks at the devices in between must not take this PC for another one, without its person and its rule.
-	if err := op.Meta.Set(device, func(e map[string]any) { e["next_pubkey"] = key }); err != nil {
+	op.PCs.keys.Lock()
+	defer op.PCs.keys.Unlock()
+	if err := op.Meta.Set(device, func(e map[string]any) { expect(e, key) }); err != nil {
 		return err
 	}
 	if _, err := op.pcHelper(ctx, "client-key-confirm", device, key, op.CallerIP); err != nil {
@@ -93,7 +96,7 @@ func PCConfirm(ctx context.Context, op OpContext, device, key, tokenID string) e
 	if err != nil {
 		log.Printf("cannot revoke the earlier app tokens of %s: %v", device, err)
 	}
-	if err := op.Meta.Set(device, func(e map[string]any) { e["pubkey"] = key; delete(e, "next_pubkey") }); err != nil {
+	if err := op.Meta.Set(device, func(e map[string]any) { follow(e, key); e["pubkey"] = key }); err != nil {
 		return err
 	}
 	op.dropState()
@@ -101,27 +104,25 @@ func PCConfirm(ctx context.Context, op OpContext, device, key, tokenID string) e
 	return nil
 }
 
-// takeKey makes key the only key of a device at once, and is its settings from then on, without the private half. For an app that just proved who it is for.
-func (o OpContext) takeKey(ctx context.Context, device, key string) (string, error) {
-	// Said before it happens, as in PCConfirm. An app connects to an exit node by itself with its key: that is this one then.
-	err := o.Meta.Set(device, func(e map[string]any) {
-		if e["next_pubkey"] = key; e["app"] != nil && e["app"] == e["pubkey"] {
-			e["app"] = key
-		}
-	})
-	if err != nil {
+// nextKey lets the key that an app made in beside the one that its device has, and is the settings that go with it. It takes over when it has connected; until
+// then the old one works (internal/root/devices_next.go). For an app that just proved who it is for.
+func (o OpContext) nextKey(ctx context.Context, device, key string) (string, error) {
+	o.PCs.keys.Lock() // two at once must not take what the other said
+	defer o.PCs.keys.Unlock()
+	o.dropState()
+	c, err := o.findClient(ctx, device)
+	if err != nil || c == nil {
+		return "", helperFailed(cmp.Or(err, errors.New("no such client")))
+	}
+	// Said before it happens, as in PCConfirm.
+	if err := o.Meta.Set(device, func(e map[string]any) { follow(e, str(c["pubkey"])); expect(e, key) }); err != nil {
 		return "", err
 	}
 	conf, err := o.helperText(ctx, "client-key", device, key)
 	if err != nil {
 		o.logFor("device_key", device, "refused: "+err.Error())
-		_ = o.Meta.Set(device, func(e map[string]any) { delete(e, "next_pubkey") })
 		return "", helperFailed(err)
 	}
-	if err := o.Meta.Set(device, func(e map[string]any) { e["pubkey"] = key; delete(e, "next_pubkey") }); err != nil {
-		return "", err
-	}
-	o.dropState()
 	o.logFor("device_key", device, "")
 	return conf, nil
 }

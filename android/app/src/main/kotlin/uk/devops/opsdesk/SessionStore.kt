@@ -110,10 +110,14 @@ class SessionStore(context: Context) {
         get() = prefs.getString("update_found", null)
         set(value) = prefs.edit { putString("update_found", value) }
 
-    /** Since when this phone knows of [updateFound], by its own clock. */
+    /** Since when the release page has [updateFound] with this file, by its web server's clock. */
     var updateSeen: Long
         get() = prefs.getLong("update_seen", 0)
         set(value) = prefs.edit { putLong("update_seen", value) }
+
+    var updateSum: String?
+        get() = prefs.getString("update_sum", null)
+        set(value) = prefs.edit { putString("update_sum", value) }
 
     private fun secret(name: String): String? = try {
         prefs.getString(name, null)?.let(::open)

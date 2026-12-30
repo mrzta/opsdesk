@@ -9,8 +9,8 @@ official `com.wireguard.android:tunnel` library. What must never leak, and how, 
 Download `OpsDesk-VPN-<version>.apk` from the [newest release](https://github.com/mrzta/opsdesk-vpn/releases/latest) and allow the browser to install apps when Android asks. On a Galaxy phone Auto
 Blocker (Settings, Security and privacy) has to be off meanwhile.
 
-**Updates**: the app looks twice a day and when it is opened. Press **Allow installing** once. From Android 12 on it installs a new version by itself when the phone has known it for a day (as on Windows) and while it
-is not on the screen; before that, press **Update now**. It only takes a higher version from this repository that matches `SHA256SUMS`, and Android only
+**Updates**: the app looks twice a day and when it is opened. Press **Allow installing** once. From Android 12 on it installs a new version by itself when GitHub has listed that very file for a day (as on Windows) and while the
+app is not on the screen; before that, press **Update now**. It only takes a higher version from this repository that matches `SHA256SUMS`, and Android only
 takes one that is signed with the same key.
 
 ## Invitations

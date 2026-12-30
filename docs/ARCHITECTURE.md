@@ -98,7 +98,8 @@ the VPN, and the firewall lets only those devices into it, only to that network.
 ## Keys and sign-in
 
 - **The apps make their own key,** and only its public half reaches the server: with a name and a password, with an invitation, and with a one-time code. Whoever signs in on the same phone or PC again
-  gives the device a new key, and the one before ends at once. So neither the server nor a backup has a private key of such a device, and the page has no code or file for it.
+  gives the device a new key. That one waits beside the old, without an address, so nothing passes with it; when WireGuard has heard from it, it takes over within seconds and the old one is deleted.
+  Until then the old one works. So neither the server nor a backup has a private key of such a device, and the page has no code or file for it.
   The server still makes the key, and keeps it readable for root only, for a device that is set up with a QR code or a file for the WireGuard app, and for an app from before 4.16.
 - With a one-time code (hashed here, 15 minutes, one use) a PC that has a VPN already changes over without a gap: the new key first works beside the old on a spare address, and only a
   request from that address makes it the device's key.

@@ -167,21 +167,82 @@ func TestTheDevicesOwnKey(t *testing.T) {
 		t.Error("the server made or kept a private key", d, err)
 	}
 
-	// One whose key was made here, as every app before this one had it.
-	const next = "NEXTNEXTNEXTNEXTNEXTNEXTNEXTNEXTNEXTNEXTNEA="
-	out, err := c.Do([]string{"client-key", "phone", next}, nil)
-	if text := string(out); err != nil || text != readText(c.profile("phone")) || strings.Contains(text, "PrivateKey") || !strings.Contains(text, "PresharedKey = "+secret) {
-		t.Fatalf("%q %v", out, err)
+	// One whose key was made here, as every app before this one had it. The next one waits beside it.
+	const next, other = "NEXTNEXTNEXTNEXTNEXTNEXTNEXTNEXTNEXTNEXTNEA=", "THERTHERTHERTHERTHERTHERTHERTHERTHERTHERTHA="
+	before, was := readText(c.wgConf()), readText(c.profile("phone"))
+	hands := filepath.Join(c.WG, "hands")
+	script = strings.Replace(script, "*) exit 1", "show) [ \"$3\" = latest-handshakes ] && /bin/cat "+hands+" ;; *) exit 1", 1)
+	if err := writeNew(filepath.Join(c.Tools[0], "wg"), script, 0o755); err != nil {
+		t.Fatal(err)
 	}
+	handIn := func(name, key string) string {
+		t.Helper()
+		out, err := c.Do([]string{"client-key", name, key}, nil)
+		if text := string(out); err != nil || strings.Contains(text, "PrivateKey") || !strings.Contains(text, "PresharedKey = "+secret) || !strings.Contains(text, "Address = ") {
+			t.Fatalf("%q %v", out, err)
+		}
+		return string(out)
+	}
+	handIn("phone", other) // its answer was lost, and they try again
+	given := handIn("phone", next)
+	waits := "[Peer]\nPublicKey = " + next + "\nPresharedKey = " + secret + "\n"
+	if got := c.withNextKeys(before); got != before+"\n"+waits && got != strings.TrimRight(before, "\n")+"\n\n"+waits {
+		t.Error(got)
+	}
+	if readText(c.wgConf()) != before || readText(c.profile("phone")) != was || !exists(c.keyFile("phone", "priv")) {
+		t.Error("the old key ended before the new one was used")
+	}
+	for name, key := range map[string]string{"nas": next, "tv": next, "phone": phoneKey} {
+		if _, why := ask(t, c, "client-key", name, key); name == "nas" && why != "nas is switched off" && why != "that key is already in use" || name != "nas" && why != "that key is already in use" {
+			t.Errorf("%s: %s", name, why)
+		}
+	}
+	look := func(seen string) {
+		t.Helper()
+		if err := writeNew(hands, seen, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if wait, err := c.lookAtNextKeys(); err != nil || wait != 0 {
+			t.Error(wait, err)
+		}
+	}
+	look(phoneKey + "\t1790000000\n" + next + "\t0\n")
+	look(other + "\t1790000000\n") // the one that does not count any more
+	if readText(c.wgConf()) != before {
+		t.Error("the new key took over without having connected")
+	}
+	look(phoneKey + "\t1790000000\n" + next + "\t1790000001\n")
 	conf := readText(c.wgConf())
 	if d, err := c.device("phone"); err != nil || d.Pubkey != next || !d.Enabled || d.IP != "10.8.0.2" || strings.Contains(conf, phoneKey) || !strings.Contains(conf, next) {
 		t.Error(d, err, conf)
 	}
-	if exists(c.keyFile("phone", "priv")) || exists(filepath.Join(c.WG, "made")) {
-		t.Error("the old private key is still there")
+	if readText(c.profile("phone")) != given || exists(c.keyFile("phone", "priv")) || exists(filepath.Join(c.WG, "made")) || len(c.nextKeys()) != 0 || c.withNextKeys(conf) != conf {
+		t.Error("something of the old key is still there, or the new one still waits")
 	}
-	if _, why := ask(t, c, "off", "phone"); why != "" {
+
+	// A key that waits counts no more when the device is switched off, removed, or got another key in another way, and after a month.
+	for why, end := range map[string]func(k *nextKey){
+		"a month": func(k *nextKey) { k.At -= nextKeyDays*24*3600 + 1 }, "another key": func(k *nextKey) { k.Old = phoneKey },
+	} {
+		handIn("phone", other)
+		keys := c.nextKeys()
+		k := keys["phone"]
+		end(&k)
+		keys["phone"] = k
+		if err := c.saveNextKeys(keys); err != nil || len(c.nextKeys()) != 0 {
+			t.Error(why, err)
+		}
+		if err := c.endNextKeys(); err != nil || readText(c.nextKeysFile()) != "{}\n" {
+			t.Error(why, err, readText(c.nextKeysFile()))
+		}
+	}
+	handIn("phone", other)
+	if _, why := ask(t, c, "off", "phone"); why != "" || len(c.nextKeys()) != 0 {
 		t.Fatal(why)
+	}
+	look(other + "\t1790000000\n")
+	if d, _ := c.device("phone"); d.Pubkey != next {
+		t.Error("a device that is switched off changed its key")
 	}
 	if _, why := ask(t, c, "client-key", "phone", phoneKey); why != "phone is switched off" {
 		t.Error(why)

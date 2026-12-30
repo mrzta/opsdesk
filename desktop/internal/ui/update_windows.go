@@ -28,6 +28,7 @@ type updates struct {
 	with            update.Updater
 	at              time.Time     // last look, wall clock
 	found           *core.Release // what GitHub said when the server could not
+	listed          update.Source // what it lists since the last look: only that installs by itself
 	asking          bool          // GitHub is asked by itself now
 	missed          bool          // the last download by itself failed
 	missedTold      string        // the version that was said for
@@ -161,19 +162,39 @@ func (u *updates) newest(st *core.Status) *core.Release {
 	return out
 }
 
-// published asks GitHub itself, so that an app that cannot reach its server still gets the version that helps.
-func (u *updates) published(ctx context.Context) (*core.Release, error) {
-	src, err := u.with.Published(ctx)
-	if err != nil {
-		return nil, err
+// looked takes over what GitHub lists. Asking it at all is so that an app that cannot reach its server still gets the version that helps.
+func looked(state *appState, src update.Source, err error) {
+	u := &state.upd
+	if u.listed = src; err != nil { // for the button the last answer is good enough
+		return
 	}
-	return &core.Release{Version: src.Version, URL: src.URL}, nil
+	u.found = &core.Release{Version: src.Version, URL: src.URL}
+	if s := u.staged; s != nil && !u.pressed && !s.Same(src) { // it was taken back
+		state.logf("[warn] update: version %s is not on the release page as it was, so it is not installed", s.Version)
+		_ = os.Remove(s.Path)
+		u.staged, u.handled = nil, ""
+	}
+	seen := update.Seen{}
+	if u.with.Newer(src.Version) {
+		seen = state.settings.UpdateSeen.Note(src)
+	}
+	if seen != state.settings.UpdateSeen {
+		state.settings.UpdateSeen = seen
+		if err := core.SaveSettings(state.settings); err != nil {
+			appLog("updates: since when version %s is known was not saved, so it waits longer: %v", src.Version, err)
+		}
+	}
+}
+
+// ripe is whether that version may install by itself now.
+func (u *updates) ripe(s core.Settings) bool {
+	return u.with.Newer(u.listed.Version) && !s.NoAutoUpdate && s.FailedUpdate != u.listed.Version && s.UpdateSeen.Ripe(u.listed)
 }
 
 // askGitHub is the look the app takes by itself, every hour.
 func askGitHub(state *appState) {
 	u := &state.upd
-	if u.with.Off() != "" || !win.Installed() || u.asking || u.checking || u.busy || u.staged != nil || u.installing {
+	if u.with.Off() != "" || !win.Installed() || u.asking || u.checking || u.busy || u.installing {
 		return
 	}
 	u.asking, u.at = true, time.Now().Round(0)
@@ -181,12 +202,10 @@ func askGitHub(state *appState) {
 		defer safe.Catch(appLog, "ask for releases", afterFault(state, func(error) { u.asking = false }))
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		found, err := u.published(ctx)
+		src, err := u.with.Published(ctx)
 		post(state, func() {
 			u.asking = false
-			if err == nil {
-				u.found = found
-			}
+			looked(state, src, err)
 			if u.missed { // a download that was cut off gets another try
 				u.missed, u.handled = false, ""
 			}
@@ -222,10 +241,13 @@ func lookForUpdate(state *appState) {
 			cancel()
 		}
 		var found *core.Release
+		var src update.Source
 		var err error
 		if st == nil || st.TrayError != "" || st.Tray == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			found, err = u.published(ctx)
+			if src, err = u.with.Published(ctx); err == nil {
+				found = &core.Release{Version: src.Version, URL: src.URL}
+			}
 			cancel()
 		} else {
 			found = st.Tray
@@ -233,6 +255,9 @@ func lookForUpdate(state *appState) {
 		post(state, func() {
 			u.checking = false
 			if err == nil {
+				if src.Version != "" {
+					looked(state, src, nil)
+				}
 				u.found = found
 				if u.with.Newer(found.Version) {
 					noteUpdateFound(state, found.Version)
@@ -260,12 +285,6 @@ func checkUpdates(state *appState, asked bool) {
 	rel := u.newest(state.status)
 	if rel != nil && u.with.Newer(rel.Version) {
 		noteUpdateFound(state, rel.Version)
-		if seen := state.settings.UpdateSeen.Note(rel.Version, time.Now()); seen != state.settings.UpdateSeen {
-			state.settings.UpdateSeen = seen
-			if err := core.SaveSettings(state.settings); err != nil {
-				appLog("updates: since when version %s is known was not saved, so it waits longer: %v", rel.Version, err)
-			}
-		}
 	}
 	switch {
 	case rel == nil:
@@ -290,7 +309,7 @@ func checkUpdates(state *appState, asked bool) {
 		}
 		return
 	}
-	version := rel.Version
+	version, src := rel.Version, update.Source{Version: rel.Version, URL: rel.URL}
 	if asked {
 		if state.win == nil && !askBox("Install version "+version+"?\n\nThe VPN is away for some seconds, and nothing goes past it.", "", "Install", "Not now", false) {
 			return
@@ -306,13 +325,15 @@ func checkUpdates(state *appState, asked bool) {
 			showBalloon(state, "Update available", "Version "+version+": open "+brand.This.Name+" and install it under Settings.")
 		}
 		return
-	} else if !state.settings.UpdateSeen.Ripe(version, time.Now()) {
-		return // looked at again with the next status, and every hour
+	} else if !u.ripe(state.settings) || u.handled == u.listed.Version {
+		return // GitHub is asked again within the hour
+	} else {
+		version, src = u.listed.Version, u.listed
 	}
 	u.handled, u.busy, u.said = version, true, ""
 	u.pressed, u.waiting = u.pressed || asked, ""
 	pushWindow(state)
-	src, with := update.Source{Version: version, URL: rel.URL}, u.with
+	with := u.with
 	go func() {
 		defer safe.Catch(appLog, "download update", afterFault(state, func(err error) {
 			u.busy = false
@@ -347,7 +368,9 @@ func installStaged(state *appState, asked bool) {
 	if u.staged == nil {
 		return
 	}
-	u.pressed = u.pressed || asked
+	if u.pressed = u.pressed || asked; !u.pressed && !u.staged.Same(u.listed) {
+		return // the last look at the release page did not work, so it may have been taken back
+	}
 	if InUse(u.pressed, state.win.OnScreen(), untouched()) {
 		return // looked at again in a minute
 	}

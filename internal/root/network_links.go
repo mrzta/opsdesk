@@ -15,6 +15,7 @@ package root
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -516,7 +517,7 @@ func (c *Call) cmdLinksStatus([]string) error {
 // carries it stopped answering, and lets devices that chose so go out here while their exit is down. New keys of
 // devices that were not confirmed end too.
 func (c *Call) cmdLinksCheck([]string) error {
-	if err := c.endNewKeys(); err != nil {
+	if err := errors.Join(c.endNewKeys(), c.endNextKeys()); err != nil {
 		return err
 	}
 	if c.dnsOn() && c.dnsPID(0) == 0 {

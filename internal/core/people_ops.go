@@ -220,8 +220,8 @@ func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, m
 		if c, err := op.findClient(ctx, name); err != nil || !truthy(c["enabled"]) {
 			return nil, cmp.Or(helperFailed(err), fail("forbidden", "This device is switched off on the server. Ask whoever runs it.", 403))
 		}
-		if key != "" { // it runs on this device now, and whoever held the earlier key does not
-			conf, err := op.takeKey(ctx, name, key)
+		if key != "" {
+			conf, err := op.nextKey(ctx, name, key)
 			if err != nil {
 				return nil, err
 			}
@@ -297,7 +297,11 @@ func (o OpContext) seen(person string) {
 
 func (o OpContext) personIn(ctx context.Context, p *people.Person, name string) (map[string]any, error) {
 	found, err := getConfig(ctx, o, configInput{Name: name, LogAs: "person_device"})
-	if no, ok := errors.AsType[*OpError](err); ok && no.Status == 404 { // for an app that would mean a server from before this
+	no, ok := errors.AsType[*OpError](err)
+	if ok && no.Code == "own_key" { // it was a newer app that made it
+		return nil, fail("own_key", "The app on this device is older than the one that was here before. Update the app, then sign in again.", 409)
+	}
+	if ok && no.Status == 404 { // for an app that would mean a server from before this
 		return nil, fail("helper_failed", "The server could not do it now. Try again in a minute.", 502)
 	}
 	if err != nil {

@@ -156,50 +156,23 @@ func (c *Call) deviceAndKey(args []string, count int) (device, error) {
 	return d, err
 }
 
-func keyTaken(pub, server string, all []device, keys map[string]newKey) bool {
+// unusedKey refuses a key that something here has already, also one of those that are tried or wait.
+func (c *Call) unusedKey(pub, conf string, all []device, trying map[string]newKey, waiting map[string]nextKey) error {
+	server, err := c.serverKey(conf)
+	if err != nil {
+		return err
+	}
 	taken := pub == server || slices.ContainsFunc(all, func(d device) bool { return d.Pubkey == pub })
-	for _, k := range keys {
+	for _, k := range trying {
 		taken = taken || k.Pub == pub
 	}
-	return taken
-}
-
-// unusedKey refuses a key that something here has already.
-func (c *Call) unusedKey(pub, conf string, all []device) error {
-	server, err := c.serverKey(conf)
-	if err == nil && keyTaken(pub, server, all, c.newKeys()) {
-		err = die("that key is already in use")
+	for _, k := range waiting {
+		taken = taken || k.Pub == pub
 	}
-	return err
-}
-
-// cmdKey gives a device another key at once: NAME PUBKEY. For whoever just proved who they are, with the password or a one-time link: they would
-// otherwise be handed the private key of the device. The answer is its profile.
-func (c *Call) cmdKey(args []string) error {
-	d, err := c.deviceAndKey(args, 2)
-	if err != nil {
-		return err
+	if taken {
+		return die("that key is already in use")
 	}
-	pub := args[1]
-	all, conf, listed, err := c.lists()
-	if err == nil {
-		err = c.unusedKey(pub, conf, all)
-	}
-	if err != nil {
-		return err
-	}
-	psk, err := c.key("genpsk", "")
-	if err != nil {
-		return die("nothing was changed: %s", err)
-	}
-	files, write, err := c.takeKey(d.Name, pub, psk, conf, listed)
-	if err == nil {
-		err = c.changeWireGuard(files, write)
-	}
-	if err != nil {
-		return err
-	}
-	return c.cmdConf(args[:1])
+	return nil
 }
 
 // takeKey makes pub the only key of a device: which files that changes, and how.
@@ -213,7 +186,7 @@ func (c *Call) takeKey(name, pub, psk, conf, listed string) (files []string, wri
 		return nil, nil, err
 	}
 	block := setLine(setLine(conf[from:to], "Peer", "PublicKey", pub), "Peer", "PresharedKey", psk)
-	profile := setLine(setLine(string(old), "Interface", "PrivateKey", ""), "Peer", "PresharedKey", psk)
+	profile := ownProfile(string(old), psk)
 	files, copied := c.deviceFiles(name)
 	return files, func() error {
 		err := errors.Join(
@@ -239,15 +212,14 @@ func (c *Call) cmdKeyPrepare(args []string) error {
 		return err
 	}
 	all, conf, _, err1 := c.lists()
-	server, err2 := c.serverKey(conf)
-	found, err3 := c.deviceSettings(d.Name)
-	if err := cmp.Or(err1, err2, err3); err != nil {
+	found, err2 := c.deviceSettings(d.Name)
+	if err := cmp.Or(err1, err2); err != nil {
 		return err
 	}
 	pub, keys := args[1], c.newKeys()
 	delete(keys, d.Name) // an earlier try ends, and its address is free again
-	if keyTaken(pub, server, all, keys) {
-		return die("that key is already in use")
+	if err := c.unusedKey(pub, conf, all, keys, c.nextKeys()); err != nil {
+		return err
 	}
 	if len(keys) >= tryKeysMost {
 		return die("too many devices are changing their key; try again in ten minutes")

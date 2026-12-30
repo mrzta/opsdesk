@@ -2,26 +2,34 @@ package update
 
 import "time"
 
-// Wait is how long this PC knows a version before it installs by itself. Should somebody ever publish one in the owner's name, that is the
+// Wait is how long this PC knows a file before it installs it by itself. Should somebody ever publish one in the owner's name, that is the
 // time in which it can be taken back. Who presses the button does not wait.
 const Wait = 24 * time.Hour
 
-// Seen is the newest version that this PC heard of, and when it first did. Only its own clock counts: what the release page says about the
-// time comes from who publishes.
+// Seen is the newest version that the release page listed at the last look, with the SHA-256 of its file, and since when it did. The time is that of
+// the page's own web server: nobody who publishes there can change it, and a wrong clock on this PC makes no update early.
 type Seen struct {
 	Version string `json:"version,omitempty"`
+	Sum     string `json:"sum,omitempty"`
 	At      int64  `json:"at,omitempty"`
 }
 
-// Note is what to keep after hearing of a version. Another version starts from the beginning, and so does a clock that was set back.
-func (s Seen) Note(version string, now time.Time) Seen {
-	if s.Version == version && s.At <= now.Unix() {
+// Note is what to keep after a look. Another version starts from the beginning, another file with the same version too, and one that was not listed
+// in between as well.
+func (s Seen) Note(now Source) Seen {
+	switch {
+	case now.Version == "" || now.Sum == "" || now.At.IsZero():
+		return Seen{}
+	case s.Version == now.Version && s.Sum == now.Sum && s.At > 0 && s.At <= now.At.Unix():
 		return s
 	}
-	return Seen{Version: version, At: now.Unix()}
+	return Seen{Version: now.Version, Sum: now.Sum, At: now.At.Unix()}
 }
 
-// Ripe is whether it was known for long enough.
-func (s Seen) Ripe(version string, now time.Time) bool {
-	return version != "" && s.Version == version && s.At > 0 && now.Unix()-s.At >= int64(Wait/time.Second)
+// Ripe is whether what this look found was there for long enough.
+func (s Seen) Ripe(now Source) bool {
+	return s.At > 0 && s == s.Note(now) && now.At.Unix()-s.At >= int64(Wait/time.Second)
 }
+
+// Same is whether a downloaded file is the one that this look found.
+func (s Staged) Same(now Source) bool { return s.Version == now.Version && s.Sum == now.Sum }

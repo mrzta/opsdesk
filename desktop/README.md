@@ -13,8 +13,9 @@ user who ran it is the one who may use the VPN. Run it again to repair or remove
 Without windows: `msiexec /i OpsDesk-VPN-<version>-x64.msi /qn`, with `STARTWITHWINDOWS=0`, `DESKTOPSHORTCUT=1` or
 `INSTALLPARENT="C:\Program Files\Tools\"` for the options; `msiexec /x … /qn` removes it and keeps the saved sign-in and profile.
 
-**Updates** come by themselves unless switched off: the app looks every hour, at your server and else at GitHub. It installs a version by itself when this PC has known it for a day:
-should somebody ever publish one in the owner's name, that is the time in which it can be taken back. *Install* does not wait. It only takes a newer `.msi` whose
+**Updates** come by themselves unless switched off: the app looks every hour, at your server and else at GitHub. It installs a version by itself when GitHub has
+listed that very file for a day, by GitHub's own clock, and still does: should somebody ever publish one in the owner's name, that is the time in which it can be taken back.
+*Install* does not wait. It only takes a newer `.msi` whose
 signature matches the key built into the app (`internal/update/pubkey.txt`); the service checks a copy of its own once more and installs that. The VPN is
 away for some seconds, and nothing goes past it: the program that runs the installer holds the same rules until the new service has its own, or gives up
 after about six minutes. If it fails, Windows keeps the old version and the app says why.

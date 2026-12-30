@@ -161,12 +161,34 @@ func (m *Meta) Devices(ctx context.Context, clients []map[string]any, ask bool) 
 	return known, places
 }
 
-// settled adds what was still missing about a device.
-func settled(e map[string]any, name, key, tunnel string) (_ map[string]any, changed bool) {
-	if key != "" && str(e["next_pubkey"]) == key { // the same one, with the new key that it said
-		e["pubkey"], changed = key, true
+// expect notes a key that a device said it will have. It can say another one before that one works, so there can be several.
+func expect(e map[string]any, key string) {
+	said := slices.DeleteFunc(strings.Fields(str(e["next_pubkey"])), func(k string) bool { return k == key })
+	e["next_pubkey"] = strings.Join(append(said[max(0, len(said)-7):], key), " ")
+}
+
+// follow is whether a device has a key now that it said before: then it is still the same one.
+func follow(e map[string]any, key string) bool {
+	said := strings.Fields(str(e["next_pubkey"]))
+	i := slices.Index(said, key)
+	if key == "" || i < 0 {
+		return false
+	}
+	if app := str(e["app"]); app != "" && app == str(e["pubkey"]) { // it connects to an exit node by itself, also with this one
+		e["app"] = key
+	}
+	e["pubkey"] = key
+	if said = said[i+1:]; len(said) > 0 {
+		e["next_pubkey"] = strings.Join(said, " ")
+	} else {
 		delete(e, "next_pubkey")
 	}
+	return true
+}
+
+// settled adds what was still missing about a device.
+func settled(e map[string]any, name, key, tunnel string) (_ map[string]any, changed bool) {
+	changed = follow(e, key)
 	if e == nil || tunnel != "" && str(e["pubkey"]) != "" && str(e["pubkey"]) != key { // another device had this name
 		e = map[string]any{}
 	}

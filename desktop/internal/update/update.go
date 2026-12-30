@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"wintray/brand"
 )
@@ -40,10 +41,13 @@ var Releases = "https://github.com/mrzta/opsdesk-vpn"
 
 const maxFeed = 2 << 20
 
-// Source is the release the server last saw, as app.status "tray" says it.
+// Source is a release: one that the server last saw, as app.status "tray" says it, or one from the release page. That one has the SHA-256 of its file
+// as well, and when the page was read, by the clock of its web server.
 type Source struct {
 	Version string
 	URL     string
+	Sum     string
+	At      time.Time
 }
 
 // Updater checks releases.
@@ -125,6 +129,7 @@ type Staged struct {
 	Version   string
 	Path      string
 	Signature string // base64, as published
+	Sum       string // its SHA-256
 }
 
 func signature(text string) ([]byte, error) {
@@ -213,15 +218,15 @@ func (u Updater) Accept(path, version, sigText, dir string) (string, error) {
 	return final, nil
 }
 
-// get copies at most limit bytes of one https file into w.
-func (u Updater) get(ctx context.Context, address string, limit int64, w io.Writer) error {
+// get copies at most limit bytes of one https file into w, and says what time it is at the web server.
+func (u Updater) get(ctx context.Context, address string, limit int64, w io.Writer) (at time.Time, err error) {
 	p, err := url.Parse(address)
 	if err != nil || p.Scheme != "https" || p.Host == "" || p.User != nil {
-		return errors.New("The update address is not a safe https address.")
+		return at, errors.New("The update address is not a safe https address.")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return errors.New("The update address is not valid.")
+		return at, errors.New("The update address is not valid.")
 	}
 	client := http.Client{}
 	if u.HTTP != nil {
@@ -235,32 +240,49 @@ func (u Updater) get(ctx context.Context, address string, limit int64, w io.Writ
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return errors.New("The update could not be downloaded.")
+		return at, errors.New("The update could not be downloaded.")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("The update could not be downloaded (HTTP %d).", resp.StatusCode)
+		return at, fmt.Errorf("The update could not be downloaded (HTTP %d).", resp.StatusCode)
 	}
 	n, err := io.Copy(w, io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return errors.New("The update download was cut off.")
+		return at, errors.New("The update download was cut off.")
 	}
 	if n > limit {
-		return errors.New("The update is too large.")
+		return at, errors.New("The update is too large.")
 	}
-	return nil
+	at, _ = http.ParseTime(resp.Header.Get("Date"))
+	return at, nil
 }
 
 func (u Updater) text(ctx context.Context, address string) (string, error) {
 	var b strings.Builder
-	err := u.get(ctx, address, maxText, &b)
+	_, err := u.get(ctx, address, maxText, &b)
 	return b.String(), err
 }
 
-// Published is the newest release of this app on GitHub's public list, read without an account or a token.
+// sum is what the release at base says its installer's SHA-256 is.
+func (u Updater) sum(ctx context.Context, base, version string) (string, error) {
+	sums, err := u.text(ctx, base+"SHA256SUMS")
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(sums, "\n") {
+		if f := strings.Fields(line); len(f) == 2 && strings.TrimPrefix(f[1], "*") == brand.This.MSI(version) {
+			return strings.ToLower(f[0]), nil
+		}
+	}
+	return "", errors.New("The release does not say what the SHA-256 of the new version is.")
+}
+
+// Published is the newest release of this app on GitHub's public list, read without an account or a token. Of one that is newer than this app it also
+// reads the checksum.
 func (u Updater) Published(ctx context.Context) (Source, error) {
 	var b strings.Builder
-	if err := u.get(ctx, Releases+"/releases.atom", maxFeed, &b); err != nil {
+	at, err := u.get(ctx, Releases+"/releases.atom", maxFeed, &b)
+	if err != nil {
 		return Source{}, errors.New("The list of releases on GitHub could not be read.")
 	}
 	best := Updater{Current: "0.0.0"}
@@ -273,10 +295,16 @@ func (u Updater) Published(ctx context.Context) (Source, error) {
 	if best.Current == "0.0.0" {
 		return Source{}, errors.New("GitHub lists no release of this app.")
 	}
-	return Source{Version: best.Current, URL: Releases + "/releases/download/desktop-v" + best.Current + "/"}, nil
+	src := Source{Version: best.Current, URL: Releases + "/releases/download/desktop-v" + best.Current + "/", At: at}
+	if u.Newer(src.Version) {
+		if src.Sum, err = u.sum(ctx, src.URL, src.Version); err != nil {
+			return Source{}, err
+		}
+	}
+	return src, nil
 }
 
-// Fetch downloads the release into a new file in dir and verifies it.
+// Fetch downloads the release into a new file in dir and verifies it. A source with a checksum takes only that file.
 func (u Updater) Fetch(ctx context.Context, src Source, dir string) (_ *Staged, err error) {
 	if why := u.Off(); why != "" {
 		return nil, errors.New("Updates are off: " + why + ".")
@@ -294,15 +322,12 @@ func (u Updater) Fetch(ctx context.Context, src Source, dir string) (_ *Staged, 
 	if err != nil {
 		return nil, err
 	}
-	sums, err := u.text(ctx, base+"SHA256SUMS")
+	want, err := u.sum(ctx, base, src.Version)
 	if err != nil {
 		return nil, err
 	}
-	want := ""
-	for _, line := range strings.Split(sums, "\n") {
-		if f := strings.Fields(line); len(f) == 2 && strings.TrimPrefix(f[1], "*") == name {
-			want = strings.ToLower(f[0])
-		}
+	if src.Sum != "" && src.Sum != want {
+		return nil, errors.New("The file of the new version was replaced meanwhile, so it was not installed.")
 	}
 	if !ed25519.Verify(u.Key, Message(src.Version, want), sig) {
 		return nil, errors.New("The signature of the new version is not valid, so it was not installed.")
@@ -314,7 +339,7 @@ func (u Updater) Fetch(ctx context.Context, src Source, dir string) (_ *Staged, 
 	if err != nil {
 		return nil, errors.New("The new version could not be saved.")
 	}
-	s := &Staged{Version: src.Version, Path: f.Name(), Signature: strings.TrimSpace(sigText)}
+	s := &Staged{Version: src.Version, Path: f.Name(), Signature: strings.TrimSpace(sigText), Sum: want}
 	defer func() {
 		f.Close()
 		if err != nil {
@@ -322,7 +347,7 @@ func (u Updater) Fetch(ctx context.Context, src Source, dir string) (_ *Staged, 
 		}
 	}()
 	h := sha256.New()
-	if err = u.get(ctx, base+url.PathEscape(name), maxPackage, io.MultiWriter(f, h)); err != nil {
+	if _, err = u.get(ctx, base+url.PathEscape(name), maxPackage, io.MultiWriter(f, h)); err != nil {
 		return nil, err
 	}
 	if hex.EncodeToString(h.Sum(nil)) != want {

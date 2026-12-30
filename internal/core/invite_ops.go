@@ -165,7 +165,7 @@ func Join(ctx context.Context, op OpContext, token, wanted, machine, key, agent 
 		out, err = PersonDevice(ctx, op, &p, wanted, machine, key)
 	} else {
 		if out, err = op.inviteDevice(ctx, rec); err == nil && key != "" {
-			out["config"], err = op.takeKey(ctx, rec.Client, key)
+			out["config"], err = op.nextKey(ctx, rec.Client, key)
 		}
 	}
 	if err != nil { // the link is not used up for nothing

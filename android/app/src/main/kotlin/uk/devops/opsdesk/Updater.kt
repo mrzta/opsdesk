@@ -39,6 +39,21 @@ data class UpdateState(
 )
 
 /**
+ * The newest version that the release page listed at the last look, with the SHA-256 of its file, and since when it did. The time is that of the page's own web
+ * server: nobody who publishes there can change it, and a wrong clock on this phone makes no update early.
+ */
+data class Seen(val version: String?, val sum: String?, val since: Long) {
+    /** What is known after another look. Another version or file starts from the beginning, and so does one that was away in between. */
+    fun then(version: String?, sum: String?, at: Long): Seen = when {
+        version == null || sum == null || at <= 0 -> Seen(null, null, 0L)
+        version == this.version && sum == this.sum && since in 1..at -> this
+        else -> Seen(version, sum, at)
+    }
+
+    fun ripe(at: Long): Boolean = since > 0 && at - since >= Updater.WAIT_MS
+}
+
+/**
  * Updates from the repository's release page. The file must match the release's checksum, be this app and
  * be newer; and Android itself only installs it over this app when it is signed with the same key.
  */
@@ -57,12 +72,17 @@ class Updater(private val context: Context, private val store: SessionStore) {
             if (!now && age in 0 until CHECK_MS) return@withLock state.value.release
             if (now) state.update { it.copy(checking = true, error = null) }
             try {
-                val found = newest(String(get(LIST, FEED_MAX)), BuildConfig.VERSION_NAME)
+                val (list, at) = get(LIST, FEED_MAX)
+                val found = newest(list, BuildConfig.VERSION_NAME)
+                val sum = found?.let { sum(get("${from(it)}/SHA256SUMS", FEED_MAX).first, it.apk) }
                 val checked = System.currentTimeMillis()
                 store.updateChecked = checked
                 if (found != null && found.version != store.updateFound) context.app.log.info("update", "Version ${found.version} is available")
-                store.updateSeen = seen(store.updateFound, store.updateSeen, found?.version, checked)
+                val seen = Seen(store.updateFound, store.updateSum, store.updateSeen).then(found?.version, sum, at)
+                store.updateSeen = seen.since
+                store.updateSum = seen.sum
                 store.updateFound = found?.version
+                waited = sum.takeIf { seen.ripe(at) }
                 state.update {
                     it.copy(
                         release = found,
@@ -90,21 +110,37 @@ class Updater(private val context: Context, private val store: SessionStore) {
      * Downloads, checks and hands [release] to Android. What follows arrives at [UpdateReceiver]. [still] is asked
      * after the download, which can take minutes: false leaves the update for later.
      */
-    suspend fun install(release: Release, still: () -> Boolean = { true }) = withContext(Dispatchers.IO) {
+    suspend fun install(release: Release, still: () -> Boolean = { true }) = install(release, null, still)
+
+    /** The same by itself: only the very file that was on the release page for long enough, and still was at the last look. */
+    suspend fun installWaited(release: Release, still: () -> Boolean) {
+        val sum = waited ?: return
+        if (state.value.release == release) install(release, sum, still)
+    }
+
+    /** The checksum of the newest version, when it may install by itself. */
+    @Volatile private var waited: String? = null
+
+    val waits get() = waited == null
+
+    private fun from(release: Release) = "$SERVER/$REPO/releases/download/${release.tag}"
+
+    private suspend fun install(release: Release, only: String?, still: () -> Boolean) = withContext(Dispatchers.IO) {
         one.withLock {
             if (state.value.busy) return@withLock // Android already has it
             state.update { it.copy(busy = true, error = null) }
             val file = File(context.cacheDir, "update.apk")
             try {
-                val from = "$SERVER/$REPO/releases/download/${release.tag}"
+                val from = from(release)
                 // Straight to the file: the whole app in memory can be more than an older phone allows.
                 val job = currentCoroutineContext()
                 val digest = MessageDigest.getInstance("SHA-256")
                 DigestOutputStream(file.outputStream(), digest).use {
                     fetch("$from/${release.apk}", APK_MAX, it) { job.ensureActive() }
                 }
-                val sums = String(get("$from/SHA256SUMS", FEED_MAX))
-                if (!matches(digest.digest(), sums, release.apk)) throw IOException("The download is damaged. Try again later.")
+                val got = digest.digest().joinToString("") { "%02x".format(it) }
+                if (got != sum(get("$from/SHA256SUMS", FEED_MAX).first, release.apk)) throw IOException("The download is damaged. Try again later.")
+                if (only != null && got != only) throw IOException("The file of the new version was replaced meanwhile, so it was not installed.")
                 requireNewer(file)
                 job.ensureActive() // Android stopped the job meanwhile: not now
                 if (still()) commit(file) else idle()
@@ -122,9 +158,6 @@ class Updater(private val context: Context, private val store: SessionStore) {
             }
         }
     }
-
-    /** Whether this phone knew of [release] for long enough to install it by itself. */
-    fun ripe(release: Release) = store.updateFound == release.version && ripe(store.updateSeen, System.currentTimeMillis())
 
     fun idle() = state.update { it.copy(busy = false, error = null) }
 
@@ -167,11 +200,14 @@ class Updater(private val context: Context, private val store: SessionStore) {
         }
     }
 
-    private fun get(url: String, max: Int): ByteArray =
-        java.io.ByteArrayOutputStream().also { fetch(url, max, it) }.toByteArray()
+    private fun get(url: String, max: Int): Pair<String, Long> {
+        val out = java.io.ByteArrayOutputStream()
+        val at = fetch(url, max, out)
+        return String(out.toByteArray()) to at
+    }
 
-    /** [going] is asked between the pieces, and throws to stop the download. */
-    private fun fetch(url: String, max: Int, out: OutputStream, going: () -> Unit = {}) {
+    /** [going] is asked between the pieces, and throws to stop the download. The answer is what time it is at the web server, 0 when it does not say. */
+    private fun fetch(url: String, max: Int, out: OutputStream, going: () -> Unit = {}): Long {
         val conn = URL(url).openConnection() as HttpsURLConnection
         try {
             conn.connectTimeout = Api.TIMEOUT_MS
@@ -190,6 +226,7 @@ class Updater(private val context: Context, private val store: SessionStore) {
                     out.write(buffer, 0, n)
                 }
             }
+            return conn.date
         } finally {
             conn.disconnect()
         }
@@ -208,10 +245,10 @@ class Updater(private val context: Context, private val store: SessionStore) {
         private const val CHECK_MS = 6 * 3600_000L
 
         /**
-         * How long this phone knows a version before it installs by itself. Should somebody ever publish one in the owner's name, that is the
+         * How long this phone knows a file before it installs it by itself. Should somebody ever publish one in the owner's name, that is the
          * time in which it can be taken back. Who presses the button does not wait.
          */
-        private const val WAIT_MS = 24 * 3600_000L
+        const val WAIT_MS = 24 * 3600_000L
         private const val FEED_MAX = 4 * 1024 * 1024
         private const val APK_MAX = 100 * 1024 * 1024
         private val VERSION = Regex("""(\d{1,3})\.(\d{1,3})\.(\d{1,3})""")
@@ -240,15 +277,6 @@ class Updater(private val context: Context, private val store: SessionStore) {
             }.maxByOrNull { number(it.version)!! }?.takeIf { newer(it.version, current) }
         }
 
-        /** Since when the version [now] is known. Another one than [before] starts from the beginning, and so does a clock that was set back. */
-        fun seen(before: String?, since: Long, now: String?, at: Long): Long = when {
-            now == null -> 0L
-            now == before && since in 1..at -> since
-            else -> at
-        }
-
-        fun ripe(since: Long, at: Long): Boolean = since > 0 && at - since >= WAIT_MS
-
         private fun file(version: String) = "OpsDesk-VPN-$version.apk"
 
         private fun newer(version: String, current: String) = (number(version) ?: 0) > (number(current) ?: 0)
@@ -257,11 +285,8 @@ class Updater(private val context: Context, private val store: SessionStore) {
         private fun known(version: String?): Release? =
             version?.takeIf { newer(it, BuildConfig.VERSION_NAME) }?.let { Release(it, file(it)) }
 
-        /** Whether [sha256] is what the checksums say about [name]. */
-        fun matches(sha256: ByteArray, sums: String, name: String): Boolean {
-            val want = sums.lines().map { it.trim().split(Regex("\\s+\\*?"), 2) }.firstOrNull { it.size == 2 && it[1] == name }
-            val got = sha256.joinToString("") { "%02x".format(it) }
-            return want != null && want[0].equals(got, ignoreCase = true)
-        }
+        /** What the checksums say about [name]. */
+        fun sum(sums: String, name: String): String? =
+            sums.lines().map { it.trim().split(Regex("\\s+\\*?"), 2) }.firstOrNull { it.size == 2 && it[1] == name }?.get(0)?.lowercase()
     }
 }

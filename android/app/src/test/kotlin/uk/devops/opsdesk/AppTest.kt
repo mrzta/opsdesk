@@ -1,7 +1,6 @@
 package uk.devops.opsdesk
 
 import java.net.InetAddress
-import java.security.MessageDigest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.tls.HandshakeCertificates
@@ -100,20 +99,22 @@ class AppTest {
     fun `an update waits a day before it installs by itself`() {
         val hour = 3600_000L
         val start = 1_800_000_000_000L
-        val since = Updater.seen(null, 0, "4.16.0", start)
-        assertEquals(start, since)
+        val none = Seen(null, null, 0L)
+        val seen = none.then("4.16.0", "a", start)
+        assertEquals(Seen("4.16.0", "a", start), seen)
         for ((h, want) in listOf(0L to false, 23L to false, 24L to true, 900L to true)) {
-            assertEquals("after $h hours", want, Updater.ripe(Updater.seen("4.16.0", since, "4.16.0", start + h * hour), start + h * hour))
+            assertEquals("after $h hours", want, seen.then("4.16.0", "a", start + h * hour).ripe(start + h * hour))
         }
-        // Another version waits by itself, also the one before when the later one was taken back.
+        // Another version waits by itself, also the one before when the later one was taken back. So does another file, and one that was away.
         val later = start + 30 * hour
-        assertEquals(later, Updater.seen("4.16.0", since, "99.0.0", later))
-        assertEquals(later + hour, Updater.seen("99.0.0", later, "4.16.0", later + hour))
-        assertEquals(0L, Updater.seen("99.0.0", later, null, later + hour))
-        // Known from before this rule, or by a clock that ran ahead: the day starts now. Nothing known is never ripe.
-        assertEquals(later, Updater.seen("4.16.0", 0, "4.16.0", later))
-        assertEquals(later, Updater.seen("4.16.0", later + 9000 * hour, "4.16.0", later))
-        assertFalse(Updater.ripe(0, later))
+        for (next in listOf(seen.then("99.0.0", "a", later), seen.then("4.16.0", "b", later), seen.then(null, null, start + hour).then("4.16.0", "a", later))) {
+            assertEquals(later, next.since)
+            assertFalse(next.ripe(later + 23 * hour))
+        }
+        assertEquals(later + hour, seen.then("99.0.0", "x", later).then("4.16.0", "a", later + hour).since)
+        // Without a time or a checksum nothing is ripe. A time that ran ahead does not hold it for ever.
+        for (next in listOf(none, seen.then("4.16.0", "a", 0), seen.then("4.16.0", null, later), seen.then(null, "a", later))) assertFalse(next.ripe(later * 2))
+        assertEquals(later, Seen("4.16.0", "a", later + 9000 * hour).then("4.16.0", "a", later).since)
     }
 
     @Test
@@ -137,12 +138,9 @@ class AppTest {
     @Test
     fun `a download must match its own line of the checksums`() {
         val abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        val sha = { text: String -> MessageDigest.getInstance("SHA-256").digest(text.toByteArray()) }
-        val file = sha("abc")
-        assertTrue(Updater.matches(file, "$abc  app.apk\n", "app.apk"))
-        assertTrue(Updater.matches(file, "00  other.apk\r\n$abc *app.apk\r\n", "app.apk"))
-        assertFalse(Updater.matches(file, "$abc  other.apk\n", "app.apk"))
-        assertFalse(Updater.matches(sha("abd"), "$abc  app.apk\n", "app.apk"))
-        assertFalse(Updater.matches(file, "", "app.apk"))
+        assertEquals(abc, Updater.sum("$abc  app.apk\n", "app.apk"))
+        assertEquals(abc, Updater.sum("00  other.apk\r\n${abc.uppercase()} *app.apk\r\n", "app.apk"))
+        assertNull(Updater.sum("$abc  other.apk\n", "app.apk"))
+        assertNull(Updater.sum("", "app.apk"))
     }
 }

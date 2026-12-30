@@ -562,7 +562,7 @@ internal fun AppVersion(updater: Updater) = Column(Modifier.fillMaxWidth(), Arra
             when {
                 update.checking -> "Checking for a new version…"
                 update.busy -> "Downloading and checking the new version…"
-                release != null && mayInstall && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ParityPrefs(context).autoUpdate && !updater.ripe(release) ->
+                release != null && mayInstall && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ParityPrefs(context).autoUpdate && updater.waits ->
                     "Version ${release.version} is available. It installs by itself in a day or two, or now if you press Install."
                 release != null -> "Version ${release.version} is available."
                 !update.said.isNullOrBlank() -> update.said

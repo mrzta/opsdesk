@@ -56,6 +56,9 @@ func (h *Helper) Serve() error {
 	if err = errors.Join(os.Chown(path, 0, gid), os.Chmod(path, 0o660)); err != nil { //nolint:gosec // as above
 		return err
 	}
+	stop := make(chan struct{})
+	defer close(stop)
+	go h.watchNextKeys(stop)
 	for {
 		conn, err := l.AcceptUnix()
 		if err != nil {

@@ -118,7 +118,7 @@ func windowInput(state *appState) webwindow.Input {
 	}
 	in.AppUpdate = webwindow.AppUpdate{
 		NewerVersion: newer,
-		Waits:        !state.settings.NoAutoUpdate && state.settings.FailedUpdate != newer && !state.settings.UpdateSeen.Ripe(newer, time.Now()),
+		Waits:        !state.settings.NoAutoUpdate && state.settings.FailedUpdate != newer && !state.upd.ripe(state.settings),
 		Downloading:  state.upd.busy,
 		Downloaded:   state.upd.staged != nil,
 		Installing:   state.upd.installing,
