@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -57,14 +58,32 @@ func (s *Server) RunJobs(ctx context.Context) {
 
 // The backup file: a download, and an upload that is only checked. Restoring it is `backups.restore`.
 
-func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
-	made, err := s.run(r, "backups.create", nil)
+// handleBackup is for programs of the admin that keep the file somewhere safe. The web page always asks for a password (handleLockedBackup).
+func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) { s.sendBackup(w, r, nil) }
+
+func (s *Server) handleLockedBackup(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Password == "" {
+		writeV1Error(w, http.StatusBadRequest, "short_password", "Choose a password for the backup.")
+		return
+	}
+	s.sendBackup(w, r, map[string]any{"password": in.Password})
+}
+
+func (s *Server) sendBackup(w http.ResponseWriter, r *http.Request, in map[string]any) {
+	made, err := s.run(r, "backups.create", in)
 	if err != nil {
 		refuse(w, err)
 		return
 	}
 	data, _ := made["data"].([]byte)
-	w.Header().Set("Content-Type", "application/gzip")
+	kind := "application/gzip"
+	if in != nil {
+		kind = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", kind)
 	w.Header().Set("Content-Disposition", attachment(jsonstate.Text(made["filename"])))
 	_, _ = w.Write(data)
 }
@@ -82,7 +101,7 @@ func (s *Server) handleBackupUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil || head.Filename == "" {
-		writeV1Error(w, http.StatusBadRequest, "empty_file", "Choose a backup file (.tar.gz).")
+		writeV1Error(w, http.StatusBadRequest, "empty_file", "Choose a backup file.")
 		return
 	}
 	defer file.Close()
@@ -91,7 +110,7 @@ func (s *Server) handleBackupUpload(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
-	found, err := s.run(r, "backups.stage", map[string]any{"data": data})
+	found, err := s.run(r, "backups.stage", map[string]any{"data": data, "password": r.PostFormValue("password")})
 	if err != nil {
 		refuse(w, err)
 		return

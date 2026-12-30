@@ -36,6 +36,15 @@ func (c Config) AppTokensFile() string       { return c.Path("app-tokens.json") 
 func (c Config) WebInterfaceOffFile() string { return c.Path("web-interface-off") }
 func (c Config) TLSCertFile() string         { return c.Path("tls/cert.pem") }
 
+// InsideOnlyFile is there when the owner wants the admin's pages only from inside the VPN.
+func (c Config) InsideOnlyFile() string { return c.Path("inside-only") }
+
+// InsideOnly is also true when nobody can tell.
+func (c Config) InsideOnly() bool {
+	_, err := os.Stat(c.InsideOnlyFile())
+	return !errors.Is(err, os.ErrNotExist)
+}
+
 // WebInterfaceOn is false when the owner switched the pages off and only the apps are used.
 func (c Config) WebInterfaceOn() bool {
 	_, err := os.Stat(c.WebInterfaceOffFile())

@@ -102,7 +102,8 @@ class InvitationTest {
 
     @Test
     fun `a server that nobody vouches for does not get the link`() {
-        assertEquals(pin, assertThrows(UntrustedCertificate::class.java) { Invitation.look(link, null) }.sha256)
+        val said = assertThrows(ApiError::class.java) { Invitation.look(link) }
+        assertTrue(said.message, said !is UntrustedCertificate && "nobody vouches" in said.message.orEmpty() && good !in said.message.orEmpty())
         assertThrows(UntrustedCertificate::class.java) { Invitation.open(link, "AA:BB") }
         assertEquals(0, server.requestCount)
     }
@@ -110,9 +111,9 @@ class InvitationTest {
     @Test
     fun `the certificate that the link names needs no question, and no other one will do`() {
         answer = { MockResponse().setBody("to use the VPN on <strong>home</strong>, as <strong>anna</strong>. This link shows") }
-        assertEquals(Invitation.Found(person = "anna", pin = pin), Invitation.look(link.copy(cert = pin), null))
+        assertEquals(Invitation.Found(person = "anna", pin = pin), Invitation.look(link.copy(cert = pin)))
         val asked = server.requestCount
-        val said = assertThrows(ApiError::class.java) { Invitation.look(link.copy(cert = "AA:BB"), null) }
+        val said = assertThrows(ApiError::class.java) { Invitation.look(link.copy(cert = "AA:BB")) }
         assertTrue(said.message, said !is UntrustedCertificate && "posing" in said.message.orEmpty())
         assertEquals("nothing was sent", asked, server.requestCount)
     }
@@ -120,10 +121,10 @@ class InvitationTest {
     @Test
     fun `only a name that a server can give gets into the question`() {
         answer = { MockResponse().setBody("to use the VPN on <strong>home</strong>, as <strong>you, on vpn.your-bank.example</strong>. This link shows") }
-        assertThrows(ApiError::class.java) { Invitation.look(link, pin) }
+        assertThrows(ApiError::class.java) { Invitation.look(link.copy(cert = pin)) }
         for (name in listOf("pixel\n\non vpn.your-bank.example", "pc &amp; &#34;co&#34;")) {
             answer = { MockResponse().setBody("This link gives <strong>$name</strong> access") }
-            assertThrows(name, ApiError::class.java) { Invitation.look(link, pin) }
+            assertThrows(name, ApiError::class.java) { Invitation.look(link.copy(cert = pin)) }
         }
     }
 
@@ -160,9 +161,9 @@ class InvitationTest {
             }
         }
         page(200, "to use the VPN on <strong>home</strong>, as <strong>anna</strong>. This link shows")
-        assertEquals(Invitation.Found(person = "anna", pin = pin), Invitation.look(link, pin))
+        assertEquals(Invitation.Found(person = "anna", pin = pin), Invitation.look(link.copy(cert = pin)))
         page(200, "This link gives <strong>Pc-2.home</strong> access to the VPN")
-        assertEquals(Invitation.Found(device = "Pc-2.home", pin = pin), Invitation.look(link, pin))
+        assertEquals(Invitation.Found(device = "Pc-2.home", pin = pin), Invitation.look(link.copy(cert = pin)))
         for ((status, text, says) in listOf(
             Triple(200, "This link has already been used. Ask for a new one.", "already been used"),
             Triple(200, "This link has expired. Ask for a new one.", "expired"),
@@ -173,7 +174,7 @@ class InvitationTest {
             Triple(429, "", "Too many"),
         )) {
             page(status, text)
-            val said = assertThrows(ApiError::class.java) { Invitation.look(link, pin) }.message.orEmpty()
+            val said = assertThrows(ApiError::class.java) { Invitation.look(link.copy(cert = pin)) }.message.orEmpty()
             assertTrue(said, says in said && good !in said)
         }
     }

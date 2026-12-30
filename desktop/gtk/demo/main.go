@@ -10,7 +10,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -25,16 +24,12 @@ import (
 	"wintray/internal/core"
 	"wintray/internal/desk/address"
 	"wintray/internal/desk/invitation"
-	"wintray/internal/desk/probe"
 	"wintray/internal/desk/single"
 	"wintray/internal/vpn/wire"
 	"wintray/internal/window"
 )
 
 type demo struct {
-	link invitation.Link // that the person was asked about, and the certificate of its server
-	pin  string
-
 	mu  sync.Mutex
 	in  window.Input
 	out io.Writer
@@ -205,7 +200,7 @@ func (d *demo) invited(in *window.Input, link string) {
 			return
 		}
 		in.Login.Busy = true
-		go d.look(l, "")
+		go d.look(l)
 		return
 	}
 	server, name, err := invitation.Parse(link)
@@ -218,15 +213,11 @@ func (d *demo) invited(in *window.Input, link string) {
 	in.Login.Note = "From an invitation, for " + name + ". Go on only if you know this server. The password is on the page of the invitation."
 }
 
-func (d *demo) look(l invitation.Link, pin string) {
+func (d *demo) look(l invitation.Link) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	host := strings.TrimPrefix(l.Origin, "https://")
-	found, err := l.Look(ctx, pin)
-	own := ""
-	if errors.Is(err, invitation.ErrCertificate) && pin == "" {
-		own = probe.Fingerprint(ctx, l.Origin)
-	}
+	found, _, err := l.Known(ctx)
 	fmt.Printf("invitation at %s: person=%q device=%q err=%v\n", host, found.Person, found.Device, err) // never the link: it is a key
 	d.change(func(in *window.Input) {
 		if !in.Login.Busy {
@@ -234,11 +225,6 @@ func (d *demo) look(l invitation.Link, pin string) {
 		}
 		in.Login.Busy = false
 		switch {
-		case own != "":
-			d.link, d.pin = l, own
-			in.Box = &window.BoxView{ID: "certificate", Title: "Is this your server?", Yes: "Continue", No: "Cancel", Careful: true,
-				Text: host + " made its own certificate, as new OpsDesk servers do, so nobody else vouches for it. Continue only if the invitation came from " +
-					"somebody you trust, and not on a strange Wi-Fi.\n\nSHA-256: " + own}
 		case err != nil:
 			in.Login.Problem = strings.ToUpper(err.Error()[:1]) + err.Error()[1:]
 		default:
@@ -289,11 +275,6 @@ func (d *demo) act(a window.Action) {
 			}
 		case "box":
 			in.Box = nil
-			if a.Question == "certificate" {
-				if in.Login.Busy = a.On; a.On {
-					go d.look(d.link, d.pin)
-				}
-			}
 			if a.Question == "disconnect_all" && a.On {
 				*in = window.Input{PCName: in.PCName, Payload: true, Seen: true}
 			}

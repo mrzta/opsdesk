@@ -196,10 +196,20 @@ export async function call<T>(op: string, input: Record<string, unknown> = {}): 
   );
 }
 
-/** Send a backup file. */
-export async function uploadBackup(file: File): Promise<string> {
+/** A backup, locked with a password that only the person has. */
+export async function lockedBackup(password: string): Promise<{ blob: Blob; name: string }> {
+  if (!csrf) await session();
+  const init = { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify({ password }) };
+  return fetchRaw("/api/v1/files/backup/locked", init, async (r) => ({
+    blob: await r.blob(), name: /filename="?([^";]+)/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "opsdesk-backup.tar.gz.locked",
+  }));
+}
+
+/** Send a backup file. One that is locked needs its password. */
+export async function uploadBackup(file: File, password = ""): Promise<string> {
   if (!csrf) await session();
   const body = new FormData();
+  body.append("password", password);
   body.append("archive", file);
   const r = await request<{ backup_id: string }>("/api/v1/files/backup", { method: "POST", headers: { "X-CSRF-Token": csrf }, body }, WRITE_MS, true);
   return r.backup_id;

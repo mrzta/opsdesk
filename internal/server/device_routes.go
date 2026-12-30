@@ -14,18 +14,23 @@ import (
 // A web page open on the device can't send this header: the browser asks first, and nothing here allows it.
 const deviceHeader = "X-OpsDesk-Device"
 
+// inside is the device that a request comes from through the VPN, or "".
+func (s *Server) inside(r *http.Request) string {
+	// Behind a proxy nobody named in OPSDESK_TRUSTED_PROXY everyone has the proxy's address, maybe a device's.
+	for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "Forwarded", "Via"} {
+		if r.Header.Get(h) != "" && !proxy.IsTrusted(proxy.StripPort(r.RemoteAddr), s.Config.TrustedProxies) {
+			return ""
+		}
+	}
+	return core.DeviceAt(r.Context(), s.OpContext, clientIP(r))
+}
+
 // device is the context of the device that asks, or false once the refusal is written.
 func (s *Server) device(w http.ResponseWriter, r *http.Request) (core.OpContext, bool) {
 	op := s.opCtx(r)
 	op.SessionID, op.CallerUser = "", ""
-	// Behind a proxy nobody named in OPSDESK_TRUSTED_PROXY everyone has the proxy's address, maybe a device's.
-	unknownProxy := false
-	for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "Forwarded", "Via"} {
-		unknownProxy = unknownProxy || r.Header.Get(h) != ""
-	}
-	unknownProxy = unknownProxy && !proxy.IsTrusted(proxy.StripPort(r.RemoteAddr), s.Config.TrustedProxies)
-	if r.Header.Get(deviceHeader) == "1" && !unknownProxy {
-		if name := core.DeviceAt(r.Context(), op, op.CallerIP); name != "" {
+	if r.Header.Get(deviceHeader) == "1" {
+		if name := s.inside(r); name != "" {
 			op.CallerUser, op.AppToken = "device:"+name, core.DeviceToken(name)
 			return op, true
 		}

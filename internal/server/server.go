@@ -126,6 +126,7 @@ func (s *Server) Handler() http.Handler {
 		"GET /i/{token}/download":                 s.handleInviteDownload,
 		"GET /api/v1/files/backup":                s.handleBackup,
 		"POST /api/v1/files/backup":               s.handleBackupUpload,
+		"POST /api/v1/files/backup/locked":        s.handleLockedBackup,
 		"GET /api/v1/files/clients/{name}/qr.svg": s.handleClientQR,
 		"GET /api/v1/files/clients/{name}/config": s.handleClientConfig,
 		"/": s.noRoute(mux),
@@ -255,7 +256,11 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request) (*http.Request, bo
 	if sd.Permanent { // a sign-in lasts twelve hours from the last request, not from the start
 		s.CookieCodec.WriteCookie(w, sd)
 	}
-	if target := s.canonicalTarget(r); target != "" {
+	if s.Config.InsideOnly() && isAdminPath(r) && s.inside(r) == "" {
+		s.refuseOutside(w, r)
+		return r, false
+	}
+	if target := s.canonicalTarget(r); target != "" && s.inside(r) == "" { // the name leads to the address outside the VPN
 		http.Redirect(w, r, target, http.StatusPermanentRedirect)
 		return r, false
 	}
@@ -436,6 +441,28 @@ func isPublicPath(path string) bool {
 		return true
 	}
 	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/login/passkey") || strings.HasPrefix(path, "/i/")
+}
+
+// isAdminPath is what only the admin needs: the pages, the operations, and signing in to them. An app has its token, a person a
+// password for the apps, and an invitation its link. The first look at a server stays, by which the apps see that it is one of these.
+func isAdminPath(r *http.Request) bool {
+	path := r.URL.Path
+	if _, app := apptokens.Bearer(r.Header.Get("Authorization")); app || path == "/login" && r.Method == http.MethodGet && wantsJSON(r) {
+		return false
+	}
+	return !isPublicPath(path) || path == "/setup" || path == "/login" || strings.HasPrefix(path, "/login/") || strings.HasPrefix(path, "/static/app/")
+}
+
+func (s *Server) refuseOutside(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Vary", "Cookie")
+	if strings.HasPrefix(r.URL.Path, "/api/") || wantsJSON(r) {
+		writeV1Error(w, http.StatusForbidden, "inside_only", "This only works from inside the VPN.")
+		return
+	}
+	s.renderTemplate(w, "notice.html", http.StatusForbidden, pageData{
+		Title:   "Only from inside the VPN",
+		Message: "Switch the VPN on, and open the address of this page inside it. To open it from everywhere again, run this on the server: " + core.WebOnCommand,
+	})
 }
 
 // isWebPage is what goes when the web interface is switched off. The apps, passkeys, signing out and one-time links

@@ -7,8 +7,9 @@ summary: Connects this PC to your own OpsDesk VPN server
 description: |
   OpsDesk VPN is your own VPN, on a server you rent or own. Paste your invitation link, and this PC is connected.
 
-  It uses the WireGuard that is part of Linux. While the VPN is on, nothing goes past it: not when the connection breaks, and not the
-  questions for names. It connects again by itself when the PC starts.
+  It uses the WireGuard that is part of Linux. While the VPN is on, your internet traffic and the questions for names only go through it,
+  also when the connection breaks. Devices at home stay in reach unless you close that too. It connects again by itself when the PC
+  starts; until then, for a moment, traffic can go out without it.
 
   You need an OpsDesk VPN server. How to set one up, and the apps for Windows and Android, are at
   https://github.com/mrzta/opsdesk-vpn

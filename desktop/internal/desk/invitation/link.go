@@ -26,8 +26,9 @@ type Link struct{ Origin, Token, Cert string }
 type Found struct{ Person, Device string }
 
 var (
-	// ErrCertificate says that nobody vouches for the server. A new server makes its own certificate, so the person is asked.
-	ErrCertificate = errors.New("the certificate of the server is not trusted")
+	// ErrCertificate says that nobody vouches for the server and the link does not either: the links of a server with a certificate of its own name it.
+	ErrCertificate = errors.New("This link does not say which server it is for, and nobody vouches for the one that answers, so nothing was sent. " +
+		"Update the server, and ask for a new invitation")
 
 	// ErrPosing says that somebody else answers in place of the server that made the link. Nothing was sent there.
 	ErrPosing = errors.New("The server that answers is not the one that made this invitation. Someone may be posing as it, so nothing was sent. Ask for a new invitation.")

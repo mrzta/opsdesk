@@ -1,5 +1,21 @@
 # Changelog
 
+## 4.15.0
+
+**Less that a stranger can reach, on the server and in all three apps.** Update the server first, then the apps.
+
+- **The admin's web page only from inside the VPN,** if you want: Settings, *Web interface*. Then nobody on the internet gets to your sign-in page. The apps and invitations go on working, and one
+  command on the server opens it again.
+- **A backup is locked with a password** that you choose when you download it. Whoever finds the file can do nothing with it, and without the password neither can you. Older backups can still be
+  restored.
+- **The apps never send an invitation to a server that they can not be sure of.** Before, they asked you whether it was yours. Links of your server name its certificate already, so nothing changes
+  for those.
+- **A link that opens the Android or the Ubuntu app is a question first.** Until you say yes, no server hears from your device.
+- **An invitation that goes out by mail works for 3 days,** no longer for 7. You can still choose another time when you copy a link.
+- **Who comes through the VPN stays at the VPN's address** on the web page, and is not sent on to the server's name outside.
+- **Every part that the Android app is built from is checked** against a list, so nobody can change one of those unseen. Signing in with a passkey now has tests of its own.
+- **The documents and the text in the snap store** say what the protection does while a PC starts.
+
 ## 4.14.0 (2026-12-30)
 
 **Only you open this PC.** Until now a PC that wanted to be in the VPN was open while the VPN part of the app did not run.

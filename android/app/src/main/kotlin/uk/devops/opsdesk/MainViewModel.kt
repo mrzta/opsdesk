@@ -28,8 +28,8 @@ data class Login(
     val note: String? = null,
 )
 
-/** A question about a one-time link: about the certificate [own] that nobody vouches for, or else whether the link may be used up for [whom]. */
-class Invited(val link: Invitation.Link, val found: Invitation.Found? = null, val own: String? = null) {
+/** The question whether a one-time link may be used up, for [whom]. Without [found] something else than the person brought the link, and no server was asked yet. */
+class Invited(val link: Invitation.Link, val found: Invitation.Found? = null) {
     val whom get() = found?.run { person.ifEmpty { device } }.orEmpty()
 }
 
@@ -76,7 +76,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (invitation != null) {
-            look(invitation, null)
+            look(invitation)
             return
         }
         if (Address.isLink(typed)) {
@@ -110,7 +110,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (now.login.busy || now.replace || now.got != null || now.invited != null || !Invitation.isJoin(link)) return // never in place of a question
         Invitation.handed(link)?.let { whole ->
             state.update { it.copy(settings = false, invited = null, login = Login(open = true)) }
-            scanned(whole)
+            try {
+                Invitation.read(whole)?.let { ask(Invited(it)) } ?: login { it.copy(problem = NO_INVITATION) }
+            } catch (e: ApiError) {
+                login { it.copy(problem = e.message) }
+            }
             return
         }
         state.update { it.copy(settings = false, invited = null, login = Login(open = true, typing = true)) }
@@ -139,15 +143,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun type(on: Boolean) = login { Login(open = it.open, typing = on) }
 
-    /** Asks about the one-time link without using it up. [pin] is a certificate that somebody here said yes to. */
-    private fun look(link: Invitation.Link, pin: String?) {
-        login { it.copy(busy = true) }
+    /** Asks the server about the one-time link without using it up, and then the person, unless they said yes already. */
+    private fun look(link: Invitation.Link, agreed: Boolean = false) {
+        login { it.copy(busy = true, problem = null) }
         viewModelScope.launch {
             try {
-                val found = withContext(Dispatchers.IO) { Invitation.look(link, pin) }
-                ask(Invited(link, found))
+                val found = withContext(Dispatchers.IO) { Invitation.look(link) }
+                if (agreed) join(link, found) else ask(Invited(link, found))
             } catch (e: ApiError) {
-                if (e is UntrustedCertificate && pin == null) ask(Invited(link, own = e.sha256)) else login { it.copy(busy = false, problem = why(e)) }
+                login { it.copy(busy = false, problem = why(e)) }
             }
         }
     }
@@ -158,7 +162,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun answer(yes: Boolean) {
         val asked = state.value.invited ?: return
         state.update { it.copy(invited = null) }
-        if (yes) if (asked.found == null) look(asked.link, asked.own) else join(asked.link, asked.found)
+        if (yes) if (asked.found == null) look(asked.link, agreed = true) else join(asked.link, asked.found)
     }
 
     private fun join(link: Invitation.Link, found: Invitation.Found) {

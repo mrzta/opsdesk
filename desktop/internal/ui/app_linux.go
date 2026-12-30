@@ -466,7 +466,17 @@ func (a *app) invited(link string) {
 		return
 	}
 	a.openLogin()
-	a.server(link)
+	l, ok, err := invitation.ReadLink(strings.TrimSpace(link))
+	if !ok || err != nil {
+		a.server(link)
+		return
+	}
+	// Anything can open a link, so no server hears from this PC before the person said yes.
+	a.ask("Join this VPN?", handedText(l.Origin), "Join", "Cancel", false, func(yes bool) {
+		if yes {
+			a.invitation(l, true)
+		}
+	})
 }
 
 // server takes what was typed or pasted on the first page.
@@ -491,7 +501,7 @@ func (a *app) server(typed string) {
 			a.says(err.Error())
 			return
 		}
-		a.invitation(l, "")
+		a.invitation(l, false)
 		return
 	}
 	if whole := setupLink(typed); whole != "" {
@@ -520,41 +530,29 @@ func (a *app) server(typed string) {
 	})
 }
 
-// invitation looks at a one-time link, asks, and only then uses it up.
-func (a *app) invitation(l invitation.Link, pin string) {
+// invitation looks at a one-time link, asks unless the person agreed already, and only then uses it up.
+func (a *app) invitation(l invitation.Link, agreed bool) {
 	type answer struct {
 		found invitation.Found
-		own   string
 		pin   string
 	}
 	step(a, "invitation", func(ctx context.Context) (out answer, err error) {
-		if out.pin = pin; pin != "" {
-			out.found, err = l.Look(ctx, pin)
-			return out, err
-		}
-		if out.found, out.pin, err = l.Known(ctx); errors.Is(err, invitation.ErrCertificate) {
-			if out.own = probe.Fingerprint(ctx, l.Origin); out.own != "" {
-				return out, nil
-			}
-		}
+		out.found, out.pin, err = l.Known(ctx)
 		return out, err
 	}, func(out answer, err error) {
-		switch {
-		case err != nil:
+		if err != nil {
 			a.says(err.Error())
-		case out.own != "":
-			a.ask("Is this your server?", certText(l.Origin, out.own), "Continue", "Cancel", true, func(yes bool) {
-				if yes {
-					a.invitation(l, out.own)
-				}
-			})
-		default:
-			a.ask("Join this VPN?", joinText(out.found, l.Origin), "Join", "Cancel", false, func(yes bool) {
-				if yes {
-					a.join(l, out.found, out.pin)
-				}
-			})
+			return
 		}
+		if agreed {
+			a.join(l, out.found, out.pin)
+			return
+		}
+		a.ask("Join this VPN?", joinText(out.found, l.Origin), "Join", "Cancel", false, func(yes bool) {
+			if yes {
+				a.join(l, out.found, out.pin)
+			}
+		})
 	})
 }
 

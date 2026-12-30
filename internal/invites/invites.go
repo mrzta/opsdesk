@@ -27,7 +27,7 @@ type TTL struct {
 }
 
 // TTLs are the ones to choose from.
-var TTLs = map[string]TTL{"1h": {3600, "1 hour"}, "24h": {86400, "24 hours"}, "7d": {7 * 86400, "7 days"}}
+var TTLs = map[string]TTL{"1h": {3600, "1 hour"}, "24h": {86400, "24 hours"}, "3d": {3 * 86400, "3 days"}, "7d": {7 * 86400, "7 days"}}
 
 // Record is one link in invites.json, under its id.
 type Record struct {

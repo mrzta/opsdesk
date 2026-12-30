@@ -80,7 +80,7 @@ func loginServer(state *appState, typed string) {
 		state.loginSays(err.Error())
 		return
 	} else if ok {
-		lookAtLink(state, link, "")
+		lookAtLink(state, link)
 		return
 	}
 	tries, err := address.Candidates(typed)
@@ -101,8 +101,8 @@ func loginServer(state *appState, typed string) {
 	}()
 }
 
-// lookAtLink looks at the one-time link of an invitation, asks, and only then uses it up. pin is a certificate that the person said yes to.
-func lookAtLink(state *appState, link invitation.Link, pin string) {
+// lookAtLink looks at the one-time link of an invitation, asks, and only then uses it up.
+func lookAtLink(state *appState, link invitation.Link) {
 	l := &state.login
 	l.turn++
 	l.Busy, l.Problem = true, ""
@@ -112,33 +112,18 @@ func lookAtLink(state *appState, link invitation.Link, pin string) {
 		defer safe.Catch(appLog, "invitation", func(err error) { state.loginLater(turn, func() { state.loginSays(err.Error()) }) })
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		var found invitation.Found
-		var own string
-		var err error
-		if pin != "" {
-			found, err = link.Look(ctx, pin)
-		} else if found, pin, err = link.Known(ctx); errors.Is(err, invitation.ErrCertificate) {
-			own = probe.Fingerprint(ctx, link.Origin)
-		}
+		found, pin, err := link.Known(ctx)
 		state.loginLater(turn, func() {
-			switch {
-			case own != "":
-				yes := askBox(certText(link.Origin, own), "Is this your server?", "Continue", "Cancel", true)
-				state.loginLater(turn, func() {
-					if state.loginSays(""); yes {
-						lookAtLink(state, link, own)
-					}
-				})
-			case err != nil:
+			if err != nil {
 				state.loginSays(sentence(err.Error()))
-			default:
-				yes := askBox(joinText(found, link.Origin), "Join this VPN?", "Join", "Cancel", false)
-				state.loginLater(turn, func() {
-					if state.loginSays(""); yes {
-						joinLink(state, link, found, pin)
-					}
-				})
+				return
 			}
+			yes := askBox(joinText(found, link.Origin), "Join this VPN?", "Join", "Cancel", false)
+			state.loginLater(turn, func() {
+				if state.loginSays(""); yes {
+					joinLink(state, link, found, pin)
+				}
+			})
 		})
 	}()
 }

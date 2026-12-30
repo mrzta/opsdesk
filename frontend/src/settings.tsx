@@ -2,7 +2,7 @@
 import type { VNode } from "preact";
 import { useState } from "preact/hooks";
 import { Said, Switch, useAct, type Act } from "./act";
-import { call, fetchRaw, read, currentSession } from "./api";
+import { call, lockedBackup, read, currentSession } from "./api";
 import { confirmed } from "./confirm-you";
 import { day, useRead } from "./data";
 import { Mail } from "./mail";
@@ -187,7 +187,7 @@ function Apps() {
   );
 }
 
-type Web = { on: boolean; password_sign_in: boolean; needs_code: boolean; command: string };
+type Web = { on: boolean; password_sign_in: boolean; needs_code: boolean; command: string; inside_only: boolean; vpn_address: string };
 
 /** Whether a browser gets these pages at all. The apps do not need them. */
 function WebInterface() {
@@ -198,6 +198,10 @@ function WebInterface() {
   const change = (on: boolean) => on
     ? void act.run(() => call("web_interface.set", { on }), () => "The web interface is on.")
     : void ask<void>("Turn off the web interface?", (close) => <WebOffWindow act={act} web={data} close={() => close()} />);
+  const inside = (on: boolean) => void act.run(
+    () => confirmed(() => call("web_interface.inside_only", { on })),
+    () => on ? `These pages now only open from inside the VPN, at ${data.vpn_address}. Save that address.` : "These pages open from everywhere again.",
+  );
   return (
     <section>
       <h3>Web interface</h3>
@@ -205,6 +209,15 @@ function WebInterface() {
       <div class="line">
         <span><strong>Open OpsDesk in a browser</strong><small>{data.on ? "The Windows and Android apps work without it" : "Off"}</small></span>
         <Switch on={data.on} label="Open OpsDesk in a browser" busy={act.busy} onChange={change} />
+      </div>
+      <div class="line">
+        <span>
+          <strong>Only from inside the VPN</strong>
+          <small>{data.inside_only
+            ? <>These pages open at {data.vpn_address} while the VPN is on. The way back without it, on the server: <span class="mono">{data.command}</span></>
+            : "Nobody on the internet gets to these pages. The apps and invitations go on working"}</small>
+        </span>
+        <Switch on={data.inside_only} label="Only from inside the VPN" busy={act.busy} onChange={inside} />
       </div>
     </section>
   );
@@ -218,16 +231,6 @@ function About() {
     if (c.error) throw new Error(c.error);
     return c.newer ? `Version ${c.latest?.version} is out. Sign in to your server and run the same line again that installed it. It is on github.com/mrzta/opsdesk-vpn.` : "This is the newest version.";
   });
-  const backup = () => act.run(
-    () => confirmed(() => fetchRaw("/api/v1/files/backup", {}, async (r) => ({ blob: await r.blob(), name: /filename="?([^";]+)/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "opsdesk-backup.tar.gz" }))),
-    ({ blob, name }) => {
-      const url = URL.createObjectURL(blob);
-      const a = Object.assign(document.createElement("a"), { href: url, download: name });
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      return "Keep this file private: it holds the keys of every device.";
-    },
-  );
   return (
     <section>
       <h3>OpsDesk</h3>
@@ -241,13 +244,43 @@ function About() {
       </div>
       <div class="line">
         <span><strong>Backup of the VPN</strong><small>To move to another server with every device</small></span>
-        <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void backup()}>Download</button>
+        <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void ask<void>("Backup of the VPN", (close) => <BackupWindow close={() => close()} />)}>Download…</button>
       </div>
       <div class="line">
         <span><strong>Restore a backup here</strong><small>This server takes the place of the one in the backup</small></span>
         <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void ask<void>("Restore a backup here", () => <RestoreHere />)}>Restore…</button>
       </div>
     </section>
+  );
+}
+
+function BackupWindow({ close }: { close: () => void }) {
+  const act = useAct();
+  const [password, setPassword] = useState("");
+  const [done, setDone] = useState(false);
+  const make = (e: Event) => {
+    e.preventDefault();
+    void act.run(() => confirmed(() => lockedBackup(password)), ({ blob, name }) => {
+      const url = URL.createObjectURL(blob);
+      Object.assign(document.createElement("a"), { href: url, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setDone(true);
+      return "";
+    });
+  };
+  if (done) return (
+    <div class="flow">
+      <p>The backup is with your downloads. Keep it apart from its password: together they are the keys of every device.</p>
+      <div class="btn-row"><button type="button" class="btn" onClick={close}>Close</button></div>
+    </div>
+  );
+  return (
+    <form class="form" onSubmit={make}>
+      <p class="muted">The file holds the keys of every device, so it is locked with a password. Write the password down: without it nobody can open the backup, not even you.</p>
+      <Said act={act} />
+      <label class="field"><span>Password for this backup</span><input type="text" class="mono" required minLength={10} autocomplete="off" autocapitalize="none" spellcheck={false} value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><small>At least 10 characters</small></label>
+      <div class="btn-row"><button class="btn" disabled={act.busy}>{act.busy ? "Making…" : "Download"}</button></div>
+    </form>
   );
 }
 

@@ -89,7 +89,7 @@ export function Ready({ who, token, brief, auto }: { who: Who; token: string; br
           <small class="warn">You opened this page at {location.hostname}, which only works in your own network or VPN. Is this the address where the phone reaches this page?</small>
         </label>
       )}
-      {brief && made?.svg ? <p class="muted">The code {auto && "and the mail are the same invitation, which "}works once, for {auto ? "7 days" : "24 hours"}. Whoever has it can use your VPN as {who.display}.</p> : (
+      {brief && made?.svg ? <p class="muted">The code {auto && "and the mail are the same invitation, which "}works once, for {auto ? "3 days" : "24 hours"}. Whoever has it can use your VPN as {who.display}.</p> : (
         <>
           <p class="muted">{who.person
             ? `Or send the link to ${who.display}. It is the same as the code, and works once. The apps take it where they ask for the server. A browser shows a new password with it, and then the old one ends.`
@@ -116,7 +116,7 @@ export function Ready({ who, token, brief, auto }: { who: Who; token: string; br
 
 /** A code for a phone that is beside this screen, made at once. With a mail address the same invitation goes there too. */
 export function PhoneCode({ name, email }: { name: string; email?: string }) {
-  const { data, error } = useRead(() => call<{ token: string }>("people.invite", { name, ttl: email ? "7d" : "24h" }));
+  const { data, error } = useRead(() => call<{ token: string }>("people.invite", { name, ttl: email ? "3d" : "24h" }));
   if (error) return <p class="error" role="alert">{error}</p>;
   return data ? <Ready who={{ name, display: name, person: true, email }} token={data.token} brief auto={!!email} /> : <div class="qr wait" role="status" aria-label="Loading" />;
 }
@@ -140,6 +140,7 @@ export function Invite({ who }: { who: Who }) {
         <select value={ttl} onChange={(e) => setTtl(e.currentTarget.value)}>
           <option value="1h">1 hour</option>
           <option value="24h">24 hours</option>
+          <option value="3d">3 days</option>
           <option value="7d">7 days</option>
         </select>
       </label>

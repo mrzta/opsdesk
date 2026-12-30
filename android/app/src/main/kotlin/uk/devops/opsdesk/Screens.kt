@@ -71,25 +71,14 @@ fun App(ui: Ui, phone: PhoneVpn, host: PhoneHost, model: MainViewModel, leave: (
     }
     ui.invited?.let { asked ->
         val host = asked.link.origin.substringAfter("://")
-        if (asked.own != null) {
-            Ask(
-                title = "Is this your server?",
-                text = "$host made its own certificate, as new OpsDesk servers do, so nobody else vouches for it. Continue only if the invitation came " +
-                    "from somebody you trust, and not on a strange Wi-Fi.\n\nSHA-256: ${asked.own}",
-                yes = "Continue",
-                onYes = { model.answer(true) },
-                onClose = { model.answer(false) },
-            )
-        } else {
-            Ask(
-                title = "Join this VPN?",
-                text = "The invitation is for ${asked.whom}, on $host. It works once, and this phone uses it now. The internet of this phone then goes " +
-                    "through that VPN. Do you not know who sent it? Press Cancel.",
-                yes = "Join",
-                onYes = { model.answer(true) },
-                onClose = { model.answer(false) },
-            )
-        }
+        val whose = if (asked.found == null) "A link opened this app, with an invitation to $host." else "The invitation is for ${asked.whom}, on $host."
+        Ask(
+            title = "Join this VPN?",
+            text = "$whose It works once, and this phone uses it now. The internet of this phone then goes through that VPN. Do you not know who sent it? Press Cancel.",
+            yes = "Join",
+            onYes = { model.answer(true) },
+            onClose = { model.answer(false) },
+        )
     }
     ui.got?.let { got -> PasswordOnce(ui.login.server, got, model::noted) }
 }

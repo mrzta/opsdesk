@@ -1,13 +1,13 @@
 # operations_test.go says how to read this and how to record it again.
 === auth=none
-GET /api/health && GET /api/v1 => 200 200 3cdb9dbb
+GET /api/health && GET /api/v1 => 200 200 075a20b4
 GET /api/v1/session => 200 6eef4bd9
-web_interface.get && web_interface.get?bogus=1 && web_interface.get {} => 200 400 200 56585dd7
+web_interface.get && web_interface.get?bogus=1 && web_interface.get {} => 200 400 200 629521a5
 ! with X-CSRF-Token: wrong && web_interface.get {} => 400 eef8f1f8
 ! with && does.not.exist {} => 404 8709b56e
 clients.add && clients.list?with_spark=false&now=1798459300.5 && clients.list?now=x && clients.add [1] => 405 200 400 400 c4007d1e
 security.view => 200 97fc36e7
-web_interface.get && web_interface.set {"on":false} => 200 400 86f279a1
+web_interface.get && web_interface.set {"on":false} => 200 400 44a5777f
 app_tokens.list => 200 1a4c6ad1
 GET /login => 302 13cfc857
 GET /api/stream => 404 3229699e
@@ -64,7 +64,7 @@ web_interface.set {"on":false,"password":"4"} && web_interface.set {"on":false,"
 ! with Authorization: Bearer odk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx && app.status && app.status && app.status && app.status && app.status && app.status => 401 401 401 401 401 429 54939246
 ! with && ! wait 301s && web_interface.set {"on":false,"password":"<password>"} => 200 5d00e6c3
 === apps
-web_interface.get && web_interface.set {"on":false,"password":"<password>"} && web_interface.get => 200 200 200 20cc2dd6
+web_interface.get && web_interface.set {"on":false,"password":"<password>"} && web_interface.get => 200 200 200 6b4b326a
 ! with Accept: text/html && GET /app => 403 fc7824f9
 GET /login => 403 fc7824f9
 GET /static/login.js => 403 fc7824f9
@@ -185,10 +185,11 @@ server.settings_save {"host":"vpn.example.net","port":"51820"} => 400 83d14ea7
 network.apply {"lan_access":true,"client_to_client":true} => 502 9744e0b7
 === backups
 GET /api/v1/files/backup => 200 d0415975
+POST /api/v1/files/backup/locked {} && POST /api/v1/files/backup/locked {"password":"short"} => 400 400 22c8d0eb
 ! with Content-Type: multipart/form-data; boundary=XX => e3b0c442
 POST /api/v1/files/backup "--XX\r\nContent-Disposition: form-data; name=\"archive\"; filename=\"b.tar.gz\"\r\n\r\nabc\r\n--XX--\r\n" => 200 b78436d6
-POST /api/v1/files/backup "--XX\r\nContent-Disposition: form-data; name=\"archive\"; filename=\"b.tar.gz\"\r\n\r\n\r\n--XX--\r\n" => 400 211929cb
-POST /api/v1/files/backup "--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"b.tar.gz\"\r\n\r\nabc\r\n--XX--\r\n" => 400 5b8d345d
+POST /api/v1/files/backup "--XX\r\nContent-Disposition: form-data; name=\"archive\"; filename=\"b.tar.gz\"\r\n\r\n\r\n--XX--\r\n" => 400 849dc840
+POST /api/v1/files/backup "--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"b.tar.gz\"\r\n\r\nabc\r\n--XX--\r\n" => 400 cd555ae3
 ! with && backups.create && backups.preview?backup_id=upload-20261212-101500-0a1b2c3d && backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d"} => 404 200 400 3879895e
 backups.restore {"backup_id":"../x","ack":true} && backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d","ack":true} => 404 200 d9570b7f
 ! wait 601s && backups.restore {"backup_id":"upload-20261212-101500-0a1b2c3d","ack":true} && GET /api/v1/files/backup && security.confirm {"password":"no"} => 403 403 403 d25e42d2
@@ -236,7 +237,7 @@ GET /api/v1 => 401 4531006a
 ! with Host: 192.0.2.10:8090 && GET /api/health => 200 18973bea
 # A visit by bare IP goes to the server's name, except where a device keeps to the VPN address.
 === canonical=https://opsdesk.example.org:8090
-! with Host: 192.0.2.10:8090 && GET /app/devices?x=1 => 308 ef7f8378
+! with Host: 192.0.2.10:8090 && GET /app/devices?x=1 => 308 4003d306
 GET /api/health && GET /api/v1/device => 200 403 9cc842c7
 ! with Host: 192.0.2.10:8090 | Authorization: Bearer x && app.status => 401 819312d3
 clients.list => 308 a36d3739

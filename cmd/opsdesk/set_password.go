@@ -30,10 +30,15 @@ func setPassword(cfg config.Config, args []string, in io.Reader, out io.Writer) 
 	for _, a := range args {
 		switch {
 		case a == "--web-on":
+			everywhere := core.OpenFromEverywhere(cfg)
+			if everywhere {
+				op.Log("web_inside_only_off", done)
+				fmt.Fprintln(out, "The web interface opens from outside the VPN again.")
+			}
 			if core.TurnOnWebInterface(cfg) {
 				op.Log("web_interface_on", done)
 				fmt.Fprintln(out, "Web interface turned on.")
-			} else {
+			} else if !everywhere {
 				fmt.Fprintln(out, "The web interface was already on.")
 			}
 			return nil

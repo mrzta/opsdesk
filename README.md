@@ -114,13 +114,15 @@ not answer, its devices have no internet: nothing goes out another way, unless y
 - **Mail,** if you want: with a mail account of yours the server tells you when an exit node is gone or back, a device was added, somebody signed in to the page, or a
   new version is out. You choose which, under *Settings*. Invitation links can go out by mail too, never a password.
 - **DNS:** ad blocking on every device, with block lists of your choice, and lookups that leave through the same exit as the rest.
-- **Windows:** nothing gets past the VPN while it is on, also when it drops, but for the first seconds of a PC start and the moment after its service crashed. All of it is in
+- **Windows:** nothing gets past the VPN while it is on, also when it drops, also when its service crashes or is stopped, but for the first moment of a PC start. All of it is in
   [desktop/README.md](desktop/README.md#protection).
-- **Ubuntu:** the same protection, with the WireGuard that is part of Linux. While the PC starts and shuts down, traffic can go out without it: [desktop/gtk/README.md](desktop/gtk/README.md#protection).
+- **Ubuntu:** the same protection, with the WireGuard that is part of Linux. While the PC starts, traffic can go out without it for a moment: [desktop/gtk/README.md](desktop/gtk/README.md#protection).
 - **Android:** a widget, a Quick Settings tile, and Android Auto outside the VPN. Only Android itself can let nothing past a VPN: switch on *Always-on VPN* and *Block connections without VPN*,
   which the app shows you.
 - **People:** everybody gets a name and a password of their own for the apps. Switch somebody off, or remove them, and all their devices end at once.
 - **Your own account,** for the web page only, always needs a code from your phone as well. It can have passkeys, and shows which browsers are signed in.
+- **The web page only from inside the VPN,** if you want: switch it on under *Settings*, *Web interface*. Then nobody on the internet gets to your sign-in page, and the apps and
+  invitations go on working. Recommended as soon as your own PC is connected. A passkey does not work at that address, so sign in with your password and the code.
 
 ## Afterwards
 
@@ -136,7 +138,7 @@ The apps update themselves. For the rest, sign in to your server as in step 1:
 | Another server, or another person on this device | Settings, **Sign out**, then sign in again |
 | Forgot your own password for the web page | `docker exec -it opsdesk opsdesk-vpn-passwd` |
 | Lost the two-factor codes, or a passkey | `docker exec opsdesk opsdesk-vpn-passwd --disable-2fa`, or `--remove-passkeys` |
-| Turned the page off | `docker exec opsdesk opsdesk-vpn-passwd --web-on` |
+| Turned the page off, or it only opens from inside the VPN | `docker exec opsdesk opsdesk-vpn-passwd --web-on` |
 | Lost a phone | remove it on the web page, and make a new password for that person |
 | An update did something wrong | the installer goes back by itself when the new version does not start. By hand: put `OPSDESK_IMAGE=ghcr.io/mrzta/opsdesk:4.4.0`, or another version, into `/opt/opsdesk/.env`, then `cd /opt/opsdesk && docker compose up -d` |
 | See what goes on | `docker logs -f opsdesk` |
@@ -145,7 +147,7 @@ The apps update themselves. For the rest, sign in to your server as in step 1:
 | Remove it, but keep the server | `cd /opt/opsdesk && docker compose down -v`, then delete `/opt/opsdesk`, `/etc/opsdesk-vpn` and, if nothing else uses it, `/etc/wireguard` |
 
 **Back up** `/etc/wireguard`, `/etc/opsdesk-vpn`, `/opt/opsdesk` and the volume `opsdesk-state`: they hold every key, so keep the copy safe. To
-move to another server, put them there before the first start, or press *Download* at the backup in Settings and choose *Restore a backup here* in the new server's Settings. The accounts of Private Internet Access and of your mail are not in it: add them again, the first with the same place. The mail addresses of people are encrypted in it, and only the same server can read them.
+move to another server, put them there before the first start, or press *Download* at the backup in Settings, choose a password for the file, and choose *Restore a backup here* in the new server's Settings. The accounts of Private Internet Access and of your mail are not in it: add them again, the first with the same place. The mail addresses of people are encrypted in it, and only the same server can read them.
 
 ## Settings
 

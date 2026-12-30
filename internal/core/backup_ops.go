@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/mrzta/opsdesk/internal/secretbox"
 )
 
 // The backup file of the VPN: made here, and restored on this server or a new one.
@@ -24,10 +27,10 @@ var (
 
 // RegisterBackups registers them.
 func RegisterBackups(r *Registry) {
-	define(r, "backups.create", ModeRead, "Create and return a compressed backup archive of server configuration and state.",
-		"helper_failed", "filename:str, data:bytes", backupCreate)
+	define(r, "backups.create", ModeRead, "Create and return a compressed backup archive of server configuration and state, encrypted when a password is given.",
+		"helper_failed short_password", "filename:str, data:bytes", backupCreate)
 	define(r, "backups.stage", ModeWrite, "Validate and stage an uploaded backup archive for restore preview.",
-		"empty_file too_large invalid_backup", "backup_id:str"+rawOut, backupStage)
+		"empty_file too_large invalid_backup password_needed wrong_password", "backup_id:str"+rawOut, backupStage)
 	define(r, "backups.preview", ModeRead, "Preview the contents and diff of a staged or automatic backup before restoring.",
 		"invalid_id helper_failed", "preview:dict[str, Any]", backupPreview)
 	define(r, "backups.restore", ModeWrite, "Restore a staged or automatic backup, saving the current state first.",
@@ -44,7 +47,17 @@ func (o OpContext) backupArgs() []string {
 	return []string{"server=" + o.backupName(), "version=" + versionOnly.ReplaceAllString(o.Config.Version, "")}
 }
 
-func backupCreate(ctx context.Context, op OpContext, _ none) (any, error) {
+// backupPassword is the least length of one: whoever finds the file can try as many as they like.
+const backupPassword = 10
+
+type backupCreateInput struct {
+	Password string `json:"password" def:""`
+}
+
+func backupCreate(ctx context.Context, op OpContext, in backupCreateInput) (any, error) {
+	if in.Password != "" && utf8.RuneCountInString(in.Password) < backupPassword {
+		return nil, fail("short_password", fmt.Sprintf("Use at least %d characters: whoever finds the file can try as many passwords as they like.", backupPassword), 400)
+	}
 	if err := op.needConfirmed(); err != nil {
 		return nil, err
 	}
@@ -54,22 +67,37 @@ func backupCreate(ctx context.Context, op OpContext, _ none) (any, error) {
 		return nil, fail("helper_failed", "Backup failed: "+err.Error(), 502)
 	}
 	name := "opsdesk-vpn-backup-" + op.backupName() + "-" + time.Unix(op.now(), 0).Format("20060102-150405") + ".tar.gz"
+	if in.Password != "" {
+		data, name = secretbox.LockFile(data, in.Password), name+".locked"
+	}
 	op.Log("backup", "", field{Key: "file", Value: name}, field{Key: "size", Value: fmt.Sprint(len(data))})
 	return map[string]any{"filename": name, "data": data}, nil
 }
 
 type backupStageInput struct {
-	Data []byte `json:"data" type:"bytes"`
+	Data     []byte `json:"data" type:"bytes"`
+	Password string `json:"password" def:""`
 }
 
 func backupStage(ctx context.Context, op OpContext, in backupStageInput) (any, error) {
 	if len(in.Data) == 0 {
-		return nil, fail("empty_file", "Choose a backup file (.tar.gz) to upload.", 400)
+		return nil, fail("empty_file", "Choose a backup file to upload.", 400)
 	}
 	if len(in.Data) > BackupMost {
 		return nil, fail("too_large", "That file is larger than 32 MiB: not a backup from this app.", 413)
 	}
 	size := field{Key: "size", Value: fmt.Sprint(len(in.Data))}
+	if secretbox.IsLocked(in.Data) {
+		if in.Password == "" {
+			return nil, fail("password_needed", "This backup is locked. Type the password that it was made with.", 400)
+		}
+		plain, err := secretbox.OpenFile(in.Data, in.Password)
+		if err != nil {
+			op.Log("restore_upload", "rejected: "+err.Error(), size)
+			return nil, fail("wrong_password", "That does not open the backup: the password is wrong, or the file is damaged.", 400)
+		}
+		in.Data = plain
+	}
 	res, err := op.helperTold(ctx, in.Data, "backup-stage")
 	if err != nil {
 		op.Log("restore_upload", "rejected: "+err.Error(), size)

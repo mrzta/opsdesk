@@ -33,6 +33,8 @@ object Invitation {
     private const val SILENT = "The server did not answer. Check your internet connection and try again."
     private const val UNSURE = "The server did not answer in time. The link may be used up now: if it does not work again, ask for a new one."
     private const val POSING = "The server that answers is not the one that made this invitation. Someone may be posing as it, so nothing was sent. Ask for a new invitation."
+    private const val UNNAMED = "This link does not say which server it is for, and nobody vouches for the one that answers, so nothing was sent. " +
+        "Update the server, and ask for a new invitation."
     private const val UNSAFE = "A secure connection to the server could not be made."
 
     private val PERSON = Regex("[a-z0-9][a-z0-9._-]{0,31}") // as the server has them (internal/people)
@@ -103,14 +105,13 @@ object Invitation {
     }
 
     /**
-     * Asks the server about the link, which does not use it up. [pin] is a certificate that the person agreed to. Without it the link is only
-     * sent to a server that has the certificate which the link names, also when Android trusts another one, and to one that Android trusts when
-     * it names none. Blocks.
+     * Asks the server about the link, which does not use it up. The link is only sent to a server that has the certificate which it names, also when
+     * Android trusts another one, and to one that Android trusts when it names none. Nobody is asked about another: they could not know. Blocks.
      */
-    fun look(link: Link, pin: String?): Found = try {
-        (pin ?: link.cert).let { Visit(link, it).look().second.copy(pin = it) }
-    } catch (e: UntrustedCertificate) {
-        throw if (pin == null && link.cert != null) ApiError(POSING) else e
+    fun look(link: Link): Found = try {
+        Visit(link, link.cert).look().second.copy(pin = link.cert)
+    } catch (_: UntrustedCertificate) {
+        throw ApiError(if (link.cert != null) POSING else UNNAMED)
     }
 
     /**

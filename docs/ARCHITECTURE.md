@@ -131,11 +131,13 @@ the VPN, and the firewall lets only those devices into it, only to that network.
 | `mail.json` | the mail account (its password, name and addresses sealed), what there is news about, and the news that waits |
 | `dns-settings.json`, `dns/` | DNS, blocklists |
 | `history.db` | traffic and connections for each device (minutes 7 days, hours 90 days, days 2 years) |
+| `inside-only`, `web-interface-off` | there when the admin's pages only open from inside the VPN, or not at all |
 | `tls/` | the server's own certificate, which the apps know |
 | `backups/` | uploads for an hour, and the last five made before a change |
 | `/var/log/opsdesk-vpn` (volume `opsdesk-logs`) | `actions.log`: what an admin did, sign-ins and exits. The rest is in `docker logs` |
 
-A backup holds the VPN with **all its private keys**, the settings and the admin account. Restoring checks every name, size and checksum first, makes
+A backup holds the VPN with **all its private keys**, the settings and the admin account. The web page only gives one that is locked with a password of the
+person's own (`internal/secretbox/file.go`: Argon2id and AES-256-GCM); the plain file is for programs with the admin's sign-in, at `GET /api/v1/files/backup`. Restoring checks every name, size and checksum first, makes
 a backup of what is there, and puts that back when anything fails.
 
 ## Checks and releases

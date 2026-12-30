@@ -44,15 +44,15 @@ func joinText(f invitation.Found, origin string) string {
 	if whom == "" {
 		whom = f.Device
 	}
-	return "The invitation is for " + whom + ", on " + strings.TrimPrefix(origin, "https://") + ". It works once, and this PC uses it now. " +
-		"The internet of this PC then goes through that VPN. Do you not know who sent it? Press Cancel."
+	return "The invitation is for " + whom + ", on " + strings.TrimPrefix(origin, "https://") + joinMeans
 }
 
-// certText is the question about a server that nobody vouches for, when the link says nothing about its certificate.
-func certText(origin, sha string) string {
-	return strings.TrimPrefix(origin, "https://") + " made its own certificate, as new OpsDesk servers do, so nobody else vouches for it. Continue only if the invitation " +
-		"came from somebody you trust, and not on a strange Wi-Fi.\n\nSHA-256: " + sha
+// handedText is the same question when something else than the person brought the link. No server was asked yet.
+func handedText(origin string) string {
+	return "A link opened this app, with an invitation to " + strings.TrimPrefix(origin, "https://") + joinMeans
 }
+
+const joinMeans = ". It works once, and this PC uses it now. The internet of this PC then goes through that VPN. Do you not know who sent it? Press Cancel."
 
 // joined is what an invitation gave. opened has a password only when the server is from before core.Join: then the link was opened as in a browser, and the
 // person has to hear the password, also when the sign-in failed after it.

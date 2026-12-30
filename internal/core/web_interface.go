@@ -7,22 +7,55 @@ import (
 	"github.com/mrzta/opsdesk/internal/config"
 )
 
-// WebOnCommand switches the pages on again when nobody can get at them any more.
+// WebOnCommand opens the pages again, from everywhere, when nobody can get at them any more.
 const WebOnCommand = "docker exec opsdesk opsdesk-vpn-passwd --web-on"
 
 // TurnOnWebInterface is false when it was on already.
 func TurnOnWebInterface(cfg config.Config) bool { return os.Remove(cfg.WebInterfaceOffFile()) == nil }
 
+// OpenFromEverywhere is false when only the inside of the VPN never was asked for.
+func OpenFromEverywhere(cfg config.Config) bool { return os.Remove(cfg.InsideOnlyFile()) == nil }
+
 // RegisterWebInterface registers switching the pages off, for who only uses the apps.
 func RegisterWebInterface(r *Registry) {
 	define(r, "web_interface.get", ModeRead, "Whether the web interface is on, what switching it off asks for, and how to get it back.", "",
-		"part:dict[str, Any]", func(_ context.Context, op OpContext, _ none) (any, error) {
+		"part:dict[str, Any]", func(ctx context.Context, op OpContext, _ none) (any, error) {
 			return map[string]any{"part": map[string]any{
 				"on": op.Config.WebInterfaceOn(), "password_sign_in": op.Auth.Enabled, "needs_code": op.Accounts.TOTPEnabled(), "command": WebOnCommand,
+				"inside_only": op.Config.InsideOnly(), "vpn_address": op.vpnBase(ctx),
 			}}, nil
 		})
 	define(r, "web_interface.set", ModeWrite, "Switch the web interface on, or off after checking the password (and 2FA code).",
 		"invalid_input rate_limited invalid_password invalid_code", "on:bool", webInterfaceSet)
+	define(r, "web_interface.inside_only", ModeWrite, "Open the admin's pages only from inside the VPN, or from everywhere. Switched on from inside only.",
+		"not_inside confirm_needed", "on:bool", insideOnlySet)
+}
+
+type insideOnlyInput struct {
+	On bool `json:"on"`
+}
+
+func insideOnlySet(ctx context.Context, op OpContext, in insideOnlyInput) (any, error) {
+	if !in.On {
+		if err := op.needConfirmed(); err != nil {
+			return nil, err
+		}
+		if OpenFromEverywhere(op.Config) {
+			op.Log("web_inside_only_off", "")
+		}
+		return map[string]any{"on": false}, nil
+	}
+	// Who asks from inside has just shown that it works, and is not locked out.
+	if DeviceAt(ctx, op, op.CallerIP) == "" {
+		return nil, fail("not_inside", "First open this page through the VPN: switch the VPN on here, go to "+op.vpnBase(ctx)+" and sign in. Then switch this on there.", 409)
+	}
+	if !op.Config.InsideOnly() {
+		if err := os.WriteFile(op.Config.InsideOnlyFile(), nil, 0o600); err != nil {
+			return nil, err
+		}
+		op.Log("web_inside_only_on", "")
+	}
+	return map[string]any{"on": true}, nil
 }
 
 type webInterfaceInput struct {
