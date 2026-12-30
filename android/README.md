@@ -17,8 +17,8 @@ takes one that is signed with the same key.
 
 The code on the server's web page is the one-time link of an invitation, `https://…/i/<token>#cert=<sha256>`, so scanning (`Scan.kt`) and pasting are the same (`Invitation.kt`):
 
-- The app asks the server about the link, which does not use it up, and then the person. What stands after `#` is the server's own certificate. No other one will do, and nothing is sent to a
-  server that has another. Without it the person is asked.
+- The app asks the server about the link, which does not use it up, and then the person. What stands after `#` is the server's own certificate. When Android does not trust the
+  one that it sees, only that one will do, and nothing is sent to a server with another. One that Android trusts is taken as well, for a server behind a proxy. Without it the person is asked.
 - Then `/api/v1/people/join` uses the link up and gives this phone its device: no name, no password, and the password of the person stays. A server from before 4.12 does not know that:
   there the app goes the way of a browser, which makes a new password and shows it once.
 - The camera is CameraX and the reader is ZXing, both in the app: nothing is asked of Google's services, and no picture is kept.

@@ -14,7 +14,7 @@ import (
 const good = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN_-0"
 
 func TestReadLink(t *testing.T) {
-	if l, ok, err := ReadLink(" https://VPN.example.com:8090/i/" + good[:20] + "\n" + good[20:] + " "); !ok || err != nil || l != (Link{"https://vpn.example.com:8090", good}) {
+	if l, ok, err := ReadLink(" https://VPN.example.com:8090/i/" + good[:20] + "\n" + good[20:] + " "); !ok || err != nil || l != (Link{Origin: "https://vpn.example.com:8090", Token: good}) {
 		t.Errorf("%+v %v %v", l, ok, err)
 	}
 	for _, other := range []string{"vpn.example.com", "https://vpn.example.com", "http://vpn.example.com/i/" + good, "opsdesk://join?server=a.example&name=anna"} {
@@ -26,6 +26,39 @@ func TestReadLink(t *testing.T) {
 		"https://x@vpn.example.com/i/" + good, "https://vpn.example.com/i/" + good + "?x=1"} {
 		if _, ok, err := ReadLink(bad); !ok || err == nil {
 			t.Errorf("%q: %v %v", bad, ok, err)
+		}
+	}
+}
+
+// The link names the server's own certificate: then nobody is asked, and nothing goes to a server with another one.
+func TestKnown(t *testing.T) {
+	asked := 0
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked++
+		fmt.Fprint(w, "to use the VPN on <strong>home</strong>, as <strong>anna</strong>. This link shows")
+	}))
+	s.StartTLS()
+	defer s.Close()
+	pin := strings.ToLower(strings.ReplaceAll(probe.Fingerprint(t.Context(), s.URL), ":", ""))
+	l, ok, err := ReadLink(s.URL + "/i/" + good + "#cert=" + strings.ToUpper(pin))
+	if !ok || err != nil || l.Cert != pin {
+		t.Fatalf("%+v %v %v", l, ok, err)
+	}
+	if f, got, err := l.Known(t.Context()); err != nil || f.Person != "anna" || got != pin {
+		t.Errorf("%+v %q %v", f, got, err)
+	}
+	asked = 0
+	l.Cert = strings.Repeat("0", 64)
+	if _, got, err := l.Known(t.Context()); !errors.Is(err, ErrPosing) || got != "" || asked != 0 {
+		t.Errorf("the link went to another server: %q %v, asked %d times", got, err, asked)
+	}
+	l.Cert = ""
+	if _, _, err := l.Known(t.Context()); !errors.Is(err, ErrCertificate) || asked != 0 {
+		t.Errorf("a link that says nothing: %v, asked %d times", err, asked)
+	}
+	for _, other := range []string{"", "#", "#cert=", "#cert=0", "#x"} {
+		if l, ok, err := ReadLink("https://vpn.example.com/i/" + good + other); !ok || err != nil || l.Cert != "" {
+			t.Errorf("%q: %+v %v %v", other, l, ok, err)
 		}
 	}
 }
@@ -42,7 +75,7 @@ func TestLook(t *testing.T) {
 	s.Config.ErrorLog = nil
 	s.StartTLS()
 	defer s.Close()
-	l := Link{s.URL, good}
+	l := Link{Origin: s.URL, Token: good}
 	if _, err := l.Look(t.Context(), ""); !errors.Is(err, ErrCertificate) || asked != 0 {
 		t.Fatalf("the link went to a server that nobody vouches for: %v, %d", err, asked)
 	}

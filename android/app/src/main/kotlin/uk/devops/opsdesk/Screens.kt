@@ -84,7 +84,7 @@ fun App(ui: Ui, phone: PhoneVpn, host: PhoneHost, model: MainViewModel, leave: (
             Ask(
                 title = "Join this VPN?",
                 text = "The invitation is for ${asked.whom}, on $host. It works once, and this phone uses it now. The internet of this phone then goes " +
-                    "through that VPN.",
+                    "through that VPN. Do you not know who sent it? Press Cancel.",
                 yes = "Join",
                 onYes = { model.answer(true) },
                 onClose = { model.answer(false) },

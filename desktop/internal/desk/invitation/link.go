@@ -18,7 +18,8 @@ import (
 )
 
 // Link is the one-time link itself, https://vpn.example.com:8090/i/<token>. Whoever has the token can use it up.
-type Link struct{ Origin, Token string }
+// Cert is the SHA-256 of the server's own certificate, as the link says it, or "" for a link from before that.
+type Link struct{ Origin, Token, Cert string }
 
 // Found is what the server says about a link that still works. One of Person and Device is set.
 type Found struct{ Person, Device string }
@@ -27,9 +28,13 @@ var (
 	// ErrCertificate says that nobody vouches for the server. A new server makes its own certificate, so the person is asked.
 	ErrCertificate = errors.New("the certificate of the server is not trusted")
 
+	// ErrPosing says that somebody else answers in place of the server that made the link. Nothing was sent there.
+	ErrPosing = errors.New("The server that answers is not the one that made this invitation. Someone may be posing as it, so nothing was sent. Ask for a new invitation.")
+
 	errCut   = errors.New("This invitation link is not complete. Copy the whole link again.")
 	errNone  = errors.New("The server does not know this invitation. Copy the whole link again, or ask for a new one.")
 	errOther = errors.New("The server gave an answer that this app does not know.")
+	cert     = regexp.MustCompile(`^cert=([0-9A-Fa-f]{64})$`)
 	token    = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`) // 32 bytes (internal/auth there)
 	forWhom  = regexp.MustCompile(`, as <strong>([^<]{1,100})</strong>`)
 	forWhat  = regexp.MustCompile(`This link gives <strong>([^<]{1,100})</strong> access`)
@@ -49,6 +54,9 @@ func ReadLink(text string) (l Link, ok bool, err error) {
 	if l.Origin, err = address.Parse("https://" + u.Host); err != nil {
 		return l, true, err
 	}
+	if m := cert.FindStringSubmatch(u.Fragment); m != nil {
+		l.Cert = strings.ToLower(m[1])
+	}
 	if l.Token = strings.TrimSuffix(strings.TrimPrefix(u.Path, "/i/"), "/"); !token.MatchString(l.Token) {
 		return l, true, errCut
 	}
@@ -61,6 +69,18 @@ func (l Link) Look(ctx context.Context, pin string) (f Found, err error) {
 	client := l.client(pin)
 	_, f, err = l.look(ctx, client)
 	return f, err
+}
+
+// Known is Look with what the link itself says about the server. Then nobody has to be asked about the certificate, and no other one will do. It is also the
+// pin for all that follows. ErrCertificate: the link says nothing, and nobody vouches for the server.
+func (l Link) Known(ctx context.Context) (f Found, pin string, err error) {
+	if f, err = l.Look(ctx, ""); l.Cert == "" || !errors.Is(err, ErrCertificate) {
+		return f, "", err
+	}
+	if f, err = l.Look(ctx, l.Cert); errors.Is(err, ErrCertificate) {
+		return f, "", ErrPosing
+	}
+	return f, l.Cert, err
 }
 
 func (l Link) client(pin string) *http.Client {

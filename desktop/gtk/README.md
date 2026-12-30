@@ -43,6 +43,7 @@ The page of a person's invitation has a link `opsdesk://join?server=…&name=…
 programs can see such a link, and no server is asked before the person presses Next. `internal/desk/invitation` reads it. 
 The one-time link itself (`https://…/i/…`) can be pasted instead of the server. The app asks the server about it, which does not use it up, and asks the person first when
 nobody vouches for the certificate. Then it uses the link up, shows the password once and connects.
+A link that names the server's certificate (`#cert=…`) needs no question: only that one will do, and nothing is sent to another server.
 
 To try it with the snap installed:
 

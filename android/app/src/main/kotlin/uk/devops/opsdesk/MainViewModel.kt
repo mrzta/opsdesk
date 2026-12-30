@@ -167,13 +167,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val device = withContext(Dispatchers.IO) { Invitation.enter(link, found, Person.phoneName(home), Person.machine(home)) }
                 if (device != null) {
-                    take(device)
+                    take(device, invitation = true)
                     return@launch
                 }
                 val pin = found.pin
                 val got = withContext(Dispatchers.IO) { Invitation.open(link, pin) }
                 if (got.settings.isNotEmpty()) {
-                    take(SignedIn(Server(link.origin, pin), null, got.device, got.settings))
+                    take(SignedIn(Server(link.origin, pin), null, got.device, got.settings), invitation = true)
                     return@launch
                 }
                 // The server shows the password only now, and the person needs it for the next device.
@@ -214,9 +214,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** What a server gave for this phone. A VPN of another server that is here already is a question. */
-    private suspend fun take(got: SignedIn) {
-        if (phone.value.client != null && !withContext(Dispatchers.IO) { home.vpn.isOf(got.server.address) }) {
+    /**
+     * What a server gave for this phone. A VPN of another server that is here already is a question. After an [invitation] only the same address with the same
+     * certificate is the same server: anybody can make one, and chooses where its name leads to. Who signs in proved to know the server.
+     */
+    private suspend fun take(got: SignedIn, invitation: Boolean = false) {
+        val same = if (invitation) home.store.server == got.server else withContext(Dispatchers.IO) { home.vpn.isOf(got.server.address) }
+        if (phone.value.client != null && !same) {
             waiting = got
             state.update { it.copy(replace = true) }
         } else {

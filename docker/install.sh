@@ -224,7 +224,7 @@ else
   echo
   echo "1. To copy it, drag over all of it with the mouse, from https to the last letter, and press Ctrl+C."
   echo "2. Open it in the browser on your PC. The browser warns once, because the server made its own certificate:"
-  echo "   choose Advanced, then Continue."
+  echo "   compare it with the check code below, then choose Advanced and Continue."
   echo "3. Make your account there, and then a person for yourself. You get a server, a name and a password for the app:"
   echo "   https://github.com/mrzta/opsdesk-vpn/releases/latest"
   echo "Never send this link to anyone: whoever opens it first owns the server."

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mrzta/opsdesk/internal/history"
+	"github.com/mrzta/opsdesk/internal/invites"
 	"github.com/mrzta/opsdesk/internal/jsonstate"
 	"github.com/mrzta/opsdesk/internal/mail"
 	"github.com/mrzta/opsdesk/internal/secretbox"
@@ -453,6 +454,28 @@ type mailInviteInput struct {
 	Address string `json:"address"` // of this server's page, as whoever gets the mail can open it
 }
 
+// invitation is the mail for a link. In a browser that can not check the server somebody on the same network can take the link away, and the warning looks the
+// same as ever. So only a server with a certificate that browsers trust sends people there. The apps check the certificate that the link names.
+func (o OpContext) invitation(rec *invites.Record, link string) string {
+	trusted := o.Config.CanonicalURL != "" && strings.HasPrefix(link, o.Config.CanonicalURL+"/")
+	const warned = "The browser says that it does not know this server. Go on only in a network that you trust, like at home, and never on a public Wi-Fi: there it can mean that " +
+		"somebody is in between, who then gets the access."
+	text := "You are invited to a private VPN. This link sets it up for a device: " + rec.Client + ". Open the link on that device.\n\n" + link + "\n\n"
+	switch {
+	case rec.Person != "" && trusted:
+		text = "You are invited to a private VPN, as " + rec.Person + ".\n\n1. Get the app for Android, Windows or Ubuntu:\n" + AppsPage + "\n\n2. Open this link on the phone or PC that you want to use:\n" + link +
+			"\n\nOn an Android phone, press \"Connect this Android phone\" there, and it is done. On a PC the page says what to do.\n\n"
+	case rec.Person != "":
+		text = "You are invited to a private VPN, as " + rec.Person + ".\n\n1. Get the app for Android, Windows or Ubuntu:\n" + AppsPage + "\n\n2. Copy this whole link:\n" + link +
+			"\n\n3. Paste it into the app. On an Android phone, press \"Enter it by hand\" first. On Ubuntu, paste it where the app asks for the server. Then you are connected: the app makes sure that it " +
+			"is the right server.\n\nOn Windows the app does not take the link yet. Open it in a browser there, which shows you a password for the app. " + warned + "\n\n"
+	case !trusted:
+		text += warned + "\n\n"
+	}
+	return text + "The link works once, until " + time.Unix(rec.Expires, 0).UTC().Format("2 January 2006, 15:04 MST") + ". Do not pass it on: whoever uses it first gets the access.\n\n" +
+		"Not sure that this mail is real? Ask the person who invited you before you use it.\n"
+}
+
 func mailInvite(ctx context.Context, op OpContext, in mailInviteInput) (any, error) {
 	x := op.Mail.load()
 	if x.Host == "" {
@@ -470,14 +493,7 @@ func mailInvite(ctx context.Context, op OpContext, in mailInviteInput) (any, err
 	if err != nil {
 		return nil, err
 	}
-	until := time.Unix(rec.Expires, 0).UTC().Format("2 January 2006, 15:04 MST")
-	text := "You are invited to a private VPN. This link sets it up for a device: " + rec.Client + ". Open the link on that device.\n\n" + link + "\n\n"
-	if rec.Person != "" {
-		text = "You are invited to a private VPN, as " + rec.Person + ".\n\n1. Get the app for Android, Windows or Ubuntu:\n" + AppsPage + "\n\n2. Open this link on the phone or PC that you want to use:\n" + link +
-			"\n\nOn an Android phone, press \"Connect this Android phone\" there, and it is done. On a PC the page says what to do.\n\n"
-	}
-	text += "The link works once, until " + until + ". Do not pass it on: whoever opens it first gets the access.\n\nThe browser may warn that it does not know this server: many private " +
-		"servers made their own certificate. Not sure that this mail is real? Ask the person who invited you before you open it.\n"
+	text := op.invitation(rec, link)
 	a, err := op.Mail.unsealed(x.Account)
 	if err == nil {
 		err = op.Mail.Send(ctx, a, to, "Your invitation to the VPN", text)

@@ -96,14 +96,15 @@ the VPN, and the firewall lets only those devices into it, only to that network.
 
 ## Keys and sign-in
 
-- A PC makes its own key. The new one first works beside the old on a spare address, and only a request from that address makes it the device's
+- A Windows PC that is set up with a one-time code makes its own key. With a name and a password, or an invitation, the server makes the key of the device and keeps it, readable for root only: whoever
+  controls the server has it. A key that a PC makes itself first works beside the old on a spare address, and only a request from that address makes it the device's
   key; then the server has no private key for that PC any more. A new PC starts with a code: hashed here, 15 minutes, one use.
 - **People** sign in to the apps with a name and a password that the server made up (16 letters, `people.json`). It is never sent and not kept: both sides prove
   that they know it (SCRAM with SHA-256), and the proofs cover the certificate that the app sees. That gives a device and no session: the page and its API know
   nothing of them. Each PC and phone is recognised by a hash of its own number and gets its device back after a new installation.
 - **An invitation** is one link that works once, up to seven days, of which only the hash is kept. The web page shows it as a code to scan as well. An app that has it gets a device for that person
   (`people/join`, `internal/core/invite_ops.go`), or the settings of the device it was made for, and no password is made or changed. If that fails the link still counts. In a browser it gives a
-  new password. Its page gives the link to the app: as a code to scan, or on Android with an `intent:` address that names our app, so that no other one can get it. After `#` the link names the server's own certificate, which no browser sends anywhere: who shows the code or sends the link vouches for the server.
+  new password. Its page gives the link to the app: as a code to scan, or on Android with an `intent:` address that names our app, so that no other one can get it. After `#` the link names the server's own certificate, which no browser sends anywhere: who shows the code or sends the link vouches for the server. The mail sends people to the app and not to a browser, unless the server has a certificate that browsers trust.
 - One admin account (Argon2id), which opens nothing before it has two-factor codes; passkeys if you want; five wrong passwords lock an address out, each time for longer. A new
   password signs everybody out. A backup asks again for the password and code, or a passkey, when that is more than ten minutes
   ago: before it is downloaded, and before one replaces what is here.

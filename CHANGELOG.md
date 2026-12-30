@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.12.3 (2026-12-30)
+
+**Somebody from outside looked for weak spots.** These are fixed. **Update the server first, then the apps.**
+
+- **An invitation can not be taken away by somebody in between any more,** when it is pasted into the app: on Ubuntu too the app now only goes on with the server whose certificate the link names.
+  The mail sends people to the app, and no longer says that a warning of the browser is normal.
+- **A link from a stranger can not replace your VPN unseen.** On Android the question *Replace the VPN on this phone?* now comes after every invitation of another server, whatever its name leads to.
+- **The certificate of a new server is only good for that server.** Before, a PC that was told to trust it would have trusted it for every website. A server that you have already keeps its
+  certificate, because the apps know it. Never add that one to the trusted certificates of a PC.
+- **When you set up a server,** the installer and the README say how to compare its check code with what the browser shows.
+- **Releases are made with exact versions** of the tools that build them, so nobody can change one of those unseen.
+- **The documents said too much in two places:** who makes the key of a device, and which certificate the Android app takes.
+
 ## 4.12.2 (2026-12-30)
 
 **Only the app for Ubuntu is different.**

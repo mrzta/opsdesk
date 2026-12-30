@@ -15,6 +15,7 @@ import (
 
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/history"
+	"github.com/mrzta/opsdesk/internal/invites"
 	"github.com/mrzta/opsdesk/internal/mail"
 	"github.com/mrzta/opsdesk/internal/updates"
 )
@@ -393,6 +394,23 @@ func TestAnInvitationByMail(t *testing.T) {
 		change(&bad)
 		if _, err := mailInvite(ctx, op, bad); err == nil {
 			t.Errorf("%+v was sent", bad)
+		}
+	}
+	// Nobody is sent into a browser that can not check the server, or only with a warning. With a trusted certificate it is the easy way.
+	for _, c := range []struct {
+		person, trusted bool
+		has, not        string
+	}{{true, false, "Enter it by hand", "Open this link on"}, {true, false, "never on a public Wi-Fi", "Connect this Android phone"}, {true, true, "Connect this Android phone", "Wi-Fi"},
+		{false, false, "never on a public Wi-Fi", "Enter it by hand"}, {false, true, "Open the link on that device", "Wi-Fi"}} {
+		rec, o := &invites.Record{Client: "phone"}, op
+		if c.person {
+			rec = &invites.Record{Person: "anna"}
+		}
+		if c.trusted {
+			o.Config.CanonicalURL = "https://vpn.example.com"
+		}
+		if text := o.invitation(rec, "https://vpn.example.com/i/x"); !strings.Contains(text, c.has) || strings.Contains(text, c.not) || !strings.Contains(text, "\nhttps://vpn.example.com/i/x\n") {
+			t.Errorf("%+v: %s", c, text)
 		}
 	}
 	if ok, _ := op.Invites.Open(token, "", ""); !ok {

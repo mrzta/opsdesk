@@ -37,7 +37,7 @@ func TestOpen(t *testing.T) {
 	}))
 	s.StartTLS()
 	defer s.Close()
-	l := Link{s.URL, good}
+	l := Link{Origin: s.URL, Token: good}
 	if _, err := l.Open(t.Context(), ""); err == nil || opened != 0 {
 		t.Error("a server that nobody vouches for got the link")
 	}

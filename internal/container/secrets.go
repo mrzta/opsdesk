@@ -60,7 +60,8 @@ func (c *container) certificate() error {
 	made := &x509.Certificate{
 		Subject: pkix.Name{CommonName: name}, DNSNames: []string{name},
 		NotBefore: now, NotAfter: now.AddDate(0, 0, 7300),
-		BasicConstraintsValid: true, IsCA: true, // so that a browser can be told to trust it
+		// Only for this server itself. It is no authority: whoever tells a PC to trust it does not let this server vouch for other websites.
+		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	for _, a := range c.addresses {
 		if ip := net.ParseIP(a); ip != nil {

@@ -41,7 +41,8 @@ It asks to install Docker, the program that OpsDesk runs in. Press Enter. A lot 
 **3. Make your account.** In the black window, drag with the mouse over the whole link, from `https` to the last letter, and press Ctrl+C. Open your browser,
 click in the bar at the top, press Ctrl+V and Enter.
 
-- The browser warns once, because your server made its own certificate: *Advanced*, then *Continue*.
+- The browser warns once, because your server made its own certificate. In the black window stands the **check code of this server**. In the browser, click on *Not secure* and then on the
+  certificate: its *SHA-256 fingerprint* has to be the same. Then *Advanced* and *Continue*. Is it another one? Stop: somebody is in between.
 - Take a long password that you use nowhere else, and write it down: anyone on the internet can reach this page.
 - Then it asks for an **authenticator app** on your phone, like Google Authenticator. Scan the picture with it and type the 6 digits. Keep the recovery codes.
 - Now press **Add person** at the top, and type your own first name and mail address. The page offers to set up mail for invitations: skip that for now if you like. You get a **code** for a phone, and under *Type it by hand* three things for a PC: a **server**, a **name** and a **password**. Leave that page open.

@@ -11,3 +11,11 @@ updates:
     groups:
       wireguard:
         patterns: ["golang.zx2c4.com/*"]
+  # The actions are pinned to one exact version: whoever takes over one of them can not change a release here. Once a month: are there newer ones?
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

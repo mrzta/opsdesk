@@ -526,9 +526,14 @@ func (a *app) invitation(l invitation.Link, pin string) {
 	type answer struct {
 		found invitation.Found
 		own   string
+		pin   string
 	}
 	step(a, "invitation", func(ctx context.Context) (out answer, err error) {
-		if out.found, err = l.Look(ctx, pin); errors.Is(err, invitation.ErrCertificate) && pin == "" {
+		if out.pin = pin; pin != "" {
+			out.found, err = l.Look(ctx, pin)
+			return out, err
+		}
+		if out.found, out.pin, err = l.Known(ctx); errors.Is(err, invitation.ErrCertificate) {
 			if out.own = probe.Fingerprint(ctx, l.Origin); out.own != "" {
 				return out, nil
 			}
@@ -547,9 +552,9 @@ func (a *app) invitation(l invitation.Link, pin string) {
 			})
 		default:
 			a.ask("Join this VPN?", "The invitation is for "+cmp.Or(out.found.Person, out.found.Device)+", on "+host+". It works once, and this PC uses it now. "+
-				"The internet of this PC then goes through that VPN.", "Join", "Cancel", false, func(yes bool) {
+				"The internet of this PC then goes through that VPN. Do you not know who sent it? Press Cancel.", "Join", "Cancel", false, func(yes bool) {
 				if yes {
-					a.join(l, pin)
+					a.join(l, out.pin)
 				}
 			})
 		}

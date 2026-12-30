@@ -93,7 +93,7 @@ func TestPrepare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if days := cert.NotAfter.Sub(cert.NotBefore).Hours() / 24; cert.PublicKeyAlgorithm != x509.ECDSA || days != 7300 || !cert.IsCA ||
+	if days := cert.NotAfter.Sub(cert.NotBefore).Hours() / 24; cert.PublicKeyAlgorithm != x509.ECDSA || days != 7300 || cert.IsCA || cert.KeyUsage != x509.KeyUsageDigitalSignature ||
 		!slices.Equal(cert.DNSNames, []string{hostName()}) || fmt.Sprint(cert.IPAddresses) != "[192.0.2.7 127.0.0.1]" {
 		t.Error(cert.PublicKeyAlgorithm, days, cert.DNSNames, cert.IPAddresses)
 	}
