@@ -55,6 +55,9 @@ object ParityLogic {
     fun mayUpdate(phone: PhoneVpn, wanted: Boolean): Boolean =
         !phone.busy && (!phone.on && !wanted || phone.lockdown == true || phone.traffic == TrafficMode.SPLIT)
 
+    /** New settings get no answer, or do not even start. */
+    fun stuck(phone: PhoneVpn): Boolean = phone.late.isNotEmpty() || !phone.on && phone.error != null
+
     /** New settings have not worked yet. */
     fun late(traffic: TrafficMode, firewall: String): String = if (traffic == TrafficMode.SPLIT) {
         "Your own networks can't be reached. $firewall"

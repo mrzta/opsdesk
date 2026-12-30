@@ -146,17 +146,18 @@ class Vpn(private val context: Context, private val store: SessionStore, private
     suspend fun goBack(byItself: Boolean = false) = changes.withLock {
         if (store.vpnWorked || !store.hasBefore) return@withLock
         val fixed = store.beforeFixed
-        if (byItself && fixed == null) return@withLock
-        val before = try {
-            (fixed ?: store.before)?.let { ready(it, store.beforeExit) }
+        fun read(settings: String?) = try {
+            settings?.let { ready(it, store.beforeExit) }
         } catch (_: ApiError) {
             null
         }
+        val before = read(fixed) ?: if (byItself) return@withLock else read(store.before)
         if (before == null) {
             state.update { it.copy(error = "The VPN from before could not be read. Scan the code of your invitation again.") }
             return@withLock
         }
-        val firewall = firewall()
+        val said = if (state.value.on) "The new server did not answer, so this phone's VPN from before is back. ${firewall()}" else
+            "The new VPN could not start, so this phone's VPN from before is back. To try again, ask for a new invitation."
         if (store.wasOnBefore) {
             try {
                 why = "the server did not answer the first time"
@@ -173,8 +174,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         }
         store.vpnBack()
         state.update {
-            it.copy(client = store.vpnClient, error = "The new server did not answer, so this phone's VPN from before is back. $firewall")
-                .using(store.vpnSettings.orEmpty(), store.directExit)
+            it.copy(client = store.vpnClient, error = said).using(store.vpnSettings.orEmpty(), store.directExit)
         }
     }
 

@@ -32,6 +32,15 @@ class ParityTest {
     }
 
     @Test
+    fun `the way back is there while the new settings do not work`() {
+        val phone = PhoneVpn("pixel", traffic = TrafficMode.FULL)
+        assertEquals(
+            listOf(false, true, false, true, false),
+            listOf(phone, phone.copy(error = "No network."), phone.copy(on = true), phone.copy(on = true, late = "x"), phone.copy(on = true, error = "x")).map(ParityLogic::stuck),
+        )
+    }
+
+    @Test
     fun `new settings that do not work say so, and nothing opens by itself`() {
         val firewall = "Let UDP port 51820 in."
         for (exit in listOf(null, "")) {

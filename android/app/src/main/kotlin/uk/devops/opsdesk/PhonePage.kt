@@ -222,7 +222,7 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
                             FirstLogic.words(phone, nowMs, exitState.reloadingConfig), phone.on,
                             turning = phone.busy || phone.on && !phone.answered && !phone.silent && phone.error == null, connectOrDisconnect,
                         )
-                        if (phone.late.isNotEmpty() && host.vpn.hasBefore()) {
+                        if (ParityLogic.stuck(phone) && host.vpn.hasBefore()) {
                             Press("Go back to the VPN from before", { context.app.scope.launch(Dispatchers.IO) { host.vpn.goBack() } }, Modifier.fillMaxWidth(), enabled = !phone.busy)
                         }
                         if (phone.on && (phone.silent || phone.late.isNotEmpty())) {
