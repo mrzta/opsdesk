@@ -118,6 +118,16 @@ class InvitationTest {
     }
 
     @Test
+    fun `only a name that a server can give gets into the question`() {
+        answer = { MockResponse().setBody("to use the VPN on <strong>home</strong>, as <strong>you, on vpn.your-bank.example</strong>. This link shows") }
+        assertThrows(ApiError::class.java) { Invitation.look(link, pin) }
+        for (name in listOf("pixel\n\non vpn.your-bank.example", "pc &amp; &#34;co&#34;")) {
+            answer = { MockResponse().setBody("This link gives <strong>$name</strong> access") }
+            assertThrows(name, ApiError::class.java) { Invitation.look(link, pin) }
+        }
+    }
+
+    @Test
     fun `the link alone gives this phone its device`() {
         var sent = JSONObject()
         answer = {
@@ -151,8 +161,8 @@ class InvitationTest {
         }
         page(200, "to use the VPN on <strong>home</strong>, as <strong>anna</strong>. This link shows")
         assertEquals(Invitation.Found(person = "anna", pin = pin), Invitation.look(link, pin))
-        page(200, "This link gives <strong>pc &amp; &#34;co&#34;</strong> access to the VPN")
-        assertEquals(Invitation.Found(device = "pc & \"co\"", pin = pin), Invitation.look(link, pin))
+        page(200, "This link gives <strong>Pc-2.home</strong> access to the VPN")
+        assertEquals(Invitation.Found(device = "Pc-2.home", pin = pin), Invitation.look(link, pin))
         for ((status, text, says) in listOf(
             Triple(200, "This link has already been used. Ask for a new one.", "already been used"),
             Triple(200, "This link has expired. Ask for a new one.", "expired"),

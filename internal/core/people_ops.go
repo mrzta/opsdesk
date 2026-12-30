@@ -96,8 +96,8 @@ func addPerson(_ context.Context, op OpContext, in personInput) (any, error) {
 	if err != nil {
 		return nil, personFailed(err)
 	}
-	if err := op.mailsTo(in.Name, email); err != nil {
-		return nil, err
+	if err := op.mailsTo(in.Name, email); err != nil { // nobody would ever see the password
+		return nil, errors.Join(err, op.People.Remove(people.Name(in.Name)))
 	}
 	op.logFor("person_add", people.Name(in.Name), "ok")
 	return map[string]any{"name": people.Name(in.Name), "password": password}, nil
@@ -243,24 +243,39 @@ func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, m
 	if _, err := addClient(ctx, op, addInput{Name: name, Profile: "full", Expiry: "never"}); err != nil {
 		return nil, err
 	}
+	undo := func(err error) error { // also when whoever asked is gone
+		if _, failed := removeClient(context.WithoutCancel(ctx), op, removeInput{Name: name, Confirm: name}); failed != nil {
+			log.Printf("the device %s stays, although it was not handed out: %v", name, failed)
+		}
+		return err
+	}
 	if err := op.Meta.Set(name, func(e map[string]any) {
 		e["person"], e["machine"], e["display_name"] = p.Name, machine, cmp.Or(wanted, name)+" ("+p.Name+")"
 	}); err != nil { // nobody could switch it off with the person
-		_, _ = removeClient(ctx, op, removeInput{Name: name, Confirm: name})
-		return nil, err
+		return nil, undo(err)
+	}
+	// Whoever was switched off just now lost the devices that were known to be theirs, and this one was not yet.
+	if now, err := op.People.Find(p.Name); err != nil || now.Off {
+		return nil, undo(fail("forbidden", "You are switched off on the server. Ask whoever runs it.", 403))
 	}
 	op.shareAgain(ctx, p.Name)
 	if err := op.tellNames(ctx, newNames{}); err != nil {
 		if log.Printf("the names of the devices did not follow: %v", err); p.Reach != nil { // it would reach more than it may
-			_, _ = removeClient(ctx, op, removeInput{Name: name, Confirm: name})
-			return nil, helperFailed(err)
+			return nil, undo(helperFailed(err))
 		}
 	}
-	return op.personIn(ctx, p, name)
+	out, err := op.personIn(ctx, p, name)
+	if err != nil {
+		return nil, undo(err)
+	}
+	return out, nil
 }
 
 func (o OpContext) personIn(ctx context.Context, p *people.Person, name string) (map[string]any, error) {
 	found, err := getConfig(ctx, o, configInput{Name: name, LogAs: "person_device"})
+	if no, ok := errors.AsType[*OpError](err); ok && no.Status == 404 { // for an app that would mean a server from before this
+		return nil, fail("helper_failed", "The server could not do it now. Try again in a minute.", 502)
+	}
 	if err != nil {
 		return nil, err
 	}

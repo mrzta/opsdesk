@@ -117,7 +117,8 @@ Not covered:
   network too" when you are not at home.
 - A network that somebody shares, like `192.168.1.0/24`, is reached directly when the network that this PC is on has the same addresses. In a strange Wi-Fi that is somebody else's: switch on
   "Close the home network too" there.
-- Names asked on the local network itself (mDNS, LLMNR) are not DNS. A Wi-Fi with a sign-in page needs Disconnect first.
+- Names that a program asks everybody nearby for (mDNS, like `printer.local`) are not DNS, and a stranger on the same Wi-Fi can answer. "Close the home network too" stops that; the older
+  ways to ask (LLMNR, NetBIOS) are always closed. A Wi-Fi with a sign-in page needs Disconnect first.
 - Whoever can change files as the user who installs can swap the downloaded `.msi` before the question. Only a code-signing certificate closes this.
 
 ## Build

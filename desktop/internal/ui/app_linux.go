@@ -639,7 +639,7 @@ func (a *app) bring(conf string, to core.Settings) {
 			a.tendExit()
 		})
 	}
-	if !a.vpn.There() || a.settings.Address == to.Address {
+	if !a.vpn.There() || a.settings.Address == to.Address && samePin(a.settings.PinSHA256, to.PinSHA256) {
 		start()
 		return
 	}

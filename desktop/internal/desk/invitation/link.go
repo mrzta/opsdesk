@@ -3,6 +3,7 @@ package invitation
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"html"
 	"io"
@@ -35,9 +36,9 @@ var (
 	errNone  = errors.New("The server does not know this invitation. Copy the whole link again, or ask for a new one.")
 	errOther = errors.New("The server gave an answer that this app does not know.")
 	cert     = regexp.MustCompile(`^cert=([0-9A-Fa-f]{64})$`)
-	token    = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`) // 32 bytes (internal/auth there)
-	forWhom  = regexp.MustCompile(`, as <strong>([^<]{1,100})</strong>`)
-	forWhat  = regexp.MustCompile(`This link gives <strong>([^<]{1,100})</strong> access`)
+	token    = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)                               // 32 bytes (internal/auth there)
+	forWhom  = regexp.MustCompile(`, as <strong>([a-z0-9][a-z0-9._-]{0,31})</strong>`) // the names that a server can give, so that no other text gets into the question
+	forWhat  = regexp.MustCompile(`This link gives <strong>([A-Za-z0-9][A-Za-z0-9._-]{0,31})</strong> access`)
 	ended    = regexp.MustCompile(`This link has (already been used|expired|been revoked)\.`)
 )
 
@@ -74,17 +75,19 @@ func (l Link) Look(ctx context.Context, pin string) (f Found, err error) {
 // Known is Look with what the link itself says about the server. Then nobody has to be asked about the certificate, and no other one will do. It is also the
 // pin for all that follows. ErrCertificate: the link says nothing, and nobody vouches for the server.
 func (l Link) Known(ctx context.Context) (f Found, pin string, err error) {
-	if f, err = l.Look(ctx, ""); l.Cert == "" || !errors.Is(err, ErrCertificate) {
+	if f, err = l.Look(ctx, l.Cert); l.Cert == "" {
 		return f, "", err
 	}
-	if f, err = l.Look(ctx, l.Cert); errors.Is(err, ErrCertificate) {
+	if errors.Is(err, ErrCertificate) { // also one that this PC trusts: a company or a virus scanner can put itself in between with that
 		return f, "", ErrPosing
 	}
 	return f, l.Cert, err
 }
 
+var roots *x509.CertPool // nil, but in tests: what this PC trusts
+
 func (l Link) client(pin string) *http.Client {
-	conf := &tls.Config{MinVersion: tls.VersionTLS12}
+	conf := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
 	if pin != "" {
 		conf.InsecureSkipVerify = true // the certificate itself is compared instead
 		conf.VerifyConnection = func(s tls.ConnectionState) error {

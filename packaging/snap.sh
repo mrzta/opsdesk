@@ -3,7 +3,7 @@
 # in dist/. Needs Docker only.
 set -eu
 cd "$(dirname "$0")/.."
-image=ghcr.io/canonical/snapcraft:9_core26
+image=ghcr.io/canonical/snapcraft:9_core26@sha256:7cb473a7bb7582e16c4fa4d6cb982c04f679b665c59fb41de02a8ca9b45a6be2
 version=$(cat .github/version)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

@@ -39,8 +39,8 @@ object Invitation {
     private val PLACE = Regex("(https://)?[^/?#@\\s]+/?", RegexOption.IGNORE_CASE)
     private val TOKEN = Regex("[A-Za-z0-9_-]{43}") // 32 bytes (internal/auth)
     private val CERT = Regex("cert=([0-9A-Fa-f]{64})")
-    private val FOR_WHOM = Regex(", as <strong>([^<]{1,100})</strong>")
-    private val FOR_WHAT = Regex("This link gives <strong>([^<]{1,100})</strong> access")
+    private val FOR_WHOM = Regex(", as <strong>([a-z0-9][a-z0-9._-]{0,31})</strong>") // only names that a server can give: no other text gets into the question
+    private val FOR_WHAT = Regex("This link gives <strong>([A-Za-z0-9][A-Za-z0-9._-]{0,31})</strong> access")
     private val ENDED = Regex("This link has (already been used|expired|been revoked)\\.")
     private val CSRF = Regex("name=\"csrf\" value=\"([^\"<>]{8,200})\"")
     private val PASSWORD = Regex("<dt>Password</dt><dd>([^<]{4,100})</dd>")
@@ -103,15 +103,14 @@ object Invitation {
     }
 
     /**
-     * Asks the server about the link, which does not use it up. [pin] is a certificate that the person agreed to; without it the link is only
-     * sent to a server that Android trusts, or that has the certificate which the link names. Blocks.
+     * Asks the server about the link, which does not use it up. [pin] is a certificate that the person agreed to. Without it the link is only
+     * sent to a server that has the certificate which the link names, also when Android trusts another one, and to one that Android trusts when
+     * it names none. Blocks.
      */
     fun look(link: Link, pin: String?): Found = try {
-        Visit(link, pin).look().second.copy(pin = pin)
+        (pin ?: link.cert).let { Visit(link, it).look().second.copy(pin = it) }
     } catch (e: UntrustedCertificate) {
-        if (pin != null || link.cert == null) throw e
-        if (e.sha256 != link.cert) throw ApiError(POSING)
-        Visit(link, link.cert).look().second.copy(pin = link.cert)
+        throw if (pin == null && link.cert != null) ApiError(POSING) else e
     }
 
     /**

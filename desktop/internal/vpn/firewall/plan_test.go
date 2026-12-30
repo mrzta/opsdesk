@@ -84,11 +84,17 @@ func TestPlan(t *testing.T) {
 		"neighbour":            {to: "fe80::1", port: 0, local: 135, proto: icmp6, adapter: wifi},
 		"router advert":        {to: "fe80::1", port: 0, local: 134, proto: icmp6, adapter: wifi, in: true},
 		"visitor":              {to: "192.168.7.9", port: 50000, local: 3389, proto: tcp, adapter: wifi, in: true},
+		"visitor from the VPN": {to: "10.8.0.1", port: 50000, local: 3389, proto: tcp, adapter: vpn, in: true},
+		"posing as the VPN":    {to: "10.8.0.1", port: 50000, local: 3389, proto: tcp, adapter: wifi, in: true},
+		"LLMNR":                {to: "224.0.0.252", port: 5355, proto: udp, adapter: wifi},
+		"NetBIOS":              {to: "192.168.7.255", port: 137, proto: udp, adapter: wifi},
+		"mDNS":                 {to: "224.0.0.251", port: 5353, proto: udp, adapter: wifi},
 	}
 	// These work in every case.
 	always := []string{"VPN DNS", "service DNS", "service", "home server", "this PC", "this PC IPv6", "DHCP", "neighbour", "router advert"}
 	leaks := []string{"VPN DNS over Wi-Fi", "router DNS", "other DNS in the VPN", "IPv6 DNS", "DNS over TLS", "Windows DoH"}
 	sixes := []string{"web IPv6", "web IPv6 in the VPN"}
+	strangers := []string{"LLMNR", "NetBIOS"}
 	for name, c := range map[string]struct {
 		s               wire.Settings
 		leaks, kill, up bool
@@ -96,22 +102,22 @@ func TestPlan(t *testing.T) {
 		blocked         []string
 		except          []string // of always
 	}{
-		"nothing switched on, all traffic":   {s: all, up: true, tunnel: vpn, blocked: []string{"web", "web IPv6", "IPv6 DNS", "DNS over TLS", "Windows DoH", "VPN DNS over Wi-Fi", "home server, Wi-Fi"}},
-		"leaks, all traffic, down":           {s: all, leaks: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web", "home server, Wi-Fi"})},
-		"nothing switched on, some networks": {s: some, up: true, tunnel: vpn, blocked: []string{"VPN DNS over Wi-Fi", "home server, Wi-Fi", "router DNS"}},
-		"leaks, all traffic":                 {s: all, leaks: true, up: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web", "home server, Wi-Fi"})},
-		"leaks, the server gives IPv6":       {s: six, leaks: true, up: true, tunnel: vpn, blocked: append(slices.Clone(leaks), "web IPv6", "web")},
-		"leaks, some networks":               {s: some, leaks: true, up: true, tunnel: vpn, blocked: append(slices.Clone(leaks), "home server, Wi-Fi")},
-		"leaks, no DNS server":               {s: nameless, leaks: true, up: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web", "home server, Wi-Fi"}), except: []string{"VPN DNS"}},
+		"nothing switched on, all traffic":   {s: all, up: true, tunnel: vpn, blocked: []string{"web", "web IPv6", "IPv6 DNS", "DNS over TLS", "Windows DoH", "VPN DNS over Wi-Fi", "home server, Wi-Fi", "posing as the VPN"}},
+		"leaks, all traffic, down":           {s: all, leaks: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, strangers, []string{"web", "home server, Wi-Fi", "posing as the VPN"})},
+		"nothing switched on, some networks": {s: some, up: true, tunnel: vpn, blocked: []string{"VPN DNS over Wi-Fi", "home server, Wi-Fi", "posing as the VPN", "router DNS"}},
+		"leaks, all traffic":                 {s: all, leaks: true, up: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, strangers, []string{"web", "home server, Wi-Fi", "posing as the VPN"})},
+		"leaks, the server gives IPv6":       {s: six, leaks: true, up: true, tunnel: vpn, blocked: append(slices.Clone(leaks), "web IPv6", "web", "LLMNR", "NetBIOS")},
+		"leaks, some networks":               {s: some, leaks: true, up: true, tunnel: vpn, blocked: append(slices.Clone(leaks), "home server, Wi-Fi", "posing as the VPN")},
+		"leaks, no DNS server":               {s: nameless, leaks: true, up: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, strangers, []string{"web", "home server, Wi-Fi", "posing as the VPN"}), except: []string{"VPN DNS"}},
 		"leaks, DNS outside the VPN": {s: outside, leaks: true, up: true, tunnel: vpn,
 			blocked: []string{"router DNS", "other DNS in the VPN", "IPv6 DNS", "DNS over TLS", "Windows DoH"}},
-		"kill switch, some networks, up": {s: some, kill: true, up: true, tunnel: vpn, blocked: []string{"VPN DNS over Wi-Fi", "home server, Wi-Fi", "router DNS"}},
+		"kill switch, some networks, up": {s: some, kill: true, up: true, tunnel: vpn, blocked: []string{"VPN DNS over Wi-Fi", "home server, Wi-Fi", "posing as the VPN", "router DNS"}},
 		"kill switch, some networks, down": {s: some, kill: true, tunnel: vpn, blocked: []string{"VPN DNS over Wi-Fi", "router DNS", "IPv6 DNS", "DNS over TLS",
-			"Windows DoH", "web", "web IPv6", "home server, Wi-Fi", "printer", "visitor"}},
+			"Windows DoH", "web", "web IPv6", "home server, Wi-Fi", "posing as the VPN", "printer", "visitor", "LLMNR", "NetBIOS", "mDNS"}},
 		"both, all traffic": {s: all, leaks: true, kill: true, up: true, tunnel: vpn,
-			blocked: slices.Concat(leaks, sixes, []string{"web", "home server, Wi-Fi", "printer", "visitor"})},
+			blocked: slices.Concat(leaks, sixes, []string{"web", "home server, Wi-Fi", "posing as the VPN", "printer", "visitor", "LLMNR", "NetBIOS", "mDNS"})},
 		"both, PC start, no adapter yet": {s: all, leaks: true, kill: true,
-			blocked: slices.Concat(leaks, sixes, []string{"web", "web in the VPN", "home server, Wi-Fi", "printer", "visitor"}), except: []string{"VPN DNS", "home server"}},
+			blocked: slices.Concat(leaks, sixes, []string{"web", "web in the VPN", "visitor from the VPN", "home server, Wi-Fi", "posing as the VPN", "printer", "visitor", "LLMNR", "NetBIOS", "mDNS"}), except: []string{"VPN DNS", "home server"}},
 	} {
 		plan := Plan(machine.RulesFor(c.s, c.leaks, c.kill, c.up), c.tunnel, 0)
 		for what, p := range packets {

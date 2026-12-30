@@ -107,7 +107,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** A link opened the app. Any app can send one, so it only fills in the first page, or asks whether to join. */
     fun opened(link: String) {
         val now = state.value
-        if (now.login.busy || now.replace || now.got != null || !Invitation.isJoin(link)) return
+        if (now.login.busy || now.replace || now.got != null || now.invited != null || !Invitation.isJoin(link)) return // never in place of a question
         Invitation.handed(link)?.let { whole ->
             state.update { it.copy(settings = false, invited = null, login = Login(open = true)) }
             scanned(whole)

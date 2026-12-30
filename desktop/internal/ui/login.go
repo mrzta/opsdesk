@@ -33,6 +33,11 @@ func setupLink(typed string) string {
 	return whole
 }
 
+// samePin is whether two certificates are the same one: anybody can make an invitation, and chooses where its address leads to.
+func samePin(a, b string) bool {
+	return strings.EqualFold(strings.ReplaceAll(a, ":", ""), strings.ReplaceAll(b, ":", ""))
+}
+
 // joinText is the question before a link is used up.
 func joinText(f invitation.Found, origin string) string {
 	whom := f.Person

@@ -153,7 +153,7 @@ func joinLink(state *appState, link invitation.Link, found invitation.Found, pin
 	l.Busy, l.Problem = true, ""
 	turn := l.turn
 	// Anybody can make an invitation, and chooses where its name leads to: only the same address with the same certificate is the server of now.
-	same := state.vpn.status.There() && state.settings.Address == link.Origin && strings.EqualFold(strings.ReplaceAll(state.settings.PinSHA256, ":", ""), pin)
+	same := state.vpn.status.There() && state.settings.Address == link.Origin && samePin(state.settings.PinSHA256, pin)
 	pushWindow(state)
 	go func() {
 		defer safe.Catch(appLog, "join", func(err error) { state.loginLater(turn, func() { state.loginSays(err.Error()) }) })

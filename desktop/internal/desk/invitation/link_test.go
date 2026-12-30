@@ -1,6 +1,7 @@
 package invitation
 
 import (
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net/http"
@@ -52,6 +53,14 @@ func TestKnown(t *testing.T) {
 	if _, got, err := l.Known(t.Context()); !errors.Is(err, ErrPosing) || got != "" || asked != 0 {
 		t.Errorf("the link went to another server: %q %v, asked %d times", got, err, asked)
 	}
+	// One that this PC trusts is no better.
+	roots = x509.NewCertPool()
+	roots.AddCert(s.Certificate())
+	defer func() { roots = nil }()
+	if _, got, err := l.Known(t.Context()); !errors.Is(err, ErrPosing) || got != "" || asked != 0 {
+		t.Errorf("a trusted certificate that is not the one of the link: %q %v, asked %d times", got, err, asked)
+	}
+	roots = nil
 	l.Cert = ""
 	if _, _, err := l.Known(t.Context()); !errors.Is(err, ErrCertificate) || asked != 0 {
 		t.Errorf("a link that says nothing: %v, asked %d times", err, asked)

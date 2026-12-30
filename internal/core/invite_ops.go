@@ -96,7 +96,7 @@ func (o OpContext) LinkOf(address, token string) (string, error) {
 		return "", errors.New("The address of the page is like https://203.0.113.5:8090.")
 	}
 	link := at.String() + "/i/" + token
-	if cert := o.CertHash(); cert != "" {
+	if cert := o.CertHash(); cert != "" && !strings.EqualFold(at.String(), o.Config.CanonicalURL) { // there another certificate answers, which browsers trust
 		link += "#cert=" + cert
 	}
 	return link, nil

@@ -199,3 +199,79 @@ func TestGuessingAPersonsPassword(t *testing.T) {
 		t.Errorf("%d guesses were checked", checked)
 	}
 }
+
+// While a device is made for an invitation, the helper fails or somebody is switched off: nothing may stay that nobody holds, or that somebody holds who
+// may not.
+func TestAnInvitationThatGoesWrong(t *testing.T) {
+	h := &hooked{box: &box{online: map[string]bool{}}}
+	s := serverWith(t, h, 8, 1, "")
+	must := func(id, in string) map[string]any {
+		t.Helper()
+		got, err := s.Registry.Execute(t.Context(), id, s.OpContext, json.RawMessage(in))
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		out, _ := got.(map[string]any)
+		s.Fresh()
+		return out
+	}
+	invite := func(name string) string {
+		t.Helper()
+		must("people.add", `{"name":"`+name+`"}`)
+		token, _ := must("people.invite", `{"name":"`+name+`"}`)["token"].(string)
+		return token
+	}
+	join := func(token, machine string) (int, string) {
+		body, _ := json.Marshal(map[string]string{"token": token, "device": "phone", "machine": machine})
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "https://203.0.113.5:8090/api/v1/people/join", strings.NewReader(string(body))))
+		return w.Code, w.Body.String()
+	}
+
+	before, anna := len(h.names()), invite("anna")
+	h.hook = func(argv []string) error {
+		if argv[0] == "conf" {
+			return context.Canceled // whoever asked hung up, after the device was made
+		}
+		return nil
+	}
+	for i := range 12 {
+		if code, body := join(anna, fmt.Sprintf("m%d", i)); code != 502 || len(h.names()) != before {
+			t.Fatalf("try %d: %d %s, devices %v", i, code, body, h.names())
+		}
+	}
+	h.hook = nil
+	if code, body := join(anna, "m0"); code != 200 || len(h.names()) != before+1 {
+		t.Errorf("the link was used up for nothing: %d %s", code, body)
+	}
+
+	before, bob := len(h.names()), invite("bob")
+	h.hook = func(argv []string) error {
+		if argv[0] == "add" {
+			h.hook = nil
+			must("people.switch", `{"name":"bob","on":false}`)
+		}
+		return nil
+	}
+	if code, body := join(bob, "mb"); code != 403 || strings.Contains(body, "PrivateKey") || len(h.names()) != before {
+		t.Errorf("switched off while the device was made: %d %s, devices %v", code, body, h.names())
+	}
+	if state := s.OpContext.Invites.Lookup(bob).State(); state != "revoked" {
+		t.Errorf("the link came back to life: %s", state)
+	}
+}
+
+// hooked is the box with something in between.
+type hooked struct {
+	*box
+	hook func(argv []string) error
+}
+
+func (h *hooked) Call(ctx context.Context, argv []string, in []byte) ([]byte, error) {
+	if h.hook != nil {
+		if err := h.hook(argv); err != nil {
+			return nil, err
+		}
+	}
+	return h.box.Call(ctx, argv, in)
+}

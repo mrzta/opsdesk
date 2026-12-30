@@ -81,6 +81,9 @@ func Plan(r machine.Rules, tunnel, exit uint64) []Rule {
 		add(13, false, Rule{Name: "Block other DNS", Protocol: both, Remote: []uint16{53, 853}})
 		add(13, false, Rule{Name: "Block Windows' own DNS over HTTPS", Out: true, Resolver: true, Protocol: both, Remote: []uint16{443}})
 	}
+	if r.Names || r.Exit { // the old ways to ask everybody nearby for a name: any stranger can answer. mDNS stays for printers, as long as those are reached.
+		add(13, false, Rule{Name: "Block names asked of everybody", Protocol: both, Remote: []uint16{137, 138, 5355}})
+	}
 
 	// What every connection needs to stay alive.
 	add(12, true, Rule{Name: "Allow inside this PC", Loopback: true})
@@ -119,7 +122,7 @@ func Plan(r machine.Rules, tunnel, exit uint64) []Rule {
 		add(10, true, Rule{Name: "Allow the exit node", Adapter: exit})
 	}
 	if len(r.Ranges) > 0 {
-		add(9, false, Rule{Name: "Block the VPN's networks elsewhere", Out: true, To: addresses(r.Ranges)})
+		add(9, false, Rule{Name: "Block the VPN's networks elsewhere", To: addresses(r.Ranges)}) // both ways: nobody calls from there either
 	}
 	if r.IPv6In {
 		add(8, false, Rule{Name: "Block IPv6 outside the VPN", V6: true})

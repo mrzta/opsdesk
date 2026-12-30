@@ -7,7 +7,12 @@
 
 - **The Windows app takes the link of an invitation,** as Android and Ubuntu do: paste it where the app asks for the server. No name, no password and no browser, and your password stays as it is.
 - **No Wi-Fi can pose as your VPN.** A strange network that uses the same addresses as the VPN got what a PC sent to your own devices, unless the kill switch was on. Windows and Ubuntu now never
-  send that outside the tunnel.
+  send that outside the tunnel, and take no connection from there.
+- **A PC does not ask strangers for names any more** (LLMNR and NetBIOS). Did you open an old disk or PC at home by its name? Use its address, like `192.168.1.20`.
+- **An invitation only works with the very server that made it,** also when a company or a virus scanner looks into the connections of a device. **Update the server first:** behind your own
+  reverse proxy, links from an older server do not work in the new apps.
+- **Whoever is switched off while they join gets no device,** and a connection that breaks while somebody joins leaves none behind.
+- **A link can not take the place of a question** that the Android app is asking, and Ubuntu too now asks before another server takes the place of yours, when only its address is the same.
 - **Every build tries to leak.** The Ubuntu app has to pass that test before anything is released.
 - **What the apps can not cover** is in the README in plain words.
 
