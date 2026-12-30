@@ -216,7 +216,7 @@ function About() {
   const act = useAct();
   const check = () => act.run(() => call<Check>("updates.check"), ({ check: c }) => {
     if (c.error) throw new Error(c.error);
-    return c.newer ? `Version ${c.latest?.version} is out. Sign in to your server and run the same line again that installed it. It is on github.com/mrzta/opsdesk.` : "This is the newest version.";
+    return c.newer ? `Version ${c.latest?.version} is out. Sign in to your server and run the same line again that installed it. It is on github.com/mrzta/opsdesk-vpn.` : "This is the newest version.";
   });
   const backup = () => act.run(
     () => confirmed(() => fetchRaw("/api/v1/files/backup", {}, async (r) => ({ blob: await r.blob(), name: /filename="?([^";]+)/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "opsdesk-backup.tar.gz" }))),
@@ -233,7 +233,10 @@ function About() {
       <h3>OpsDesk</h3>
       <Said act={act} />
       <div class="line">
-        <span><strong>Version {currentSession()?.app_version}</strong></span>
+        <span>
+          <strong>Version {currentSession()?.app_version}</strong>
+          <small>Open source, under the GNU AGPL: <a href="https://github.com/mrzta/opsdesk-vpn" target="_blank" rel="noreferrer">the source code</a></small>
+        </span>
         <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void check()}>Check for updates</button>
       </div>
       <div class="line">

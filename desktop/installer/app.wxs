@@ -192,7 +192,7 @@
       </Dialog>
 
       <Dialog Id="LicenceDlg" Width="370" Height="270" Title="[ProductName] Setup">
-        <Control Id="Accept" Type="CheckBox" X="20" Y="210" Width="330" Height="18" Property="LICENCEACCEPTED" CheckBoxValue="1" Text="I accept the terms of the licence" />
+        <Control Id="Accept" Type="CheckBox" X="20" Y="210" Width="330" Height="18" Property="LICENCEACCEPTED" CheckBoxValue="1" Text="I have read this" />
         <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="Next" DisableCondition='LICENCEACCEPTED&lt;&gt;"1"' EnableCondition='LICENCEACCEPTED="1"'>
           <Publish Event="NewDialog" Value="OptionsDlg" Condition='LICENCEACCEPTED="1"' />
         </Control>

@@ -16,7 +16,7 @@ adopt-info: opsdesk-vpn
 base: core26
 grade: stable
 confinement: strict
-license: Proprietary
+license: AGPL-3.0-or-later
 website: https://github.com/mrzta/opsdesk-vpn
 source-code: https://github.com/mrzta/opsdesk-vpn
 issues: https://github.com/mrzta/opsdesk-vpn/issues
@@ -60,7 +60,7 @@ parts:
       go build -trimpath -buildvcs=false -ldflags "$flags" -o "$CRAFT_PART_INSTALL/bin/opsdesk" ./gtk/app
       go build -trimpath -buildvcs=false -ldflags "$flags" -o "$CRAFT_PART_INSTALL/bin/opsdesk-service" ./cmd/linuxservice
       sed "s#@ICON@#\${SNAP}/meta/gui/icon.png#" gtk/uk.devops.opsdesk.desktop > "$CRAFT_PART_INSTALL/share/applications/uk.devops.opsdesk.desktop"
-      cp ../LICENSE "$CRAFT_PART_INSTALL/share/licenses/opsdesk-vpn"
+      cat ../NOTICE.md ../LICENSE > "$CRAFT_PART_INSTALL/share/licenses/opsdesk-vpn"
       cp "$(go env GOROOT)/LICENSE" "$CRAFT_PART_INSTALL/share/licenses/go"
       # of every module that is in one of the programs
       go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' ./gtk ./gtk/app ./cmd/linuxservice | sort -u | while read -r m dir; do

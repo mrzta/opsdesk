@@ -18,7 +18,7 @@ func TestAbout(t *testing.T) {
 		t.Fatal(got)
 	}
 	about, licences := AboutText(s), payload.Licenses()
-	if !strings.Contains(about, "Copyright (c) 2026") || !strings.Contains(licences, "WireGuard LLC") || !strings.Contains(licences, "The Go Authors") {
+	if !strings.Contains(about, "Copyright (c) 2026") || !strings.Contains(about, "GNU AGPL") || !strings.Contains(licences, "Additional permission under section 7") || !strings.Contains(licences, "WireGuard LLC") || !strings.Contains(licences, "The Go Authors") {
 		t.Fatal(about, licences)
 	}
 }

@@ -2,6 +2,7 @@
 *
 !.github/version
 !LICENSE
+!NOTICE.md
 !cmd
 !compose*.yaml
 !docker/env.example

@@ -23,7 +23,7 @@ ARG VERSION=""
 RUN CGO_ENABLED=0 go build -trimpath -tags timetzdata -ldflags "-s -w -X main.buildVersion=${VERSION:-$(cat version)}" \
       -o /out/usr/bin/opsdesk ./cmd/opsdesk
 WORKDIR /out/usr/lib/opsdesk-vpn
-COPY LICENSE ./
+COPY LICENSE NOTICE.md ./
 # What the installer puts on a server, so that it always fits this very image.
 COPY compose.yaml compose.host.yaml compose.secrets.yaml docker/env.example install/
 COPY static static
@@ -52,6 +52,8 @@ ARG BASE_DIGEST=""
 LABEL org.opencontainers.image.title="OpsDesk VPN" \
       org.opencontainers.image.description="Web UI that runs a WireGuard server" \
       org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.source="https://github.com/mrzta/opsdesk-vpn" \
       org.opencontainers.image.base.name="cgr.dev/chainguard/wolfi-base:latest" \
       org.opencontainers.image.base.digest="$BASE_DIGEST"
 VOLUME ["/var/lib/opsdesk-vpn", "/var/log/opsdesk-vpn"]

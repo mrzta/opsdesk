@@ -164,6 +164,10 @@ One Go program is the whole server: `cmd/opsdesk` starts it, `internal/root` is 
 its API, `frontend` the screens. `desktop` is the Windows app and the Ubuntu app (Go) and `android` the Android app (Kotlin). `sh scripts/ci.sh` runs every
 check, as GitHub does before each release. How it fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-Ideas and bug reports are welcome as issues; security problems please [in private](SECURITY.md). Free to use for yourself or your
-organisation; open to read, but not to copy: see [LICENSE](LICENSE). [What changed](CHANGELOG.md). WireGuard is a registered trademark of Jason A.
-Donenfeld.
+Ideas and bug reports are welcome as issues; security problems please [in private](SECURITY.md). [What changed](CHANGELOG.md).
+
+## Licence
+
+OpsDesk VPN is open source, under the [GNU Affero General Public License](LICENSE), version 3 or later. You may use it, change it, fork it and sell it. Whoever passes on a changed
+version, or lets others use one over a network, gives them its source code under the same licence. The name OpsDesk and the logo stay with this project. Should it ever stop, anybody can carry on:
+[NOTICE.md](NOTICE.md) says what a fork needs. WireGuard is a registered trademark of Jason A. Donenfeld.

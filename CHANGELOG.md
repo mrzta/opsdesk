@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.13.0 (2026-12-30)
+
+**OpsDesk VPN is open source now,** under the GNU Affero General Public License, version 3 or later. Anybody may use, change and fork it, and carry on should this project ever stop:
+[NOTICE.md](NOTICE.md) says how. Versions before this one keep the licence that they came with.
+
+- **The Windows app takes the link of an invitation,** as Android and Ubuntu do: paste it where the app asks for the server. No name, no password and no browser, and your password stays as it is.
+- **No Wi-Fi can pose as your VPN.** A strange network that uses the same addresses as the VPN got what a PC sent to your own devices, unless the kill switch was on. Windows and Ubuntu now never
+  send that outside the tunnel.
+- **Every build tries to leak.** The Ubuntu app has to pass that test before anything is released.
+- **What the apps can not cover** is in the README in plain words.
+
 ## 4.12.3 (2026-12-30)
 
 **Somebody from outside looked for weak spots.** These are fixed. **Update the server first, then the apps.**

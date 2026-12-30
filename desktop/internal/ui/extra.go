@@ -101,7 +101,7 @@ func AboutText(s *core.Status) string {
 		server = cut(s.Version, 40)
 	}
 	text := brand.This.Full + " " + core.Version + "\n\n" + brand.This.Name + " server " + server
-	return text + "\n\n" + payload.Copyright() + "\nThe VPN uses WireGuard."
+	return text + "\n\n" + payload.Copyright() + "\nOpen source, under the GNU AGPL 3 or later: github.com/mrzta/opsdesk-vpn\nThe VPN uses WireGuard."
 }
 
 // withOwnExit is the status with the exit node this PC connects to by itself: the server does not route that one.

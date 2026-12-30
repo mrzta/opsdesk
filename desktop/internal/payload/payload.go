@@ -29,11 +29,8 @@ func Licenses() string {
 			b.WriteString("==== " + title + " ====\n\n" + strings.TrimSpace(string(text)) + "\n\n\n")
 		}
 	}
-	own := file("files/app-license.txt") // the repository's LICENSE, put there by build.sh
-	if len(own) == 0 {
-		own = file("licenses/app.txt")
-	}
-	add("This app", own)
+	add("This app", file("licenses/app.txt"))
+	add("GNU Affero General Public License, for this app", file("files/app-license.txt")) // the repository's LICENSE, put there by build.sh
 	add("wireguard.dll, the WireGuard driver library (unchanged, signed by WireGuard LLC)", file("files/driver-license.txt"))
 	add("golang.zx2c4.com/wireguard/windows (its firewall rules also as a changed copy) and golang.zx2c4.com/wireguard", file("licenses/wireguard.txt"))
 	add("Go, golang.org/x/sys, golang.org/x/crypto and golang.org/x/text", file("licenses/go.txt"))

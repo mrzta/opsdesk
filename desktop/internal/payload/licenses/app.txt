@@ -1,17 +1,17 @@
-Copyright (c) 2026 Zeshan Tariq, OpsDesk. All rights reserved.
+Copyright (c) 2026 Zeshan Tariq, OpsDesk
 
-You may install and use OpsDesk VPN, for yourself or your organisation, free of charge.
-The source code is open for anyone to read.
+OpsDesk VPN is free software: you can use it, change it and pass it on under the terms of the GNU Affero General Public License as published by the
+Free Software Foundation, version 3 or, if you like, any later version.
 
-You may not:
+It is passed on in the hope that it is useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the licence for more: it is in LICENSE, and at <https://www.gnu.org/licenses/>.
 
-- copy the source code, or parts of it, into other work, or publish it somewhere else;
-- rename it, or remove or change its name, logo or this notice;
-- present it as your own work;
-- change it and pass it on, or sell it, without written permission from the copyright holder.
+The source code: https://github.com/mrzta/opsdesk-vpn
 
-It is provided as is, without any warranty, and the copyright holder is not liable for damage from
-using it, as far as the law allows.
+Additional permission under section 7 of the GNU Affero General Public License, version 3: if you change this program, or any work that covers it, by
+linking or combining it with the Windows App SDK and WinUI, the .NET runtime, WebView2, wireguard.dll or wintun.dll (or changed versions of these), which
+their makers pass on under terms of their own, you may still pass on the work that results. The Corresponding Source of such a work does not need to have
+the source code of those parts.
 
-Parts made by others, such as WireGuard, dnsmasq, Caddy and the libraries it uses, keep their own
-licences. Nothing here limits the rights those licences give you.
+Additional terms under section 7 (c) and (e): a changed version must not be presented as the original, and the licence gives no right to use the name
+"OpsDesk" or its logo as the name or the logo of something else.
