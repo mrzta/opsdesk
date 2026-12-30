@@ -51,7 +51,7 @@ func (o OpContext) devicesOf(ctx context.Context, name string) (map[string]map[s
 	if err != nil {
 		return nil, helperFailed(err)
 	}
-	known, _ := o.Meta.Devices(ctx, rows(snap["clients"]), false)
+	known, _ := o.Meta.Devices(ctx, snap, false)
 	maps.DeleteFunc(known, func(_ string, e map[string]any) bool { return str(e["person"]) != name })
 	return known, nil
 }

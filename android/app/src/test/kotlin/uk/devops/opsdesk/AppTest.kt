@@ -130,9 +130,10 @@ class AppTest {
             rel("android-v2.2.0", "", "OpsDesk-VPN-2.2.0.apk"),
             rel("android-v3", "", "OpsDesk-VPN-3.apk", "SHA256SUMS"),
         ).joinToString(",", "[", "]")
-        assertEquals(Release("1.10.0", "OpsDesk-VPN-1.10.0.apk"), Updater.newest(feed, "1.9.0"))
-        assertNull(Updater.newest(feed, "1.10.0"))
-        assertNull(Updater.newest("[]", "1.0.0"))
+        assertEquals(listOf(Release("1.10.0", "OpsDesk-VPN-1.10.0.apk")), Updater.newer(feed, "1.9.0"))
+        assertEquals(listOf("1.10.0", "1.9.0"), Updater.newer(feed, "1.8.0").map { it.version })
+        assertEquals(emptyList<Release>(), Updater.newer(feed, "1.10.0"))
+        assertEquals(emptyList<Release>(), Updater.newer("[]", "1.0.0"))
     }
 
     @Test

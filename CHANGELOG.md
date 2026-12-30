@@ -8,6 +8,8 @@
 - **The apps make their own key,** also with an invitation or a name and a password. The private half never leaves the phone or PC, so whoever gets into the server, or gets a backup, cannot
   pose as that device. A device that is there already changes over when somebody signs in on it again. Its old key works until the new one has connected, so nobody is cut off halfway, and then the
   server deletes it.
+- **A new device always stays with its person.** When a busy server was just listing the devices while somebody signed in on a new one, it could forget whose that was. Switching the person off
+  then did not reach it. Look through your list once: one that is somebody's and stands under nobody can be given to them again.
 
 ## 4.15.0 (2026-12-30)
 

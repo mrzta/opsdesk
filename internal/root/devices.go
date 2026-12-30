@@ -332,13 +332,15 @@ func (c *Call) turn(args []string, on bool) error {
 		block = strings.ReplaceAll(block, "\n", "\n"+disabled)
 	}
 	if changed := conf[:from] + block[1:] + "\n" + conf[to:]; changed != conf {
-		err = c.changeWireGuard([]string{c.wgConf(), c.nextKeysFile(), c.newKeysFile()}, func() error {
-			if on {
-				return writeOver(c.wgConf(), changed)
+		tried := false
+		err = c.changeWireGuard([]string{c.wgConf(), c.nextKeysFile(), c.newKeysFile()}, func() (err error) {
+			if !on { // switched on again, it has the key that it had
+				tried, err = c.noNewKey(d.Name)
 			}
-			return errors.Join(writeOver(c.wgConf(), changed), c.noNewKey(d.Name)) // switched on again, it has the key that it had
+			return errors.Join(err, writeOver(c.wgConf(), changed))
 		})
-		if st := c.loadNet(); err == nil && st.Outside[d.Name] != "" { // its address at its exit comes and goes with its rules
+		st := c.loadNet()
+		if err == nil && (st.Outside[d.Name] != "" || tried && len(st.Exits)+len(st.Reach) > 0) { // its address at its exit comes and goes with its rules
 			err = c.applyNetwork(st)
 		}
 	}
@@ -356,12 +358,15 @@ func (c *Call) cmdRemove(args []string) error {
 	}
 	from, to, _ := c.block(conf, d.Name) // it may have none
 	files, _ := c.deviceFiles(d.Name)
+	tried := false
 	err = c.changeWireGuard(append(slices.Clone(files), c.nextKeysFile(), c.newKeysFile()), func() error {
 		others := slices.DeleteFunc(strings.SplitAfter(listed, "\n"), func(line string) bool {
 			f := strings.Fields(line)
 			return len(f) > 0 && f[0] == d.Name
 		})
-		err := errors.Join(writeOver(c.clientsFile(), strings.Join(others, "")), writeOver(c.wgConf(), conf[:from]+conf[to:]), c.noNewKey(d.Name))
+		var err error
+		tried, err = c.noNewKey(d.Name)
+		err = errors.Join(err, writeOver(c.clientsFile(), strings.Join(others, "")), writeOver(c.wgConf(), conf[:from]+conf[to:]))
 		for _, path := range files[2:] {
 			err = errors.Join(err, removeFile(path))
 		}
@@ -390,6 +395,8 @@ func (c *Call) cmdRemove(args []string) error {
 		if err = c.saveNet(st); err == nil {
 			err = c.applyNetwork(st)
 		}
+	} else if tried && len(st.Exits)+len(st.Reach) > 0 {
+		err = c.applyNetwork(st)
 	}
 	return c.ok(err)
 }

@@ -404,7 +404,7 @@ func (o OpContext) deviceNetworks(ctx context.Context, device string) ([]string,
 		return nil, helperFailed(err)
 	}
 	clients := rows(snap["clients"])
-	known, _ := o.Meta.Devices(ctx, clients, false)
+	known, _ := o.Meta.Devices(ctx, snap, false)
 	r, err := o.rules(ctx, clients, known)
 	if err != nil {
 		return nil, err

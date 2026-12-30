@@ -74,9 +74,9 @@ class Updater(private val context: Context, private val store: SessionStore) {
             if (now) state.update { it.copy(checking = true, error = null) }
             try {
                 val (list, at) = get(LIST, FEED_MAX)
-                val listed = newest(list, BuildConfig.VERSION_NAME)
-                val sum = listed?.let { sum(sums(it), it.apk) }
-                val found = listed.takeIf { sum != null } // without its file it was taken back, or is still on its way
+                // One without its file was taken back, or is still on its way: then the one before counts.
+                val there = newer(list, BuildConfig.VERSION_NAME).asSequence().map { it to sum(sums(it), it.apk) }.firstOrNull { it.second != null }
+                val (found, sum) = there ?: (null to null)
                 val checked = System.currentTimeMillis()
                 store.updateChecked = checked
                 if (found != null && found.version != store.updateFound) context.app.log.info("update", "Version ${found.version} is available")
@@ -274,8 +274,8 @@ class Updater(private val context: Context, private val store: SessionStore) {
         private fun number(version: String): Int? =
             VERSION.matchEntire(version)?.destructured?.let { (a, b, c) -> a.toInt() * 1_000_000 + b.toInt() * 1_000 + c.toInt() }
 
-        /** The newest finished release of this app that is newer than [current], or null. */
-        fun newest(feed: String, current: String): Release? {
+        /** The finished releases of this app that are newer than [current], the newest first. */
+        fun newer(feed: String, current: String): List<Release> {
             val list = JSONArray(feed)
             return (0 until list.length()).map(list::getJSONObject).mapNotNull { r ->
                 val version = r.optString("tag_name").takeIf { it.startsWith(TAG) }?.removePrefix(TAG)
@@ -284,16 +284,16 @@ class Updater(private val context: Context, private val store: SessionStore) {
                 if (r.optBoolean("draft") || r.optBoolean("prerelease")) return@mapNotNull null
                 val names = (0 until assets.length()).map { assets.getJSONObject(it).optString("name") }
                 Release(version, file(version)).takeIf { it.apk in names && "SHA256SUMS" in names }
-            }.maxByOrNull { number(it.version)!! }?.takeIf { newer(it.version, current) }
+            }.filter { isNewer(it.version, current) }.sortedByDescending { number(it.version)!! }
         }
 
         private fun file(version: String) = "OpsDesk-VPN-$version.apk"
 
-        private fun newer(version: String, current: String) = (number(version) ?: 0) > (number(current) ?: 0)
+        private fun isNewer(version: String, current: String) = (number(version) ?: 0) > (number(current) ?: 0)
 
         /** What an earlier look found, unless it has been installed since. */
         private fun known(version: String?): Release? =
-            version?.takeIf { newer(it, BuildConfig.VERSION_NAME) }?.let { Release(it, file(it)) }
+            version?.takeIf { isNewer(it, BuildConfig.VERSION_NAME) }?.let { Release(it, file(it)) }
 
         /** What the checksums say about [name]. */
         fun sum(sums: String, name: String): String? =

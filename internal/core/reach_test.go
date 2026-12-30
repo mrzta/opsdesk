@@ -9,8 +9,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/mrzta/opsdesk/internal/config"
+	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/people"
 )
 
@@ -55,7 +58,7 @@ func TestReachIsOffByDefault(t *testing.T) {
 	}
 	snap, _ := op.Snapshot(ctx)
 	clients := rows(snap["clients"])
-	known, _ := op.Meta.Devices(ctx, clients, false)
+	known, _ := op.Meta.Devices(ctx, snap, false)
 	r, err := op.rules(ctx, clients, known)
 	if err != nil || r.row("pixel")["mode"] != "" || r.row("pixel")["from"] != "" {
 		t.Error(err, r.row("pixel"))
@@ -262,6 +265,13 @@ func TestANewKeyKeepsTheRule(t *testing.T) {
 			t.Errorf("%v: %+v %v", now, e, err)
 		}
 	}
+	// A version before 4.16 stopped between telling the helper and noting it.
+	if e, _ := settled(map[string]any{"pubkey": "A", "next_pubkey": "B", "person": "anna"}, "x", "B", "", "full"); e["person"] != "anna" || e["pubkey"] != "B" || e["next_pubkey"] != nil {
+		t.Errorf("%+v", e)
+	}
+	if e, _ := settled(map[string]any{"pubkey": "A", "next_pubkey": "B", "person": "anna"}, "x", "C", "", "full"); e["person"] != nil {
+		t.Errorf("another device: %+v", e)
+	}
 	if e, _ := settled(op.Meta.Load()["tv_box"], "tv_box", "OTHER", "ANOTHER", "full"); ownRule(e) != nil {
 		t.Error("another device got its rule")
 	}
@@ -316,4 +326,76 @@ func TestTheNewestRuleWins(t *testing.T) {
 			t.Fatalf("round %d: %q, not %q", i, h.told("tv_box"), want)
 		}
 	}
+}
+
+// profiles answers for the profile of any device.
+type profiles struct{}
+
+func (profiles) Call(_ context.Context, argv []string, _ []byte) ([]byte, error) {
+	if argv[0] == "conf" {
+		return []byte("[Peer]\nAllowedIPs = 0.0.0.0/0\n"), nil
+	}
+	return []byte(`{"split_allowed":"10.8.0.0/24"}`), nil
+}
+
+// A look that was asked for before a device was added can arrive after its person was noted. It knows nothing of that device, and takes nothing away.
+func TestAnOldListTakesNothingAway(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := NewMeta(filepath.Join(t.TempDir(), "clients.json"), helper.NewCachedClient(profiles{}))
+		list := func(devices ...string) map[string]any {
+			all := []any{}
+			for _, d := range devices {
+				name, key, _ := strings.Cut(d, " ")
+				all = append(all, map[string]any{"name": name, "pubkey": key})
+			}
+			return map[string]any{"clients": all, askedAt: time.Now()}
+		}
+		annas := func(when string, want bool) {
+			t.Helper()
+			if e := m.Load()["pixel"]; (e["person"] == "anna") != want {
+				t.Errorf("%s: %v", when, e)
+			}
+		}
+		add := func(key string) {
+			m.Added("pixel", "full", key)
+			if err := m.Set("pixel", func(e map[string]any) { e["person"] = "anna" }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		without := list("old A")
+		time.Sleep(3 * time.Second)
+		add("B")
+		m.Devices(t.Context(), without, true)
+		annas("the list is from before it was added", true)
+		time.Sleep(3 * time.Second)
+		with := list("old A", "pixel B")
+		m.Devices(t.Context(), with, true)
+		annas("it is listed", true)
+
+		// Another one gets the name, and the list with the one before comes last.
+		time.Sleep(3 * time.Second)
+		m.Forget("pixel")
+		add("C")
+		m.Devices(t.Context(), with, true)
+		annas("the list has the one before", true)
+		if e := m.Load()["pixel"]; e["pubkey"] != "C" {
+			t.Error(e)
+		}
+		time.Sleep(3 * time.Second)
+		m.Devices(t.Context(), list("old A", "pixel C"), true)
+		annas("it is listed again", true)
+
+		// Something else than this program changed it, or took it away.
+		time.Sleep(3 * time.Second)
+		m.Devices(t.Context(), list("old A", "pixel D"), true)
+		annas("another device with its name", false)
+		time.Sleep(3 * time.Second)
+		if m.Devices(t.Context(), list("old A"), true); m.Load()["pixel"] != nil || m.Load()["old"] == nil {
+			t.Error("one that is gone is still known", m.Load())
+		}
+		m.Added("pixel", "full", "E")
+		if e := m.Load()["pixel"]; e["person"] != nil {
+			t.Error("a new device has the person of one before", e)
+		}
+	})
 }

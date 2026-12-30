@@ -20,6 +20,9 @@ type Status struct {
 	vpnAt     time.Time
 }
 
+// askedAt is where a snapshot says when it was asked for: whatever happened since is not in it.
+const askedAt = "asked"
+
 func (s *Status) snapshot(ctx context.Context) (map[string]any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -27,9 +30,14 @@ func (s *Status) snapshot(ctx context.Context) (map[string]any, error) {
 		return s.devices, nil
 	}
 	var now map[string]any
+	asked := time.Now()
 	if err := s.helper.JSON(ctx, &now, "snapshot"); err != nil {
 		return nil, err
 	}
+	if now == nil {
+		now = map[string]any{}
+	}
+	now[askedAt] = asked
 	s.devices, s.devicesAt = now, time.Now()
 	return now, nil
 }

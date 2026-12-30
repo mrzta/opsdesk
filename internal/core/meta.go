@@ -67,6 +67,7 @@ type Meta struct {
 	helper helper.Client
 	lock   jsonstate.SharedLock
 
+	adding  sync.Mutex // a name goes from one device to the next only when what is known of the first is gone
 	telling sync.Mutex // the root helper is told about all devices by one at a time, so that the newest rules win
 
 	mu         sync.Mutex
@@ -122,6 +123,14 @@ func (m *Meta) SetTunnel(name, tunnel, source, pubkey string) {
 	})
 }
 
+// Added begins with a new device. Whatever is still there is of one that had its name.
+func (m *Meta) Added(name, tunnel, pubkey string) {
+	_ = m.change(func(f metaFile) bool {
+		f.Clients[name] = map[string]any{"tunnel": tunnel, "source": "added", "pubkey": pubkey, "updated": time.Now().Unix()}
+		return true
+	})
+}
+
 // HasApp notes that an app which connects to an exit node by itself uses this key.
 func (m *Meta) HasApp(name, pubkey string) {
 	if pubkey != "" && !m.hasApp(name, pubkey) {
@@ -138,23 +147,31 @@ func (m *Meta) Forget(name string) {
 	_ = m.change(func(f metaFile) bool { delete(f.Clients, name); return true })
 }
 
-// Devices is what is known of these devices, with the kind and the tunnel of a new one guessed from its name and its
-// profile. What is known of devices that are gone is dropped. ask: whether to read profiles.
-func (m *Meta) Devices(ctx context.Context, clients []map[string]any, ask bool) (known map[string]map[string]any, places map[string]string) {
-	tunnels := map[string]string{}
+// Devices is what is known of the devices in a snapshot, with the kind and the tunnel of a new one guessed from its name and its
+// profile. What is known of devices that are gone is dropped, but nothing that was noted since the snapshot was asked for: it can take a while until that
+// gets here, and a device that was added meanwhile would lose its person. ask: whether to read profiles.
+func (m *Meta) Devices(ctx context.Context, snap map[string]any, ask bool) (known map[string]map[string]any, places map[string]string) {
+	clients, tunnels := rows(snap["clients"]), map[string]string{}
+	asked, _ := snap[askedAt].(time.Time)
+	since := func(e map[string]any) bool { return e != nil && asInt64(e["updated"]) >= asked.Unix() }
 	if ask {
 		tunnels = m.readTunnels(ctx, clients)
 	}
 	_ = m.change(func(f metaFile) (changed bool) {
 		known, places = map[string]map[string]any{}, f.Places
 		for _, c := range clients {
-			name := str(c["name"])
-			e, more := settled(f.Clients[name], name, str(c["pubkey"]), str(c["was"]), tunnels[name])
-			known[name], changed = e, changed || more
-			delete(f.Clients, name)
+			name, key, was := str(c["name"]), str(c["pubkey"]), str(c["was"])
+			e := f.Clients[name]
+			if same, _ := follow(e, key, was); same || !since(e) {
+				more := false
+				e, more = settled(e, name, key, was, tunnels[name])
+				changed = changed || more
+			}
+			known[name] = e
 		}
-		changed = changed || len(f.Clients) > 0 // those are gone
-		clear(f.Clients)
+		all := len(f.Clients)
+		maps.DeleteFunc(f.Clients, func(name string, e map[string]any) bool { return known[name] == nil && !since(e) })
+		changed = changed || len(f.Clients) < all
 		maps.Copy(f.Clients, known)
 		return changed
 	})
@@ -169,7 +186,7 @@ func follow(e map[string]any, key, was string) (same, newer bool) {
 	if had == "" || key == "" || had == key {
 		return true, false
 	}
-	if slices.Contains(strings.Fields(was), had) {
+	if slices.Contains(strings.Fields(was), had) || str(e["next_pubkey"]) == key { // that is how a version before 4.16 noted what it was about to do
 		return true, true
 	}
 	return slices.Contains(strings.Fields(str(e["was"])), key), false // the other way round: what is listed is from before the change
@@ -186,6 +203,10 @@ func settled(e map[string]any, name, key, was, tunnel string) (_ map[string]any,
 			e["app"] = key
 		}
 		e["pubkey"], e["was"], changed = key, was, true
+	}
+	if e["next_pubkey"] != nil {
+		delete(e, "next_pubkey")
+		changed = true
 	}
 	now := time.Now().Unix()
 	if tunnel != "" {

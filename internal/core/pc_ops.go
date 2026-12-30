@@ -91,6 +91,11 @@ func PCConfirm(ctx context.Context, op OpContext, device, key, tokenID string) e
 		log.Printf("cannot revoke the earlier app tokens of %s: %v", device, err)
 	}
 	op.dropState()
+	if snap, err := op.Snapshot(ctx); err != nil { // the next look does it
+		log.Printf("the new key of %s is not noted yet: %v", device, err)
+	} else {
+		op.Meta.Devices(ctx, snap, false)
+	}
 	op.logFor("pc_key_confirm", device, "")
 	return nil
 }

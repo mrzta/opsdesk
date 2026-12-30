@@ -52,7 +52,7 @@ func (o OpContext) onlyReached(ctx context.Context, device string, out map[strin
 	snap, err := o.Snapshot(ctx)
 	if err == nil {
 		clients := rows(snap["clients"])
-		known, _ := o.Meta.Devices(ctx, clients, false)
+		known, _ := o.Meta.Devices(ctx, snap, false)
 		var r *rules
 		if r, err = o.rules(ctx, clients, known); err == nil {
 			if r.of(device) == nil {

@@ -217,7 +217,7 @@ func TestTheDevicesOwnKey(t *testing.T) {
 	if err := writeNew(hands, phoneKey+"\t0\n", 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if wait, err := c.lookAtNextKeys(); err == nil || wait != time.Minute || !strings.Contains(err.Error(), "does not take the key") {
+	if wait, err := c.lookAtNextKeys(); err == nil || wait != 0 || !strings.Contains(err.Error(), "does not take the key") {
 		t.Error("a key that WireGuard does not know:", wait, err)
 	}
 	if err := os.Rename(hands, hands+".gone"); err != nil {

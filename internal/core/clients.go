@@ -83,7 +83,7 @@ func clientRows(ctx context.Context, op OpContext, withSpark bool, at float64) (
 	seen, day, month := hist.LastSeen(), hist.TrafficBetween(history.DayBounds(now)), hist.TrafficBetween(history.MonthBounds(now))
 	hourly, lastOff, onlineStarts := hist.Hourly(hour0), hist.LastOffline(now-7*86400), hist.OnlineStarts(now-7*86400)
 	connections, slowRates := hist.Connections(today), hist.RecentRates(now-150)
-	known, places := op.Meta.Devices(ctx, clients, len(clients) <= 50)
+	known, places := op.Meta.Devices(ctx, snap, len(clients) <= 50)
 	net := op.netStatus(ctx)
 	hosts, ending := map[string]string{}, str(net["ending"])
 	if ending != "" {

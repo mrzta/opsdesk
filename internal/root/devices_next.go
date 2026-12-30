@@ -73,8 +73,8 @@ func (c *Call) endNextKeys() error {
 	return c.syncWireGuard()
 }
 
-// noNewKey ends the keys that a device would have got, in either way.
-func (c *Call) noNewKey(name string) error {
+// noNewKey ends the keys that a device would have got, in either way. tried is that one had a spare address, which has rules of its own.
+func (c *Call) noNewKey(name string) (tried bool, err error) {
 	next, trying := map[string]nextKey{}, map[string]newKey{}
 	var err1, err2 error
 	if readJSON(c.nextKeysFile(), &next) && next[name].Pub != "" {
@@ -83,9 +83,9 @@ func (c *Call) noNewKey(name string) error {
 	}
 	if readJSON(c.newKeysFile(), &trying) && trying[name].Pub != "" {
 		delete(trying, name)
-		err2 = c.saveNewKeys(trying)
+		tried, err2 = true, c.saveNewKeys(trying)
 	}
-	return errors.Join(err1, err2)
+	return tried, errors.Join(err1, err2)
 }
 
 // ownProfile is the profile of a device that makes its own key.
@@ -233,8 +233,8 @@ func (h *Helper) lookAtNextKeys() (wait time.Duration, err error) {
 		}
 	}
 	if now {
-		if _, err = h.Do([]string{"client-key-used"}, strings.NewReader("")); err != nil {
-			wait = time.Minute
+		if _, err = h.Do([]string{"client-key-used"}, strings.NewReader("")); err != nil && wait > 0 { // the others that wait should not wait for one that fails
+			wait = 10 * time.Second
 		}
 	}
 	return wait, err

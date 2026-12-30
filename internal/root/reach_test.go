@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -337,9 +338,22 @@ func TestNoWayAroundTheRules(t *testing.T) {
 			t.Errorf("port %s of this server by a new key", port)
 		}
 	}
-	if err := c.saveNewKeys(nil); err != nil {
+	// Switched off, the guest loses that key, and the address its rules: the next device that gets it is another one.
+	if err := os.WriteFile(c.wgConf(), []byte("[Interface]\n### begin guest ###\n[Peer]\nPublicKey = "+pubKey+"\nAllowedIPs = "+guestIP+"/32\n### end guest ###\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	k.must(t, c, "off guest")
+	if len(c.newKeys()) != 0 {
+		t.Error("the new key goes on:", c.newKeys())
+	}
+	for chain, rules := range k.chains {
+		for _, rule := range rules {
+			if strings.Contains(rule, spare+"/32") || strings.Contains(rule, spare+" ") {
+				t.Errorf("%s still has %s", chain, rule)
+			}
+		}
+	}
+	k.must(t, c, "on guest")
 
 	// The DNS of another exit, and of this server, for a device that has an exit.
 	k.must(t, c, "exit-set guest uk")

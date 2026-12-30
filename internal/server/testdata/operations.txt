@@ -87,8 +87,8 @@ links.set_exit {"device":"phone"} => 403 ffa85821
 ! with && ! from 192.0.2.7 && app_tokens.revoke {"id":"tok-00000000"} && app_tokens.revoke {"id":"<id 1>"} && app_tokens.list => 404 200 200 ecff650d
 === devices
 clients.add {"name":"a b","profile":"full"} && clients.add {"name":"tv","profile":"x"} && clients.add {"name":"tv","profile":"full","expiry":"2d"} => 400 400 400 bf704be1
-clients.add {"name":"tv","profile":"full","expiry":"at","at":"soon"} && clients.add {"name":" tv ","profile":"full"} => 400 200 516b3d71
-clients.add {"name":"tablet-2","profile":"split","expiry":"7d"} && clients.add {"name":"phone","profile":"full","expiry":"at","at":"2031-05-06T07:08","create_invite":true} => 200 200 f30a7992
+clients.add {"name":"tv","profile":"full","expiry":"at","at":"soon"} && clients.add {"name":" tv ","profile":"full"} => 400 200 2d7f880c
+clients.add {"name":"tablet-2","profile":"split","expiry":"7d"} && clients.add {"name":"phone","profile":"full","expiry":"at","at":"2031-05-06T07:08","create_invite":true} => 200 200 ef57a8b8
 ! file clients.json {"version":1,"clients":{"phone":{"tunnel":"split","source":"set","type":"tablet","type_source":"set","note":"a, \"b\"","owner":"Sam","monthly_cap_bytes":5,"pubkey":"PUB1"},"nas":{"tunnel":"split","type":"server","note":"=1+1"}},"places":{"203.0.113.5":"The office"}} => 3f647926
 clients.list?with_spark=false && clients.rename {"name":"phone","display_name":" My\n phone "} && clients.rename {"name":"phone","display_name":"phone"} => 200 200 200 1a472775
 clients.sheet_live?name=phone && clients.sheet_live?name=phone && clients.sheet_live?name=nas && clients.get_config?name=phone && clients.get_config?name=phone&log_as=download => 200 200 200 200 200 17f84d93
@@ -282,7 +282,7 @@ POST /pc/join {"code":"<pc_code 1>","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFR
 ! with Authorization: Bearer <token 1> && GET /api/agent/vpn/settings && POST /api/agent/vpn/prepare {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 200 200 dc4aac2b
 POST /api/agent/vpn/confirm {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 409 ef24fbf0
 clients.list => 403 988b864b
-! from 10.8.0.9 && GET /api/agent/vpn/settings && POST /api/agent/vpn/confirm {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 200 d9b2b477
+! from 10.8.0.9 && GET /api/agent/vpn/settings && POST /api/agent/vpn/confirm {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 200 f12b938b
 ! from 192.0.2.7 && ! with && app_tokens.list => 200 d994b27f
 security.disable_2fa {"password":"<password>","code":"<codes 3>"} => 200 1c4efcc9
 ! from 10.8.0.2 && ! with Authorization: Bearer <token 1> && GET /api/agent/vpn/settings => 403 eaa64908

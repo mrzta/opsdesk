@@ -191,12 +191,16 @@ func addDevice(ctx context.Context, op OpContext, in addInput, key string) (any,
 	if key != "" {
 		said = append(said, field{Key: "pubkey", Value: key})
 	}
-	if err := op.tell(ctx, "add", "add", name, said...); err != nil {
+	op.Meta.adding.Lock()
+	if err = op.tell(ctx, "add", "add", name, said...); err == nil {
+		op.dropState("client:" + name)
+		c, _ := op.findClient(ctx, name)
+		op.Meta.Added(name, in.Profile, str(c["pubkey"]))
+	}
+	op.Meta.adding.Unlock()
+	if err != nil {
 		return nil, couldNot("add", name, err)
 	}
-	op.dropState("client:" + name)
-	c, _ := op.findClient(ctx, name)
-	op.Meta.SetTunnel(name, in.Profile, "added", str(c["pubkey"]))
 	if expires != 0 {
 		if err := op.setEnd(name, expires); err != nil {
 			return nil, err
@@ -317,12 +321,17 @@ func removeClient(ctx context.Context, op OpContext, in removeInput) (any, error
 	if in.Confirm != in.Name {
 		return nil, fail("confirmation_mismatch", "Type the client name exactly to confirm removal.", 400)
 	}
-	if err := op.tell(ctx, "remove", "remove", in.Name); err != nil {
+	op.Meta.adding.Lock()
+	err := op.tell(ctx, "remove", "remove", in.Name)
+	if err == nil {
+		op.Meta.Forget(in.Name)
+	}
+	op.Meta.adding.Unlock()
+	if err != nil {
 		return nil, couldNot("remove", in.Name, err)
 	}
 	op.dropState("client:" + in.Name)
 	warnings := op.endAccess(in.Name)
-	op.Meta.Forget(in.Name)
 	op.followNames(ctx)
 	return done(in.Name, "remove", 0, warnings...), nil
 }

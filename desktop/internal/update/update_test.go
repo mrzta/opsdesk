@@ -242,6 +242,23 @@ func TestTakenBack(t *testing.T) {
 			t.Errorf("%s: a day later it is ripe: %v, %v", how, seen.Ripe(src), err)
 		}
 	}
+	// An older one that is there still counts.
+	name = brand.This.MSI("4.1.5")
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/releases.atom":
+			for _, v := range []string{"4.1.5", "4.2.0", "4.0.0", "4.1.5"} {
+				fmt.Fprintf(w, "<entry><link href=\"https://x.example/releases/tag/desktop-v%s\"/></entry>\n", v)
+			}
+		case strings.Contains(r.URL.Path, "v4.1.5/"):
+			fmt.Fprintf(w, "abcd  %s\n", name)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	if src, err := u.Published(context.Background()); err != nil || src.Version != "4.1.5" || src.Sum != "abcd" {
+		t.Error("the newest was taken back, and the one before is not found:", src, err)
+	}
 	s := Staged{Version: "4.2.0", Sum: "abcd"}
 	for i, want := range []struct {
 		now             Source

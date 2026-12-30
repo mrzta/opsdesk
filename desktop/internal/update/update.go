@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -283,34 +284,41 @@ func (u Updater) sum(ctx context.Context, base, version string) (string, error) 
 }
 
 // Published is the newest release of this app on GitHub's public list, read without an account or a token. Of one that is newer than this app it also
-// reads the checksum.
+// reads the checksum. One whose files are not there does not count: it was taken back, or they are still on their way.
 func (u Updater) Published(ctx context.Context) (Source, error) {
 	var b strings.Builder
 	at, err := u.get(ctx, Releases+"/releases.atom", maxFeed, &b)
 	if err != nil {
 		return Source{}, errors.New("The list of releases on GitHub could not be read.")
 	}
-	best := Updater{Current: "0.0.0"}
+	var all []string
 	for _, part := range strings.Split(b.String(), "/releases/tag/desktop-v")[1:] {
-		version, _, _ := strings.Cut(part, `"`)
-		if best.Newer(version) {
-			best.Current = version
+		if version, _, _ := strings.Cut(part, `"`); (Updater{Current: "0.0.0"}).Newer(version) && !slices.Contains(all, version) {
+			all = append(all, version)
 		}
 	}
-	if best.Current == "0.0.0" {
+	if len(all) == 0 {
 		return Source{}, errors.New("GitHub lists no release of this app.")
 	}
-	src := Source{Version: best.Current, URL: Releases + "/releases/download/desktop-v" + best.Current + "/", At: at}
-	if u.Newer(src.Version) {
-		src.Sum, err = u.sum(ctx, src.URL, src.Version)
-		if errors.Is(err, errGone) { // taken back, or its files are still on their way: then this app is the newest there is
-			return Source{Version: u.Current, At: at}, nil
+	slices.SortFunc(all, func(a, b string) int {
+		if (Updater{Current: b}).Newer(a) {
+			return -1
 		}
-		if err != nil {
+		return 1
+	})
+	for _, version := range all {
+		src := Source{Version: version, URL: Releases + "/releases/download/desktop-v" + version + "/", At: at}
+		if !u.Newer(version) {
+			return src, nil
+		}
+		if src.Sum, err = u.sum(ctx, src.URL, version); err == nil {
+			return src, nil
+		}
+		if !errors.Is(err, errGone) {
 			return Source{}, err
 		}
 	}
-	return src, nil
+	return Source{Version: u.Current, At: at}, nil
 }
 
 // Fetch downloads the release into a new file in dir and verifies it. A source with a checksum takes only that file.

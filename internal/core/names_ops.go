@@ -98,7 +98,7 @@ func (o OpContext) tellNames(ctx context.Context, change newNames) error {
 		return err
 	}
 	clients := rows(snap["clients"])
-	known, _ := o.Meta.Devices(ctx, clients, false)
+	known, _ := o.Meta.Devices(ctx, snap, false)
 	given, st := map[string]any{}, o.netStatus(ctx)
 	own, ending := change.own, str(st["ending"])
 	if own != nil {
@@ -177,7 +177,7 @@ func (o OpContext) namesNow(ctx context.Context) (map[string]any, error) {
 			return nil, helperFailed(err)
 		}
 		clients := rows(snap["clients"])
-		known, _ := o.Meta.Devices(ctx, clients, false)
+		known, _ := o.Meta.Devices(ctx, snap, false)
 		for _, host := range hostNames(clients, known, own, ending, o.serverHost(ctx)) {
 			full = append(full, host+"."+ending)
 		}
@@ -229,7 +229,7 @@ func setName(ctx context.Context, op OpContext, in nameSetInput) (any, error) {
 		return nil, helperFailed(err)
 	}
 	own, clients := ownNames(st), rows(snap["clients"])
-	known, _ := op.Meta.Devices(ctx, clients, false)
+	known, _ := op.Meta.Devices(ctx, snap, false)
 	if own[name] == "" {
 		if server := op.serverHost(ctx); strings.EqualFold(name+"."+ending, server) {
 			return nil, fail("name_taken", server+" is the address of this server.", 409)
@@ -268,7 +268,7 @@ func (o OpContext) namesFor(ctx context.Context, device string) ([]map[string]an
 		return nil, err
 	}
 	st, clients := o.netStatus(ctx), rows(snap["clients"])
-	known, _ := o.Meta.Devices(ctx, clients, false)
+	known, _ := o.Meta.Devices(ctx, snap, false)
 	r, err := o.rules(ctx, clients, known)
 	if err != nil {
 		return nil, err
