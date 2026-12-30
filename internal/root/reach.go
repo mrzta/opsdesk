@@ -2,6 +2,7 @@ package root
 
 import (
 	"fmt"
+	"log"
 	"maps"
 	"net/netip"
 	"os"
@@ -253,7 +254,8 @@ func (p *netPlan) applySix() {
 	if p.runFor(time.Minute, text+no+"\nCOMMIT\n", restore...).code != 0 {
 		r := p.runFor(time.Minute, text+" -j DROP\nCOMMIT\n", restore...)
 		if r.code != 0 && !ruled && strings.TrimSpace(readText(filepath.Join(p.Sys, "net", "ipv6", "conf", "all", "forwarding"))) != "1" {
-			return // this machine has no firewall for IPv6, and passes none of it on
+			log.Printf("this machine has no firewall for IPv6. It passes none of it on now, so nothing is open: leave net.ipv6.conf.all.forwarding off")
+			return
 		}
 		if r.code != 0 {
 			p.err = die("ip6tables-restore failed: %s", r.why())

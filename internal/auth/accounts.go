@@ -400,7 +400,7 @@ func (a *AuthService) CheckCredentials(admin map[string]any, user, password stri
 // first is that of RateLimiter.Try.
 func (a *AuthService) SecondFactor(ip, code string) (how string, wait int, first bool) {
 	const account = "account"
-	key := "2fa:" + ip
+	key := "totp:" + ip
 	if wait, first = a.Limiter.Try(key); wait > 0 {
 		return "", wait, first
 	}

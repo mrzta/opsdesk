@@ -47,6 +47,18 @@ class PhoneTest {
     }
 
     @Test
+    fun `the VPN from before comes back without looking up a name`() {
+        val names = mapOf("vpn.example.com" to listOf("2001:db8::7", "192.0.2.7"), "six.example.com" to listOf("2001:db8::6"))
+        fun fixed(end: String) = PhoneLogic.fixed("[Interface]\nDNS = 10.8.0.1\n[Peer]\nendpoint=$end\nAllowedIPs = 0.0.0.0/0", { names[it].orEmpty() })?.lines()?.get(3)
+        for ((end, want) in mapOf(
+            "vpn.example.com:51820 # home" to "Endpoint = 192.0.2.7:51820", "six.example.com:51820" to "Endpoint = [2001:db8::6]:51820",
+            "192.0.2.1:51820" to "endpoint=192.0.2.1:51820", "[2001:db8::1]:51820" to "endpoint=[2001:db8::1]:51820", "gone.example.com:51820" to null,
+        )) {
+            assertEquals(end, want, fixed(end))
+        }
+    }
+
+    @Test
     fun `a server that dies is noticed, one that is only quiet is not`() {
         fun first(sends: (Int) -> Pair<Long, Long>): Int {
             val flow = Flow()

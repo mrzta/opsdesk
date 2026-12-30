@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"wintray/internal/vpn/machine"
 	"wintray/internal/vpn/wire"
@@ -34,18 +36,52 @@ func TestMain(m *testing.M) {
 		left := (*windows.Tokenprivileges)(unsafe.Pointer(&buf[0])).PrivilegeCount
 		err2 := windows.GetTokenInformation(token, windows.TokenIntegrityLevel, &buf[0], uint32(len(buf)), &n)
 		fmt.Printf("%d %s %v %v", left, (*windows.Tokenmandatorylabel)(unsafe.Pointer(&buf[0])).Label.Sid, err, err2)
+		fmt.Printf(", services %v, managed %v, itself %v", changesServices(), managesServices(), changesItself())
 		return
 	}
 	os.Exit(m.Run())
 }
 
-// It has no privilege left, and the level of a normal program.
+// What would give it all rights back at the next start of the PC: whether Windows lets this process do it. Nothing is changed.
+func changesServices() bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services`, registry.CREATE_SUB_KEY|registry.SET_VALUE)
+	if err == nil {
+		_ = k.Close()
+	}
+	return err == nil
+}
+
+func managesServices() bool {
+	m, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CREATE_SERVICE)
+	if err == nil {
+		_ = windows.CloseServiceHandle(m)
+	}
+	return err == nil
+}
+
+func changesItself() bool {
+	self, _ := os.Executable()
+	f, err := os.CreateTemp(filepath.Dir(self), "humble")
+	if err == nil {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+	}
+	return err == nil
+}
+
+// It has no privilege left, and can change nothing of others. This test may do all three itself, or it says nothing.
 func TestTheSharedNetworkIsHumble(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command(self, "--humble").CombinedOutput(); err != nil || string(out) != "0 S-1-16-8192 <nil> <nil>" {
+	if !changesServices() || !managesServices() || !changesItself() {
+		if os.Getenv("CI") != "" {
+			t.Fatal("this is no administrator, so nobody tests it")
+		}
+		t.Skip("only an administrator can tell")
+	}
+	if out, err := exec.Command(self, "--humble").CombinedOutput(); err != nil || string(out) != "0 S-1-16-4096 <nil> <nil>, services false, managed false, itself false" {
 		t.Errorf("%v: %s", err, out)
 	}
 }

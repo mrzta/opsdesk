@@ -1,6 +1,6 @@
 # operations_test.go says how to read this and how to record it again.
 === auth=none
-GET /api/health && GET /api/v1 => 200 200 0848f47a
+GET /api/health && GET /api/v1 => 200 200 e724fb1f
 GET /api/v1/session => 200 6eef4bd9
 web_interface.get && web_interface.get?bogus=1 && web_interface.get {} => 200 400 200 629521a5
 ! with X-CSRF-Token: wrong && web_interface.get {} => 400 eef8f1f8
@@ -129,10 +129,10 @@ POST /i/<token 2>/open csrf=<csrf> => 200 85198ee9
 clients.disable {"name":"phone"} => 200 4f9bd949
 invites.lookup {"token":"<token 2>"} => 200 032c788d
 GET /i/<token 2> => 200 0b1efc71
-invites.create {"name":"nas","ttl":"1h"} => 200 0fa0d025
+invites.create {"name":"nas","ttl":"1h"} && security.confirm {"password":"<password>"} && invites.create {"name":"nas","ttl":"1h"} => 403 200 200 5fe47db7
 clients.disable {"name":"nas"} => 200 dd69ec93
 invites.lookup {"token":"<token 3>"} && invites.create {"name":"nas","ttl":"1h"} => 200 200 1c8e505e
-! wait 1h && GET /i/<token 4> => 200 33bfd7ad
+! wait 1h && GET /i/<token 4> => 200 3a0e88b9
 people.invite {"name":"nobody"} => 404 4c0e933b
 mail.view && mail.choose {"on":["exit"]} && mail.save {"host":"https://x","from":"a@example.com","to":"a@example.com"} && mail.invite {"token":"<token 4>","to":"a@example.com","address":"https://203.0.113.5:8090"} && mail.remove {} => 200 404 400 404 200 67854fc3
 === exits demo

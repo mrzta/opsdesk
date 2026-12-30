@@ -149,6 +149,19 @@ object PhoneLogic {
         return pages.isEmpty() || pages.any { it in inside } || lookup(end).any { it in pages }
     }
 
+    private val NUMBERS = Regex("""\[[0-9a-fA-F:.]+]|\d+(\.\d+){3}""")
+
+    /** The [settings] with addresses in place of the names of servers, so that they work where names can't be looked up; null when one is not known. */
+    fun fixed(settings: String, lookup: (String) -> List<String>): String? = settings.lines().map { raw ->
+        val line = raw.substringBefore('#')
+        val end = line.substringAfter('=', "").trim()
+        val host = end.substringBeforeLast(':')
+        if (!line.substringBefore('=').trim().equals("Endpoint", ignoreCase = true) || NUMBERS.matches(host)) return@map raw
+        val all = lookup(host)
+        val ip = all.firstOrNull { ':' !in it } ?: all.firstOrNull()?.let { "[$it]" } ?: return null // the one that WireGuard would take
+        "Endpoint = $ip:${end.substringAfterLast(':')}"
+    }.joinToString("\n")
+
     private val IPV6_DEFAULT = setOf("::/0", "::0/0")
 
     /** Addresses that are no part of the internet: for private use, and those for tests, examples and groups. */

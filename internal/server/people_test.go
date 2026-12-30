@@ -229,9 +229,11 @@ func TestPeopleConnect(t *testing.T) {
 func TestTheAppsOwnKey(t *testing.T) {
 	b := &box{online: map[string]bool{}}
 	s := serverWith(t, b, 8, 1, "")
+	admin := s.OpContext
+	admin.SessionID, _ = s.Sessions.Create("test", "192.0.2.1")
 	op := func(id, in string) map[string]any {
 		t.Helper()
-		got, err := s.Registry.Execute(t.Context(), id, s.OpContext, json.RawMessage(in))
+		got, err := s.Registry.Execute(t.Context(), id, admin, json.RawMessage(in))
 		if err != nil {
 			t.Fatalf("%s %s: %v", id, in, err)
 		}
@@ -358,7 +360,7 @@ func TestTheAppsOwnKey(t *testing.T) {
 	if code, _ := join(left, key("I")); code != http.StatusForbidden || b.devices[1]["pubkey"] != key("J") {
 		t.Errorf("a link that was left over takes a device with its own key: %d %v", code, b.devices)
 	}
-	if _, err := s.Registry.Execute(t.Context(), "invites.create", s.OpContext, json.RawMessage(`{"name":"tablet"}`)); err == nil || !strings.Contains(err.Error(), "made its own key") {
+	if _, err := s.Registry.Execute(t.Context(), "invites.create", admin, json.RawMessage(`{"name":"tablet"}`)); err == nil || !strings.Contains(err.Error(), "made its own key") {
 		t.Errorf("a link that opens nothing: %v", err)
 	}
 }

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -301,28 +302,44 @@ func TestLimits(t *testing.T) {
 
 func TestTheOwnerHearsOfGuessing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		x := Tally{Most: 20, In: time.Hour}
-		told := func(n int, every time.Duration) (times int) {
+		x := Tally{Most: 20}
+		told := func(n int, every time.Duration) string {
+			var all []int
 			for range n {
 				time.Sleep(every)
-				if x.Add() {
-					times++
+				if news := x.Add(); news > 0 {
+					all = append(all, news)
 				}
 			}
-			return times
+			return fmt.Sprint(all)
 		}
-		if told(100, 4*time.Minute) != 0 {
-			t.Error("somebody who mistypes now and then")
-		}
-		time.Sleep(time.Hour)
-		if told(19, time.Second) != 0 || told(1, time.Second) != 1 {
-			t.Error("not at the twentieth")
-		}
-		if told(5000, time.Second) != 0 || len(x.at) > 20 {
-			t.Error("a mail for every wrong password, or a list without an end:", len(x.at))
-		}
-		if time.Sleep(24 * time.Hour); told(20, time.Second) != 1 {
-			t.Error("the next day")
+		for _, c := range []struct {
+			n     int
+			every time.Duration
+			want  string
+		}{
+			{100, 80 * time.Minute, "[]"}, // somebody who mistypes now and then
+			{1, 25 * time.Hour, "[]"},
+			{18, time.Second, "[]"},
+			{1, time.Second, "[20]"},
+			{5000, time.Second, "[200 2000]"}, // no mail for every wrong password
+			{1, 25 * time.Hour, "[]"},
+			{19, time.Second, "[20]"}, // the next day
+		} {
+			if got := told(c.n, c.every); got != c.want || len(x.at) >= 20 {
+				t.Errorf("%d, one in %v: %s, not %s; %d are kept", c.n, c.every, got, c.want, len(x.at))
+			}
 		}
 	})
+}
+
+func TestWhatALimitCounts(t *testing.T) {
+	for key, want := range map[string]string{
+		"totp:2001:db8:1:2::9": "totp:2001:db8:1:2::", "2001:db8:1:2:3::9": "2001:db8:1:2::", "passkey:::ffff:192.0.2.7": "passkey:::ffff:192.0.2.7",
+		"totp:192.0.2.7": "totp:192.0.2.7", "fd00::7": "fd00::7", "anna": "anna",
+	} {
+		if got := counted(key); got != want && got != want+"/64" {
+			t.Errorf("%s counts as %s", key, got)
+		}
+	}
 }

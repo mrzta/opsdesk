@@ -58,25 +58,32 @@ func NewRateLimiter(most int) *RateLimiter {
 
 // Tally counts wrong answers of everybody together. No limit hangs on it: a lock for the account would let anybody keep the owner out. But the owner hears of it.
 type Tally struct {
-	Most int           // so many
-	In   time.Duration // in so long
-	mu   sync.Mutex
-	at   []time.Time
-	told time.Time
+	Most    int // so many within a day are news
+	mu      sync.Mutex
+	at      []time.Time // before there is news
+	told    time.Time
+	n, more int // since then with those before it, and how many are news again
 }
 
-// Add counts one, and says once a day that there were too many.
-func (t *Tally) Add() (tooMany bool) {
+// Add counts one. When that is news it says how many there were within a day: Most of them, and then ten times as many each time.
+func (t *Tally) Add() (news int) {
+	const day = 24 * time.Hour
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := time.Now()
-	t.at = append(slices.DeleteFunc(t.at, func(at time.Time) bool { return now.Sub(at) >= t.In }), now)
-	if len(t.at) < t.Most || !t.told.IsZero() && now.Sub(t.told) < 24*time.Hour {
-		t.at = t.at[max(0, len(t.at)-t.Most):]
-		return false
+	if !t.told.IsZero() && now.Sub(t.told) < day {
+		if t.n++; t.n < t.more {
+			return 0
+		}
+		t.more *= 10
+		return t.n
 	}
-	t.at, t.told = nil, now
-	return true
+	t.at = append(slices.DeleteFunc(t.at, func(at time.Time) bool { return now.Sub(at) >= day }), now)
+	if len(t.at) < t.Most {
+		return 0
+	}
+	t.at, t.told, t.n, t.more = nil, now, t.Most, t.Most*10
+	return t.n
 }
 
 // RetryAfter is how many seconds key has to wait; 0: it may try.

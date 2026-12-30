@@ -19,7 +19,8 @@ Only Android can, with **Always-on VPN** and **Block connections without VPN** i
 are on. Without them traffic goes past the VPN for a moment while it starts, while its settings or its exit node change, and while an update that you started is installed.
 
 The app itself never opens the way: when the server does not answer, also the first time with a new invitation, nothing leaves the phone until it does or until you switch the VPN off. If another
-VPN was on before that invitation, the phone goes back to that one after half a minute.
+VPN was on and worked before that invitation, the phone goes back to that one after half a minute. It does so by itself only when that starts at once, without looking up a name: on a hostile Wi-Fi
+nobody answers for names, and the phone would be without any VPN. Otherwise it asks you.
 
 ## Invitations
 

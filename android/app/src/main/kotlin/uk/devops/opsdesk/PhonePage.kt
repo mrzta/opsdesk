@@ -566,7 +566,7 @@ internal fun AppVersion(updater: Updater) = Column(Modifier.fillMaxWidth(), Arra
             when {
                 update.checking -> "Checking for a new version…"
                 update.busy -> "Downloading and checking the new version…"
-                release != null && byItself && !ParityLogic.mayUpdate(phone) ->
+                release != null && byItself && !phone.busy && !ParityLogic.mayUpdate(phone, wanted = phone.on) ->
                     "Version ${release.version} is available. An update ends the VPN for some seconds, and then traffic could go past it. So it installs by " +
                         "itself only while the VPN is off, or once Android blocks connections without VPN. Or now, if you press Install."
                 release != null && byItself && updater.waits ->

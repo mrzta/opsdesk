@@ -48,8 +48,12 @@ object ParityLogic {
      */
     fun mayPass(phone: PhoneVpn): Boolean = phone.client != null && phone.traffic != TrafficMode.SPLIT && (phone.lockdown ?: phone.blocks) == false
 
-    /** An update ends the app, and with it the VPN for some seconds. By itself it installs only when nothing gets out meanwhile, or nothing would go through. */
-    fun mayUpdate(phone: PhoneVpn): Boolean = !phone.on || phone.lockdown == true || phone.traffic == TrafficMode.SPLIT
+    /**
+     * An update ends the app, and with it the VPN for some seconds. By itself it installs only when nothing gets out meanwhile, or nothing would go through.
+     * [wanted]: the VPN is to be on, so when it is off it only just starts again.
+     */
+    fun mayUpdate(phone: PhoneVpn, wanted: Boolean): Boolean =
+        !phone.busy && (!phone.on && !wanted || phone.lockdown == true || phone.traffic == TrafficMode.SPLIT)
 
     /** New settings have not worked yet. */
     fun late(traffic: TrafficMode, firewall: String): String = if (traffic == TrafficMode.SPLIT) {

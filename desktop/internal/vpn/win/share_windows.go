@@ -48,8 +48,9 @@ func (o shareOrder) link() (l share.Link, err error) {
 	return l, errors.Join(errs[:]...)
 }
 
-// humble gives away all privileges of Windows' own account for good, and goes down to the level of a normal program: other services are out of its reach
-// then. It keeps the account itself, because the firewall knows the VPN by it.
+// humble gives away all privileges of Windows' own account for good, and goes down to the low level that browsers give a page: Windows lets that change
+// nothing that belongs to others, no service, no program and no setting, whatever the account may do. It can still read. It keeps the account itself,
+// because the firewall knows the VPN by it.
 func humble() error {
 	var token windows.Token
 	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_ADJUST_DEFAULT|windows.TOKEN_QUERY, &token); err != nil {
@@ -68,11 +69,11 @@ func humble() error {
 	if err := windows.AdjustTokenPrivileges(token, false, all, 0, nil, nil); err != nil {
 		return err
 	}
-	medium, err := windows.CreateWellKnownSid(windows.WinMediumLabelSid)
+	low, err := windows.CreateWellKnownSid(windows.WinLowLabelSid)
 	if err != nil {
 		return err
 	}
-	label := windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: medium, Attributes: windows.SE_GROUP_INTEGRITY}}
+	label := windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: low, Attributes: windows.SE_GROUP_INTEGRITY}}
 	return windows.SetTokenInformation(token, windows.TokenIntegrityLevel, (*byte)(unsafe.Pointer(&label)), label.Size())
 }
 

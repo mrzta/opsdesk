@@ -21,6 +21,7 @@ import java.net.InetAddress
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -127,41 +128,68 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         "company's website, under Firewall."
 
     /**
-     * The first try with new settings gets no answer. A VPN that was on before is back by itself, because then nothing opens. Otherwise only the person
+     * The first try with new settings gets no answer. A VPN that was on before is back by itself, when nothing opens with that. Otherwise only the person
      * switches it off: whoever keeps a phone from its server, on some Wi-Fi, must not get its traffic that way.
      */
     private suspend fun late() {
-        if (store.wasOnBefore) return goBack()
+        if (store.wasOnBefore) goBack(byItself = true)
         state.update { if (!it.on || it.answered || store.vpnWorked) it else it.copy(late = ParityLogic.late(it.traffic, firewall())) }
     }
 
     /** Whether there is a VPN from before the new settings, which have not worked yet. */
     fun hasBefore() = !store.vpnWorked && store.hasBefore
 
-    /** The VPN from before the new settings, as it was: on or off. */
-    suspend fun goBack() = changes.withLock {
+    /**
+     * The VPN from before the new settings, as it was: on or off. [byItself] only when it starts at once: a name that nobody answers for would leave the
+     * phone without any VPN meanwhile, and for good after that.
+     */
+    suspend fun goBack(byItself: Boolean = false) = changes.withLock {
         if (store.vpnWorked || !store.hasBefore) return@withLock
-        val firewall = firewall()
-        if (state.value.on) down("the server did not answer the first time")
-        store.vpnWanted = false
-        val wasOn = store.vpnBack()
-        val before = store.vpnSettings
-        if (wasOn == null || before == null) {
+        val fixed = store.beforeFixed
+        if (byItself && fixed == null) return@withLock
+        val before = try {
+            (fixed ?: store.before)?.let { ready(it, store.beforeExit) }
+        } catch (_: ApiError) {
+            null
+        }
+        if (before == null) {
             state.update { it.copy(error = "The VPN from before could not be read. Scan the code of your invitation again.") }
             return@withLock
         }
-        val back = PhoneVpn(
-            client = store.vpnClient, blocks = prefs.blocks, error = "The new server did not answer, so this phone's VPN from before is back. $firewall",
-        )
-        state.value = back.using(before, store.directExit)
-        if (!wasOn) return@withLock
-        try {
-            up(ready(before))
-            store.vpnWanted = true
-        } catch (e: Exception) {
-            log.error("vpn", "The VPN from before could not be started: ${reason(e)}")
-            state.update { it.copy(error = backendError(e)) }
+        val firewall = firewall()
+        if (store.wasOnBefore) {
+            try {
+                why = "the server did not answer the first time"
+                up(before) // WireGuard ends the new one for it, and takes that up again when this one does not start
+            } catch (e: Exception) {
+                log.error("vpn", "The VPN from before could not be started: ${reason(e)}. " + if (state.value.on) "The new one goes on." else "The VPN is off.")
+                store.onlyByHand()
+                state.update { it.copy(error = backendError(e)) }
+                RestoreJob.ifNeeded(context)
+                return@withLock
+            }
+        } else if (state.value.on) {
+            down("the server did not answer the first time")
         }
+        store.vpnBack()
+        state.update {
+            it.copy(client = store.vpnClient, error = "The new server did not answer, so this phone's VPN from before is back. $firewall")
+                .using(store.vpnSettings.orEmpty(), store.directExit)
+        }
+    }
+
+    /** The VPN that works now, ready to come back without looking up a name; null when that is not known. */
+    private suspend fun asItWorks(): String? {
+        if (!state.value.answered) return null
+        val settings = store.vpnSettings ?: return null
+        val found = scope.async(Dispatchers.IO) { PhoneLogic.fixed(settings, ::addresses) }
+        return withTimeoutOrNull(NAME_MS) { found.await() }
+    }
+
+    private fun addresses(name: String): List<String> = try {
+        InetAddress.getAllByName(name).mapNotNull { it.hostAddress }
+    } catch (_: IOException) {
+        emptyList()
     }
 
     private val backend by lazy { GoBackend(context) }
@@ -356,13 +384,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
     /** Whether this phone's VPN is of the server whose page is at [address]. It can look up names. */
     fun isOf(address: String): Boolean {
         val settings = store.vpnSettings ?: return false
-        return PhoneLogic.sameServer(settings, address) { name ->
-            try {
-                InetAddress.getAllByName(name).mapNotNull { it.hostAddress }
-            } catch (_: IOException) {
-                emptyList()
-            }
-        }
+        return PhoneLogic.sameServer(settings, address, ::addresses)
     }
 
     /** Null when done, or why the VPN could not start again with it. */
@@ -380,8 +402,9 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         parse(settings)
         val asked = DirectExit("") // the server says where the internet goes, before any of it goes out
         changes.withLock {
+            val fixed = asItWorks()
             if (state.value.on) down("set up again")
-            store.saveOther(client, settings, server, person)
+            store.saveOther(client, settings, server, person, fixed)
             store.directExit = asked
             store.vpnWorked = false
             prefs.connectedSinceMs = 0L
@@ -478,7 +501,10 @@ class Vpn(private val context: Context, private val store: SessionStore, private
     /** Only to compare with what the server has for this phone. */
     override fun savedSettings(): String? = store.vpnSettings
 
-    fun switch(on: Boolean) = scope.launch(Dispatchers.IO) { set(on) }
+    fun switch(on: Boolean) = scope.launch(Dispatchers.IO) {
+        set(on)
+        if (on && !state.value.on && !store.vpnWorked && store.wasOnBefore) goBack(byItself = true) // the new settings do not even start
+    }
 
     /** After a restart of the phone or an update of the app: as it was. */
     suspend fun restore() {
@@ -602,6 +628,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
     companion object {
         private const val HANDSHAKE_MS = 180_000L
         private const val BIND_MS = 5_000L
+        private const val NAME_MS = 3_000L
 
         /** What Android notes when the user allows a VPN from this app. */
         private const val ALLOWED_VPN = "android:activate_vpn"

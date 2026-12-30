@@ -165,9 +165,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !right {
 		time.Sleep(failDelay)
 		op.Log("login", "failed")
-		if s.guesses.Add() {
-			op.Log("login", fmt.Sprintf("%d wrong passwords within an hour", s.guesses.Most))
-			core.Guessed(op, s.guesses.Most)
+		if n := s.guesses.Add(); n > 0 {
+			op.Log("login", fmt.Sprintf("%d wrong passwords within a day", n))
+			core.Guessed(op, n)
 		}
 		s.loginPage(w, r, http.StatusUnauthorized, sd, pageData{Error: "Invalid username or password."})
 		return
@@ -219,8 +219,8 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 	if how == "" {
 		time.Sleep(failDelay)
 		op.Log("login", "2fa failed")
-		if s.codes.Add() {
-			core.Knows(op, s.codes.Most)
+		if n := s.codes.Add(); n > 0 {
+			core.Knows(op, n)
 		}
 		page(http.StatusUnauthorized, "That code is not right.")
 		return

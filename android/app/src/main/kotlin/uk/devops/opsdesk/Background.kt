@@ -27,7 +27,7 @@ class UpdateJob : JobService() {
     }
 
     /** An update closes the app: not while someone looks at it, not halfway a change of the exit node, and not when traffic would go past the VPN. */
-    private fun quiet() = !app.onScreen && !app.exits.ui.value.changing && ParityLogic.mayUpdate(app.vpn.phone.value)
+    private fun quiet() = !app.onScreen && !app.exits.ui.value.changing && ParityLogic.mayUpdate(app.vpn.phone.value, app.store.vpnWanted)
 
     override fun onStopJob(params: JobParameters): Boolean {
         work?.cancel()

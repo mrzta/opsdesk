@@ -25,10 +25,10 @@ class ParityTest {
     @Test
     fun `an update by itself waits while traffic could go past the VPN`() {
         val on = PhoneVpn("pixel", on = true, answered = true, traffic = TrafficMode.FULL)
-        assertEquals(
-            listOf(false, false, true, true, true),
-            listOf(on, on.copy(lockdown = false), on.copy(lockdown = true), on.copy(on = false), on.copy(traffic = TrafficMode.SPLIT)).map(ParityLogic::mayUpdate),
-        )
+        val all = listOf(on, on.copy(lockdown = false), on.copy(lockdown = true), on.copy(on = false), on.copy(traffic = TrafficMode.SPLIT), on.copy(lockdown = true, busy = true))
+        assertEquals(listOf(false, false, true, false, true, false), all.map { ParityLogic.mayUpdate(it, wanted = true) })
+        // Off for good. While it only starts again it is wanted.
+        assertEquals(listOf(true, false), listOf(on.copy(on = false), on.copy(on = false, busy = true)).map { ParityLogic.mayUpdate(it, wanted = false) })
     }
 
     @Test

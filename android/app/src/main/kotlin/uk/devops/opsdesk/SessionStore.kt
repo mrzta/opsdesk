@@ -52,16 +52,20 @@ class SessionStore(context: Context) {
         set(value) = prefs.edit { putBoolean("vpn_on", value) }
 
     /** New settings for the device that this phone is. Throws [ApiError], and keeps what was there, when the phone's keystore fails. */
-    fun saveVpn(client: String?, settings: String?) = save(client, settings) {}
+    fun saveVpn(client: String?, settings: String?) = save(client, settings, null) {}
 
-    /** These are of another device or server, so what worked until now is kept until they do. */
-    fun saveOther(client: String, settings: String, server: Server?, person: String?) = save(client, settings) {
+    /**
+     * These are of another device or server, so what worked until now is kept until they do. [fixed]: those settings with the server's address in place of
+     * its name, looked up while they still worked.
+     */
+    fun saveOther(client: String, settings: String, server: Server?, person: String?, fixed: String? = null) = save(client, settings, fixed) { sealed ->
         val now = prefs.getString("vpn", null)
         if (now != null && vpnWorked) {
             putString("before_vpn", now)
             putString("before_client", vpnClient)
             putString("before_exit", prefs.getString("direct_exit", null))
             putBoolean("before_on", vpnWanted)
+            putString("before_fixed", sealed)
             for (name in SERVER) putString("before_$name", prefs.getString(name, null))
         }
         putString("address", server?.address)
@@ -69,9 +73,9 @@ class SessionStore(context: Context) {
         putString("person", person)
     }
 
-    private fun save(client: String?, settings: String?, more: SharedPreferences.Editor.() -> Unit) {
-        val sealed = try {
-            settings?.let(::seal)
+    private fun save(client: String?, settings: String?, other: String?, more: SharedPreferences.Editor.(other: String?) -> Unit) {
+        val (sealed, too) = try {
+            settings?.let(::seal) to other?.let(::seal)
         } catch (_: GeneralSecurityException) {
             throw ApiError(NOT_KEPT)
         } catch (_: ProviderException) {
@@ -79,7 +83,7 @@ class SessionStore(context: Context) {
         }
         prefs.edit {
             if (settings == null) (BEFORE + SERVER).forEach(::remove)
-            more()
+            more(too)
             putString("vpn_client", client)
             putString("vpn", sealed)
             putBoolean("vpn_on", false)
@@ -89,6 +93,13 @@ class SessionStore(context: Context) {
     /** What new settings replaced, until they work. */
     val hasBefore: Boolean get() = prefs.contains("before_vpn")
     val wasOnBefore: Boolean get() = hasBefore && prefs.getBoolean("before_on", false)
+    val before: String? get() = secret("before_vpn")
+    val beforeExit: DirectExit? get() = DirectExit.saved(prefs.getString("before_exit", null))
+
+    /** The same without a name to look up; null: then only the person goes back to them. */
+    val beforeFixed: String? get() = secret("before_fixed")
+
+    fun onlyByHand() = prefs.edit { remove("before_fixed") }
 
     /** The new settings never worked: the ones before are back. Null when there were none, else whether that VPN was on. */
     fun vpnBack(): Boolean? {
@@ -163,7 +174,7 @@ class SessionStore(context: Context) {
     private companion object {
         /** What new settings replaced, until they work. */
         val SERVER = listOf("address", "pin", "person")
-        val BEFORE = listOf("before_vpn", "before_client", "before_exit", "before_on") + SERVER.map { "before_$it" }
+        val BEFORE = listOf("before_vpn", "before_client", "before_exit", "before_on", "before_fixed") + SERVER.map { "before_$it" }
         const val KEYSTORE = "AndroidKeyStore"
         const val ALIAS = "session"
         const val CIPHER = "AES/GCM/NoPadding"

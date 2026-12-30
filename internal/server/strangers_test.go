@@ -341,8 +341,23 @@ func TestADevicesFileAsksWhoIsThere(t *testing.T) {
 			t.Errorf("%s of a page that was left open: %d %s", at, w.Code, w.Body)
 		}
 	}
+	link := func() *httptest.ResponseRecorder { // it opens the same file, wherever somebody takes it
+		r, w, c := httptest.NewRequest("POST", "/api/v1/ops/invites.create", strings.NewReader(`{"name":"tv"}`)), httptest.NewRecorder(), httptest.NewRecorder()
+		s.CookieCodec.WriteCookie(c, me)
+		for name, value := range map[string]string{"Accept": "application/json", "Content-Type": "application/json", "X-CSRF-Token": me.CSRF, "Cookie": c.Header().Get("Set-Cookie")} {
+			r.Header.Set(name, value)
+		}
+		s.Handler().ServeHTTP(w, r)
+		return w
+	}
+	if w := link(); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "confirm_needed") || strings.Contains(w.Body.String(), "token") {
+		t.Errorf("a link to it: %d %s", w.Code, w.Body)
+	}
 	s.Sessions.Confirm(sid)
 	if w := send(s, "GET", file, "", me); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "PrivateKey") {
 		t.Errorf("after that: %d %s", w.Code, w.Body)
+	}
+	if w := link(); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "token") {
+		t.Errorf("a link after that: %d %s", w.Code, w.Body)
 	}
 }

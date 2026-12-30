@@ -15,7 +15,7 @@ import (
 // a person is only made when the link is opened: until then there is none that somebody could read.
 func RegisterInvites(r *Registry) {
 	define(r, "invites.create", ModeWrite, "Create a one-time invite link for an existing VPN client.",
-		"invalid_name not_found own_key helper_failed",
+		"invalid_name not_found own_key helper_failed confirm_needed",
 		"name:str, invite_id:str, token:str, ttl:str, ttl_label:str, created:int, expires:int", createInvite)
 	define(r, "people.invite", ModeWrite, "Create a one-time link that gives a person a new password for the apps. Their old one works until it is opened.",
 		"invalid_name not_found", "name:str, invite_id:str, token:str, ttl:str, ttl_label:str, created:int, expires:int", invitePerson)
@@ -46,8 +46,12 @@ type createInviteInput struct {
 	TTL  string `json:"ttl" def:"24h"`
 }
 
+// createInvite makes a link that opens the device's profile with its key, so it asks for the same as showConfig.
 func createInvite(ctx context.Context, op OpContext, in createInviteInput) (any, error) {
 	if _, err := known(ctx, op, in.Name); err != nil {
+		return nil, err
+	}
+	if err := op.needConfirmed(); err != nil {
 		return nil, err
 	}
 	if conf, err := op.helperText(ctx, "conf", in.Name); err == nil && !strings.Contains(conf, "PrivateKey") { // the link would open nothing

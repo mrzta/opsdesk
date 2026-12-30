@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CopyButton, Said, useAct } from "./act";
 import { call, read } from "./api";
+import { confirmed } from "./confirm-you";
 import { failText } from "./crash";
 import { readHost, useRead } from "./data";
 import { Mail, type MailAccount } from "./mail";
@@ -129,7 +130,7 @@ export function Invite({ who }: { who: Who }) {
   return (
     <form class="form" onSubmit={async (e) => {
       e.preventDefault();
-      const r = await act.run(() => call<{ token: string }>(who.person ? "people.invite" : "invites.create", { name: who.name, ttl }), () => "");
+      const r = await act.run(() => confirmed(() => call<{ token: string }>(who.person ? "people.invite" : "invites.create", { name: who.name, ttl })), () => "");
       if (r) setToken(r.token);
     }}>
       <p class="muted">{who.person ? `A code to scan and a link to send, which let ${who.display} set up the app. Nobody has to type anything.` : `A code to scan and a link to send, which set up ${who.display} once.`} One that you made before for {who.person ? "them" : "it"} stops working.</p>

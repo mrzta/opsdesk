@@ -15,8 +15,10 @@ import (
 func TestAnAppJoinsWithTheLink(t *testing.T) {
 	b := &box{online: map[string]bool{}}
 	s := serverWith(t, b, 8, 1, "")
+	admin := s.OpContext
+	admin.SessionID, _ = s.Sessions.Create("test", "192.0.2.1")
 	op := func(id, in string) (map[string]any, error) {
-		got, err := s.Registry.Execute(t.Context(), id, s.OpContext, json.RawMessage(in))
+		got, err := s.Registry.Execute(t.Context(), id, admin, json.RawMessage(in))
 		out, _ := got.(map[string]any)
 		s.Fresh()
 		return out, err
