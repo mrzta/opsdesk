@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.14.0 (unreleased)
+## 4.14.0 (2026-12-30)
 
 **Only you open this PC.** Until now a PC that wanted to be in the VPN was open while the VPN part of the app did not run.
 
@@ -9,7 +9,7 @@
 - **Sharing your home network does not get stuck any more.** Fast transfers through a PC that shares its network could stand still for several seconds.
 - **Should the app ever break,** uninstall it: that always gives the internet back. `desktop/README.md` has the other ways.
 
-## 4.13.0 (2026-12-30)
+## 4.13.0 (published as a part of 4.14.0)
 
 **OpsDesk VPN is open source now,** under the GNU Affero General Public License, version 3 or later. Anybody may use, change and fork it, and carry on should this project ever stop:
 [NOTICE.md](NOTICE.md) says how. Versions before this one keep the licence that they came with.
