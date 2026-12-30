@@ -106,7 +106,7 @@ hold while you want to be connected, so also when the VPN dropped. New rules are
   service (`firewall.Keep`): after a crash, while it is stopped, during an installer that somebody runs by hand, at a shutdown, and from the moment Windows' own firewall service starts at
   the next start of the PC. Devices at home stay in reach unless "Close the home network too" is on.
 - **When the service does not come back**, the PC stays closed. Uninstalling the app opens it, and so does `"%ProgramFiles%\OpsDesk VPN\OpsDeskVPN.exe" --lift` as administrator. If the
-  program is gone but not uninstalled: `sc config OpsDeskVPN start= disabled` as administrator, and restart. Windows leaves the rules out when their service does not start with it.
+  program is gone but not uninstalled: `sc.exe config OpsDeskVPN start= disabled` as administrator, and restart. Windows leaves the rules out when their service does not start with it.
 - **Windows refuses the rules**: nothing is shown as on, the menu says so, and it is tried again every second.
 - **Check for leaks** tries addresses that belong to nobody (192.0.2.53, 2001:db8::53), as an ordinary program. It asks no outside service.
 

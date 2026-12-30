@@ -564,11 +564,11 @@ func TestInstalled(t *testing.T) {
 	stop()
 	closed("the service is stopped")
 	// They are the kind that Windows keeps over a restart, which this machine cannot do.
-	kept := filepath.Join(t.TempDir(), "filters.xml")
-	if out, err := exec.Command("netsh", "wfp", "show", "filters", "file="+kept).CombinedOutput(); err != nil {
+	kept := filepath.Join(t.TempDir(), "state.xml")
+	if out, err := exec.Command("netsh", "wfp", "show", "state", "file="+kept).CombinedOutput(); err != nil {
 		t.Fatalf("Windows does not show its rules: %v %s", err, out)
 	}
-	if text, err := os.ReadFile(kept); err != nil || !slices.ContainsFunc(strings.Split(string(text), "<item>"), func(e string) bool {
+	if text, err := os.ReadFile(kept); err != nil || !slices.ContainsFunc(strings.Split(string(text), "<filterKey>"), func(e string) bool {
 		return strings.Contains(e, "Block everything else") && strings.Contains(e, "FWPM_FILTER_FLAG_PERSISTENT")
 	}) {
 		t.Fatalf("the rules without the service would not outlast a restart: %v", err)
