@@ -55,8 +55,24 @@ func nearby(network, address string, c syscall.RawConn) error {
 	return errors.Join(outer, err, marked(network, address, c))
 }
 
-// humble gives away all rights of root for good but one, which the mark needs.
+// nobody is who that process becomes: the account that snapd has for this, or without a snap the one of every Linux.
+func nobody() int {
+	if os.Getenv("SNAP") != "" {
+		return 584792 // _daemon_, see system-usernames in snapcraft.yaml
+	}
+	return 65534
+}
+
+// humble gives away all rights of root for good but one, which the mark needs. As root it could still read the files of root, the VPN's key among them, so
+// it is somebody else afterwards.
 func humble() error {
+	if _, _, no := syscall.AllThreadsSyscall(unix.SYS_PRCTL, unix.PR_SET_KEEPCAPS, 1, 0); no != 0 {
+		return no
+	}
+	id := nobody()
+	if err := errors.Join(syscall.Setgroups(nil), syscall.Setresgid(id, id, id), syscall.Setresuid(id, id, id)); err != nil {
+		return err
+	}
 	head := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
 	keep := [2]unix.CapUserData{{Effective: 1 << unix.CAP_NET_RAW, Permitted: 1 << unix.CAP_NET_RAW}}
 	if _, _, no := syscall.AllThreadsSyscall(unix.SYS_PRCTL, unix.PR_SET_NO_NEW_PRIVS, 1, 0); no != 0 {

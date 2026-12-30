@@ -24,6 +24,8 @@ issues: https://github.com/mrzta/opsdesk-vpn/issues
 icon: snap/local/icon.png # static/icon.svg, with its round corners
 platforms:
   amd64:
+system-usernames:
+  _daemon_: shared # what shares your home network runs as this one, not as root
 
 apps:
   opsdesk-vpn:

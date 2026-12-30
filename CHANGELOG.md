@@ -12,6 +12,7 @@
 - **A device's code or file asks for your password** when you did not type it within the last ten minutes: it holds the key of that device.
 - **IPv6 of an old server:** devices reach each other and the home network over it no longer, whatever the rules for them say.
 - **The Android app is signed on a machine of its own,** which runs nothing that was downloaded for building it.
+- **What shares your home network has fewer rights:** on Ubuntu it is no longer root, and on Windows it has none of the privileges of Windows any more.
 - **A backup can not choose a folder** on the server that it is restored on.
 
 ## 4.16.0 (2026-12-30)

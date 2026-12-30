@@ -2,7 +2,14 @@ package linux
 
 import (
 	"encoding/base64"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -18,7 +25,40 @@ func TestMain(m *testing.M) {
 		}
 		return
 	}
+	if len(os.Args) == 3 && os.Args[1] == "--humble" { // which file it can still read
+		if err := humble(); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		_, readErr := os.ReadFile(os.Args[2])
+		rootErr := syscall.Setresuid(0, 0, 0)
+		status, _ := os.ReadFile("/proc/thread-self/status")
+		fmt.Printf("%v %v %v\n%s", os.Getuid(), errors.Is(readErr, fs.ErrPermission), rootErr != nil, status)
+		return
+	}
 	os.Exit(m.Run())
+}
+
+// It is not root any more, reads nothing of root's, and can not go back.
+func TestTheSharedNetworkIsNobody(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("only root has rights to give away")
+	}
+	t.Setenv("SNAP", "")
+	secret := filepath.Join("/tmp", filepath.Base(t.TempDir())+".secret")
+	if err := os.WriteFile(secret, []byte("key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(secret)
+	out, err := exec.Command("/proc/self/exe", "--humble", secret).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, want := range []string{"65534 true true\n", "\nUid:\t65534\t65534\t65534\t65534\n", "\nCapPrm:\t0000000000002000\n", "\nCapEff:\t0000000000002000\n", "\nNoNewPrivs:\t1\n"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("%q is missing in %s", want, out)
+		}
+	}
 }
 
 func TestTheSharedNetworkHasItsOwnProcess(t *testing.T) {

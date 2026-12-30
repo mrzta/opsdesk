@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -47,9 +48,41 @@ func (o shareOrder) link() (l share.Link, err error) {
 	return l, errors.Join(errs[:]...)
 }
 
+// humble gives away all privileges of Windows' own account for good, and goes down to the level of a normal program: other services are out of its reach
+// then. It keeps the account itself, because the firewall knows the VPN by it.
+func humble() error {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_ADJUST_DEFAULT|windows.TOKEN_QUERY, &token); err != nil {
+		return err
+	}
+	defer token.Close()
+	buf := make([]byte, 4096) // all that there are fit
+	var n uint32
+	if err := windows.GetTokenInformation(token, windows.TokenPrivileges, &buf[0], uint32(len(buf)), &n); err != nil {
+		return err
+	}
+	all := (*windows.Tokenprivileges)(unsafe.Pointer(&buf[0]))
+	for i := range all.AllPrivileges() {
+		all.AllPrivileges()[i].Attributes = windows.SE_PRIVILEGE_REMOVED
+	}
+	if err := windows.AdjustTokenPrivileges(token, false, all, 0, nil, nil); err != nil {
+		return err
+	}
+	medium, err := windows.CreateWellKnownSid(windows.WinMediumLabelSid)
+	if err != nil {
+		return err
+	}
+	label := windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: medium, Attributes: windows.SE_GROUP_INTEGRITY}}
+	return windows.SetTokenInformation(token, windows.TokenIntegrityLevel, (*byte)(unsafe.Pointer(&label)), label.Size())
+}
+
 // Share is that process. Every second it says when the server was last heard.
 func Share() error {
 	said := func(format string, a ...any) { fmt.Fprintf(os.Stderr, format+"\n", a...) }
+	if err := humble(); err != nil {
+		said("the rights could not be given away: %v", err)
+		return err
+	}
 	var o shareOrder
 	in := json.NewDecoder(os.Stdin)
 	if err := in.Decode(&o); err != nil {

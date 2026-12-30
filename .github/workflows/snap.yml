@@ -52,6 +52,10 @@ jobs:
           sleep 3
           [ "$(run)" != "$before" ] # connecting started it again (snap/hooks)
           snap services opsdesk-vpn.service | grep -w active
+          # What shares the home network gives root away first, also as a snap: only then it reads what it is told, and here nobody allowed anything.
+          said=$(sudo snap run --shell opsdesk-vpn.service -c 'echo "{}" | "$SNAP/bin/opsdesk-service" --share' 2>&1 || true)
+          echo "$said"
+          case $said in *"nobody allowed it"*) ;; *) exit 1 ;; esac
       - name: Remove it
         run: |
           sudo nft 'add table inet opsdesk_vpn; add chain inet opsdesk_vpn leaving { type filter hook output priority 0; }' # as a stopped service leaves it
