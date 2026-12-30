@@ -22,6 +22,7 @@ after about six minutes. If it fails, Windows keeps the old version and the app 
 
 - **Type the server, then your name and your password.** Whoever runs the server makes them on its web page, under *People*. The app makes a device for
   this PC and is on; the same PC gets its own device back after a new installation.
+- **With an invitation**: paste its link where the app asks for the server. That is all: no name and no password. The app only goes on with the server whose certificate the link names.
 - **Without a name and password**: a device on the server's page gives an address and a one-time code (15 minutes, one use). Here the app shows a check
   code: compare it with the one that the server's installer showed. Or choose a WireGuard `.conf` file.
 - **Another server, or another person**: Settings, *Sign out*, then sign in again.
@@ -93,7 +94,7 @@ hold while you want to be connected, so also when the VPN dropped. New rules are
 | Nothing past the VPN | all traffic goes through it | also while it is down; devices at home stay in reach |
 | DNS | unless switched off | ports 53 and 853 only to the VPN's DNS servers, through the VPN; Windows' own DNS over HTTPS too. With all traffic also when the VPN has none |
 | IPv6 | with DNS, when all traffic goes through | refused everywhere, or only through the VPN when the server gives an address |
-| The VPN's networks | only some networks go through it | never over another connection |
+| The VPN's networks | always the VPN itself; with only some networks, all of them | never over another connection, so no Wi-Fi can pose as it |
 | The switch | off unless switched on | the devices at home are closed too; with only some networks: everything while it is down |
 | Straight to an exit node | from the choice on, also while it does not answer | the server's tunnel carries the VPN's own networks only: no internet, no DNS |
 
@@ -114,6 +115,8 @@ Not covered:
 - While the service does not run there are no rules: the first seconds of a PC start, the moment after a crash, an installer you run yourself.
 - A strange Wi-Fi can offer a proxy at a private address, and a program may use it while the devices at home are in reach. Switch on "Close the home
   network too" when you are not at home.
+- A network that somebody shares, like `192.168.1.0/24`, is reached directly when the network that this PC is on has the same addresses. In a strange Wi-Fi that is somebody else's: switch on
+  "Close the home network too" there.
 - Names asked on the local network itself (mDNS, LLMNR) are not DNS. A Wi-Fi with a sign-in page needs Disconnect first.
 - Whoever can change files as the user who installs can swap the downloaded `.msi` before the question. Only a code-signing certificate closes this.
 

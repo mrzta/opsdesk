@@ -40,8 +40,8 @@
       <StackPanel x:Name="LoginPage" Spacing="16" Visibility="Collapsed">
         <TextBlock Text="Connect this PC" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
         <StackPanel Style="{StaticResource Card}">
-          <TextBox x:Name="ServerBox" Header="Server" PlaceholderText="vpn.example.com" IsSpellCheckEnabled="False" KeyDown="LoginKey" />
-          <TextBlock x:Name="ServerHelp" Style="{StaticResource Quiet}" Text="The address of your own server. Whoever runs it gives you this, with your name and password." />
+          <TextBox x:Name="ServerBox" Header="Invitation link or server" PlaceholderText="vpn.example.com" IsSpellCheckEnabled="False" KeyDown="LoginKey" />
+          <TextBlock x:Name="ServerHelp" Style="{StaticResource Quiet}" Text="Paste the link of your invitation. No link? Type the address of the server: whoever runs it gives you that, with your name and password." />
           <TextBlock x:Name="ServerLine" TextWrapping="Wrap" />
           <TextBox x:Name="NameBox" Header="Name" IsSpellCheckEnabled="False" KeyDown="LoginKey" />
           <PasswordBox x:Name="PasswordBox" Header="Password" KeyDown="LoginKey" />

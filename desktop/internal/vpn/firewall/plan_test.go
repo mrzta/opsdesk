@@ -96,13 +96,13 @@ func TestPlan(t *testing.T) {
 		blocked         []string
 		except          []string // of always
 	}{
-		"nothing switched on, all traffic":   {s: all, up: true, tunnel: vpn, blocked: []string{"web", "web IPv6", "IPv6 DNS", "DNS over TLS", "Windows DoH"}},
-		"leaks, all traffic, down":           {s: all, leaks: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web"})},
+		"nothing switched on, all traffic":   {s: all, up: true, tunnel: vpn, blocked: []string{"web", "web IPv6", "IPv6 DNS", "DNS over TLS", "Windows DoH", "VPN DNS over Wi-Fi", "home server, Wi-Fi"}},
+		"leaks, all traffic, down":           {s: all, leaks: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web", "home server, Wi-Fi"})},
 		"nothing switched on, some networks": {s: some, up: true, tunnel: vpn, blocked: []string{"VPN DNS over Wi-Fi", "home server, Wi-Fi", "router DNS"}},
-		"leaks, all traffic":                 {s: all, leaks: true, up: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web"})},
+		"leaks, all traffic":                 {s: all, leaks: true, up: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web", "home server, Wi-Fi"})},
 		"leaks, the server gives IPv6":       {s: six, leaks: true, up: true, tunnel: vpn, blocked: append(slices.Clone(leaks), "web IPv6", "web")},
 		"leaks, some networks":               {s: some, leaks: true, up: true, tunnel: vpn, blocked: append(slices.Clone(leaks), "home server, Wi-Fi")},
-		"leaks, no DNS server":               {s: nameless, leaks: true, up: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web"}), except: []string{"VPN DNS"}},
+		"leaks, no DNS server":               {s: nameless, leaks: true, up: true, tunnel: vpn, blocked: slices.Concat(leaks, sixes, []string{"web", "home server, Wi-Fi"}), except: []string{"VPN DNS"}},
 		"leaks, DNS outside the VPN": {s: outside, leaks: true, up: true, tunnel: vpn,
 			blocked: []string{"router DNS", "other DNS in the VPN", "IPv6 DNS", "DNS over TLS", "Windows DoH"}},
 		"kill switch, some networks, up": {s: some, kill: true, up: true, tunnel: vpn, blocked: []string{"VPN DNS over Wi-Fi", "home server, Wi-Fi", "router DNS"}},

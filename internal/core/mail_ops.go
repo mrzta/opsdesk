@@ -467,8 +467,8 @@ func (o OpContext) invitation(rec *invites.Record, link string) string {
 			"\n\nOn an Android phone, press \"Connect this Android phone\" there, and it is done. On a PC the page says what to do.\n\n"
 	case rec.Person != "":
 		text = "You are invited to a private VPN, as " + rec.Person + ".\n\n1. Get the app for Android, Windows or Ubuntu:\n" + AppsPage + "\n\n2. Copy this whole link:\n" + link +
-			"\n\n3. Paste it into the app. On an Android phone, press \"Enter it by hand\" first. On Ubuntu, paste it where the app asks for the server. Then you are connected: the app makes sure that it " +
-			"is the right server.\n\nOn Windows the app does not take the link yet. Open it in a browser there, which shows you a password for the app. " + warned + "\n\n"
+			"\n\n3. Paste it into the app, where it asks for the server. On an Android phone, press \"Enter it by hand\" first. Then you are connected: the app makes sure that it is the right " +
+			"server, so you do not need a browser.\n\n"
 	case !trusted:
 		text += warned + "\n\n"
 	}

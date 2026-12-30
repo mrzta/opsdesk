@@ -199,6 +199,13 @@ func TestNothingLeaks(t *testing.T) {
 		t.Error("the server does not answer inside")
 	}
 
+	// The network that this PC is on says that the VPN's addresses are there, as a hostile Wi-Fi can: a route of its own, more precise than the VPN's.
+	run(t, "ip netns exec net ip address add 10.8.0.9/32 dev lan")
+	run(t, "ip route add 10.8.0.9/32 dev "+device)
+	check("a Wi-Fi that calls itself the VPN", try{"", "tcp4", "10.8.0.9:80", "", false}, try{"", "tcp4", "10.8.0.9:80", device, false}, try{"", "udp4", "10.8.0.9:80", device, false},
+		try{"box", "tcp4", "10.8.0.9:80", "", false}, try{"", "tcp4", "10.8.0.1:80", "", true}, try{"", "tcp4", home, "", true})
+	run(t, "ip route del 10.8.0.9/32 dev "+device)
+
 	must(e.Protect(machine.RulesFor(full.Settings, true, true, true)))
 	past("kill switch")
 	e.home.look(true, true)

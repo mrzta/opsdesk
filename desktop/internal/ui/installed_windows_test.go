@@ -361,7 +361,7 @@ func TestInstalled(t *testing.T) {
 	signIn := func(server, password string) {
 		t.Helper()
 		until("Connect this PC", 30*time.Second)
-		write("Server", server)
+		write("Invitation link or server", server)
 		press("Next")
 		until("Password", 30*time.Second)
 		write("Name", "Anna")

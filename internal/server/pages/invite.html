@@ -29,10 +29,11 @@
 <p><strong>An Android phone:</strong> <a href="{{.Apps}}" rel="noreferrer">get the app</a> on it, press <strong>Scan the code</strong> there and point it here.</p>
 <img class="qr" src="{{.Code}}" alt="The code of this invitation" width="260" height="260">
 {{end}}
-<p><strong>A PC:</strong> <a href="{{.Apps}}" rel="noreferrer">get the app</a> on it. On Ubuntu, paste this link there. On Windows you type a password, which this shows you once. Write it down.</p>
+<p><strong>A PC:</strong> <a href="{{.Apps}}" rel="noreferrer">get the app</a> on it, and paste this link where the app asks for the server. Then you are done here.</p>
+<p>Only if the app does not take the link: this shows you a password to type there, once. Write it down.</p>
 <form method="post" action="/i/{{.Token}}/open">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <button{{if .Android}} class="secondary"{{end}}>Show my password</button>
+  <button class="secondary">Show my password</button>
 </form>
 <p class="muted">Then the link is used up, and a password that you had before stops working. Whoever has the password can use this VPN as you.</p>
 {{else}}

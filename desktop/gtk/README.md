@@ -25,7 +25,7 @@ PC, and no question for names. The rules and the tunnel stay when the service cr
 
 - **While the PC starts,** until the service runs, traffic can go out as without a VPN.
 - **Another program with root rights** can change the rules.
-- **Devices at home** are reached directly, as on Windows. With the kill switch they are not, and they do not reach this PC either.
+- **Devices at home** are reached directly, as on Windows, but never the addresses of the VPN itself. A shared network with the same addresses as a strange Wi-Fi is that Wi-Fi's. With the kill switch they are not, and they do not reach this PC either.
 
 Sharing the network this PC is on runs in a process of its own, with one right left of all that root has (`share_linux.go`).
 

@@ -522,7 +522,6 @@ func (a *app) server(typed string) {
 
 // invitation looks at a one-time link, asks, and only then uses it up.
 func (a *app) invitation(l invitation.Link, pin string) {
-	host := strings.TrimPrefix(l.Origin, "https://")
 	type answer struct {
 		found invitation.Found
 		own   string
@@ -544,44 +543,37 @@ func (a *app) invitation(l invitation.Link, pin string) {
 		case err != nil:
 			a.says(err.Error())
 		case out.own != "":
-			a.ask("Is this your server?", host+" made its own certificate, as new OpsDesk servers do, so nobody else vouches for it. Continue only if the invitation "+
-				"came from somebody you trust, and not on a strange Wi-Fi.\n\nSHA-256: "+out.own, "Continue", "Cancel", true, func(yes bool) {
+			a.ask("Is this your server?", certText(l.Origin, out.own), "Continue", "Cancel", true, func(yes bool) {
 				if yes {
 					a.invitation(l, out.own)
 				}
 			})
 		default:
-			a.ask("Join this VPN?", "The invitation is for "+cmp.Or(out.found.Person, out.found.Device)+", on "+host+". It works once, and this PC uses it now. "+
-				"The internet of this PC then goes through that VPN. Do you not know who sent it? Press Cancel.", "Join", "Cancel", false, func(yes bool) {
+			a.ask("Join this VPN?", joinText(out.found, l.Origin), "Join", "Cancel", false, func(yes bool) {
 				if yes {
-					a.join(l, out.pin)
+					a.join(l, out.found, out.pin)
 				}
 			})
 		}
 	})
 }
 
-func (a *app) join(l invitation.Link, pin string) {
-	step(a, "join", func(ctx context.Context) (invitation.Opened, error) {
+func (a *app) join(l invitation.Link, f invitation.Found, pin string) {
+	step(a, "join", func(ctx context.Context) (joined, error) {
 		if _, err := askService(wire.Request{Op: wire.OpStatus}); err != nil { // the link works once: not for nothing
-			return invitation.Opened{}, err
+			return joined{}, err
 		}
-		return l.Open(ctx, pin)
-	}, func(o invitation.Opened, err error) {
+		return joinWith(ctx, l, f, pin, machineID())
+	}, func(j joined, err error) {
+		if j.opened.Password != "" {
+			a.tell("Write your password down", passwordText(l, j.opened))
+			a.at, a.login.Server, a.login.Name, a.login.Who = l.Origin, strings.TrimPrefix(l.Origin, "https://"), j.opened.Person, true
+		}
 		if err != nil {
 			a.says(err.Error())
 			return
 		}
-		a.at = l.Origin
-		if o.Conf != "" {
-			a.bring(o.Conf, core.Settings{Address: l.Origin, PinSHA256: pin})
-			return
-		}
-		// The server shows the password once, and the person needs it for a phone or another PC.
-		a.tell("Write your password down", "Write your password down\n\nServer: "+strings.TrimSuffix(strings.TrimPrefix(l.Origin, "https://"), ":"+loginPort)+"\nName: "+o.Person+"\nPassword: "+o.Password+
-			"\n\nYou need these to connect another PC or a phone. They are shown only now.")
-		a.login.Server, a.login.Who = strings.TrimPrefix(l.Origin, "https://"), true
-		a.person(o.Person, o.Password)
+		a.bring(j.conf, j.where)
 	})
 }
 

@@ -564,7 +564,7 @@ func TestEveryday(t *testing.T) {
 		w.must(wire.OpUp, nil)
 		w.must(wire.OpLeaks, nil)
 		w.must(wire.OpBlock, nil)
-		if w.run(2 * time.Second); !w.rules.same(Rules{Only: true, Home: true}) { // nothing goes past the VPN even so
+		if w.run(2 * time.Second); !w.rules.same(Rules{Only: true, Home: true, Ranges: []string{"10.8.0.0/24"}}) { // nothing goes past the VPN even so
 			t.Fatalf("both switched off: %+v", w.rules)
 		}
 		w.must(wire.OpLeaks, on)

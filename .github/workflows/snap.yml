@@ -37,6 +37,11 @@ jobs:
           shellcheck packaging/snap.sh packaging/snap-store.sh snap/hooks/* desktop/internal/vpn/linux/leaks.sh
           cd desktop && go vet ./gtk/... ./cmd/linuxservice ./internal/ui ./internal/vpn/linux
           go test ./gtk/... ./internal/window ./internal/desk/... ./internal/ui ./internal/core ./internal/vpn/...
+      - name: Try to leak
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends wireguard-tools >/dev/null
+          sudo modprobe wireguard
+          sh desktop/internal/vpn/linux/leaks.sh
       - run: sh packaging/snap.sh
       - name: Install it
         run: |

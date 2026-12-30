@@ -57,7 +57,7 @@ need the others.
 - Your browser and Windows warn, because they do not know us yet. Go on only when the file is from this page: *Keep*, then **More info** and **Run anyway**.
 - Tick *I accept*, then Next, Install, Yes, Finish.
 - *Does Windows say that Smart App Control blocked it?* Leave that protection on, and see *Without our app* below.
-- Type the server and press **Next**. Then type the name and the password and press **Connect**.
+- Paste the link of your invitation and press **Next**. No link? Type the server, then the name and the password.
 
 *Ubuntu 26.04 or newer instead?* Open a terminal and type `sudo snap install opsdesk-vpn`. Start the app: it says what Ubuntu still has to allow. It then updates itself.
 
@@ -114,9 +114,11 @@ not answer, its devices have no internet: nothing goes out another way, unless y
 - **Mail,** if you want: with a mail account of yours the server tells you when an exit node is gone or back, a device was added, somebody signed in to the page, or a
   new version is out. You choose which, under *Settings*. Invitation links can go out by mail too, never a password.
 - **DNS:** ad blocking on every device, with block lists of your choice, and lookups that leave through the same exit as the rest.
-- **Windows:** nothing gets past the VPN while it is on, also when it drops; what it can not cover is in [desktop/README.md](desktop/README.md#protection).
-- **Ubuntu:** the same protection, with the WireGuard that is part of Linux; what it can not cover is in [desktop/gtk/README.md](desktop/gtk/README.md#protection).
-- **Android:** a widget, a Quick Settings tile, and Android Auto outside the VPN.
+- **Windows:** nothing gets past the VPN while it is on, also when it drops, but for the first seconds of a PC start and the moment after its service crashed. All of it is in
+  [desktop/README.md](desktop/README.md#protection).
+- **Ubuntu:** the same protection, with the WireGuard that is part of Linux. While the PC starts and shuts down, traffic can go out without it: [desktop/gtk/README.md](desktop/gtk/README.md#protection).
+- **Android:** a widget, a Quick Settings tile, and Android Auto outside the VPN. Only Android itself can let nothing past a VPN: switch on *Always-on VPN* and *Block connections without VPN*,
+  which the app shows you.
 - **People:** everybody gets a name and a password of their own for the apps. Switch somebody off, or remove them, and all their devices end at once.
 - **Your own account,** for the web page only, always needs a code from your phone as well. It can have passkeys, and shows which browsers are signed in.
 

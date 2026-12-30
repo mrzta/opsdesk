@@ -400,7 +400,7 @@ func TestAnInvitationByMail(t *testing.T) {
 	for _, c := range []struct {
 		person, trusted bool
 		has, not        string
-	}{{true, false, "Enter it by hand", "Open this link on"}, {true, false, "never on a public Wi-Fi", "Connect this Android phone"}, {true, true, "Connect this Android phone", "Wi-Fi"},
+	}{{true, false, "Enter it by hand", "Open this link on"}, {true, false, "where it asks for the server", "Connect this Android phone"}, {true, true, "Connect this Android phone", "Wi-Fi"},
 		{false, false, "never on a public Wi-Fi", "Enter it by hand"}, {false, true, "Open the link on that device", "Wi-Fi"}} {
 		rec, o := &invites.Record{Client: "phone"}, op
 		if c.person {

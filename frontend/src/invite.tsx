@@ -92,7 +92,7 @@ export function Ready({ who, token, brief, auto }: { who: Who; token: string; br
       {brief && made?.svg ? <p class="muted">The code {auto && "and the mail are the same invitation, which "}works once, for {auto ? "7 days" : "24 hours"}. Whoever has it can use your VPN as {who.display}.</p> : (
         <>
           <p class="muted">{who.person
-            ? `Or send the link to ${who.display}. It is the same as the code, and works once. The apps for Android and Ubuntu take it where they ask for the server. A browser shows a new password with it, and then the old one ends.`
+            ? `Or send the link to ${who.display}. It is the same as the code, and works once. The apps take it where they ask for the server. A browser shows a new password with it, and then the old one ends.`
             : "Or send the link to whoever uses the device. It is the same as the code, and works once. A browser shows a code and a file with it, for the WireGuard app."}</p>
           <p class="mono box">{made?.link ?? "…"}</p>
           <div class="btn-row"><CopyButton text={made?.link ?? ""} label="Copy the link" primary /></div>

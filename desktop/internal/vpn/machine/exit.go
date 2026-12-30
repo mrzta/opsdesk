@@ -58,10 +58,8 @@ func (e *ExitProfile) own(s wire.Settings) []string {
 	if !s.Full() {
 		out = slices.Clone(s.Allowed)
 	}
-	for _, a := range s.Addresses {
-		if p, err := netip.ParsePrefix(a); err == nil && s.Full() && len(e.Exit.Networks) == 0 {
-			out = append(out, netip.PrefixFrom(p.Addr(), min(p.Bits(), p.Addr().BitLen()-8)).Masked().String())
-		}
+	if s.Full() && len(e.Exit.Networks) == 0 {
+		out = append(out, vpnItself(s)...)
 	}
 	n := wire.Settings{Allowed: out}
 	if at, err := netip.ParseAddrPort(s.Check); err == nil && !n.Inside(at.Addr().String()) {

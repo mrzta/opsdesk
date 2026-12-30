@@ -93,6 +93,37 @@ func certificate(ctx context.Context, base string) (sha string, trusted bool, er
 	return hex.EncodeToString(sum[:]), err == nil, nil
 }
 
+// machineOf is what the server knows this PC by, another one for each person: it says nothing to anybody else.
+func machineOf(name, machine string) string {
+	id := sha256.Sum256([]byte("opsdesk-device\n" + personName(name) + "\n" + machine))
+	return hex.EncodeToString(id[:16])
+}
+
+// ErrNoJoin says that the server is from before Join.
+var ErrNoJoin = errors.New("the server does not take an invitation from an app yet")
+
+// Join uses the one-time link of an invitation up for this PC, and gives the settings of its device: no name, no password, and the password of the person
+// stays. pin is the certificate that the server has to have, or "" for one that this PC trusts. person is "" for the link of a device.
+func Join(ctx context.Context, address, pin, token, person, device, machine string) (conf string, where Settings, err error) {
+	where = Settings{Address: address, PinSHA256: pin}
+	c, err := New(where, "none")
+	if err != nil {
+		return "", where, err
+	}
+	defer c.CloseIdleConnections()
+	var got struct{ Config string }
+	err = c.post(ctx, "/api/v1/people/join", map[string]string{"token": token, "device": device, "machine": machineOf(person, machine)}, &got)
+	if no, ok := errors.AsType[*saidNo](err); errors.Is(err, errOlder) || ok && no.code == "bad_request" {
+		err = ErrNoJoin
+	}
+	return got.Config, where, err
+}
+
+// saidNo is a no of the server, in words for the person.
+type saidNo struct{ code, text string }
+
+func (n *saidNo) Error() string { return n.text }
+
 // SignIn signs somebody in to the server at address and gives the settings of a device for this PC. machine is always the same
 // for this PC. Where is the server, with its certificate when only this sign-in says that it is the right one.
 func SignIn(ctx context.Context, address, name, password, device, machine string) (conf string, where Settings, err error) {
@@ -110,7 +141,6 @@ func SignIn(ctx context.Context, address, name, password, device, machine string
 		return "", where, err
 	}
 	defer c.CloseIdleConnections()
-	id := sha256.Sum256([]byte("opsdesk-device\n" + personName(name) + "\n" + machine)) // says nothing to anybody else
 	nonce := make([]byte, 24)
 	_, _ = rand.Read(nonce)
 	var h hello
@@ -124,7 +154,7 @@ func SignIn(ctx context.Context, address, name, password, device, machine string
 	}
 	var got struct{ Config, Proof string }
 	if err := c.post(ctx, "/api/v1/people/login", map[string]string{"name": ask["name"], "id": h.ID, "proof": base64.StdEncoding.EncodeToString(proof),
-		"device": device, "machine": hex.EncodeToString(id[:16])}, &got); err != nil {
+		"device": device, "machine": machineOf(name, machine)}, &got); err != nil {
 		return "", where, err
 	}
 	if own, err := base64.StdEncoding.DecodeString(got.Proof); err != nil || !hmac.Equal(own, want) {
@@ -167,7 +197,7 @@ func (c *Client) post(ctx context.Context, path string, in, result any) error {
 		return errOlder
 	}
 	if !out.OK {
-		return errors.New(out.Error.Message)
+		return &saidNo{out.Error.Code, out.Error.Message}
 	}
 	return json.Unmarshal(out.Result, result)
 }

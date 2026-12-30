@@ -17,7 +17,7 @@ type Rules struct {
 	Names  bool     // names are asked nowhere else, also when the VPN has no server for them
 	NoIPv6 bool     // IPv6 is refused everywhere
 	IPv6In bool     // IPv6 goes only through the VPN
-	Ranges []string // these networks are reached only through the VPN
+	Ranges []string // these networks are reached only through the VPN: its own at least
 	Only   bool     // nothing goes out except through the VPN
 	Home   bool     // but the devices of the network this PC is on are, by their private addresses
 	Exit   bool     // the internet and the DNS servers are reached through the tunnel to the exit node, there or not
@@ -45,8 +45,8 @@ func RulesFor(s wire.Settings, leaks, kill, up bool) Rules {
 	var r Rules
 	full := s.Full()
 	r.Only, r.Home = full || kill && !up, full && !kill
-	if !full {
-		r.Ranges = slices.Clone(s.Allowed)
+	if r.Ranges = slices.Clone(s.Allowed); full { // a strange network can use the same addresses: it is no device at home then
+		r.Ranges = vpnItself(s)
 	}
 	if !leaks {
 		return r
@@ -67,6 +67,18 @@ func RulesFor(s wire.Settings, leaks, kill, up bool) Rules {
 		r.NoIPv6 = !r.IPv6In
 	}
 	return r
+}
+
+// vpnItself is the network of the VPN, as far as the settings say it: around this PC's own address in it. Never an address of the internet.
+func vpnItself(s wire.Settings) (out []string) {
+	for _, a := range s.Addresses {
+		if p, err := netip.ParsePrefix(a); err == nil {
+			if n := netip.PrefixFrom(p.Addr(), min(p.Bits(), p.Addr().BitLen()-8)).Masked().String(); wire.Private(n) {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
 }
 
 // wanted is what should hold now. A first switch-over (nothing of our own yet) holds nothing back, as the old
