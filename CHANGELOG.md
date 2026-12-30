@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.15.0
+## 4.15.0 (2026-12-30)
 
 **Less that a stranger can reach, on the server and in all three apps.** Update the server first, then the apps.
 
