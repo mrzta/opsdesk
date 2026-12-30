@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.16.0
+## 4.16.0 (2026-12-30)
 
 - **An update waits a day before it installs by itself,** on Windows and on Android. Should somebody ever publish a version in the owner's name, that is the time in which it can be taken back.
   The day counts for the very file: one that is replaced or taken back meanwhile starts again, and a wrong clock on your device changes nothing. *Install* does not wait, so press it when a
