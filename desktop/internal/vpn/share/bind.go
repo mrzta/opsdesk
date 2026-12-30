@@ -16,6 +16,8 @@ type bind struct {
 	sock *net.UDPConn
 }
 
+const buffers = 7 << 20 // as WireGuard's own socket
+
 type place struct{ netip.AddrPort }
 
 func (p place) ClearSrc()           {}
@@ -38,6 +40,10 @@ func (b *bind) Open(uint16) ([]conn.ReceiveFunc, uint16, error) {
 	if err != nil {
 		return nil, 0, err
 	}
+	// What the system gives by itself is less than one connection sends at once (window). What does not fit is lost, and a transfer then stood
+	// still for seconds. The system can give less than this.
+	_ = sock.SetReadBuffer(buffers)
+	_ = sock.SetWriteBuffer(buffers)
 	b.sock = sock
 	read := func(bufs [][]byte, sizes []int, eps []conn.Endpoint) (int, error) {
 		n, from, err := sock.ReadFromUDPAddrPort(bufs[0])
