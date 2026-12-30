@@ -260,6 +260,12 @@ func checkUpdates(state *appState, asked bool) {
 	rel := u.newest(state.status)
 	if rel != nil && u.with.Newer(rel.Version) {
 		noteUpdateFound(state, rel.Version)
+		if seen := state.settings.UpdateSeen.Note(rel.Version, time.Now()); seen != state.settings.UpdateSeen {
+			state.settings.UpdateSeen = seen
+			if err := core.SaveSettings(state.settings); err != nil {
+				appLog("updates: since when version %s is known was not saved, so it waits longer: %v", rel.Version, err)
+			}
+		}
 	}
 	switch {
 	case rel == nil:
@@ -300,6 +306,8 @@ func checkUpdates(state *appState, asked bool) {
 			showBalloon(state, "Update available", "Version "+version+": open "+brand.This.Name+" and install it under Settings.")
 		}
 		return
+	} else if !state.settings.UpdateSeen.Ripe(version, time.Now()) {
+		return // looked at again with the next status, and every hour
 	}
 	u.handled, u.busy, u.said = version, true, ""
 	u.pressed, u.waiting = u.pressed || asked, ""

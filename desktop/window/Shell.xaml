@@ -176,7 +176,7 @@
           <TextBlock Style="{StaticResource Under}" Text="Open quietly to the tray when you sign in." />
           <StackPanel x:Name="AutoUpdate" Spacing="12">
             <ToggleSwitch x:Name="UpdateSwitch" Header="Install updates by itself" Toggled="SwitchTurned" Tag="set_auto_update" />
-            <TextBlock Style="{StaticResource Under}" Text="Install new versions of the app when this PC is idle." />
+            <TextBlock Style="{StaticResource Under}" Text="A new version installs when this PC has known it for a day and is idle." />
           </StackPanel>
         </StackPanel>
         <TextBlock Style="{StaticResource Head}" Text="Server" />

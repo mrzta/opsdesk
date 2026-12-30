@@ -36,6 +36,7 @@ type LeakInfo struct {
 // AppUpdate says what the app's own updater is doing, if anything.
 type AppUpdate struct {
 	NewerVersion string
+	Waits        bool // it installs by itself, but only when it was known for a day
 	Downloading  bool
 	Downloaded   bool
 	Installing   bool
@@ -743,6 +744,8 @@ func buildApp(in Input) AppView {
 		v.Text = Clean(a.Said, maxText)
 	case a.Downloaded:
 		v.Text = "The new version installs when this PC is idle."
+	case v.Newer != "" && a.Waits:
+		v.Text = "Version " + v.Newer + " is available. It installs by itself within a day, or now if you press Install."
 	case v.Newer != "":
 		v.Text = "Version " + v.Newer + " is available."
 	default:

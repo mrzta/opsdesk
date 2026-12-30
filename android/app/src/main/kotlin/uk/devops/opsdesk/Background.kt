@@ -20,7 +20,7 @@ class UpdateJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         work = app.scope.launch {
             val release = app.updater.check(now = true)
-            if (release != null && app.updater.allowed() && ParityPrefs(app).autoUpdate && quiet()) app.updater.install(release, ::quiet)
+            if (release != null && app.updater.allowed() && ParityPrefs(app).autoUpdate && app.updater.ripe(release) && quiet()) app.updater.install(release, ::quiet)
             jobFinished(params, false)
         }
         return true

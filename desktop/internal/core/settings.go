@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"wintray/brand"
+	"wintray/internal/update"
 )
 
 // Settings are saved in %APPDATA%\<folder>\tray.json. The token is never kept here.
@@ -22,6 +23,8 @@ type Settings struct {
 	NoAutoUpdate bool `json:"no_auto_update,omitempty"`
 	// FailedUpdate is a version that was rolled back; it is not installed by itself again.
 	FailedUpdate string `json:"failed_update,omitempty"`
+	// UpdateSeen is since when this PC knows of the newest version: it waits a day before it installs by itself.
+	UpdateSeen update.Seen `json:"update_seen,omitzero"`
 	// NoStartup is Start with Windows switched off for the installer's entry, which the person
 	// cannot change without administrator rights.
 	NoStartup bool `json:"no_startup,omitempty"`

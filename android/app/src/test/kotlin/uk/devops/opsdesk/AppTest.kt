@@ -97,6 +97,26 @@ class AppTest {
     }
 
     @Test
+    fun `an update waits a day before it installs by itself`() {
+        val hour = 3600_000L
+        val start = 1_800_000_000_000L
+        val since = Updater.seen(null, 0, "4.16.0", start)
+        assertEquals(start, since)
+        for ((h, want) in listOf(0L to false, 23L to false, 24L to true, 900L to true)) {
+            assertEquals("after $h hours", want, Updater.ripe(Updater.seen("4.16.0", since, "4.16.0", start + h * hour), start + h * hour))
+        }
+        // Another version waits by itself, also the one before when the later one was taken back.
+        val later = start + 30 * hour
+        assertEquals(later, Updater.seen("4.16.0", since, "99.0.0", later))
+        assertEquals(later + hour, Updater.seen("99.0.0", later, "4.16.0", later + hour))
+        assertEquals(0L, Updater.seen("99.0.0", later, null, later + hour))
+        // Known from before this rule, or by a clock that ran ahead: the day starts now. Nothing known is never ripe.
+        assertEquals(later, Updater.seen("4.16.0", 0, "4.16.0", later))
+        assertEquals(later, Updater.seen("4.16.0", later + 9000 * hour, "4.16.0", later))
+        assertFalse(Updater.ripe(0, later))
+    }
+
+    @Test
     fun `only a finished, newer release of this app is an update`() {
         fun rel(tag: String, extra: String = "", vararg files: String) =
             """{"tag_name":"$tag"$extra,"assets":[${files.joinToString { """{"name":"$it"}""" }}]}"""

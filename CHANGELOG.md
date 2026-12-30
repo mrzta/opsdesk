@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.16.0
+
+- **An update waits a day before it installs by itself,** on Windows and on Android. Should somebody ever publish a version in the owner's name, that is the time in which it can be taken back.
+  *Install* does not wait, so press it when a version fixes something that matters to you. On Ubuntu the snap store decides when.
+
 ## 4.15.0 (2026-12-30)
 
 **Less that a stranger can reach, on the server and in all three apps.** Update the server first, then the apps.

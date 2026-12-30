@@ -56,6 +56,10 @@ func TestAppVersion(t *testing.T) {
 	if a := BuildView(in).App; !a.Checking || a.Busy || !strings.HasPrefix(a.Text, "Checking") {
 		t.Fatalf("checking: %+v", a)
 	}
+	in.AppUpdate = AppUpdate{NewerVersion: "9.0.0", Waits: true}
+	if a := BuildView(in).App; a.Newer != "9.0.0" || a.Busy || !strings.Contains(a.Text, "within a day, or now") {
+		t.Errorf("an update that waits: %+v", a)
+	}
 	in.AppUpdate = AppUpdate{NewerVersion: "9.0.0", Said: "Version 9.0.0 is available."}
 	if a := BuildView(in).App; a.Newer != "9.0.0" || a.Text != "Version 9.0.0 is available." {
 		t.Fatalf("found: %+v", a)

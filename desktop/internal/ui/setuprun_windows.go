@@ -812,7 +812,7 @@ func saveServer(state *appState, to core.Settings, replaced bool) error {
 func saveConnection(state *appState, to core.Settings, token string, st *core.Status) error {
 	old := state.settings
 	settings := core.Settings{Address: to.Address, PinSHA256: to.PinSHA256,
-		NoAutoUpdate: old.NoAutoUpdate, FailedUpdate: old.FailedUpdate, NoStartup: old.NoStartup, NoVPNSetup: old.NoVPNSetup}
+		NoAutoUpdate: old.NoAutoUpdate, FailedUpdate: old.FailedUpdate, UpdateSeen: old.UpdateSeen, NoStartup: old.NoStartup, NoVPNSetup: old.NoVPNSetup}
 	if err := state.vault.Save(settings.Address, token); err != nil {
 		return errors.New("The token could not be saved. " + err.Error())
 	}

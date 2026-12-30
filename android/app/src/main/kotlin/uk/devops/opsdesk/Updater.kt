@@ -61,6 +61,7 @@ class Updater(private val context: Context, private val store: SessionStore) {
                 val checked = System.currentTimeMillis()
                 store.updateChecked = checked
                 if (found != null && found.version != store.updateFound) context.app.log.info("update", "Version ${found.version} is available")
+                store.updateSeen = seen(store.updateFound, store.updateSeen, found?.version, checked)
                 store.updateFound = found?.version
                 state.update {
                     it.copy(
@@ -121,6 +122,9 @@ class Updater(private val context: Context, private val store: SessionStore) {
             }
         }
     }
+
+    /** Whether this phone knew of [release] for long enough to install it by itself. */
+    fun ripe(release: Release) = store.updateFound == release.version && ripe(store.updateSeen, System.currentTimeMillis())
 
     fun idle() = state.update { it.copy(busy = false, error = null) }
 
@@ -202,6 +206,12 @@ class Updater(private val context: Context, private val store: SessionStore) {
                 "$SERVER/api/v1/repos/$REPO/releases?limit=50"
             }
         private const val CHECK_MS = 6 * 3600_000L
+
+        /**
+         * How long this phone knows a version before it installs by itself. Should somebody ever publish one in the owner's name, that is the
+         * time in which it can be taken back. Who presses the button does not wait.
+         */
+        private const val WAIT_MS = 24 * 3600_000L
         private const val FEED_MAX = 4 * 1024 * 1024
         private const val APK_MAX = 100 * 1024 * 1024
         private val VERSION = Regex("""(\d{1,3})\.(\d{1,3})\.(\d{1,3})""")
@@ -229,6 +239,15 @@ class Updater(private val context: Context, private val store: SessionStore) {
                 Release(version, file(version)).takeIf { it.apk in names && "SHA256SUMS" in names }
             }.maxByOrNull { number(it.version)!! }?.takeIf { newer(it.version, current) }
         }
+
+        /** Since when the version [now] is known. Another one than [before] starts from the beginning, and so does a clock that was set back. */
+        fun seen(before: String?, since: Long, now: String?, at: Long): Long = when {
+            now == null -> 0L
+            now == before && since in 1..at -> since
+            else -> at
+        }
+
+        fun ripe(since: Long, at: Long): Boolean = since > 0 && at - since >= WAIT_MS
 
         private fun file(version: String) = "OpsDesk-VPN-$version.apk"
 
