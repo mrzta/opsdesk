@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.17.0
+## 4.17.0 (2026-12-30)
 
 **Airtight, the rest of it.** Update the server first, then the apps.
 
