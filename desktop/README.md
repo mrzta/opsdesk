@@ -75,6 +75,13 @@ everybody.
 - **With an exit node** both work at once, and also while "Close the home network too" is on: that closes the network for the programs of this PC.
 - TCP, UDP and ping pass. Finding devices by broadcast (the printer appears by itself) does not: use the address, like `192.168.1.20`.
 
+## Who may change the VPN
+
+Only the one Windows account that installed the app, and Windows' administrators: the service listens on a pipe that nobody else can open (on Ubuntu a socket for the people who may administer the
+PC). It does not ask again for a single change, so every program that runs in that account can do what the app can: disconnect, use another invitation, or switch the protection off. The app shows all
+three, but if you don't trust a program, don't run it in the same account. The service runs no command for anybody.
+The one file that it takes is an update of this app, and only one that is signed with the project's key and newer.
+
 ## The names of your other devices
 
 *Your devices* on the front page lists them. The service writes them into Windows' hosts file (`internal/vpn/win/hosts_windows.go`), in a part of its own, so no DNS server is asked:

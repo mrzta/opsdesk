@@ -100,6 +100,8 @@ export type Person = {
   seen: number;
   reach: Rule;
   devices: { name: string; display: string; state: Device["state"]; state_text: string }[];
+  /** Their newest link, if there is one. */
+  invite: { state: "active" | "used" | "expired"; expires: number; used: number; used_from: string } | null;
 };
 export const readPeople = () => read<{ people: Person[] }>("people.list").then((r) => r.people);
 export const readLinks = () => read<Links>("links.list");
@@ -111,4 +113,6 @@ export function rate(perSecond: number): string {
   const n = perSecond / 1000 ** i;
   return `${n < 10 && i ? n.toFixed(1) : Math.round(n)} ${units[i]}/s`;
 }
+/** With the time, for what somebody has to recognise. */
+export const moment = (ts: number) => new Date(ts * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const day = (ts: number) => new Date(ts * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });

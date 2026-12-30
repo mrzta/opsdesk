@@ -128,6 +128,20 @@ func (s *Store) Lookup(token string) (link *Record) {
 	return link
 }
 
+// Last is the newest link of each person that was not taken back.
+func (s *Store) Last() map[string]Record {
+	out := map[string]Record{}
+	_ = s.change(func(links map[string]*Record) bool {
+		for _, r := range links {
+			if had, ok := out[r.Person]; r.Person != "" && r.RevokedAt == 0 && (!ok || r.Created > had.Created) {
+				out[r.Person] = *r
+			}
+		}
+		return false
+	})
+	return out
+}
+
 // RevokeClient ends the links of a device, and is the one that still counted, if any.
 func (s *Store) RevokeClient(client string) (ended *Record, err error) { return s.end(client, "") }
 

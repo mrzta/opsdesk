@@ -3,7 +3,7 @@ import { Plus } from "lucide-preact";
 import { useState } from "preact/hooks";
 import { CopyButton, Said, useAct } from "./act";
 import { call, read } from "./api";
-import { type Device, type Links, type Person, useRead } from "./data";
+import { type Device, type Links, moment, type Person, useRead } from "./data";
 import { DeviceRow } from "./devices";
 import { APPS, openInvite, PhoneCode } from "./invite";
 import type { MailAccount } from "./mail";
@@ -59,6 +59,10 @@ export function People({ people, devices, links, reload, loading }: All & { load
   );
 }
 
+const inviteText = (i: NonNullable<Person["invite"]>) =>
+  i.state === "used" ? `Invitation used ${moment(i.used)}${i.used_from ? ` from ${i.used_from}` : ""}`
+    : i.state === "active" ? `Invitation not used yet, works until ${moment(i.expires)}` : "Invitation ended before it was used";
+
 function PersonHead({ p, reload }: { p: Person; reload: Reload }) {
   const act = useAct(reload);
   const online = p.devices.filter((d) => d.state === "online").length;
@@ -70,6 +74,7 @@ function PersonHead({ p, reload }: { p: Person; reload: Reload }) {
         <span class="name"><strong>{p.name}</strong>{!p.on && <span class="chip warn">Switched off</span>}</span>
         {p.email && <small>{p.email}</small>}
         <small>{p.devices.length ? `${p.devices.length} ${p.devices.length === 1 ? "device" : "devices"} · ${online} online` : "Has not signed in yet"}</small>
+        {p.invite && p.on && <small title={p.invite.used ? "Was that not them? Press Remove, and invite them again." : undefined}>{inviteText(p.invite)}</small>}
         {p.reach.mode && <small>Reaches {reachText(p.reach, false, p.name)}</small>}
         {act.error && <small class="error" role="alert">{act.error}</small>}
       </div>

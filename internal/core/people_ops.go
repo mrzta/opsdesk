@@ -65,7 +65,7 @@ func listPeople(ctx context.Context, op OpContext, _ noInput) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	known, out := op.Meta.Load(), []map[string]any{}
+	known, links, out := op.Meta.Load(), op.Invites.Last(), []map[string]any{}
 	for _, p := range all {
 		theirs := []map[string]any{}
 		for _, d := range devices {
@@ -73,8 +73,13 @@ func listPeople(ctx context.Context, op OpContext, _ noInput) (any, error) {
 				theirs = append(theirs, map[string]any{"name": d["name"], "display": d["display"], "state": d["state"], "state_text": d["state_text"]})
 			}
 		}
-		rule := asMap(cmp.Or(p.Reach, &people.Reach{}))
-		out = append(out, map[string]any{"name": p.Name, "email": op.People.Email(p), "on": !p.Off, "created": p.Created, "seen": p.Seen, "devices": theirs, "reach": rule})
+		rule, link := asMap(cmp.Or(p.Reach, &people.Reach{})), map[string]any(nil)
+		if l, ok := links[p.Name]; ok { // where a link was used tells the owner that somebody else had it
+			link = map[string]any{"state": l.State(), "expires": l.Expires, "used": l.UsedAt, "used_from": l.UsedIP}
+		}
+		out = append(out, map[string]any{
+			"name": p.Name, "email": op.People.Email(p), "on": !p.Off, "created": p.Created, "seen": p.Seen, "devices": theirs, "reach": rule, "invite": link,
+		})
 	}
 	return map[string]any{"people": out}, nil
 }

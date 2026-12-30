@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -48,11 +49,24 @@ func TestAnAppJoinsWithTheLink(t *testing.T) {
 		return token
 	}
 
+	link := func(want string) { // what the owner sees of the newest one
+		t.Helper()
+		l, _ := must("people.list", `{}`)["people"].([]map[string]any)[0]["invite"].(map[string]any)
+		if got := fmt.Sprint(l["state"], " ", l["used_from"], " ", l["used"] != int64(0)); got != want {
+			t.Errorf("the owner sees %q, not %q", got, want)
+		}
+	}
+
 	password, _ := must("people.add", `{"name":"anna"}`)["password"].(string)
+	if l := must("people.list", `{}`)["people"].([]map[string]any)[0]["invite"].(map[string]any); l != nil {
+		t.Error("a link that nobody made:", l)
+	}
 	first := invite("anna")
+	link("active  false")
 	if code, got, said := join(first, "Pixel", "m1"); code != http.StatusOK || got["device"] != "Pixel" || got["person"] != "anna" || !strings.Contains(got["config"].(string), "SECRET-Pixel") {
 		t.Fatalf("%d %v %s", code, got, said)
 	}
+	link("used 192.0.2.1 true")
 	if code, got, said := join(first, "Pixel", "m1"); code != http.StatusGone || got != nil || !strings.Contains(said, "already been used") {
 		t.Errorf("the link works twice: %d %v %s", code, got, said)
 	}
