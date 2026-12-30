@@ -11,7 +11,15 @@ Blocker (Settings, Security and privacy) has to be off meanwhile.
 
 **Updates**: the app looks twice a day and when it is opened. Press **Allow installing** once. From Android 12 on it installs a new version by itself when GitHub has listed that very file for a day (as on Windows) and while the
 app is not on the screen; before that, press **Update now**. It only takes a higher version from this repository that matches `SHA256SUMS`, and Android only
-takes one that is signed with the same key.
+takes one that is signed with the same key. An update ends the app and with it the VPN for some seconds, so by itself it only installs while the VPN is off or Android blocks connections without VPN.
+
+## What lets nothing past the VPN
+
+Only Android can, with **Always-on VPN** and **Block connections without VPN** in its VPN settings: on Android an app that does not run can't hold anything. The first page asks for both until they
+are on. Without them traffic goes past the VPN for a moment while it starts, while its settings or its exit node change, and while an update that you started is installed.
+
+The app itself never opens the way: when the server does not answer, also the first time with a new invitation, nothing leaves the phone until it does or until you switch the VPN off. If another
+VPN was on before that invitation, the phone goes back to that one after half a minute.
 
 ## Invitations
 

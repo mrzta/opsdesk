@@ -175,6 +175,10 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
         if (phone.on) host.vpn.switch(false) else switchOn()
     }
 
+    val openVpnSettings: () -> Unit = {
+        pageError = if (openSettings(context, Intent(Settings.ACTION_VPN_SETTINGS))) null else "Android's VPN settings could not be opened on this phone."
+    }
+
     LaunchedEffect(connect) {
         if (connect) {
             host.connected()
@@ -218,7 +222,10 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
                             FirstLogic.words(phone, nowMs, exitState.reloadingConfig), phone.on,
                             turning = phone.busy || phone.on && !phone.answered && !phone.silent && phone.error == null, connectOrDisconnect,
                         )
-                        if (phone.on && phone.silent) {
+                        if (phone.late.isNotEmpty() && host.vpn.hasBefore()) {
+                            Press("Go back to the VPN from before", { context.app.scope.launch(Dispatchers.IO) { host.vpn.goBack() } }, Modifier.fillMaxWidth(), enabled = !phone.busy)
+                        }
+                        if (phone.on && (phone.silent || phone.late.isNotEmpty())) {
                             Press("Disconnect and use another server", host.otherServer, Modifier.fillMaxWidth())
                         } else if (!phone.on && phone.error != null) {
                             Press("Use another server", host.otherServer, Modifier.fillMaxWidth())
@@ -242,26 +249,14 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
                             }
                         }
                     }
+                    if (ParityLogic.mayPass(phone)) BlockNotice(openVpnSettings)
                     Panel { AppVersion(host.updater) }
                 }
 
                 pageError?.let { Notice(Tone.BAD, "Not done", it) }
                 pageMessage?.let { Notice(Tone.OK, "Done", it) }
-                if (!settings && ParityLogic.mayPass(phone)) {
-                    Notice(
-                        Tone.WARN,
-                        "One more step to let nothing out",
-                        "While the VPN starts or switches, Android can let traffic past it for a moment. In Android's VPN settings, open " +
-                            "OpsDesk VPN and turn on Always-on VPN and Block connections without VPN.",
-                        "Open VPN settings",
-                        {
-                            if (!openSettings(context, Intent(Settings.ACTION_VPN_SETTINGS))) {
-                                pageError = "Android's VPN settings could not be opened on this phone."
-                            }
-                        },
-                    )
-                }
                 if (!settings && details) {
+                    if (ParityLogic.mayPass(phone)) BlockNotice(openVpnSettings)
                     if (phone.client != null) {
                         val (exit, lost) = ParityLogic.exitNow(exitState, phone.client.orEmpty())
                         ParityFacts(phone, exit, lost)
@@ -271,11 +266,7 @@ fun PhonePage(host: PhoneHost, settings: Boolean, connect: Boolean, modifier: Mo
                         report = leakReport,
                         carOutside = phone.on && host.vpn.carIsOutside(),
                         checking = checkingLeaks,
-                        onOpenVpnSettings = {
-                            if (!openSettings(context, Intent(Settings.ACTION_VPN_SETTINGS))) {
-                                pageError = "Android's VPN settings could not be opened on this phone."
-                            }
-                        },
+                        onOpenVpnSettings = openVpnSettings,
                         onCheck = {
                             checkingLeaks = true
                             scope.launch {
@@ -538,6 +529,17 @@ private fun SetupGroup(
     SettingRow("Start with Android", "The VPN comes back by itself after a restart, when it was on.")
 }
 
+/** Android's own block is the only one that holds while this app does not run: until it is on, this stays. */
+@Composable
+private fun BlockNotice(onOpen: () -> Unit) = Notice(
+    Tone.WARN,
+    "One more step to let nothing out",
+    "While the VPN starts, changes or updates, Android can let traffic past it for a moment. In Android's VPN settings, tap the wheel beside OpsDesk VPN " +
+        "and turn on Always-on VPN and Block connections without VPN.",
+    "Open VPN settings",
+    onOpen,
+)
+
 /** The app's own version, and the button for a new one. */
 @Composable
 internal fun AppVersion(updater: Updater) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
@@ -556,13 +558,18 @@ internal fun AppVersion(updater: Updater) = Column(Modifier.fillMaxWidth(), Arra
     val onAllowInstall: () -> Unit = { noPage = !openSettings(context, ownPage(context, Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)) }
     if (noPage) Notice(Tone.BAD, "Not done", "Android's install permission screen could not be opened.")
     val release = update.release
+    val phone by context.app.vpn.phone.collectAsStateWithLifecycle()
+    val byItself = mayInstall && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ParityPrefs(context).autoUpdate
     Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(3.dp)) {
         Text("OpsDesk VPN ${BuildConfig.VERSION_NAME}", style = Words.card)
         Quiet(
             when {
                 update.checking -> "Checking for a new version…"
                 update.busy -> "Downloading and checking the new version…"
-                release != null && mayInstall && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ParityPrefs(context).autoUpdate && updater.waits ->
+                release != null && byItself && !ParityLogic.mayUpdate(phone) ->
+                    "Version ${release.version} is available. An update ends the VPN for some seconds, and then traffic could go past it. So it installs by " +
+                        "itself only while the VPN is off, or once Android blocks connections without VPN. Or now, if you press Install."
+                release != null && byItself && updater.waits ->
                     "Version ${release.version} is available. It installs by itself in a day or two, or now if you press Install."
                 release != null -> "Version ${release.version} is available."
                 !update.said.isNullOrBlank() -> update.said

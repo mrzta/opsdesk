@@ -221,8 +221,7 @@ class MainActivity : ComponentActivity() {
         gate.left(SystemClock.elapsedRealtime())
         unlock.stopped()
         if (gate.on.value) hideAll()
-        val waiting = app.updater.ui.value.release != null && app.updater.allowed() && ParityPrefs(this).autoUpdate
-        if (!isChangingConfigurations && waiting) UpdateJob.soon(this)
+        if (!isChangingConfigurations) UpdateJob.soonIfWaiting(this)
     }
 
     private companion object {

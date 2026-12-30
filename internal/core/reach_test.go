@@ -357,8 +357,7 @@ func TestAnOldListTakesNothingAway(t *testing.T) {
 			}
 		}
 		add := func(key string) {
-			m.Added("pixel", "full", key)
-			if err := m.Set("pixel", func(e map[string]any) { e["person"] = "anna" }); err != nil {
+			if err := m.Added("pixel", "full", key, map[string]any{"person": "anna"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -393,8 +392,8 @@ func TestAnOldListTakesNothingAway(t *testing.T) {
 		if m.Devices(t.Context(), list("old A"), true); m.Load()["pixel"] != nil || m.Load()["old"] == nil {
 			t.Error("one that is gone is still known", m.Load())
 		}
-		m.Added("pixel", "full", "E")
-		if e := m.Load()["pixel"]; e["person"] != nil {
+		if err := m.Added("pixel", "full", "E", nil); err != nil || m.Load()["pixel"]["person"] != nil {
+			e := m.Load()["pixel"]
 			t.Error("a new device has the person of one before", e)
 		}
 	})

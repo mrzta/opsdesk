@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.17.0
+
+**Airtight, the rest of it.** Update the server first, then the apps.
+
+- **Android: nothing opens by itself.** When a new invitation gets no answer from its server, the phone used to switch the VPN off after half a minute. Now nothing leaves the phone until you decide. An
+  update no longer installs by itself while traffic could go past the VPN, and the first page asks for Android's own block until it is on.
+- **Android: the tile and the widget ask who is there** before they switch the VPN off, when the app opens with a fingerprint or face.
+- **The owner hears of guessing:** many wrong passwords, or wrong codes after the right password, send a mail when the mails about signing in are on.
+- **Nobody can lock somebody else out** any more by typing wrong passwords for their name.
+- **A device's code or file asks for your password** when you did not type it within the last ten minutes: it holds the key of that device.
+- **IPv6 of an old server:** devices reach each other and the home network over it no longer, whatever the rules for them say.
+- **The Android app is signed on a machine of its own,** which runs nothing that was downloaded for building it.
+- **A backup can not choose a folder** on the server that it is restored on.
+
 ## 4.16.0 (2026-12-30)
 
 - **An update waits a day before it installs by itself,** on Windows and on Android. Should somebody ever publish a version in the owner's name, that is the time in which it can be taken back.

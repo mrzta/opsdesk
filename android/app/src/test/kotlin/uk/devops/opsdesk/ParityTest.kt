@@ -15,6 +15,36 @@ class ParityTest {
         for (exit in listOf(null, "", "paris")) assertTrue(ParityLogic.mayPass(on.copy(exit = exit, lockdown = false)))
         assertFalse(ParityLogic.mayPass(on.copy(lockdown = true)))
         assertFalse(ParityLogic.mayPass(on.copy(lockdown = null))) // not known: nothing is said
+        assertTrue(ParityLogic.mayPass(on.copy(on = false, blocks = false))) // Android tells it only while the VPN is on, and it stays said
+        assertFalse(ParityLogic.mayPass(on.copy(on = false, blocks = true)))
+        assertFalse(ParityLogic.mayPass(on.copy(lockdown = true, blocks = false)))
+        assertFalse(ParityLogic.mayPass(on.copy(traffic = TrafficMode.SPLIT, lockdown = false))) // the rest of the internet would be gone
+        assertFalse(ParityLogic.mayPass(PhoneVpn(blocks = false)))
+    }
+
+    @Test
+    fun `an update by itself waits while traffic could go past the VPN`() {
+        val on = PhoneVpn("pixel", on = true, answered = true, traffic = TrafficMode.FULL)
+        assertEquals(
+            listOf(false, false, true, true, true),
+            listOf(on, on.copy(lockdown = false), on.copy(lockdown = true), on.copy(on = false), on.copy(traffic = TrafficMode.SPLIT)).map(ParityLogic::mayUpdate),
+        )
+    }
+
+    @Test
+    fun `new settings that do not work say so, and nothing opens by itself`() {
+        val firewall = "Let UDP port 51820 in."
+        for (exit in listOf(null, "")) {
+            val phone = PhoneVpn("pixel", on = true, traffic = TrafficMode.FULL, dnsServers = listOf("10.8.0.1"), exit = exit, connectedSinceMs = 1L, late = ParityLogic.late(TrafficMode.FULL, firewall))
+            val words = FirstLogic.words(phone, 60_000L)
+            assertEquals("Your server does not answer", words.title)
+            assertTrue(words.line, words.line.startsWith("Nothing leaves this phone") && firewall in words.line)
+            assertEquals("Tap to disconnect", words.tap)
+            assertEquals(Tone.WARN, words.tone)
+            assertFalse(ParityLogic.waitsLong(phone, 60_000L)) // another exit would not answer either
+            assertEquals("Protected", ParityLogic.headline(phone.copy(answered = true), 2L).value)
+        }
+        assertFalse("Nothing leaves" in ParityLogic.late(TrafficMode.SPLIT, firewall))
     }
 
     @Test

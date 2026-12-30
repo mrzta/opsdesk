@@ -251,7 +251,8 @@ func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, m
 		end := fmt.Sprintf("-%d", i)
 		name = strings.TrimRight(base[:min(len(base), 15-len(end))], "-._") + end
 	}
-	if _, err := addDevice(ctx, op, addInput{Name: name, Profile: "full", Expiry: "never"}, key); err != nil {
+	note := map[string]any{"person": p.Name, "machine": machine, "display_name": cmp.Or(wanted, name) + " (" + p.Name + ")"}
+	if _, err := addDevice(ctx, op, addInput{Name: name, Profile: "full", Expiry: "never"}, key, note); err != nil {
 		return nil, err
 	}
 	undo := func(err error) error { // also when whoever asked is gone
@@ -259,11 +260,6 @@ func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, m
 			log.Printf("the device %s stays, although it was not handed out: %v", name, failed)
 		}
 		return err
-	}
-	if err := op.Meta.Set(name, func(e map[string]any) {
-		e["person"], e["machine"], e["display_name"] = p.Name, machine, cmp.Or(wanted, name)+" ("+p.Name+")"
-	}); err != nil { // nobody could switch it off with the person
-		return nil, undo(err)
 	}
 	// Whoever was switched off just now lost the devices that were known to be theirs, and this one was not yet.
 	if now, err := op.People.Find(p.Name); err != nil || now.Off {

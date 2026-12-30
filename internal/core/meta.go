@@ -123,10 +123,12 @@ func (m *Meta) SetTunnel(name, tunnel, source, pubkey string) {
 	})
 }
 
-// Added begins with a new device. Whatever is still there is of one that had its name.
-func (m *Meta) Added(name, tunnel, pubkey string) {
-	_ = m.change(func(f metaFile) bool {
-		f.Clients[name] = map[string]any{"tunnel": tunnel, "source": "added", "pubkey": pubkey, "updated": time.Now().Unix()}
+// Added begins with a new device, and what is noted about it from the start. Whatever is still there is of one that had its name.
+func (m *Meta) Added(name, tunnel, pubkey string, note map[string]any) error {
+	return m.change(func(f metaFile) bool {
+		e := map[string]any{"tunnel": tunnel, "source": "added", "pubkey": pubkey, "updated": time.Now().Unix()}
+		maps.Copy(e, note)
+		f.Clients[name] = e
 		return true
 	})
 }

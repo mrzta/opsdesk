@@ -60,9 +60,13 @@ data class PhoneVpn(
     val silent: Boolean = false,
     /** Why not, after a try. */
     val trouble: String = "",
+    /** New settings have not worked for half a minute: what the person can do. Nothing goes past the VPN until they say so. */
+    val late: String = "",
     /** Read from Android's running VpnService (API 29+); null when it can't be known right now. */
     val alwaysOn: Boolean? = null,
     val lockdown: Boolean? = null,
+    /** What [lockdown] was the last time that Android told it, also while the VPN is off. */
+    val blocks: Boolean? = null,
 ) {
     /** Nothing goes out: the exit node is not there yet, does not answer or is not even known. */
     val onHold: Boolean get() = on && !busy && !answered && exit != null
@@ -98,9 +102,13 @@ class Vpn(private val context: Context, private val store: SessionStore, private
                     soon = { state.value.onHold || !store.vpnWorked },
                     look = ::look,
                     ask = { scope.launch { tendExit() } }, // on its own: making the connection again ends this loop
-                    late = { if (!store.vpnWorked) scope.launch { giveUp() } },
+                    late = { if (!store.vpnWorked) scope.launch { late() } },
                 )
             }
+        }
+        // An update that had to wait for the VPN.
+        scope.launch {
+            state.map { it.on }.distinctUntilChanged().drop(1).collect { on -> if (!on) UpdateJob.soonIfWaiting(context) }
         }
     }
 
@@ -115,21 +123,36 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         }
     }
 
-    /** The first try with new settings got no answer: a VPN that is not there must not take the internet away. */
-    private suspend fun giveUp() = changes.withLock {
-        // With Android's own block the internet would not come back either.
-        if (!state.value.on || store.vpnWorked || state.value.lockdown == true) return@withLock
-        down("the server did not answer the first time")
+    private fun firewall() = "Usually its firewall is still closed: let UDP port ${DirectExit.port(store.vpnSettings.orEmpty())} in, on your hosting " +
+        "company's website, under Firewall."
+
+    /**
+     * The first try with new settings gets no answer. A VPN that was on before is back by itself, because then nothing opens. Otherwise only the person
+     * switches it off: whoever keeps a phone from its server, on some Wi-Fi, must not get its traffic that way.
+     */
+    private suspend fun late() {
+        if (store.wasOnBefore) return goBack()
+        state.update { if (!it.on || it.answered || store.vpnWorked) it else it.copy(late = ParityLogic.late(it.traffic, firewall())) }
+    }
+
+    /** Whether there is a VPN from before the new settings, which have not worked yet. */
+    fun hasBefore() = !store.vpnWorked && store.hasBefore
+
+    /** The VPN from before the new settings, as it was: on or off. */
+    suspend fun goBack() = changes.withLock {
+        if (store.vpnWorked || !store.hasBefore) return@withLock
+        val firewall = firewall()
+        if (state.value.on) down("the server did not answer the first time")
         store.vpnWanted = false
-        val port = DirectExit.port(store.vpnSettings.orEmpty())
-        val firewall = "Usually the server's firewall is still closed: let UDP port $port in, on your hosting company's website, under Firewall."
         val wasOn = store.vpnBack()
         val before = store.vpnSettings
         if (wasOn == null || before == null) {
-            state.update { it.copy(error = "Your server did not answer, so the VPN is off again. Your internet works as before. $firewall") }
+            state.update { it.copy(error = "The VPN from before could not be read. Scan the code of your invitation again.") }
             return@withLock
         }
-        val back = PhoneVpn(client = store.vpnClient, error = "The new server did not answer, so this phone's VPN from before is back. $firewall")
+        val back = PhoneVpn(
+            client = store.vpnClient, blocks = prefs.blocks, error = "The new server did not answer, so this phone's VPN from before is back. $firewall",
+        )
         state.value = back.using(before, store.directExit)
         if (!wasOn) return@withLock
         try {
@@ -191,6 +214,8 @@ class Vpn(private val context: Context, private val store: SessionStore, private
                     connectedSinceMs = since,
                     alwaysOn = flags.first,
                     lockdown = flags.second,
+                    blocks = blocks(flags.second),
+                    late = "",
                 )
             }
             if (isUp) WidgetVpnProvider.scheduleStatusLooks(context) else WidgetVpnProvider.cancelStatusLooks(context)
@@ -203,6 +228,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         val phone = PhoneVpn(
             client = store.vpnClient.takeIf { settings != null }, // settings that can't be read are no VPN
             connectedSinceMs = prefs.connectedSinceMs,
+            blocks = prefs.blocks,
         )
         return if (settings == null) phone else phone.using(settings, store.directExit)
     }
@@ -214,7 +240,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
         val goes = exit.takeIf { used != settings }
         return copy(
             traffic = summary.traffic, dnsServers = if (goes?.held == true) emptyList() else summary.dnsServers,
-            exit = goes?.name, held = goes?.held == true, trouble = "",
+            exit = goes?.name, held = goes?.held == true, trouble = "", late = "",
         )
     }
 
@@ -360,7 +386,7 @@ class Vpn(private val context: Context, private val store: SessionStore, private
             store.vpnWorked = false
             prefs.connectedSinceMs = 0L
             prefs.clearExit(client)
-            state.value = PhoneVpn(client = client).using(settings, asked)
+            state.value = PhoneVpn(client = client, blocks = prefs.blocks).using(settings, asked)
         }
         context.app.exits.clearMessage() // what went wrong as another device; the list is read again only without it
         WidgetVpnProvider.updateAll(context) // set up as the same device again nothing above changes, only its exit
@@ -537,6 +563,8 @@ class Vpn(private val context: Context, private val store: SessionStore, private
                 txSpeed = FirstLogic.speed(it.txBytes, tx, passed),
                 alwaysOn = flags.first,
                 lockdown = flags.second,
+                blocks = blocks(flags.second),
+                late = if (latest > 0L) "" else it.late,
             )
         }
         val after = state.value
@@ -552,6 +580,9 @@ class Vpn(private val context: Context, private val store: SessionStore, private
 
     /** Checks Android's active VPN DNS servers and routes locally (no external request). */
     suspend fun checkLeaks(): LeakReport = PhoneLeaks.check(context, state.value.on, currentConfigSummary())
+
+    /** Android tells it only while the VPN is on. */
+    private fun blocks(now: Boolean?): Boolean? = if (now == null) prefs.blocks else now.also { if (it != prefs.blocks) prefs.blocks = it }
 
     private fun readSystemFlags(): Pair<Boolean?, Boolean?> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null to null

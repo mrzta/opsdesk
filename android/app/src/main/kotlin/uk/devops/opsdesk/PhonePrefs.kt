@@ -19,6 +19,11 @@ class PhonePrefs(context: Context) {
         get() = prefs.getBoolean("car_outside", true)
         set(value) = prefs.edit(commit = true) { putBoolean("car_outside", value) }
 
+    /** Android blocks connections without VPN, when it told that the last time; null before that. */
+    var blocks: Boolean?
+        get() = if (prefs.contains("blocks")) prefs.getBoolean("blocks", false) else null
+        set(value) = prefs.edit { if (value == null) remove("blocks") else putBoolean("blocks", value) }
+
     /** The app opens with a fingerprint or face. Off until chosen. */
     var unlock: Boolean
         get() = prefs.getBoolean("unlock", false)

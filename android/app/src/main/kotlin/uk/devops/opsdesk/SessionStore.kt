@@ -86,6 +86,10 @@ class SessionStore(context: Context) {
         }
     }
 
+    /** What new settings replaced, until they work. */
+    val hasBefore: Boolean get() = prefs.contains("before_vpn")
+    val wasOnBefore: Boolean get() = hasBefore && prefs.getBoolean("before_on", false)
+
     /** The new settings never worked: the ones before are back. Null when there were none, else whether that VPN was on. */
     fun vpnBack(): Boolean? {
         val settings = prefs.getString("before_vpn", null) ?: return null

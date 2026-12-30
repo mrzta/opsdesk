@@ -42,8 +42,21 @@ object ParityLogic {
 
     private val DNS_SERVER = Regex("""[\d.]+|.*:.*""") // a file can also name search domains there
 
-    /** The settings of Android itself let traffic past the VPN while it starts or switches. */
-    fun mayPass(phone: PhoneVpn): Boolean = phone.client != null && phone.lockdown == false
+    /**
+     * The settings of Android itself let traffic past the VPN while it starts or switches. A VPN only to one's own networks can't have that block: Android
+     * would take the rest of the internet away.
+     */
+    fun mayPass(phone: PhoneVpn): Boolean = phone.client != null && phone.traffic != TrafficMode.SPLIT && (phone.lockdown ?: phone.blocks) == false
+
+    /** An update ends the app, and with it the VPN for some seconds. By itself it installs only when nothing gets out meanwhile, or nothing would go through. */
+    fun mayUpdate(phone: PhoneVpn): Boolean = !phone.on || phone.lockdown == true || phone.traffic == TrafficMode.SPLIT
+
+    /** New settings have not worked yet. */
+    fun late(traffic: TrafficMode, firewall: String): String = if (traffic == TrafficMode.SPLIT) {
+        "Your own networks can't be reached. $firewall"
+    } else {
+        "Nothing leaves this phone until it does. $firewall Switch the VPN off to use the internet without it."
+    }
 
     /** The title and the line of the status card. [applying]: the settings for another exit node are put in place. */
     fun headline(phone: PhoneVpn, nowMs: Long, applying: Boolean = false): Fact {
@@ -60,6 +73,7 @@ object ParityLogic {
             )
             phone.answered && (phone.connectedSinceMs <= 0L || seconds < 60L) -> Fact("Protected", "Connected just now")
             phone.answered -> Fact("Protected", "Connected for ${PhoneLogic.formatDuration(seconds)}")
+            phone.late.isNotEmpty() -> Fact("Your server does not answer", phone.late)
             phone.onHold -> hold(phone, nowMs)
             phone.lockdown == true -> Fact("Internet blocked until the VPN is back", "Your server does not answer, and Android blocks connections without VPN.")
             phone.silent -> Fact(
@@ -75,7 +89,7 @@ object ParityLogic {
     private const val CALM_MS = 10_000L // so long nothing is wrong yet
 
     /** Whether the person waits for longer than usual, so that the ways out are shown. */
-    fun waitsLong(phone: PhoneVpn, nowMs: Long): Boolean = phone.onHold && nowMs - phone.connectedSinceMs > CALM_MS
+    fun waitsLong(phone: PhoneVpn, nowMs: Long): Boolean = phone.onHold && phone.late.isEmpty() && nowMs - phone.connectedSinceMs > CALM_MS
 
     /** While nothing goes out: what this phone waits for, and after a while why. */
     private fun hold(phone: PhoneVpn, nowMs: Long): Fact {

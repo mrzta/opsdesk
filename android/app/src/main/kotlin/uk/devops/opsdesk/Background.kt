@@ -26,8 +26,8 @@ class UpdateJob : JobService() {
         return true
     }
 
-    /** An update closes the app: not while someone looks at it, and not halfway a change of the exit node. */
-    private fun quiet() = !app.onScreen && !app.exits.ui.value.changing
+    /** An update closes the app: not while someone looks at it, not halfway a change of the exit node, and not when traffic would go past the VPN. */
+    private fun quiet() = !app.onScreen && !app.exits.ui.value.changing && ParityLogic.mayUpdate(app.vpn.phone.value)
 
     override fun onStopJob(params: JobParameters): Boolean {
         work?.cancel()
@@ -44,8 +44,10 @@ class UpdateJob : JobService() {
             jobs.schedule(job(context, REGULAR).setPeriodic(12 * 3600_000L).setPersisted(true).build())
         }
 
-        /** The app was just left and a new version is known: a good moment. */
-        fun soon(context: Context) {
+        /** The app was just left, or the VPN is off, and a new version is known: a good moment. */
+        fun soonIfWaiting(context: Context) {
+            val app = context.app
+            if (app.updater.ui.value.release == null || !app.updater.allowed() || !ParityPrefs(context).autoUpdate) return
             context.getSystemService(JobScheduler::class.java)
                 .schedule(job(context, SOON).setMinimumLatency(60_000L).build())
         }

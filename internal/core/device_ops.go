@@ -160,11 +160,12 @@ type addInput struct {
 }
 
 func addClient(ctx context.Context, op OpContext, in addInput) (any, error) {
-	return addDevice(ctx, op, in, "")
+	return addDevice(ctx, op, in, "", nil)
 }
 
-// addDevice is addClient; key is the public half of the key that the device made itself, or "": then the server makes both.
-func addDevice(ctx context.Context, op OpContext, in addInput, key string) (any, error) {
+// addDevice is addClient; key is the public half of the key that the device made itself, or "": then the server makes both. note is what has to be known of
+// the device from the start.
+func addDevice(ctx context.Context, op OpContext, in addInput, key string, note map[string]any) (any, error) {
 	name := strings.TrimSpace(in.Name)
 	if !validName(name) {
 		return nil, fail("invalid_name", "Invalid name: 1-15 chars, letters/digits/._- , must start with a letter or "+
@@ -191,15 +192,24 @@ func addDevice(ctx context.Context, op OpContext, in addInput, key string) (any,
 	if key != "" {
 		said = append(said, field{Key: "pubkey", Value: key})
 	}
-	op.Meta.adding.Lock()
-	if err = op.tell(ctx, "add", "add", name, said...); err == nil {
+	var unsaved error
+	err = func() error {
+		op.Meta.adding.Lock()
+		defer op.Meta.adding.Unlock()
+		if err := op.tell(ctx, "add", "add", name, said...); err != nil {
+			return err
+		}
 		op.dropState("client:" + name)
 		c, _ := op.findClient(ctx, name)
-		op.Meta.Added(name, in.Profile, str(c["pubkey"]))
-	}
-	op.Meta.adding.Unlock()
+		unsaved = op.Meta.Added(name, in.Profile, str(c["pubkey"]), note)
+		return nil
+	}()
 	if err != nil {
 		return nil, couldNot("add", name, err)
+	}
+	if unsaved != nil && note != nil { // nobody could switch it off with the person
+		_, _ = removeClient(context.WithoutCancel(ctx), op, removeInput{Name: name, Confirm: name})
+		return nil, unsaved
 	}
 	if expires != 0 {
 		if err := op.setEnd(name, expires); err != nil {
@@ -321,12 +331,15 @@ func removeClient(ctx context.Context, op OpContext, in removeInput) (any, error
 	if in.Confirm != in.Name {
 		return nil, fail("confirmation_mismatch", "Type the client name exactly to confirm removal.", 400)
 	}
-	op.Meta.adding.Lock()
-	err := op.tell(ctx, "remove", "remove", in.Name)
-	if err == nil {
+	err := func() error {
+		op.Meta.adding.Lock()
+		defer op.Meta.adding.Unlock()
+		if err := op.tell(ctx, "remove", "remove", in.Name); err != nil {
+			return err
+		}
 		op.Meta.Forget(in.Name)
-	}
-	op.Meta.adding.Unlock()
+		return nil
+	}()
 	if err != nil {
 		return nil, couldNot("remove", in.Name, err)
 	}
