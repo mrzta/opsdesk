@@ -218,6 +218,8 @@ func (u Updater) Accept(path, version, sigText, dir string) (string, error) {
 	return final, nil
 }
 
+var errGone = errors.New("The release page does not have the file of the new version.")
+
 // get copies at most limit bytes of one https file into w, and says what time it is at the web server.
 func (u Updater) get(ctx context.Context, address string, limit int64, w io.Writer) (at time.Time, err error) {
 	p, err := url.Parse(address)
@@ -243,6 +245,9 @@ func (u Updater) get(ctx context.Context, address string, limit int64, w io.Writ
 		return at, errors.New("The update could not be downloaded.")
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		return at, errGone
+	}
 	if resp.StatusCode != http.StatusOK {
 		return at, fmt.Errorf("The update could not be downloaded (HTTP %d).", resp.StatusCode)
 	}
@@ -274,7 +279,7 @@ func (u Updater) sum(ctx context.Context, base, version string) (string, error) 
 			return strings.ToLower(f[0]), nil
 		}
 	}
-	return "", errors.New("The release does not say what the SHA-256 of the new version is.")
+	return "", errGone
 }
 
 // Published is the newest release of this app on GitHub's public list, read without an account or a token. Of one that is newer than this app it also
@@ -297,7 +302,11 @@ func (u Updater) Published(ctx context.Context) (Source, error) {
 	}
 	src := Source{Version: best.Current, URL: Releases + "/releases/download/desktop-v" + best.Current + "/", At: at}
 	if u.Newer(src.Version) {
-		if src.Sum, err = u.sum(ctx, src.URL, src.Version); err != nil {
+		src.Sum, err = u.sum(ctx, src.URL, src.Version)
+		if errors.Is(err, errGone) { // taken back, or its files are still on their way: then this app is the newest there is
+			return Source{Version: u.Current, At: at}, nil
+		}
+		if err != nil {
 			return Source{}, err
 		}
 	}

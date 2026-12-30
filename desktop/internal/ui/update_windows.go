@@ -169,10 +169,13 @@ func looked(state *appState, src update.Source, err error) {
 		return
 	}
 	u.found = &core.Release{Version: src.Version, URL: src.URL}
-	if s := u.staged; s != nil && !u.pressed && !s.Same(src) { // it was taken back
+	if s := u.staged; s != nil && s.Gone(src, u.pressed) {
 		state.logf("[warn] update: version %s is not on the release page as it was, so it is not installed", s.Version)
 		_ = os.Remove(s.Path)
-		u.staged, u.handled = nil, ""
+		if u.pressed {
+			say(state, "Version "+s.Version+" is not on the release page any more, so it was not installed.")
+		}
+		u.staged, u.handled, u.pressed, u.waiting = nil, "", false, ""
 	}
 	seen := update.Seen{}
 	if u.with.Newer(src.Version) {

@@ -3,8 +3,10 @@ package root
 import (
 	"encoding/json"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -207,9 +209,25 @@ func TestTheDevicesOwnKey(t *testing.T) {
 		}
 	}
 	look(phoneKey + "\t1790000000\n" + next + "\t0\n")
-	look(other + "\t1790000000\n") // the one that does not count any more
+	look(other + "\t1790000000\n" + next + "\t0\n") // the one that does not count any more
 	if readText(c.wgConf()) != before {
 		t.Error("the new key took over without having connected")
+	}
+	// WireGuard was started by something else, which reads only its own file.
+	if err := writeNew(hands, phoneKey+"\t0\n", 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if wait, err := c.lookAtNextKeys(); err == nil || wait != time.Minute || !strings.Contains(err.Error(), "does not take the key") {
+		t.Error("a key that WireGuard does not know:", wait, err)
+	}
+	if err := os.Rename(hands, hands+".gone"); err != nil {
+		t.Fatal(err)
+	}
+	if wait, err := c.lookAtNextKeys(); err != nil || wait != 0 {
+		t.Error("WireGuard is not there:", wait, err)
+	}
+	if d, _ := c.device("phone"); c.was(d) != nil {
+		t.Error("it had no key before")
 	}
 	look(phoneKey + "\t1790000000\n" + next + "\t1790000001\n")
 	conf := readText(c.wgConf())
@@ -218,6 +236,10 @@ func TestTheDevicesOwnKey(t *testing.T) {
 	}
 	if readText(c.profile("phone")) != given || exists(c.keyFile("phone", "priv")) || exists(filepath.Join(c.WG, "made")) || len(c.nextKeys()) != 0 || c.withNextKeys(conf) != conf {
 		t.Error("something of the old key is still there, or the new one still waits")
+	}
+
+	if all, err := c.withWas(); err != nil || all[0].Name != "phone" || all[0].Was != phoneKey || all[1].Was != "" {
+		t.Error("nobody hears that it is the same device:", all, err)
 	}
 
 	// A key that waits counts no more when the device is switched off, removed, or got another key in another way, and after a month.
@@ -245,6 +267,35 @@ func TestTheDevicesOwnKey(t *testing.T) {
 		t.Error("a device that is switched off changed its key")
 	}
 	if _, why := ask(t, c, "client-key", "phone", phoneKey); why != "phone is switched off" {
+		t.Error(why)
+	}
+	if _, why := ask(t, c, "on", "phone"); why != "" || len(c.nextKeys()) != 0 || strings.Contains(readText(c.nextKeysFile()), other) {
+		t.Error("a key from before it was switched off waits again", why)
+	}
+
+	// Each change is known, up to a limit. A device that gets the name later has none of it.
+	want := []string{next, phoneKey}
+	for i := range wasMost + 3 {
+		key := strings.Repeat(string(rune('a'+i)), 42) + "A="
+		handIn("phone", key)
+		look(key + "\t1790000000\n")
+		if d, _ := c.device("phone"); d.Pubkey != key || !slices.Equal(c.was(d), want[:min(len(want), wasMost-1)]) {
+			t.Fatal(i, d, c.was(d))
+		}
+		want = append([]string{key}, want...)
+	}
+	handIn("phone", other)
+	was = readText(c.keyFile("phone", "was"))
+	if _, why := ask(t, c, "remove", "phone"); why != "" || exists(c.keyFile("phone", "was")) || strings.Contains(readText(c.nextKeysFile()), other) {
+		t.Error("something of it is left", why)
+	}
+	if err := writeNew(c.keyFile("phone", "was"), was, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if d := (device{Name: "phone", Pubkey: phoneKey}); c.was(d) != nil {
+		t.Error("another device has the keys of the one that had its name")
+	}
+	if _, why := ask(t, c, "add", "phone", "full"); why != "" || exists(c.keyFile("phone", "was")) {
 		t.Error(why)
 	}
 	// The one without a key of its own still gets one here.

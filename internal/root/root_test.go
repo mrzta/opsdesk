@@ -43,7 +43,7 @@ func TestDevices(t *testing.T) {
 	if err := json.Unmarshal(c.out.Bytes(), &got); err != nil || len(got) != 2 {
 		t.Fatal(err, got)
 	}
-	if want := (device{"phone", "PUB1", 1700000000, "10.8.0.2", "fd11:5ee::a08:2", true}); got[0] != want {
+	if want := (device{"phone", "PUB1", 1700000000, "10.8.0.2", "fd11:5ee::a08:2", true, ""}); got[0] != want {
 		t.Errorf("%+v", got[0])
 	}
 	if got[1].Enabled {

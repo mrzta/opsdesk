@@ -149,7 +149,7 @@ func (m *Meta) Devices(ctx context.Context, clients []map[string]any, ask bool) 
 		known, places = map[string]map[string]any{}, f.Places
 		for _, c := range clients {
 			name := str(c["name"])
-			e, more := settled(f.Clients[name], name, str(c["pubkey"]), tunnels[name])
+			e, more := settled(f.Clients[name], name, str(c["pubkey"]), str(c["was"]), tunnels[name])
 			known[name], changed = e, changed || more
 			delete(f.Clients, name)
 		}
@@ -161,36 +161,31 @@ func (m *Meta) Devices(ctx context.Context, clients []map[string]any, ask bool) 
 	return known, places
 }
 
-// expect notes a key that a device said it will have. It can say another one before that one works, so there can be several.
-func expect(e map[string]any, key string) {
-	said := slices.DeleteFunc(strings.Fields(str(e["next_pubkey"])), func(k string) bool { return k == key })
-	e["next_pubkey"] = strings.Join(append(said[max(0, len(said)-7):], key), " ")
-}
-
-// follow is whether a device has a key now that it said before: then it is still the same one.
-func follow(e map[string]any, key string) bool {
-	said := strings.Fields(str(e["next_pubkey"]))
-	i := slices.Index(said, key)
-	if key == "" || i < 0 {
-		return false
+// follow is whether a device is still the one that this is saved about. With the same key it is. It can have got another one, and the root helper, which
+// changes them, says which it had before: nothing that a device or its person says counts for this, because switching a person off has to reach their devices.
+// newer is that what is saved is from before the change.
+func follow(e map[string]any, key, was string) (same, newer bool) {
+	had := str(e["pubkey"])
+	if had == "" || key == "" || had == key {
+		return true, false
 	}
-	if app := str(e["app"]); app != "" && app == str(e["pubkey"]) { // it connects to an exit node by itself, also with this one
-		e["app"] = key
+	if slices.Contains(strings.Fields(was), had) {
+		return true, true
 	}
-	e["pubkey"] = key
-	if said = said[i+1:]; len(said) > 0 {
-		e["next_pubkey"] = strings.Join(said, " ")
-	} else {
-		delete(e, "next_pubkey")
-	}
-	return true
+	return slices.Contains(strings.Fields(str(e["was"])), key), false // the other way round: what is listed is from before the change
 }
 
 // settled adds what was still missing about a device.
-func settled(e map[string]any, name, key, tunnel string) (_ map[string]any, changed bool) {
-	changed = follow(e, key)
-	if e == nil || tunnel != "" && str(e["pubkey"]) != "" && str(e["pubkey"]) != key { // another device had this name
+func settled(e map[string]any, name, key, was, tunnel string) (_ map[string]any, changed bool) {
+	same, newer := follow(e, key, was)
+	if e == nil || tunnel != "" && !same { // another device had this name
 		e = map[string]any{}
+	}
+	if newer {
+		if app := str(e["app"]); app != "" && app == str(e["pubkey"]) { // it connects to an exit node by itself, also with this one
+			e["app"] = key
+		}
+		e["pubkey"], e["was"], changed = key, was, true
 	}
 	now := time.Now().Unix()
 	if tunnel != "" {
@@ -213,7 +208,8 @@ func (m *Meta) readTunnels(ctx context.Context, clients []map[string]any) map[st
 	for _, c := range clients {
 		name := str(c["name"])
 		e := known[name]
-		if m.unreadable[name] || str(e["tunnel"]) != "" && (str(e["pubkey"]) == "" || e["pubkey"] == c["pubkey"]) {
+		same, _ := follow(e, str(c["pubkey"]), str(c["was"]))
+		if m.unreadable[name] || str(e["tunnel"]) != "" && same {
 			continue
 		}
 		if split == "" {

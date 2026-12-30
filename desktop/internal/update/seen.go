@@ -31,5 +31,10 @@ func (s Seen) Ripe(now Source) bool {
 	return s.At > 0 && s == s.Note(now) && now.At.Unix()-s.At >= int64(Wait/time.Second)
 }
 
+// Gone is whether a look did not find a downloaded file as it was. For one that somebody pressed the button for, a newer version does not count: they wanted this one.
+func (s Staged) Gone(now Source, pressed bool) bool {
+	return !s.Same(now) && !(pressed && Updater{Current: s.Version}.Newer(now.Version))
+}
+
 // Same is whether a downloaded file is the one that this look found.
 func (s Staged) Same(now Source) bool { return s.Version == now.Version && s.Sum == now.Sum }

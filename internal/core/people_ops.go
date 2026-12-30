@@ -205,7 +205,7 @@ const devicesEach = 10
 // PersonDevice gives somebody who has just signed in the settings of a device for the phone or PC they sit at. It is called
 // wanted there, and machine is always the same for it: so the same phone or PC gets the device back that it had.
 func PersonDevice(ctx context.Context, op OpContext, p *people.Person, wanted, machine, key string) (map[string]any, error) {
-	if key != "" && !keyRe.MatchString(key) {
+	if key != "" && !ownKeyRe.MatchString(key) {
 		return nil, errBadKey
 	}
 	op.CallerUser = p.Name

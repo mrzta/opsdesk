@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -246,16 +247,22 @@ func TestANewKeyKeepsTheRule(t *testing.T) {
 	if _, err := reachDevice(ctx, op, reachInput{Name: "tv_box", Mode: "none"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := op.Meta.Set("tv_box", func(e map[string]any) { e["next_pubkey"] = "NEW" }); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		e, _ := settled(op.Meta.Load()["tv_box"], "tv_box", "NEW", "full")
-		if rule := ownRule(e); rule == nil || rule.Mode != "none" || e["pubkey"] != "NEW" || e["next_pubkey"] != nil {
-			t.Errorf("%+v", e)
+	// The page looks twice with the new key. One that had asked before the change comes after that, and changes nothing.
+	for _, now := range []struct{ key, was, saved string }{{"NEW", "OLD OLDER", "NEW"}, {"NEW", "OLD OLDER", "NEW"}, {"OLD", "OLDER", "NEW"}, {"NEWEST", "NEW OLD", "NEWEST"}} {
+		tunnel := "" // the profile is only read for a device that is not known
+		if same, _ := follow(op.Meta.Load()["tv_box"], now.key, now.was); !same {
+			tunnel = "full"
+		}
+		err := op.Meta.Set("tv_box", func(e map[string]any) {
+			after, _ := settled(maps.Clone(e), "tv_box", now.key, now.was, tunnel)
+			clear(e)
+			maps.Copy(e, after)
+		})
+		if e := op.Meta.Load()["tv_box"]; err != nil || ownRule(e) == nil || ownRule(e).Mode != "none" || e["pubkey"] != now.saved {
+			t.Errorf("%v: %+v %v", now, e, err)
 		}
 	}
-	if e, _ := settled(op.Meta.Load()["tv_box"], "tv_box", "OTHER", "full"); ownRule(e) != nil {
+	if e, _ := settled(op.Meta.Load()["tv_box"], "tv_box", "OTHER", "ANOTHER", "full"); ownRule(e) != nil {
 		t.Error("another device got its rule")
 	}
 	if h.told("tv_box") != "" {

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.URL
 import java.io.OutputStream
@@ -73,8 +74,9 @@ class Updater(private val context: Context, private val store: SessionStore) {
             if (now) state.update { it.copy(checking = true, error = null) }
             try {
                 val (list, at) = get(LIST, FEED_MAX)
-                val found = newest(list, BuildConfig.VERSION_NAME)
-                val sum = found?.let { sum(get("${from(it)}/SHA256SUMS", FEED_MAX).first, it.apk) }
+                val listed = newest(list, BuildConfig.VERSION_NAME)
+                val sum = listed?.let { sum(sums(it), it.apk) }
+                val found = listed.takeIf { sum != null } // without its file it was taken back, or is still on its way
                 val checked = System.currentTimeMillis()
                 store.updateChecked = checked
                 if (found != null && found.version != store.updateFound) context.app.log.info("update", "Version ${found.version} is available")
@@ -122,6 +124,13 @@ class Updater(private val context: Context, private val store: SessionStore) {
     @Volatile private var waited: String? = null
 
     val waits get() = waited == null
+
+    /** What the release says of its files; "" when they are not there. A page that can't be asked is another thing: then nothing is known. */
+    private fun sums(release: Release): String = try {
+        get("${from(release)}/SHA256SUMS", FEED_MAX).first
+    } catch (_: FileNotFoundException) {
+        ""
+    }
 
     private fun from(release: Release) = "$SERVER/$REPO/releases/download/${release.tag}"
 
@@ -213,6 +222,7 @@ class Updater(private val context: Context, private val store: SessionStore) {
             conn.connectTimeout = Api.TIMEOUT_MS
             conn.readTimeout = Api.TIMEOUT_MS
             conn.setRequestProperty("User-Agent", "OpsDesk VPN for Android")
+            if (conn.responseCode == 404 || conn.responseCode == 410) throw FileNotFoundException("The release page does not have that file any more.")
             if (conn.responseCode != 200) throw IOException("The release page answered with an error (${conn.responseCode}).")
             conn.inputStream.use { input ->
                 val buffer = ByteArray(64 * 1024)

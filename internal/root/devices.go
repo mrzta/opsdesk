@@ -112,6 +112,7 @@ func (c *Call) newProfile(tunnel string, defaults map[string]string, priv, psk, 
 func (c *Call) deviceFiles(name string) (files []string, copied string) {
 	files = []string{
 		c.wgConf(), c.clientsFile(), c.profile(name), c.keyFile(name, "priv"), c.keyFile(name, "pub"), c.keyFile(name, "psk"),
+		c.keyFile(name, "was"),
 	}
 	if home := c.homeCopies(); home != "" {
 		copied = filepath.Join(home, name+".conf")
@@ -280,6 +281,7 @@ func (c *Call) cmdAdd(args []string) error {
 		return errors.Join(
 			c.keysFolder(),
 			c.privateKey(name, priv),
+			removeFile(c.keyFile(name, "was")),
 			writeNew(c.keyFile(name, "pub"), pub+"\n", 0o600),
 			writeNew(c.keyFile(name, "psk"), psk+"\n", 0o600),
 			writeNew(c.profile(name), profile, 0o600),
@@ -330,7 +332,12 @@ func (c *Call) turn(args []string, on bool) error {
 		block = strings.ReplaceAll(block, "\n", "\n"+disabled)
 	}
 	if changed := conf[:from] + block[1:] + "\n" + conf[to:]; changed != conf {
-		err = c.changeWireGuard([]string{c.wgConf()}, func() error { return writeOver(c.wgConf(), changed) })
+		err = c.changeWireGuard([]string{c.wgConf(), c.nextKeysFile(), c.newKeysFile()}, func() error {
+			if on {
+				return writeOver(c.wgConf(), changed)
+			}
+			return errors.Join(writeOver(c.wgConf(), changed), c.noNewKey(d.Name)) // switched on again, it has the key that it had
+		})
 		if st := c.loadNet(); err == nil && st.Outside[d.Name] != "" { // its address at its exit comes and goes with its rules
 			err = c.applyNetwork(st)
 		}
@@ -349,12 +356,12 @@ func (c *Call) cmdRemove(args []string) error {
 	}
 	from, to, _ := c.block(conf, d.Name) // it may have none
 	files, _ := c.deviceFiles(d.Name)
-	err = c.changeWireGuard(files, func() error {
+	err = c.changeWireGuard(append(slices.Clone(files), c.nextKeysFile(), c.newKeysFile()), func() error {
 		others := slices.DeleteFunc(strings.SplitAfter(listed, "\n"), func(line string) bool {
 			f := strings.Fields(line)
 			return len(f) > 0 && f[0] == d.Name
 		})
-		err := errors.Join(writeOver(c.clientsFile(), strings.Join(others, "")), writeOver(c.wgConf(), conf[:from]+conf[to:]))
+		err := errors.Join(writeOver(c.clientsFile(), strings.Join(others, "")), writeOver(c.wgConf(), conf[:from]+conf[to:]), c.noNewKey(d.Name))
 		for _, path := range files[2:] {
 			err = errors.Join(err, removeFile(path))
 		}

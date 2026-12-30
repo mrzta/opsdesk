@@ -73,6 +73,21 @@ func (c *Call) endNextKeys() error {
 	return c.syncWireGuard()
 }
 
+// noNewKey ends the keys that a device would have got, in either way.
+func (c *Call) noNewKey(name string) error {
+	next, trying := map[string]nextKey{}, map[string]newKey{}
+	var err1, err2 error
+	if readJSON(c.nextKeysFile(), &next) && next[name].Pub != "" {
+		delete(next, name)
+		err1 = c.saveNextKeys(next)
+	}
+	if readJSON(c.newKeysFile(), &trying) && trying[name].Pub != "" {
+		delete(trying, name)
+		err2 = c.saveNewKeys(trying)
+	}
+	return errors.Join(err1, err2)
+}
+
 // ownProfile is the profile of a device that makes its own key.
 func ownProfile(profile, psk string) string {
 	return setLine(setLine(profile, "Interface", "PrivateKey", ""), "Peer", "PresharedKey", psk)
@@ -117,8 +132,16 @@ func (c *Call) cmdKey(args []string) error {
 
 // cmdKeyUsed gives every device whose next key has connected that key as its only one.
 func (c *Call) cmdKeyUsed([]string) error {
-	keys, used := c.nextKeys(), c.answered()
+	keys := c.nextKeys()
+	used, up := c.answered()
 	var failed error
+	if up && missing(keys, used) { // WireGuard was started by something else, and that reads only its own file
+		if failed = c.syncWireGuard(); failed == nil {
+			if used, _ = c.answered(); missing(keys, used) {
+				failed = errors.New("WireGuard does not take the key that waits")
+			}
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(keys)) {
 		k := keys[name]
 		if !used[k.Pub] {
@@ -143,20 +166,30 @@ func (c *Call) cmdKeyUsed([]string) error {
 	return c.ok(failed)
 }
 
-// answered are the keys that WireGuard has shaken hands with.
-func (c *Call) answered() map[string]bool {
-	out := map[string]bool{}
-	for line := range strings.Lines(c.run("wg", "show", c.iface, "latest-handshakes").out) {
+func missing(keys map[string]nextKey, in map[string]bool) bool {
+	for _, k := range keys {
+		if _, there := in[k.Pub]; !there {
+			return true
+		}
+	}
+	return false
+}
+
+// answered are the keys that WireGuard knows, and whether it has shaken hands with them.
+func (c *Call) answered() (out map[string]bool, up bool) {
+	out = map[string]bool{}
+	r := c.run("wg", "show", c.iface, "latest-handshakes")
+	for line := range strings.Lines(r.out) {
 		if f := strings.Fields(line); len(f) == 2 {
 			at, err := strconv.ParseInt(f[1], 10, 64)
 			out[f[0]] = err == nil && at > 0
 		}
 	}
-	return out
+	return out, r.code == 0
 }
 
-// watchNextKeys looks whether a key that waits has connected: twice a second just after a sign-in, when somebody sits in front of it, and then every five
-// seconds. While none waits this only looks at a file.
+// watchNextKeys looks whether a key that waits has connected: twice a second just after a sign-in, when somebody sits in front of it, and then every
+// second: until the new key takes over, the device has a connection that nothing passes. While none waits this only looks at a file.
 func (h *Helper) watchNextKeys(stop <-chan struct{}) {
 	wait, said := time.Duration(0), ""
 	for {
@@ -186,12 +219,13 @@ func (h *Helper) lookAtNextKeys() (wait time.Duration, err error) {
 	if st, err := os.Stat(h.nextKeysFile()); err != nil || st.Size() < 5 || !readJSON(h.nextKeysFile(), &saved) || len(saved) == 0 {
 		return 0, nil //nolint:nilerr // none waits
 	}
-	wait = 5 * time.Second
+	wait = time.Second
 	c := &Call{Helper: h}
 	if err := c.load(); err != nil {
 		return wait, err
 	}
-	used, now := c.answered(), false
+	used, up := c.answered()
+	now := up && missing(c.nextKeys(), used)
 	for _, k := range saved {
 		now = now || used[k.Pub]
 		if since := time.Since(time.Unix(k.At, 0)); since > 0 && since < nextKeyBusy {
@@ -199,7 +233,9 @@ func (h *Helper) lookAtNextKeys() (wait time.Duration, err error) {
 		}
 	}
 	if now {
-		_, err = h.Do([]string{"client-key-used"}, strings.NewReader(""))
+		if _, err = h.Do([]string{"client-key-used"}, strings.NewReader("")); err != nil {
+			wait = time.Minute
+		}
 	}
 	return wait, err
 }

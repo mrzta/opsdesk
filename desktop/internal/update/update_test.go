@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"wintray/brand"
 )
@@ -188,5 +189,69 @@ func TestPublished(t *testing.T) {
 	srv.Close()
 	if _, err := u.Published(context.Background()); err == nil {
 		t.Error("no list, and nothing was said")
+	}
+}
+
+// A release is taken back: its tag can still be listed when its files are gone. That is an answer, so the day starts again when they come back. No answer
+// at all changes nothing.
+func TestTakenBack(t *testing.T) {
+	status, name, now := 200, brand.This.MSI("4.2.0"), time.Date(2027, 1, 4, 8, 0, 0, 0, time.UTC)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Date", now.Format(http.TimeFormat))
+		if r.URL.Path == "/releases.atom" {
+			fmt.Fprint(w, "<entry><link href=\"https://x.example/releases/tag/desktop-v4.2.0\"/></entry>\n")
+			return
+		}
+		w.WriteHeader(status)
+		fmt.Fprintf(w, "abcd  %s\n", name)
+	}))
+	defer srv.Close()
+	before := Releases
+	Releases = srv.URL
+	defer func() { Releases = before }()
+	u := Updater{Current: "4.1.0", HTTP: srv.Client()}
+	for how, away := range map[string]struct {
+		status int
+		name   string
+		again  bool // the day starts again
+	}{
+		"the files are gone": {404, name, true}, "for good": {410, name, true}, "this app's file is gone": {200, "other.msi", true}, "the page has a fault": {503, name, false},
+	} {
+		var seen Seen
+		look := func(after time.Duration) (Source, error) {
+			now = now.Add(after)
+			src, err := u.Published(context.Background())
+			if err == nil { // as looked in the app does
+				seen = seen.Note(src)
+			}
+			return src, err
+		}
+		if src, err := look(0); err != nil || src.Sum != "abcd" {
+			t.Fatal(src, err)
+		}
+		status, name = away.status, away.name
+		src, err := look(time.Hour)
+		if (err == nil) != away.again || away.again && (src.Version != "4.1.0" || src.Sum != "") {
+			t.Errorf("%s: %+v %v", how, src, err)
+		}
+		if away.again && !(Staged{Version: "4.2.0", Sum: "abcd"}).Gone(src, true) {
+			t.Errorf("%s, and the one that somebody wanted still installs", how)
+		}
+		status, name = 200, brand.This.MSI("4.2.0")
+		if src, err = look(24 * time.Hour); err != nil || seen.Ripe(src) == away.again {
+			t.Errorf("%s: a day later it is ripe: %v, %v", how, seen.Ripe(src), err)
+		}
+	}
+	s := Staged{Version: "4.2.0", Sum: "abcd"}
+	for i, want := range []struct {
+		now             Source
+		byItself, asked bool
+	}{
+		{Source{Version: "4.2.0", Sum: "abcd"}, false, false}, {Source{Version: "4.2.0", Sum: "ffff"}, true, true},
+		{Source{Version: "4.3.0", Sum: "ffff"}, true, false}, {Source{Version: "4.1.0"}, true, true},
+	} {
+		if s.Gone(want.now, false) != want.byItself || s.Gone(want.now, true) != want.asked {
+			t.Error(i, s.Gone(want.now, false), s.Gone(want.now, true))
+		}
 	}
 }

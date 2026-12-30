@@ -280,9 +280,9 @@ POST /pc/join {"code":"<pc_code 1>","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFR
 POST /pc/join {"code":"<pc_code 1>","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 4c8d0da6
 ! from 10.8.0.2 && GET /api/agent/vpn/settings => 401 4531006a
 ! with Authorization: Bearer <token 1> && GET /api/agent/vpn/settings && POST /api/agent/vpn/prepare {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 200 200 dc4aac2b
-POST /api/agent/vpn/confirm {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 409 16e6f19b
+POST /api/agent/vpn/confirm {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 409 ef24fbf0
 clients.list => 403 988b864b
-! from 10.8.0.9 && GET /api/agent/vpn/settings && POST /api/agent/vpn/confirm {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 200 34c8e46f
+! from 10.8.0.9 && GET /api/agent/vpn/settings && POST /api/agent/vpn/confirm {"public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 403 200 d9b2b477
 ! from 192.0.2.7 && ! with && app_tokens.list => 200 d994b27f
 security.disable_2fa {"password":"<password>","code":"<codes 3>"} => 200 1c4efcc9
 ! from 10.8.0.2 && ! with Authorization: Bearer <token 1> && GET /api/agent/vpn/settings => 403 eaa64908

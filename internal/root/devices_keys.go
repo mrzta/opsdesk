@@ -185,6 +185,11 @@ func (c *Call) takeKey(name, pub, psk, conf, listed string) (files []string, wri
 	if err != nil {
 		return nil, nil, err
 	}
+	d, err := c.device(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	was := append([]string{pub, d.Pubkey}, c.was(d)...)
 	block := setLine(setLine(conf[from:to], "Peer", "PublicKey", pub), "Peer", "PresharedKey", psk)
 	profile := ownProfile(string(old), psk)
 	files, copied := c.deviceFiles(name)
@@ -196,6 +201,7 @@ func (c *Call) takeKey(name, pub, psk, conf, listed string) (files []string, wri
 			c.keysFolder(),
 			writeNew(c.keyFile(name, "pub"), pub+"\n", 0o600),
 			writeNew(c.keyFile(name, "psk"), psk+"\n", 0o600),
+			writeNew(c.keyFile(name, "was"), strings.Join(was[:min(len(was), wasMost)], "\n")+"\n", 0o600),
 			removeFile(c.keyFile(name, "priv")),
 		)
 		if regular(copied) { // also one that was edited: its private key is of no use any more

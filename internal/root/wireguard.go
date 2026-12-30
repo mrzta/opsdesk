@@ -22,6 +22,7 @@ import (
 //	configs/clients.txt  NAME PUBLICKEY CREATED IPV4-AS-A-NUMBER
 //	configs/NAME.conf    the device's own profile
 //	keys/NAME_{priv,pub,psk}
+//	keys/NAME_was           once a device has changed its key: the one that it has, then those from before, the newest first
 const disabled = "#[disabled] "
 
 var offRe = regexp.MustCompile(`(?m)^#\[disabled\] ### begin (\S+) ###`)
@@ -33,6 +34,27 @@ type device struct {
 	IP      string `json:"ip"`
 	IP6     string `json:"ip6"`
 	Enabled bool   `json:"enabled"`
+	Was     string `json:"was,omitempty"` // its keys from before, in a list for the interface: with another one it is still the same device
+}
+
+const wasMost = 20
+
+// was are the keys that a device had before. Whoever got its name later has another key, so that is not theirs.
+func (c *Call) was(d device) []string {
+	keys := strings.Fields(readText(c.keyFile(d.Name, "was")))
+	if len(keys) < 2 || keys[0] != d.Pubkey {
+		return nil
+	}
+	return keys[1:]
+}
+
+// withWas is devices for the interface.
+func (c *Call) withWas() ([]device, error) {
+	all, err := c.devices()
+	for i := range all {
+		all[i].Was = strings.Join(c.was(all[i]), " ")
+	}
+	return all, err
 }
 
 type peer struct {
@@ -100,7 +122,7 @@ func (c *Call) devices() ([]device, error) {
 			return nil, die("bad line in %s: %s", c.clientsFile(), quoted(f[0]))
 		}
 		ip := numberIP(uint32(number))
-		out = append(out, device{f[0], f[1], created, ip.String(), c.ip6(ip), !off[f[0]]})
+		out = append(out, device{f[0], f[1], created, ip.String(), c.ip6(ip), !off[f[0]], ""})
 	}
 	return out, nil
 }
@@ -159,7 +181,7 @@ func (c *Call) dump() (port int, peers []peer, r result) {
 }
 
 func (c *Call) cmdList([]string) error {
-	all, err := c.devices()
+	all, err := c.withWas()
 	if err != nil {
 		return err
 	}
@@ -168,7 +190,7 @@ func (c *Call) cmdList([]string) error {
 
 // cmdSnapshot is what the interface asks for every few seconds. An interface that is down is reported, no error.
 func (c *Call) cmdSnapshot([]string) error {
-	all, err := c.devices()
+	all, err := c.withWas()
 	if err != nil {
 		return err
 	}

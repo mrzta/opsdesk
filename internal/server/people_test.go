@@ -32,7 +32,8 @@ func (b *box) connects(name string) {
 	defer b.mu.Unlock()
 	for _, d := range b.devices {
 		if key := b.next[name]; d["name"] == name && key != "" {
-			d["pubkey"] = key
+			was, _ := d["was"].(string)
+			d["pubkey"], d["was"] = key, strings.TrimSpace(d["pubkey"].(string)+" "+was)
 			delete(b.next, name)
 		}
 	}
@@ -247,7 +248,7 @@ func TestTheAppsOwnKey(t *testing.T) {
 		if len(b.devices) != 1 || b.devices[0]["name"] != name || b.devices[0]["pubkey"] != pub || len(theirs) != 1 {
 			t.Fatalf("%s: %v, of anna %v", when, b.devices, theirs)
 		}
-		if e := s.Meta.Load()[name]; e["pubkey"] != pub || e["next_pubkey"] != nil || e["person"] != "anna" {
+		if e := s.Meta.Load()[name]; e["pubkey"] != pub || e["person"] != "anna" {
 			t.Errorf("%s: known as %v", when, e)
 		}
 	}
@@ -296,6 +297,20 @@ func TestTheAppsOwnKey(t *testing.T) {
 	last := b.next["pixel"]
 	b.connects("pixel")
 	device("two at once", "pixel", last)
+	// Neither do many keys that the helper refuses, of which nothing is kept: one that waits connects after that, and one that the device had says nothing.
+	if code, _ := appWith(t, s, "anna", password, "pixel", "m1", key("Q")); code != 200 {
+		t.Fatal(code)
+	}
+	for range 3 {
+		if code, _ := appWith(t, s, "anna", password, "pixel", "m1", last); code == 200 {
+			t.Fatal("a key that is in use")
+		}
+		if code, _ := appWith(t, s, "anna", password, "pixel", "m1", strings.Repeat("a", 42)+"B="); code != 400 {
+			t.Fatal("no key has this end:", code)
+		}
+	}
+	b.connects("pixel")
+	device("after many refused ones", "pixel", key("Q"))
 	op("people.switch", `{"name":"anna","on":false}`)
 	if got := b.names(); len(got) != 1 || got[0] != "pixel off" {
 		t.Errorf("anna is switched off, and her devices are %v", got)

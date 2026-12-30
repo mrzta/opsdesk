@@ -135,7 +135,7 @@ func inviteLink(_ context.Context, op OpContext, in linkInput) (any, error) {
 //
 // key is the public half of the key that the app made. Then the private one never was here, or is deleted now. An app from before that has none.
 func Join(ctx context.Context, op OpContext, token, wanted, machine, key, agent string) (map[string]any, error) {
-	if key != "" && !keyRe.MatchString(key) {
+	if key != "" && !ownKeyRe.MatchString(key) {
 		return nil, errBadKey
 	}
 	rec, err := inviteOf(op, token)

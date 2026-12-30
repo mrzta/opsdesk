@@ -1,7 +1,6 @@
 package core
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,8 +19,9 @@ import (
 // until the PC confirms it through the new tunnel (client-key-prepare and client-key-confirm in the helper).
 
 var (
-	keyRe  = regexp.MustCompile(`^[A-Za-z0-9+/]{43}=$`)
-	portRe = regexp.MustCompile(`^[0-9]+$`)
+	keyRe    = regexp.MustCompile(`^[A-Za-z0-9+/]{43}=$`)
+	ownKeyRe = regexp.MustCompile(`^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$`) // of an app, as the root helper takes it: 32 bytes and nothing over
+	portRe   = regexp.MustCompile(`^[0-9]+$`)
 )
 
 var errBadKey = fail("invalid_input", "That is not a WireGuard public key.", 400)
@@ -78,12 +78,6 @@ func PCPrepare(ctx context.Context, op OpContext, device, key string) (map[strin
 
 // PCConfirm makes the new key the PC's only one, once it answered through the new tunnel.
 func PCConfirm(ctx context.Context, op OpContext, device, key, tokenID string) error {
-	// Said before it happens: whoever looks at the devices in between must not take this PC for another one, without its person and its rule.
-	op.PCs.keys.Lock()
-	defer op.PCs.keys.Unlock()
-	if err := op.Meta.Set(device, func(e map[string]any) { expect(e, key) }); err != nil {
-		return err
-	}
 	if _, err := op.pcHelper(ctx, "client-key-confirm", device, key, op.CallerIP); err != nil {
 		op.logFor("pc_key_confirm", device, "refused: "+err.Error())
 		return err
@@ -96,9 +90,6 @@ func PCConfirm(ctx context.Context, op OpContext, device, key, tokenID string) e
 	if err != nil {
 		log.Printf("cannot revoke the earlier app tokens of %s: %v", device, err)
 	}
-	if err := op.Meta.Set(device, func(e map[string]any) { follow(e, key); e["pubkey"] = key }); err != nil {
-		return err
-	}
 	op.dropState()
 	op.logFor("pc_key_confirm", device, "")
 	return nil
@@ -107,17 +98,6 @@ func PCConfirm(ctx context.Context, op OpContext, device, key, tokenID string) e
 // nextKey lets the key that an app made in beside the one that its device has, and is the settings that go with it. It takes over when it has connected; until
 // then the old one works (internal/root/devices_next.go). For an app that just proved who it is for.
 func (o OpContext) nextKey(ctx context.Context, device, key string) (string, error) {
-	o.PCs.keys.Lock() // two at once must not take what the other said
-	defer o.PCs.keys.Unlock()
-	o.dropState()
-	c, err := o.findClient(ctx, device)
-	if err != nil || c == nil {
-		return "", helperFailed(cmp.Or(err, errors.New("no such client")))
-	}
-	// Said before it happens, as in PCConfirm.
-	if err := o.Meta.Set(device, func(e map[string]any) { follow(e, str(c["pubkey"])); expect(e, key) }); err != nil {
-		return "", err
-	}
 	conf, err := o.helperText(ctx, "client-key", device, key)
 	if err != nil {
 		o.logFor("device_key", device, "refused: "+err.Error())
@@ -133,7 +113,7 @@ func PCJoin(ctx context.Context, op OpContext, code, key string) (map[string]any
 	if !op.PCs.limit.Allow(op.CallerIP) {
 		return nil, fail("rate_limited", "Too many attempts. Try again in ten minutes.", 429)
 	}
-	if !keyRe.MatchString(key) {
+	if !ownKeyRe.MatchString(key) {
 		return nil, errBadKey
 	}
 	if op.AppTokens.EnsureRoom() != nil { // said before the code is used up
