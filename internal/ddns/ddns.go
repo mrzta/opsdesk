@@ -35,10 +35,11 @@ const (
 
 // Config is what it needs to know.
 type Config struct {
-	Token string
-	Names []string      // vpn.example.com
-	IPv6  bool          // the AAAA record as well
-	Every time.Duration // how often the address is looked at
+	Token  string            // for every name that has none of its own
+	Tokens map[string]string // name: the token for it, when the names are in zones of several accounts or tokens
+	Names  []string          // vpn.example.com
+	IPv6   bool              // the AAAA record as well
+	Every  time.Duration     // how often the address is looked at
 
 	API, Seen4, Seen6 string                   // "": Cloudflare's
 	Client            *http.Client             // nil: one of its own
@@ -52,17 +53,18 @@ var (
 	id    = regexp.MustCompile(`^[0-9a-f]{32}$`) // of a zone or a record: it becomes part of an address
 )
 
-// FromEnv reads the settings: DDNS_NAME (several with commas), CLOUDFLARE_API_TOKEN_FILE or CLOUDFLARE_API_TOKEN, DDNS_IPV6 and DDNS_EVERY.
+// FromEnv reads the settings: DDNS_NAME (several with commas) with CLOUDFLARE_API_TOKEN_FILE or CLOUDFLARE_API_TOKEN, or DDNS_LIST, a file
+// with a list of names that each have a token (list.go), or both. And DDNS_IPV6 and DDNS_EVERY.
 func FromEnv(get func(string) string, read func(string) ([]byte, error)) (Config, error) {
 	c := Config{Every: usual}
-	for _, n := range strings.Split(get("DDNS_NAME"), ",") {
-		n = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n)), ".")
-		switch {
-		case n == "":
-		case !name.MatchString(n) || len(n) > 253:
-			return c, fmt.Errorf("DDNS_NAME has to be a name like home.example.com, and not: %.100s", n)
-		default:
-			c.Names = append(c.Names, n)
+	names, err := parseNames(get("DDNS_NAME"))
+	if err != nil {
+		return c, fmt.Errorf("DDNS_NAME has to be a name like home.example.com, and not: %.100s", err.Error())
+	}
+	c.Names = names
+	if file := get("DDNS_LIST"); file != "" {
+		if err := c.readList(file, get("DDNS_KEY_FILE"), read); err != nil {
+			return c, err
 		}
 	}
 	if len(c.Names) == 0 {
@@ -76,7 +78,7 @@ func FromEnv(get func(string) string, read func(string) ([]byte, error)) (Config
 		}
 		c.Token = strings.TrimSpace(string(text))
 	}
-	if !token.MatchString(c.Token) {
+	if len(names) > 0 && !token.MatchString(c.Token) {
 		return c, errors.New("there is no API token of Cloudflare in CLOUDFLARE_API_TOKEN or in the file of CLOUDFLARE_API_TOKEN_FILE: make one at dash.cloudflare.com, My Profile, API Tokens, with the template \"Edit zone DNS\" for your zone")
 	}
 	switch strings.ToLower(strings.TrimSpace(get("DDNS_IPV6"))) {
@@ -94,6 +96,29 @@ func FromEnv(get func(string) string, read func(string) ([]byte, error)) (Config
 		c.Every = d
 	}
 	return c, nil
+}
+
+// parseNames reads names with commas between them. The error is the one that is not a name.
+func parseNames(text string) (names []string, err error) {
+	for _, n := range strings.Split(text, ",") {
+		n = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n)), ".")
+		switch {
+		case n == "":
+		case !name.MatchString(n) || len(n) > 253:
+			return nil, errors.New(n)
+		default:
+			names = append(names, n)
+		}
+	}
+	return names, nil
+}
+
+// tokenFor is the token that may change this name.
+func (c *Config) tokenFor(name string) string {
+	if own := c.Tokens[name]; own != "" {
+		return own
+	}
+	return c.Token
 }
 
 func (c *Config) defaults() {
@@ -264,13 +289,14 @@ type record struct {
 // point makes the record of that name say this address. A record that is right is left alone, and of one that is there only the address
 // changes: how long it counts, and whether Cloudflare stands in between, stay as the owner chose.
 func (u *updater) point(ctx context.Context, kind, name string, ip netip.Addr) error {
-	zone, err := u.zone(ctx, name)
+	token := u.tokenFor(name)
+	zone, err := u.zone(ctx, token, name)
 	if err != nil {
 		return err
 	}
 	var found []record
 	query := url.Values{"type": {kind}, "name": {name}}
-	if err := u.call(ctx, http.MethodGet, "/zones/"+zone+"/dns_records?"+query.Encode(), nil, &found); err != nil {
+	if err := u.call(ctx, token, http.MethodGet, "/zones/"+zone+"/dns_records?"+query.Encode(), nil, &found); err != nil {
 		return err
 	}
 	switch {
@@ -278,7 +304,7 @@ func (u *updater) point(ctx context.Context, kind, name string, ip netip.Addr) e
 		return fmt.Errorf("it has %d %s records at Cloudflare, and only one can follow this server: delete the others there", len(found), kind)
 	case len(found) == 0:
 		made := map[string]any{"type": kind, "name": name, "content": ip.String(), "ttl": newTTL, "proxied": false, "comment": "cloudflare-ddns keeps this up to date"}
-		if err := u.call(ctx, http.MethodPost, "/zones/"+zone+"/dns_records", made, nil); err != nil {
+		if err := u.call(ctx, token, http.MethodPost, "/zones/"+zone+"/dns_records", made, nil); err != nil {
 			return err
 		}
 		u.Log("%s: new %s record, %s", name, kind, ip)
@@ -296,7 +322,7 @@ func (u *updater) point(ctx context.Context, kind, name string, ip netip.Addr) e
 	if !id.MatchString(have.ID) {
 		return errors.New("Cloudflare gave an answer that is not understood")
 	}
-	if err := u.call(ctx, http.MethodPatch, "/zones/"+zone+"/dns_records/"+have.ID, map[string]any{"content": ip.String()}, nil); err != nil {
+	if err := u.call(ctx, token, http.MethodPatch, "/zones/"+zone+"/dns_records/"+have.ID, map[string]any{"content": ip.String()}, nil); err != nil {
 		return err
 	}
 	u.Log("%s: %s is now %s, and was %.45s", name, kind, ip, have.Content)
@@ -305,13 +331,13 @@ func (u *updater) point(ctx context.Context, kind, name string, ip netip.Addr) e
 
 // zone is the one that the name is in: the longest that the token may see. vpn.home.example.com is asked for as home.example.com and
 // then as example.com.
-func (u *updater) zone(ctx context.Context, name string) (string, error) {
+func (u *updater) zone(ctx context.Context, token, name string) (string, error) {
 	if found := u.zones[name]; found != "" {
 		return found, nil
 	}
 	for rest := name; strings.Contains(rest, "."); _, rest, _ = strings.Cut(rest, ".") {
 		var all []struct{ ID, Name string }
-		if err := u.call(ctx, http.MethodGet, "/zones?"+url.Values{"name": {rest}}.Encode(), nil, &all); err != nil {
+		if err := u.call(ctx, token, http.MethodGet, "/zones?"+url.Values{"name": {rest}}.Encode(), nil, &all); err != nil {
 			return "", err
 		}
 		if len(all) == 1 && strings.EqualFold(all[0].Name, rest) && id.MatchString(all[0].ID) {
@@ -323,7 +349,7 @@ func (u *updater) zone(ctx context.Context, name string) (string, error) {
 }
 
 // call asks Cloudflare's API. What it says about a no is for the person; the token is in nothing that comes back.
-func (u *updater) call(ctx context.Context, method, path string, send, result any) error {
+func (u *updater) call(ctx context.Context, token, method, path string, send, result any) error {
 	var body io.Reader
 	if send != nil {
 		text, err := json.Marshal(send)
@@ -336,7 +362,7 @@ func (u *updater) call(ctx context.Context, method, path string, send, result an
 	if err != nil {
 		return errors.New("the request could not be made")
 	}
-	req.Header.Set("Authorization", "Bearer "+u.Token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	if send != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -360,7 +386,7 @@ func (u *updater) call(ctx context.Context, method, path string, send, result an
 	if !got.Success || resp.StatusCode/100 != 2 {
 		said := fmt.Sprintf("Cloudflare said no (%d)", resp.StatusCode)
 		if len(got.Errors) > 0 {
-			said = fmt.Sprintf("Cloudflare said: %.200s (%d)", strings.ReplaceAll(got.Errors[0].Message, u.Token, "…"), got.Errors[0].Code)
+			said = fmt.Sprintf("Cloudflare said: %.200s (%d)", strings.ReplaceAll(got.Errors[0].Message, token, "…"), got.Errors[0].Code)
 		}
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 			said += ". Is the token still there, and is it for this zone, with Zone, DNS, Edit?"

@@ -2,6 +2,7 @@ package ddns
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -292,5 +293,121 @@ func TestRun(t *testing.T) {
 		}})
 	if len(rests) != 3 || rests[0] != shortest || rests[1] != 5*time.Minute || len(c.records) != 1 {
 		t.Errorf("%v %v", rests, c.records)
+	}
+}
+
+// Names of several zones, each with a token of its own, from a list in which the tokens are sealed.
+func TestAListOfNames(t *testing.T) {
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i)
+	}
+	other := "cf_ANOTHER789abcdefghijklmnopqrstuv"
+	one, err := Seal(key, goodToken)
+	two, err2 := Seal(key, other)
+	again, _ := Seal(key, goodToken)
+	if err != nil || err2 != nil || one == again || strings.Contains(one+two, goodToken) || strings.Contains(two, other) {
+		t.Fatalf("%v %v %s %s", err, err2, one, again)
+	}
+	files := map[string]string{
+		"/list": "# mine\nHome.Example.com,nas.example.com  " + one + "\n\nvpn.another.org\t" + two + "\n",
+		"/key":  base64.StdEncoding.EncodeToString(key) + "\n",
+	}
+	read := func(name string) ([]byte, error) {
+		if text, ok := files[name]; ok {
+			return []byte(text), nil
+		}
+		return nil, errors.New("no such file")
+	}
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	c, err := FromEnv(env(map[string]string{"DDNS_LIST": "/list", "DDNS_KEY_FILE": "/key"}), read)
+	if err != nil || strings.Join(c.Names, " ") != "home.example.com nas.example.com vpn.another.org" ||
+		c.tokenFor("nas.example.com") != goodToken || c.tokenFor("vpn.another.org") != other {
+		t.Fatalf("%+v %v", c.Names, err)
+	}
+	// A name beside the list has the token of the environment.
+	c, err = FromEnv(env(map[string]string{"DDNS_LIST": "/list", "DDNS_KEY_FILE": "/key", "DDNS_NAME": "old.example.com", "CLOUDFLARE_API_TOKEN": goodToken}), read)
+	if err != nil || len(c.Names) != 4 || c.tokenFor("old.example.com") != goodToken || c.tokenFor("vpn.another.org") != other {
+		t.Errorf("%+v %v", c.Names, err)
+	}
+	// A token as it is, without a key.
+	files["/open"] = "home.example.com " + goodToken
+	if c, err := FromEnv(env(map[string]string{"DDNS_LIST": "/open"}), read); err != nil || c.tokenFor("home.example.com") != goodToken {
+		t.Errorf("%v", err)
+	}
+	wrongKey := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	changed := one[:len(one)-2] + "AA"
+	for name, wrong := range map[string]map[string]string{
+		"no key":       {"/list": files["/list"]},
+		"another key":  {"/list": files["/list"], "/key": wrongKey},
+		"not a key":    {"/list": files["/list"], "/key": "abc"},
+		"changed":      {"/list": "home.example.com " + changed, "/key": files["/key"]},
+		"twice":        {"/list": "home.example.com " + one + "\nhome.example.com " + two, "/key": files["/key"]},
+		"only a name":  {"/list": "home.example.com", "/key": files["/key"]},
+		"not a name":   {"/list": "home " + one, "/key": files["/key"]},
+		"not a token":  {"/list": "home.example.com short", "/key": files["/key"]},
+		"nothing":      {"/list": "# nothing\n", "/key": files["/key"]},
+		"no such list": {"/key": files["/key"]},
+	} {
+		files = wrong
+		vars := map[string]string{"DDNS_LIST": "/list", "DDNS_KEY_FILE": "/key"}
+		if name == "no key" {
+			delete(vars, "DDNS_KEY_FILE")
+		}
+		if _, err := FromEnv(env(vars), read); err == nil || strings.Contains(err.Error(), goodToken) || strings.Contains(err.Error(), other) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	files = map[string]string{"/key": base64.StdEncoding.EncodeToString(key)}
+	if got, err := SealWith("/key", " "+goodToken+"\n", read); err != nil || !strings.HasPrefix(got, "sealed:") {
+		t.Errorf("%s %v", got, err)
+	} else if back, err := Open(key, got); err != nil || back != goodToken {
+		t.Errorf("%s %v", back, err)
+	}
+	if _, err := SealWith("/key", "not a token", read); err == nil {
+		t.Error("sealed what is not a token")
+	}
+	if _, err := SealWith("", goodToken, read); err == nil {
+		t.Error("sealed without a key")
+	}
+}
+
+// Every name is changed with its own token, and one that is refused does not stop the other.
+func TestEveryNameItsToken(t *testing.T) {
+	seen := map[string][]string{} // token: the zones it asked for
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/trace" {
+			io.WriteString(w, "ip=203.0.113.7\n")
+			return
+		}
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case tok == "cf_REFUSED789abcdefghijklmnopqrstuv":
+			w.WriteHeader(403)
+			io.WriteString(w, `{"success":false,"errors":[{"code":9109,"message":"Invalid access token"}],"result":null}`)
+		case r.URL.Path == "/zones":
+			seen[tok] = append(seen[tok], r.URL.Query().Get("name"))
+			fmt.Fprintf(w, `{"success":true,"errors":[],"result":[{"id":%q,"name":%q}]}`, zoneID, r.URL.Query().Get("name"))
+		case r.Method == http.MethodGet:
+			io.WriteString(w, `{"success":true,"errors":[],"result":[]}`)
+		default:
+			seen[tok] = append(seen[tok], r.Method)
+			io.WriteString(w, `{"success":true,"errors":[],"result":{}}`)
+		}
+	}))
+	defer srv.Close()
+	said := &strings.Builder{}
+	other := "cf_ANOTHER789abcdefghijklmnopqrstuv"
+	ok := Once(t.Context(), Config{Names: []string{"a.example.com", "b.another.org", "c.third.net"}, Token: goodToken,
+		Tokens: map[string]string{"b.another.org": other, "c.third.net": "cf_REFUSED789abcdefghijklmnopqrstuv"},
+		API:    srv.URL, Seen4: srv.URL + "/trace", Log: func(format string, a ...any) { fmt.Fprintf(said, format+"\n", a...) }})
+	if ok || strings.Join(seen[goodToken], " ") != "a.example.com POST" || strings.Join(seen[other], " ") != "b.another.org POST" {
+		t.Errorf("%v %v", ok, seen)
+	}
+	if !strings.Contains(said.String(), "c.third.net was not changed") || strings.Contains(said.String(), "cf_") {
+		t.Errorf("said: %s", said)
 	}
 }
