@@ -25,11 +25,11 @@ func RegisterSecurity(r *Registry) {
 	define(r, "security.start_2fa", ModeWrite, "Start two-factor enrolment and return the setup key and QR code once.",
 		"rate_limited invalid_password already_enabled", "key:str, qr:str", start2FA)
 	define(r, "security.confirm_2fa", ModeWrite, "Confirm two-factor enrolment with a code and return the recovery codes once.",
-		"rate_limited invalid_code", "codes:list[str]", confirm2FA)
+		"rate_limited invalid_code not_saved", "codes:list[str]", confirm2FA)
 	define(r, "security.cancel_2fa", ModeWrite, "Cancel an unconfirmed two-factor setup and drop its setup key.",
 		"already_enabled", "cancelled:bool", cancel2FA)
 	define(r, "security.disable_2fa", ModeWrite, "Turn off two-factor sign-in after checking the password and a two-factor code.",
-		tried, "was_enabled:bool", disable2FA)
+		"not_saved "+tried, "was_enabled:bool", disable2FA)
 	define(r, "security.new_recovery_codes", ModeWrite, "Replace the recovery codes after password and two-factor code, returning them once.",
 		"not_enabled "+tried, "codes:list[str]", newRecoveryCodes)
 	define(r, "security.change_password", ModeWrite, "Change the admin password and optionally revoke all connected app tokens.",
@@ -180,6 +180,12 @@ func start2FA(_ context.Context, op OpContext, in onlyPasswordInput) (any, error
 	return map[string]any{"key": strings.Join(groups, " "), "qr": qr}, nil
 }
 
+// The change did not reach the disk, so it is not said to be done.
+var (
+	notSaved     = fail("not_saved", "That could not be saved on the server, so nothing was changed. Try again.", 503)
+	notSignedOut = fail("sessions_unavailable", "The browsers could not be signed out: that could not be saved on the server. Try again.", 503)
+)
+
 type codeInput struct {
 	Code string `json:"code"`
 }
@@ -189,7 +195,10 @@ func confirm2FA(_ context.Context, op OpContext, in codeInput) (any, error) {
 	if wait, _ := op.Auth.Limiter.Try(key); wait > 0 {
 		return nil, rateLimited(wait)
 	}
-	codes, _ := op.Accounts.ConfirmTOTP(in.Code)
+	codes, err := op.Accounts.ConfirmTOTP(in.Code)
+	if err != nil {
+		return nil, notSaved
+	}
 	if codes == nil {
 		op.Log("2fa_enable", "failed")
 		return nil, fail("invalid_code", "That code is not right. Check the clock on your phone and try the next one.", 400)
@@ -216,7 +225,10 @@ func disable2FA(_ context.Context, op OpContext, in passwordInput) (any, error) 
 	if err := op.checkBoth(in.Password, in.Code); err != nil {
 		return nil, err
 	}
-	had, _ := op.Accounts.DisableTOTP()
+	had, err := op.Accounts.DisableTOTP()
+	if err != nil {
+		return nil, notSaved
+	}
 	op.Log("2fa_disable", "")
 	return map[string]any{"was_enabled": had}, nil
 }
@@ -268,7 +280,10 @@ func changePassword(_ context.Context, op OpContext, in changePasswordInput) (an
 }
 
 func endAllSessions(_ context.Context, op OpContext, _ none) (any, error) {
-	n, _ := op.Sessions.EndAll()
+	n, err := op.Sessions.EndAll()
+	if err != nil {
+		return nil, notSignedOut
+	}
 	op.Log("sessions_end_all", "", field{Key: "count", Value: n})
 	return map[string]any{"count": n}, nil
 }

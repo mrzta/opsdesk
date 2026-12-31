@@ -190,8 +190,24 @@ func TestSessions(t *testing.T) {
 		if err := s.EndOthers(last); err != nil || !s.CheckAndTouch(last, "192.0.2.3") {
 			t.Error("this browser was signed out too")
 		}
+		// Who goes on working stays signed in, but not for ever.
+		for range 13 {
+			if time.Sleep(time.Hour); !s.CheckAndTouch(last, "192.0.2.3") {
+				t.Fatal("signed out in the middle of the work")
+			}
+		}
+		used, _ := s.Create("Used", "192.0.2.4")
+		for at := time.Duration(0); at < signedInAtMost-time.Hour; at += time.Hour {
+			if time.Sleep(time.Hour); !s.CheckAndTouch(used, "192.0.2.4") {
+				t.Fatalf("signed out after %v", at)
+			}
+		}
+		if time.Sleep(time.Hour); s.CheckAndTouch(used, "192.0.2.4") {
+			t.Error("a session that is used has no end")
+		}
+		idle, _ := s.Create("Idle", "192.0.2.5")
 		time.Sleep(signedInFor)
-		if s.CheckAndTouch(last, "192.0.2.3") {
+		if s.CheckAndTouch(idle, "192.0.2.5") {
 			t.Error("a session has no end")
 		}
 	})

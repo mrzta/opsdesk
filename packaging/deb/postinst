@@ -13,13 +13,14 @@ if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
   fi
   systemctl enable --quiet opsdesk-vpn.service opsdesk-vpn-follow.service
   systemctl restart opsdesk-vpn.service opsdesk-vpn-follow.service || echo "OpsDesk VPN did not start. Why: journalctl -u opsdesk-vpn" >&2
-  # It keeps itself up to date from now on. Who switched that off keeps it off: only a new installation switches it on, and the first
-  # version that can do it.
-  if [ -z "$2" ] || dpkg --compare-versions "$2" lt 4.21.0; then
+  # It keeps itself up to date from now on. Who switched that off keeps it off: only a new installation switches it on, the first
+  # version that can do it, and an installation after the app was removed while it was on (prerm).
+  if [ -z "$2" ] || dpkg --compare-versions "$2" lt 4.21.0 || [ -e /var/lib/opsdesk-vpn-client/updates-on ]; then
     systemctl enable --quiet --now opsdesk-vpn-update.timer || true
   elif systemctl is-enabled --quiet opsdesk-vpn-update.timer 2>/dev/null; then
     systemctl start opsdesk-vpn-update.timer || true
   fi
+  rm -f /var/lib/opsdesk-vpn-client/updates-on
 fi
 if [ "$1" = configure ] && [ -z "$2" ]; then
   echo "OpsDesk VPN is installed, and keeps itself up to date. Connect this PC: sudo opsdesk-vpn up"

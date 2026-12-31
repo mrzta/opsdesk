@@ -42,7 +42,10 @@ func (s *SessionStore) change(do func(live map[string]*SessionEntry) (save bool)
 	return s.lock.With(func() error {
 		live := map[string]*SessionEntry{}
 		_, _ = jsonstate.ReadJSON(s.path, &live) // it logs what is wrong
-		maps.DeleteFunc(live, func(_ string, e *SessionEntry) bool { return e == nil || seconds()-e.Created >= signedInFor.Seconds() })
+		// A session ends when the browser was not seen for a while, and after a week whatever it did.
+		maps.DeleteFunc(live, func(_ string, e *SessionEntry) bool {
+			return e == nil || seconds()-e.Seen >= signedInFor.Seconds() || seconds()-e.Created >= signedInAtMost.Seconds()
+		})
 		if !do(live) {
 			return nil
 		}

@@ -77,6 +77,13 @@ if [ -f compose.yaml ]; then
 elif ls /etc/wireguard/*.conf >/dev/null 2>&1; then
   file=compose.host.yaml
 fi
+# An update changes these. They are kept until it has worked, so that a failed one leaves this folder as it was.
+kept=""
+if [ -f .env ]; then
+  for f in compose.yaml compose.domain.yaml .env; do
+    [ ! -f "$f" ] || { cp -p "$f" "$f.before"; kept="$kept $f"; }
+  done
+fi
 get "$file" compose.yaml
 if [ ! -f .env ]; then
   get docker/env.example .env.new
@@ -142,10 +149,21 @@ fi
 [ -z "$name" ] || [ "$file" != compose.yaml ] || get compose.domain.yaml compose.domain.yaml
 use_name "$name"
 
+wait_healthy() {
+  for _ in $(seq 60); do
+    status=$(docker inspect -f '{{.State.Status}}' opsdesk 2>/dev/null || true)
+    state=$(docker inspect -f '{{.State.Health.Status}}' opsdesk 2>/dev/null || true)
+    [ "$state" != healthy ] || break
+    [ "$status" != exited ] && [ "$status" != dead ] || break
+    sleep 2
+  done
+}
 first="" moving=""
 before=$(docker inspect -f '{{.Image}}' opsdesk 2>/dev/null) || before="" # the version that runs now
 go_back() { # why
   if [ -z "$first" ] && [ -n "$before" ] && [ "$before" != "$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null)" ]; then
+    for f in $kept; do mv -f "$f.before" "$f"; done # the files that fit the version from before
+    kept=""
     OPSDESK_IMAGE=$before docker compose --progress quiet up -d >/dev/null 2>&1 || true
     wait_healthy
     [ "$state" != healthy ] || die "$1
@@ -193,15 +211,6 @@ if [ -z "$(docker ps -aq -f name='^opsdesk$')" ]; then
     fi' || go_back "The data could not be moved into the container."
 fi
 
-wait_healthy() {
-  for _ in $(seq 60); do
-    status=$(docker inspect -f '{{.State.Status}}' opsdesk 2>/dev/null || true)
-    state=$(docker inspect -f '{{.State.Health.Status}}' opsdesk 2>/dev/null || true)
-    [ "$state" != healthy ] || break
-    [ "$status" != exited ] && [ "$status" != dead ] || break
-    sleep 2
-  done
-}
 echo "Starting ..."
 no_name="" started=1
 docker compose --progress quiet up -d || started=""
@@ -308,6 +317,7 @@ else
   fi
   echo
 fi
+for f in $kept; do rm -f "$f.before"; done
 [ -z "$moving" ] || echo "The old package is off but still installed, in case you want to go back."
 [ -z "$no_name" ] || { echo "$no_name"; echo; }
 [ -z "$cert" ] || [ -n "$trusted" ] || { echo "Check code of this server. The certificate that your browser shows has the same one, as SHA-256; if not, somebody is in between:"; echo "$cert" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//'; }

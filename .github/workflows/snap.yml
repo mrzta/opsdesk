@@ -92,6 +92,13 @@ jobs:
           sudo apt-get remove -y -qq opsdesk-vpn
           left=$(sudo nft list tables)
           case $left in *opsdesk*) echo "the rules stay behind: $left"; exit 1 ;; esac # removing it opens this PC
+          # Installed again after it was removed: the updates are on as they were, and off when the person had them off.
+          sudo apt-get install -y -qq ./dist/*-amd64.deb
+          systemctl is-enabled opsdesk-vpn-update.timer
+          sudo opsdesk-vpn update off
+          sudo apt-get remove -y -qq opsdesk-vpn
+          sudo apt-get install -y -qq ./dist/*-amd64.deb
+          ! systemctl is-enabled --quiet opsdesk-vpn-update.timer
           sudo apt-get purge -y -qq opsdesk-vpn
           [ ! -e /var/lib/opsdesk-vpn-client ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -9,6 +9,11 @@ case $1 in
     ;;
   remove | deconfigure)
     if [ -d /run/systemd/system ]; then
+      # Removing switches the updates off. The file says that the person had them on, for when the app is installed again (postinst).
+      if systemctl is-enabled --quiet opsdesk-vpn-update.timer 2>/dev/null; then
+        mkdir -p /var/lib/opsdesk-vpn-client
+        touch /var/lib/opsdesk-vpn-client/updates-on
+      fi
       systemctl disable --quiet --now opsdesk-vpn-update.timer || true
       systemctl disable --quiet opsdesk-vpn.service opsdesk-vpn-follow.service || true
     fi

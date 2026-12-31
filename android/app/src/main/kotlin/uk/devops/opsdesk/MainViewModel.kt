@@ -54,6 +54,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val phone = home.vpn.phone
     private var at: Api? = null
     private var waiting: SignedIn? = null
+    private var invitedTo: Pair<Invitation.Link, Invitation.Found>? = null // an invitation that waits for the same question, not used yet
 
     private val state = MutableStateFlow(Ui())
     val ui = state.asStateFlow()
@@ -165,19 +166,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (yes) if (asked.found == null) look(asked.link, agreed = true) else join(asked.link, asked.found)
     }
 
-    private fun join(link: Invitation.Link, found: Invitation.Found) {
+    private fun join(link: Invitation.Link, found: Invitation.Found, agreed: Boolean = false) {
+        // Asked before the link is used: it works once, and a no must not use it up.
+        if (!agreed && phone.value.client != null && home.store.server != Server(link.origin, found.pin)) {
+            invitedTo = link to found
+            state.update { it.copy(replace = true) }
+            return
+        }
         login { it.copy(busy = true, problem = null) }
         viewModelScope.launch {
             try {
                 val device = withContext(Dispatchers.IO) { Invitation.enter(link, found, Person.phoneName(home), Person.machine(home)) }
                 if (device != null) {
-                    take(device, invitation = true)
+                    take(device, invitation = true, agreed = agreed)
                     return@launch
                 }
                 val pin = found.pin
                 val got = withContext(Dispatchers.IO) { Invitation.open(link, pin) }
                 if (got.settings.isNotEmpty()) {
-                    take(SignedIn(Server(link.origin, pin), null, got.device, got.settings), invitation = true)
+                    take(SignedIn(Server(link.origin, pin), null, got.device, got.settings), invitation = true, agreed = agreed)
                     return@launch
                 }
                 // The server shows the password only now, and the person needs it for the next device.
@@ -222,8 +229,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * What a server gave for this phone. A VPN of another server that is here already is a question. After an [invitation] only the same address with the same
      * certificate is the same server: anybody can make one, and chooses where its name leads to. Who signs in proved to know the server.
      */
-    private suspend fun take(got: SignedIn, invitation: Boolean = false) {
-        val same = if (invitation) home.store.server == got.server else withContext(Dispatchers.IO) { home.vpn.isOf(got.server.address) }
+    private suspend fun take(got: SignedIn, invitation: Boolean = false, agreed: Boolean = false) {
+        val same = agreed || if (invitation) home.store.server == got.server else withContext(Dispatchers.IO) { home.vpn.isOf(got.server.address) }
         if (phone.value.client != null && !same) {
             waiting = got
             state.update { it.copy(replace = true) }
@@ -234,6 +241,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The answer to whether the VPN of another server may go. */
     fun replace(yes: Boolean) {
+        val invited = invitedTo
+        invitedTo = null
+        if (invited != null) { // the invitation is used only now
+            state.update { it.copy(replace = false) }
+            if (yes) join(invited.first, invited.second, agreed = true)
+            return
+        }
         val got = waiting
         waiting = null
         state.update { it.copy(replace = false, login = it.login.copy(busy = yes)) }

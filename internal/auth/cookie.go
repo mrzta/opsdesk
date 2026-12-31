@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	cookieName    = "__Host-opsdeskvpn" // so a browser takes it from this very server only, and over https
-	cookieVersion = "v1"
-	signedInFor   = 12 * time.Hour // since the last request
+	cookieName     = "__Host-opsdeskvpn" // so a browser takes it from this very server only, and over https
+	cookieVersion  = "v1"
+	signedInFor    = 12 * time.Hour     // since the last request
+	signedInAtMost = 7 * 24 * time.Hour // since signing in
 )
 
 // SessionData is what the signed cookie holds.
