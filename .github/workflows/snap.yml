@@ -73,6 +73,14 @@ jobs:
           sudo apt-get install -y -qq ./dist/*-amd64.deb
           systemctl is-active opsdesk-vpn.service opsdesk-vpn-follow.service
           [ "$(opsdesk-vpn version)" = "OpsDesk VPN $(cat .github/version)" ]
+          # It looks for a new version by itself, until somebody says no. Nothing is asked of GitHub here.
+          systemctl is-enabled opsdesk-vpn-update.timer && systemctl is-active opsdesk-vpn-update.timer
+          sudo opsdesk-vpn update off
+          ! systemctl is-enabled --quiet opsdesk-vpn-update.timer
+          sudo apt-get install -y -qq --reinstall ./dist/*-amd64.deb # an update keeps the no
+          ! systemctl is-enabled --quiet opsdesk-vpn-update.timer
+          sudo opsdesk-vpn update on
+          systemctl is-active opsdesk-vpn-update.timer
           code=0; sudo opsdesk-vpn status || code=$?
           [ "$code" = 3 ] # the service answers, and there is no VPN yet
           # Nobody is there to say yes, so nothing is asked of any server and nothing changes.

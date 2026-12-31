@@ -1,0 +1,13 @@
+# Looks for a new version of this package and installs it (desktop/internal/ui/cli_update_linux.go). The timer of the same name starts it.
+# It is a unit of its own, so that the new package can start the VPN's services again without ending what installs it.
+[Unit]
+Description=OpsDesk VPN, looking for a new version
+Documentation=https://github.com/mrzta/opsdesk-vpn man:opsdesk-vpn(8)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/opsdesk-vpn update
+TimeoutStartSec=20min
+Nice=10

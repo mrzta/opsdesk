@@ -9,6 +9,7 @@ case $1 in
     ;;
   remove | deconfigure)
     if [ -d /run/systemd/system ]; then
+      systemctl disable --quiet --now opsdesk-vpn-update.timer || true
       systemctl disable --quiet opsdesk-vpn.service opsdesk-vpn-follow.service || true
     fi
     ;;

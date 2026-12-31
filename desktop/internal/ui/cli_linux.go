@@ -55,6 +55,7 @@ const cliHelp = `OpsDesk VPN %s, in a terminal. It connects this PC to your own 
   opsdesk-vpn list                        this PC and your other devices: their addresses and names
   sudo opsdesk-vpn names allow            use those names here; asked once, for an ending that is a domain of the internet
   sudo opsdesk-vpn leave                  switch the VPN off and delete this PC's connection
+  sudo opsdesk-vpn update [on|off]        install the newest version now; it does that by itself once a day, unless off
        opsdesk-vpn version
 
   --yes   say yes to every question, for a script
@@ -83,6 +84,7 @@ type cli struct {
 	wait   func()
 	ready  func() error                           // nil: nothing to look at. What the VPN needs of this PC, before a link is used that works once
 	lock   func(wait bool) (free func(), ok bool) // one at a time changes the exit node: this program and the one that follows the server
+	upd    *updates                               // nil: something else brings new versions, like the snap store
 }
 
 // CLI is the program. args are those after its name.
@@ -109,6 +111,9 @@ func CLI(args []string) int {
 		lock: func(wait bool) (func(), bool) {
 			return exitLock(filepath.Join(filepath.Dir(data), "run", "exit.lock"), wait)
 		},
+	}
+	if os.Getenv("SNAP") == "" {
+		c.upd = debUpdates()
 	}
 	c.secret = func(prompt string) (string, error) {
 		fmt.Fprint(c.errs, prompt)
@@ -140,7 +145,7 @@ func (c *cli) run(args []string) int {
 		words = []string{"help"}
 	}
 	name, rest := words[0], words[1:]
-	most := map[string]int{"join": 1, "signin": 2, "exit": 1, "kill-switch": 1, "dns-protection": 1, "names": 1, "list": 0, "devices": 0}
+	most := map[string]int{"join": 1, "signin": 2, "exit": 1, "kill-switch": 1, "dns-protection": 1, "names": 1, "list": 0, "devices": 0, "update": 1}
 	if len(rest) > most[name] {
 		return c.usage("That is too much after " + cut(name, 40) + ".")
 	}
@@ -184,6 +189,8 @@ func (c *cli) run(args []string) int {
 		err = c.names("")
 	case "names":
 		err = c.names(first)
+	case "update":
+		err = c.update(first)
 	case "follow": // the system starts it (packaging/deb)
 		err = c.follow()
 	default:

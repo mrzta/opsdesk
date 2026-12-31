@@ -1,0 +1,13 @@
+# Once a day, at a time that differs from PC to PC, and after a start when the PC was off at that time.
+# Off and on again: sudo opsdesk-vpn update off, sudo opsdesk-vpn update on
+[Unit]
+Description=OpsDesk VPN looks for a new version once a day
+Documentation=https://github.com/mrzta/opsdesk-vpn man:opsdesk-vpn(8)
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=12h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -56,6 +56,16 @@ type Updater struct {
 	Key     ed25519.PublicKey // empty: updates are off
 	Current string
 	HTTP    *http.Client // nil: a normal client with system certificates
+	// File is the name of this program's file in a release. nil: the installer for Windows. A release has the files of all apps, each
+	// with its own signature, and one app takes only its own.
+	File func(version string) string
+}
+
+func (u Updater) file(version string) string {
+	if u.File != nil {
+		return u.File(version)
+	}
+	return brand.This.MSI(version)
 }
 
 // New is the updater of this build.
@@ -276,7 +286,7 @@ func (u Updater) sum(ctx context.Context, base, version string) (string, error) 
 		return "", err
 	}
 	for _, line := range strings.Split(sums, "\n") {
-		if f := strings.Fields(line); len(f) == 2 && strings.TrimPrefix(f[1], "*") == brand.This.MSI(version) {
+		if f := strings.Fields(line); len(f) == 2 && strings.TrimPrefix(f[1], "*") == u.file(version) {
 			return strings.ToLower(f[0]), nil
 		}
 	}
@@ -330,7 +340,7 @@ func (u Updater) Fetch(ctx context.Context, src Source, dir string) (_ *Staged, 
 		return nil, errors.New("That is not a newer version.")
 	}
 	base := strings.TrimSuffix(src.URL, "/") + "/"
-	name := brand.This.MSI(src.Version)
+	name := u.file(src.Version)
 	sigText, err := u.text(ctx, base+name+".sig")
 	if err != nil {
 		return nil, err
