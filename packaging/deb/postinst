@@ -3,6 +3,8 @@
 set -e
 if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
   systemctl daemon-reload
+  # The VPN sets the DNS server through it. Its own package switches it on, but does not start it everywhere.
+  systemctl start systemd-resolved.service || echo "systemd-resolved did not start, and the VPN needs it. Why: systemctl status systemd-resolved" >&2
   systemctl enable --quiet opsdesk-vpn.service opsdesk-vpn-follow.service
   systemctl restart opsdesk-vpn.service opsdesk-vpn-follow.service || echo "OpsDesk VPN did not start. Why: journalctl -u opsdesk-vpn" >&2
 fi
