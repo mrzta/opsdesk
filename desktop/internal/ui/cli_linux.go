@@ -52,7 +52,8 @@ const cliHelp = `OpsDesk VPN %s, in a terminal. It connects this PC to your own 
   sudo opsdesk-vpn kill-switch on|off     reach nothing but the VPN, also not the devices at home
   sudo opsdesk-vpn dns-protection on|off  ask for names only inside the VPN
   sudo opsdesk-vpn leaks                  try to get past the VPN
-  sudo opsdesk-vpn names [allow]          the names of your other devices
+  opsdesk-vpn list                        this PC and your other devices: their addresses and names
+  sudo opsdesk-vpn names allow            use those names here; asked once, for an ending that is a domain of the internet
   sudo opsdesk-vpn leave                  switch the VPN off and delete this PC's connection
        opsdesk-vpn version
 
@@ -139,7 +140,7 @@ func (c *cli) run(args []string) int {
 		words = []string{"help"}
 	}
 	name, rest := words[0], words[1:]
-	most := map[string]int{"join": 1, "signin": 2, "exit": 1, "kill-switch": 1, "dns-protection": 1, "names": 1}
+	most := map[string]int{"join": 1, "signin": 2, "exit": 1, "kill-switch": 1, "dns-protection": 1, "names": 1, "list": 0, "devices": 0}
 	if len(rest) > most[name] {
 		return c.usage("That is too much after " + cut(name, 40) + ".")
 	}
@@ -176,6 +177,11 @@ func (c *cli) run(args []string) int {
 		err = c.protect(wire.OpLeaks, first)
 	case "leaks":
 		err = c.leaks()
+	case "list", "devices":
+		if first != "" {
+			return c.usage("list takes nothing after it")
+		}
+		err = c.names("")
 	case "names":
 		err = c.names(first)
 	case "follow": // the system starts it (packaging/deb)
@@ -769,9 +775,15 @@ func (c *cli) names(what string) error {
 		if st == nil {
 			return nil
 		}
+		// This PC first: what the others call it, which only the server knows.
+		if st.There() {
+			if _, own := c.where(c.settings(), st); own != "" {
+				c.row("", "This PC: "+own)
+			}
+		}
 		all := make([]string, 0, len(st.Names))
 		for name, address := range st.Names {
-			all = append(all, fmt.Sprintf("%-15s %s", stripControl(address), stripControl(name)))
+			all = append(all, wire.HostsLine(fmt.Sprintf("%-15s", stripControl(address)), stripControl(name), ""))
 		}
 		sort.Strings(all)
 		for _, l := range all {

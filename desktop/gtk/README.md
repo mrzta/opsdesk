@@ -75,7 +75,8 @@ To try it with the snap installed:
 | `sudo opsdesk-vpn kill-switch on\|off` | reaches nothing but the VPN, also not the devices at home |
 | `sudo opsdesk-vpn dns-protection on\|off` | asks for names only inside the VPN; on from the start |
 | `sudo opsdesk-vpn leaks` | tries to get past the VPN, as a program on this PC could |
-| `sudo opsdesk-vpn names [allow]` | the names of the other devices; `allow` is the yes to their ending |
+| `opsdesk-vpn list` | this PC and the other devices: their addresses and names (`names` says the same) |
+| `sudo opsdesk-vpn names allow` | the yes to the ending of those names, when it is a domain of the internet |
 | `sudo opsdesk-vpn leave` | switches the VPN off and deletes this PC's connection |
 
 It ends with 0 when it worked, 1 when it did not (and says why), 2 for a command it does not know, and 3 for `status` without a connection.

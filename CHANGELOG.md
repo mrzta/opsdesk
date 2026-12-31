@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.20.1 (2026-12-31)
+
+- **`opsdesk-vpn list`** in the app for a terminal: this PC and your other devices, with their addresses, their names and the word that is enough. `names` says the same.
+
 ## 4.20.0 (2026-12-31)
 
 **Every device knows its name, and the others by one word.** With an ending for the names (Settings, Names), like `int.example.com`:
