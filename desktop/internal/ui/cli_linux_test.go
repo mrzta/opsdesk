@@ -244,6 +244,17 @@ func TestNamesAfterJoin(t *testing.T) {
 	if !strings.Contains(s.errs.String(), "say yes only when it is yours") {
 		t.Errorf("the question: %s", s.errs)
 	}
+	// The list: this PC first, then the others with their address, their name and the word that is enough.
+	s.out.Reset()
+	for _, word := range []string{"list", "names", "devices"} {
+		s.out.Reset()
+		if code := s.run([]string{word}); code != cliDone || s.out.String() != "This PC: pc.int.example.com\n10.8.0.9        nas.int.example.com nas\n" {
+			t.Errorf("%s: %d %q", word, code, s.out)
+		}
+	}
+	if code := s.run([]string{"list", "more"}); code != cliUsage {
+		t.Errorf("list with more: %d", code)
+	}
 	// A no, and nothing is taken. It says how to do it later.
 	if s, names := join("y\nn\n", public, false); len(names) != 0 || !strings.Contains(s.out.String(), "names allow") {
 		t.Errorf("%+v %s", names, s.out)
