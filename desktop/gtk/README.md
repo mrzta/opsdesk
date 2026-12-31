@@ -9,6 +9,8 @@ Three programs, all without a C compiler:
 
 Not there yet, compared with Windows: connecting with a file or a code.
 
+A PC without a screen has `opsdesk-vpn` (`../cmd/cli`, the code is `../internal/ui/cli_linux.go`) in place of the first two: see [Without a screen](#without-a-screen).
+
 `sh ../internal/vpn/linux/leaks.sh` tries to get past the VPN in every state, in a container without a network. Run it after every change to the service.
 
 The window is in GTK 4 and libadwaita (Ubuntu 26.04 and newer), a program of its own like the one for Windows (`../window`): the app starts it and tells it what to
@@ -49,6 +51,47 @@ A link that names the server's certificate (`#cert=…`) needs no question: only
 To try it with the snap installed:
 
     xdg-open 'opsdesk://join?server=vpn.example.com&name=anna'
+
+## Without a screen
+
+`sh packaging/deb.sh` builds `dist/OpsDesk-VPN-<version>-amd64.deb` (`arm64` after it for that one), for Debian 12 and Ubuntu 22.04 or newer. It needs Go and
+`dpkg-deb`. The package has the same service, started by systemd, and the command line in place of the window:
+
+    sudo apt install ./dist/OpsDesk-VPN-<version>-amd64.deb
+    sudo opsdesk-vpn join                      # asks for the link of the invitation, so that it is not in the history of the terminal
+    opsdesk-vpn status                         # ends with 3 when the VPN is not connected
+    sudo opsdesk-vpn exit                      # where the internet goes out, and the choices
+    journalctl -u opsdesk-vpn                  # what the service says
+
+| Command | What it does |
+|---|---|
+| `sudo opsdesk-vpn join [LINK]` | connects this PC with the link of an invitation, of a person or of a device |
+| `sudo opsdesk-vpn signin SERVER [NAME]` | connects with a name and a password, which it asks for |
+| `opsdesk-vpn status [--json]` | the lines of the window's menu: the VPN, the server, where the internet goes, the protection |
+| `sudo opsdesk-vpn up`, `down` | connects again, or disconnects: after `down` nothing is protected, also after a restart |
+| `sudo opsdesk-vpn exit [NAME\|server]` | shows the exit nodes, or chooses one, or goes out through the server |
+| `sudo opsdesk-vpn kill-switch on\|off` | reaches nothing but the VPN, also not the devices at home |
+| `sudo opsdesk-vpn dns-protection on\|off` | asks for names only inside the VPN; on from the start |
+| `sudo opsdesk-vpn leaks` | tries to get past the VPN, as a program on this PC could |
+| `sudo opsdesk-vpn names [allow]` | the names of the other devices; `allow` is the yes to their ending |
+| `sudo opsdesk-vpn leave` | switches the VPN off and deletes this PC's connection |
+
+It ends with 0 when it worked, 1 when it did not (and says why), 2 for a command it does not know, and 3 for `status` without a connection.
+`man opsdesk-vpn` has the same, and Tab completes the commands. To take it away: `sudo apt remove opsdesk-vpn`, or `sudo apt purge opsdesk-vpn`
+to delete this PC's connection too.
+
+- **The same rules as the window.** The server is asked about the link first, which uses nothing up; then the person, and only then the link is used. Nothing
+  goes to another server than the one the link names. In a script nobody can answer, so nothing happens without `--yes`. `signin` takes a name and a
+  password instead, and never shows or sends the password.
+- **Two services.** `opsdesk-vpn.service` is the service of the snap, as it is. `opsdesk-vpn-follow.service` (`../internal/ui/cli_follow_linux.go`) does what
+  the window does while it is open: it asks the server inside the VPN, and tells the service where the internet goes out, which networks are behind the server
+  and what the other devices are called. It has no rights in the network. A file lock keeps it and a command from changing the exit node at once.
+- **For the whole PC.** The server's address is in `/var/lib/opsdesk-vpn-client/config`, for root, so the commands that need it want `sudo`. The service
+  answers root and members of `sudo`, as for the window.
+- **An update leaves the VPN on,** `apt remove` opens the PC again and keeps the connection for the next installation, and `apt purge` deletes it with its key.
+- It does not update itself: install the newer file. It refuses to install beside the snap, because both would make the same tunnel. On Debian it brings
+  `systemd-resolved`, which then answers the names of the PC.
+- Not there: sharing the network this PC is on.
 
 ## The snap
 

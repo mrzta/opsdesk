@@ -1,0 +1,21 @@
+#!/bin/sh
+# An update stops the service for a moment: the file tells it to leave the VPN and its rules on meanwhile (internal/vpn/linux/service_linux.go).
+# Removing the app opens this PC again, as the service leaves the tunnel and its rules for a person who wants to be connected.
+set -e
+case $1 in
+  upgrade)
+    mkdir -p /var/lib/opsdesk-vpn-client
+    touch /var/lib/opsdesk-vpn-client/keep
+    ;;
+  remove | deconfigure)
+    if [ -d /run/systemd/system ]; then
+      systemctl disable --quiet opsdesk-vpn.service opsdesk-vpn-follow.service || true
+    fi
+    ;;
+esac
+if [ -d /run/systemd/system ]; then
+  systemctl stop opsdesk-vpn-follow.service opsdesk-vpn.service || true
+fi
+if [ "$1" = remove ]; then
+  /usr/lib/opsdesk-vpn/opsdesk-service --clear || true
+fi

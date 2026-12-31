@@ -1,0 +1,191 @@
+//go:build linux
+
+package ui
+
+import (
+	"context"
+	"os/signal"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"wintray/internal/core"
+	"wintray/internal/vpn/wire"
+)
+
+// What the window does while it is open, for a PC without one: it keeps asking the server about this PC, inside the VPN, and tells the service
+// where the internet goes out, which networks are behind the server and what the other devices are called. The system runs it beside the
+// service, as root (opsdesk-vpn follow). It decides nothing new: the rules are those of the window (extra.go, share.go, exitwork.go).
+
+const followEvery = 10 * time.Second // as core does for a window
+
+type follower struct {
+	c        *cli
+	settings core.Settings
+	server   deviceServer
+	status   *core.Status
+	live     bool // the server just answered
+	looked   time.Time
+	exitNext time.Time
+	exitWait time.Duration
+	tellNext time.Time
+	last     string
+}
+
+// follow runs until the system stops it.
+func (c *cli) follow() error {
+	if err := c.needRoot(); err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), unix.SIGTERM, unix.SIGINT)
+	defer stop()
+	f := &follower{c: c}
+	logApp("following the server, version %s", core.Version)
+	for {
+		rest := 3 * time.Second
+		if vpn := f.step(time.Now()); vpn != nil && vpn.Want && !vpn.Connected {
+			rest = time.Second
+		}
+		select {
+		case <-ctx.Done():
+			f.drop()
+			return nil
+		case <-time.After(rest):
+		}
+	}
+}
+
+// log says a state once, not every few seconds.
+func (f *follower) log(text string) {
+	if text != f.last && text != "" {
+		logApp("%s", text)
+	}
+	f.last = text
+}
+
+func (f *follower) drop() {
+	if f.server != nil {
+		f.server.CloseIdleConnections()
+		f.server = nil
+	}
+}
+
+// step looks once and does what there is to do.
+func (f *follower) step(now time.Time) *wire.Status {
+	out, err := f.c.ask(wire.Request{Op: wire.OpStatus})
+	if err != nil {
+		f.log("[warn] " + err.Error())
+		return nil
+	}
+	vpn := out.Status
+	if s, err := core.LoadSettings(); err == nil && (s.Address != f.settings.Address || !samePin(s.PinSHA256, f.settings.PinSHA256)) {
+		f.drop() // another server, or none any more
+		*f = follower{c: f.c, settings: s, last: f.last}
+	}
+	if f.settings.Address == "" || !vpn.There() {
+		f.live = false
+		return vpn
+	}
+	if reach := vpn.Want && vpn.Here != "" && vpn.Handshake != 0; !reach {
+		f.live = false
+	} else if now.Sub(f.looked) >= followEvery {
+		f.look(now)
+	}
+	f.tendExit(now, vpn)
+	f.tendNames(now, vpn)
+	return vpn
+}
+
+func (f *follower) look(now time.Time) {
+	f.looked = now
+	ctx, cancel := context.WithTimeout(context.Background(), followEvery)
+	defer cancel()
+	var err error
+	if f.server == nil {
+		f.server, err = f.c.server(ctx, f.settings)
+	}
+	var st *core.Status
+	if err == nil {
+		st, err = f.server.Check(ctx)
+	}
+	if err != nil {
+		f.live = false
+		f.drop()
+		f.log("[warn] server: " + err.Error())
+		return
+	}
+	f.live, f.status = true, st
+	f.log("the server answers")
+}
+
+// tendExit is the window's: it makes this PC's own connection to its exit node when there should be one, and finds out where the internet
+// goes when the service does not know. It waits longer after each try.
+func (f *follower) tendExit(now time.Time, vpn *wire.Status) {
+	exit := exitToMake(f.status, f.live, vpn)
+	first, most := 30*time.Second, 5*time.Minute
+	if exit == "" {
+		if first, most = 5*time.Second, time.Minute; !vpn.Waiting || !serverThere(vpn) {
+			f.exitWait = 0
+			if !vpn.OnHold() {
+				f.exitNext = time.Time{}
+			}
+			return
+		}
+	}
+	if now.Before(f.exitNext) {
+		return
+	}
+	free, ok := f.c.lock(false)
+	if !ok { // somebody types a command for it right now: look again after that
+		f.looked = time.Time{}
+		return
+	}
+	defer free()
+	f.exitWait = min(max(2*f.exitWait, first), most)
+	f.exitNext = now.Add(f.exitWait)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+	defer cancel()
+	var err error
+	if work := f.c.exitWork(f.settings); exit == "" {
+		exit, _, err = work.find(ctx)
+	} else {
+		_, err = work.connect(ctx, exit)
+	}
+	if err != nil {
+		logApp("[error] exit: not changed: %v", err)
+		return
+	}
+	if exit == "" {
+		logApp("the internet goes out through the server")
+	} else {
+		logApp("the internet goes straight to %s", exit)
+	}
+	if f.status != nil { // until the server says it itself
+		st := *f.status
+		st.Me.Exit = ""
+		f.status = &st
+	}
+	f.looked = time.Time{}
+}
+
+// tendNames brings the names of the other devices, and the networks behind the server, to the service. A new ending waits for the person's
+// yes (opsdesk-vpn names allow).
+func (f *follower) tendNames(now time.Time, vpn *wire.Status) {
+	names, ending, other := newNames(f.status, f.live, vpn)
+	networks := newNetworks(f.status, f.live, vpn)
+	if !other && networks == nil || now.Before(f.tellNext) {
+		return
+	}
+	f.tellNext = now.Add(10 * time.Second)
+	var err error
+	if networks != nil {
+		_, err = f.c.ask(wire.Request{Op: wire.OpNetworks, Networks: networks})
+	}
+	if other && err == nil {
+		_, err = f.c.ask(wire.Request{Op: wire.OpNames, Names: names, Ending: ending})
+	}
+	if err != nil {
+		f.tellNext = now.Add(time.Minute)
+		logApp("[warn] names: %v", err)
+	}
+}

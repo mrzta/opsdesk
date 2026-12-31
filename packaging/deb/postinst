@@ -1,0 +1,11 @@
+#!/bin/sh
+# Both services start now and with the PC. After an update the VPN and its rules were left on (prerm), and the new service takes them over.
+set -e
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+  systemctl daemon-reload
+  systemctl enable --quiet opsdesk-vpn.service opsdesk-vpn-follow.service
+  systemctl restart opsdesk-vpn.service opsdesk-vpn-follow.service || echo "OpsDesk VPN did not start. Why: journalctl -u opsdesk-vpn" >&2
+fi
+if [ "$1" = configure ] && [ -z "$2" ]; then
+  echo "OpsDesk VPN is installed. Connect this PC with the link of your invitation: sudo opsdesk-vpn join"
+fi
