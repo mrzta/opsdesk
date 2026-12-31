@@ -15,12 +15,14 @@ case $1 in
         touch /var/lib/opsdesk-vpn-client/updates-on
       fi
       systemctl disable --quiet --now opsdesk-vpn-update.timer || true
-      systemctl disable --quiet opsdesk-vpn.service opsdesk-vpn-follow.service || true
+      systemctl disable --quiet opsdesk-vpn.service || true
+      systemctl disable --quiet opsdesk-vpn-follow.service 2>/dev/null || true # the package with the window has none
     fi
     ;;
 esac
 if [ -d /run/systemd/system ]; then
-  systemctl stop opsdesk-vpn-follow.service opsdesk-vpn.service || true
+  systemctl stop opsdesk-vpn-follow.service 2>/dev/null || true
+  systemctl stop opsdesk-vpn.service || true
 fi
 if [ "$1" = remove ]; then
   /usr/lib/opsdesk-vpn/opsdesk-service --clear || true

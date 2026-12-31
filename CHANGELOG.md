@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.24.1 (2026-12-31)
+
+- **From the app with a window to the package for a terminal without a new invitation:** the first command with `sudo` takes the server over from the app that was on the PC before. Until now `opsdesk-vpn` said that the PC was not connected to a server, while its VPN ran.
+- Removing the package with the window no longer says that a service it never had could not be stopped.
+
 ## 4.24.0 (2026-12-31)
 
 **A PC with Debian or Ubuntu can be an exit node, and can share its network from a terminal.**

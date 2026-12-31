@@ -108,6 +108,9 @@ type cli struct {
 func CLI(args []string) int {
 	data, _ := linux.Place()
 	core.Home = filepath.Join(filepath.Dir(data), "config")
+	if os.Geteuid() == 0 && adopt(windowSettings()) {
+		logApp("the server is the one of the app with a window that was here before")
+	}
 	in := bufio.NewReader(os.Stdin)
 	c := &cli{in: in, out: os.Stdout, errs: os.Stderr, there: terminal(os.Stdin), root: os.Geteuid() == 0, ask: askService,
 		server: func(ctx context.Context, s core.Settings) (deviceServer, error) {
