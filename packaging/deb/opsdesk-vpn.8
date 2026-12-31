@@ -19,22 +19,41 @@ that let nothing go past it while the VPN is on, also when the connection breaks
 Only root and members of the group sudo can change the VPN of the PC.
 .SH COMMANDS
 .TP
-.BR join " [" \fILINK\fR ]
-Connect this PC with the link of an invitation. Leave the link out and paste it when asked: then it is not kept in the history
-of the terminal. The server is asked about the link first, which does not use it up, and you are asked before it is used. The key
-of this PC is made here, and only its public half goes to the server. Nothing is sent to another server than the one the link names.
+.BR up " [" \fILINK\fR "] [" \-\-exit\-node=\fINAME\fR ]
+Connect. The first time it asks for the link of your invitation: leave the link out of the command and paste it when asked, so
+that it is not kept in the history of the terminal. The server is asked about the link first, which does not use it up, and you
+are asked before it is used. The key of this PC is made here, and only its public half goes to the server.
 .TP
-.BR signin " " \fISERVER\fR " [" \fINAME\fR ]
-Connect with the name and the password of a person instead. The password is asked for, and never sent.
+.B down
+Disconnect. After it nothing is protected, and it stays so after a restart.
 .TP
 .BR status " [" \-\-json ]
-What the VPN does now. It ends with 0 when the VPN is connected and with 3 when it is not.
+This PC and your other devices, one on a line: the address, the name, whose it is, and whether it is online. Below the table is
+only what is wrong, in lines that begin with #. It ends with 0 when the VPN is connected and with 3 when it is not.
 .TP
-.BR up ", " down
-Connect again, or disconnect. After \fBdown\fR nothing is protected, and it stays so after a restart.
+.B ip
+The address of this PC in the VPN.
 .TP
-.BR exit " [" \fINAME\fR | server ]
-Where the internet of this PC goes out: through your server, or through one of its exit nodes. Without a name it shows the choices.
+.BR ping " " \fINAME\fR
+Ping another device by its name, the word before the ending of the names, or its address.
+.TP
+.BR exit\-node " [" list ]
+The exit nodes of your server, and which one is chosen.
+.TP
+.BR set " " \-\-exit\-node=\fINAME\fR
+Where the internet of this PC goes out. Empty, \-\-exit\-node=, is your server itself.
+.TP
+.BR set " " \-\-auto\-update [ =false ]
+Whether the package installs new versions by itself, once a day.
+.TP
+.BR update " [" on | off ]
+Install the newest version now. The package takes only a file that the project signed. What it did: journalctl \-u opsdesk-vpn-update
+.TP
+.B logout
+Disconnect and delete this PC's connection.
+.TP
+.BR login " " \fISERVER\fR " [" \fINAME\fR ]
+Connect with the name and the password of a person, without an invitation. The password is asked for, and never sent.
 .TP
 .BR kill\-switch " " on | off
 Reach nothing but the VPN, also not the devices at home.
@@ -45,20 +64,10 @@ Ask for names only inside the VPN. It is on from the start.
 .B leaks
 Try to get past the VPN, as a program on this PC could.
 .TP
-.B list
-This PC and your other devices, with their addresses and names. With a name, or the word before its ending, a device is reached as with its address.
-.TP
-.BR names " [" allow ]
-The same list. \fBallow\fR is the yes to what the names end in, which is asked once when that is a domain of the internet.
-.TP
-.B leave
-Switch the VPN off and delete this PC's connection.
-.TP
-.BR update " [" on | off ]
-Install the newest version now. The package does that by itself once a day, and takes only a file that the project signed.
-\fBoff\fR ends that, and \fBon\fR brings it back. What it did: journalctl \-u opsdesk-vpn-update
-.TP
 .BR version ", " help
+.PP
+The names of your other devices are used by themselves: with a name, or the word before its ending, a device is reached as with
+its address. The words of earlier versions still work: join, signin, exit, list, names, leave.
 .SH OPTIONS
 .TP
 .BR \-\-yes ", " \-y

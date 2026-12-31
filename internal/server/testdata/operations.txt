@@ -82,7 +82,7 @@ logs.send {"app":"windows","lines":[]} => 200 9fc0ad1b
 clients.disable {"name":"nas"} => 403 ffa85821
 GET /api/agent/vpn/settings => 403 804ee82e
 ! with Authorization: Bearer <token 2> | Cookie: none && app.status && app.set_exit {"exit":""} => 200 403 2f9e21b9
-! from 10.8.0.2 && app.status => 200 5791e1f3
+! from 10.8.0.2 && app.status => 200 36b3cf00
 ! wait 61s && app.set_exit {"exit":""} && app.set_exit {"exit":"nowhere"} => 200 404 8cc5c2e8
 links.set_exit {"device":"phone"} => 403 ffa85821
 ! with && ! from 192.0.2.7 && app_tokens.revoke {"id":"tok-00000000"} && app_tokens.revoke {"id":"<id 1>"} && app_tokens.list => 404 200 200 ecff650d
@@ -147,9 +147,9 @@ links.provider_places && links.list => 200 200 cf1de677
 ! helper info {"vpn_subnet":"10.8.0.0/24"} && links.set_exit {"device":"nobody","node":"office"} && links.set_exit {"device":"phone","node":"office","fallback":"x"} => 404 400 d9da87d3
 links.set_exit {"device":"phone","node":"office","fallback":true} && links.set_exit {"device":"nas","node":"PIA-UK-London","fallback":false} && links.list => 200 200 200 7db6e57a
 app.status && app.set_exit {"exit":"office"} => 200 403 55b9e792
-! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | Cookie: none && GET /api/v1/device && POST /api/v1/device/exit {} && POST /api/v1/device/exit {"exit":"nowhere"} => 200 400 404 93f6eaf2
+! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | Cookie: none && GET /api/v1/device && POST /api/v1/device/exit {} && POST /api/v1/device/exit {"exit":"nowhere"} => 200 400 404 edf34d7a
 POST /api/v1/device/exit {"exit":"PIA-UK-London"} && POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"x"} => 200 400 67fb8616
-POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} && GET /api/v1/device => 200 200 f098ba62
+POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} && GET /api/v1/device => 200 200 41d525c8
 POST /api/v1/device/exit {"exit":"office","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} && POST /api/v1/device/exit {"exit":""} => 200 200 1be17ca7
 ! from 10.8.0.3 && GET /api/v1/device && POST /api/v1/device/exit {"exit":""} => 403 403 2e239ac1
 ! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | X-Forwarded-For: 10.8.0.2 && GET /api/v1/device => 403 dc2b7aaa
@@ -158,7 +158,7 @@ POST /api/v1/device/exit {"exit":"office","public_key":"AAECAwQFBgcICQoLDA0ODxAR
 ! helper links-status {"nodes":[{"name":"phone","exit":true,"lost":0},{"name":"PIA-UK-London","provider":"pia","exit":true,"lost":130},{"name":"office","exit":true,"lost":130}],"exits":{"nas":"phone"},"fallback":["nas"],"dns":{"nas":{"state":"down"},"a":{"state":"device"},"b":{"state":"off"},"c":{"state":"ipv6"}},"lans":[{"net":"192.168.5.0/24"}]} => e3b0c442
 links.list && links.set_exit {"device":"phone","node":"office"} => 200 400 d2b442c6
 ! from 10.8.0.2 && ! with X-OpsDesk-Device: 1 | Cookie: none && POST /api/v1/device/exit {"exit":"PIA-UK-London","public_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="} => 200 990cacde
-GET /api/v1/device => 200 86b32ba4
+GET /api/v1/device => 200 9cf20cd4
 ! from 192.0.2.7 && ! with && ! fail client-allowed && links.set_exit {"device":"nas","node":"office"} => 400 cec87224
 ! fail exit-set && links.set_exit {"device":"nas","node":""} => 400 dee3caf2
 ! fail provider-remove && links.provider_remove {"name":"office"} => 200 9354ca47

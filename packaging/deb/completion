@@ -2,12 +2,13 @@
 _opsdesk_vpn() {
   local cur=${COMP_WORDS[COMP_CWORD]}
   if [ "$COMP_CWORD" -eq 1 ]; then
-    mapfile -t COMPREPLY < <(compgen -W "join signin status up down exit kill-switch dns-protection leaks list names leave update version help" -- "$cur")
+    mapfile -t COMPREPLY < <(compgen -W "up down status ip ping exit-node set update logout login kill-switch dns-protection leaks version help" -- "$cur")
     return
   fi
   case ${COMP_WORDS[1]} in
     kill-switch | dns-protection) mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur") ;;
-    names) mapfile -t COMPREPLY < <(compgen -W "allow" -- "$cur") ;;
+    exit-node) mapfile -t COMPREPLY < <(compgen -W "list" -- "$cur") ;;
+    set | up) mapfile -t COMPREPLY < <(compgen -W "--exit-node= --auto-update --auto-update=false" -- "$cur") ;;
     update) mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur") ;;
     status) mapfile -t COMPREPLY < <(compgen -W "--json" -- "$cur") ;;
   esac

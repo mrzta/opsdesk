@@ -60,32 +60,37 @@ To try it with the snap installed:
     sudo apt install ./dist/OpsDesk-VPN-<version>-amd64.deb
     # or the newest one that is out, which a release also has without the number in its name:
     curl -fLO https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-amd64.deb && sudo apt install ./opsdesk-vpn-amd64.deb
-    sudo opsdesk-vpn join                      # asks for the link of the invitation, so that it is not in the history of the terminal
-    opsdesk-vpn status                         # ends with 3 when the VPN is not connected
-    sudo opsdesk-vpn exit                      # where the internet goes out, and the choices
+    sudo opsdesk-vpn up                        # the first time it asks for the link of the invitation, so that it is not in the history of the terminal
+    opsdesk-vpn status                         # this PC and the other devices; ends with 3 when the VPN is not connected
+    sudo opsdesk-vpn set --exit-node=NAME      # where the internet goes out
     journalctl -u opsdesk-vpn                  # what the service says
 
 | Command | What it does |
 |---|---|
-| `sudo opsdesk-vpn join [LINK]` | connects this PC with the link of an invitation, of a person or of a device |
-| `sudo opsdesk-vpn signin SERVER [NAME]` | connects with a name and a password, which it asks for |
-| `opsdesk-vpn status [--json]` | the lines of the window's menu: the VPN, the server, where the internet goes, the protection |
-| `sudo opsdesk-vpn up`, `down` | connects again, or disconnects: after `down` nothing is protected, also after a restart |
-| `sudo opsdesk-vpn exit [NAME\|server]` | shows the exit nodes, or chooses one, or goes out through the server |
+| `sudo opsdesk-vpn up [LINK]` | connects; the first time with the link of an invitation, of a person or of a device |
+| `sudo opsdesk-vpn down` | disconnects: after it nothing is protected, also after a restart |
+| `opsdesk-vpn status [--json]` | a table: the address, the name, whose it is and whether it is online, this PC first. Below it only what is wrong, after `#` |
+| `opsdesk-vpn ip` | the address of this PC in the VPN |
+| `opsdesk-vpn ping NAME` | pings another device by its name, the word of it, or its address |
+| `sudo opsdesk-vpn exit-node list` | the exit nodes, and which one is chosen |
+| `sudo opsdesk-vpn set --exit-node=NAME` | chooses one; empty is the server itself. Also after `up` |
+| `sudo opsdesk-vpn set --auto-update[=false]` | whether it installs new versions by itself |
+| `sudo opsdesk-vpn update` | installs the newest version now |
+| `sudo opsdesk-vpn logout` | disconnects and deletes this PC's connection |
+| `sudo opsdesk-vpn login SERVER [NAME]` | connects with a name and a password, which it asks for |
 | `sudo opsdesk-vpn kill-switch on\|off` | reaches nothing but the VPN, also not the devices at home |
 | `sudo opsdesk-vpn dns-protection on\|off` | asks for names only inside the VPN; on from the start |
 | `sudo opsdesk-vpn leaks` | tries to get past the VPN, as a program on this PC could |
-| `opsdesk-vpn list` | this PC and the other devices: their addresses and names (`names` says the same) |
-| `sudo opsdesk-vpn names allow` | the yes to the ending of those names, when it is a domain of the internet |
-| `sudo opsdesk-vpn leave` | switches the VPN off and deletes this PC's connection |
-| `sudo opsdesk-vpn update [on\|off]` | installs the newest version now; `off` and `on` are for doing that by itself, once a day |
+
+The names of the other devices are used by themselves, whatever they end in: nobody is asked. The words of earlier versions still work
+(`join`, `signin`, `exit`, `list`, `names`, `leave`).
 
 It ends with 0 when it worked, 1 when it did not (and says why), 2 for a command it does not know, and 3 for `status` without a connection.
 `man opsdesk-vpn` has the same, and Tab completes the commands. To take it away: `sudo apt remove opsdesk-vpn`, or `sudo apt purge opsdesk-vpn`
 to delete this PC's connection too.
 
 - **The same rules as the window.** The server is asked about the link first, which uses nothing up; then the person, and only then the link is used. Nothing
-  goes to another server than the one the link names. In a script nobody can answer, so nothing happens without `--yes`. `signin` takes a name and a
+  goes to another server than the one the link names. In a script nobody can answer, so nothing happens without `--yes`. `login` takes a name and a
   password instead, and never shows or sends the password.
 - **Two services.** `opsdesk-vpn.service` is the service of the snap, as it is. `opsdesk-vpn-follow.service` (`../internal/ui/cli_follow_linux.go`) does what
   the window does while it is open: it asks the server inside the VPN, and tells the service where the internet goes out, which networks are behind the server

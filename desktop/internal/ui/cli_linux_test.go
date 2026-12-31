@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -196,27 +197,28 @@ func TestJoinInATerminal(t *testing.T) {
 	if saved, err := core.LoadSettings(); err != nil || saved.Address != in.URL || saved.PinSHA256 != in.pin() {
 		t.Errorf("saved: %+v %v", saved, err)
 	}
-	for _, want := range []string{"✓ VPN: connected", "Server: " + strings.TrimPrefix(in.URL, "https://"), "Internet: through your server", "DNS leak protection"} {
-		if !strings.Contains(s.out.String(), want) {
-			t.Errorf("no %q in:\n%s", want, s.out)
-		}
+	// What it shows at the end is the table of the devices: this PC is its first line.
+	if first, _, _ := strings.Cut(s.out.String(), "\n"); len(strings.Fields(first)) != 4 || strings.Contains(s.out.String(), "VPN:") {
+		t.Errorf("the table:\n%s", s.out)
 	}
 	if strings.Contains(s.out.String()+s.errs.String(), inviteToken) || strings.Contains(s.out.String()+s.errs.String(), sent.PrivateKey) {
 		t.Error("the link or the key is on the screen")
 	}
 }
 
-// A PC that has just joined says what the others call it, and asks once about their names: nobody has to know a command for it.
-func TestNamesAfterJoin(t *testing.T) {
-	join := func(typed string, me core.Me, yes bool) (*screen, []wire.Request) {
+// A PC that has just joined has the names of the others at once. Nobody is asked, also not when they end in a domain of the internet,
+// and what it shows is the table: this PC first, then the others, with whose they are and whether they are there.
+func TestTheDevicesAfterJoin(t *testing.T) {
+	join := func(me core.Me, yes bool) (*screen, []wire.Request) {
 		in := newInvites(t)
-		s := newScreen(t, in.link()+"\n"+typed)
+		s := newScreen(t, in.link()+"\ny\n")
 		s.there, s.yes = !yes, yes
+		s.local = func() []netip.Prefix { return nil }
 		me.Device, me.CanSetExit = "pc", true
 		s.server.me = me
-		args := []string{"join"}
+		args := []string{"up"}
 		if yes {
-			args = []string{"join", in.link()}
+			args = []string{"up", in.link()}
 		}
 		if code := s.run(args); code != cliDone {
 			t.Fatalf("%d: %s", code, s.errs)
@@ -229,55 +231,92 @@ func TestNamesAfterJoin(t *testing.T) {
 		}
 		return s, names
 	}
-	public := core.Me{Host: "pc.int.example.com", Ending: "int.example.com", Names: []core.Name{{Name: "nas.int.example.com", Address: "10.8.0.9"}}}
-
-	// The ending is a domain of the internet: it is asked, and a yes brings the names.
-	s, names := join("y\ny\n", public, false)
-	if len(names) != 1 || !names[0].Widen || names[0].Ending != "int.example.com" || names[0].Names["nas.int.example.com"] != "10.8.0.9" {
-		t.Fatalf("%+v", names)
-	}
-	for _, want := range []string{"This PC: pc.int.example.com", "nas.int.example.com"} {
-		if !strings.Contains(s.out.String(), want) {
-			t.Errorf("no %q in:\n%s", want, s.out)
+	public := core.Me{Host: "pc.int.example.com", Ending: "int.example.com", Address: "10.8.0.5", Person: "anna", Names: []core.Name{
+		{Name: "tv.int.example.com", Address: "10.8.0.12", Device: "TV", Person: "ben"},
+		{Name: "nas.int.example.com", Address: "10.8.0.9", Device: "NAS", Person: "anna", Online: true},
+		{Name: "printer.int.example.com", Address: "192.168.1.20"}}} // added by hand: nobody's, and nobody knows whether it is on
+	const table = "10.8.0.5       pc        anna   -\n10.8.0.9       nas       anna   online\n10.8.0.12      tv        ben    offline\n192.168.1.20   printer   -      -\n"
+	for _, yes := range []bool{false, true} {
+		s, names := join(public, yes)
+		if len(names) != 1 || names[0].Ending != "int.example.com" || names[0].Names["nas.int.example.com"] != "10.8.0.9" || len(names[0].Names) != 3 {
+			t.Fatalf("%+v", names)
 		}
-	}
-	if !strings.Contains(s.errs.String(), "say yes only when it is yours") {
-		t.Errorf("the question: %s", s.errs)
-	}
-	// The list: this PC first, then the others with their address, their name and the word that is enough.
-	s.out.Reset()
-	for _, word := range []string{"list", "names", "devices"} {
+		if strings.Contains(s.errs.String(), "names") || !strings.HasPrefix(s.out.String(), table) {
+			t.Errorf("asked %q, shown:\n%s", s.errs, s.out)
+		}
+		// The same under the words of before, and for who asks later.
+		for _, word := range []string{"status", "list", "devices", "names"} {
+			s.out.Reset()
+			if code := s.run([]string{word}); code != cliDone || !strings.HasPrefix(s.out.String(), table) {
+				t.Errorf("%s: %d\n%s", word, code, s.out)
+			}
+		}
 		s.out.Reset()
-		if code := s.run([]string{word}); code != cliDone || s.out.String() != "This PC: pc.int.example.com\n10.8.0.9        nas.int.example.com nas\n" {
-			t.Errorf("%s: %d %q", word, code, s.out)
+		if code := s.run([]string{"names", "allow"}); code != cliDone || !strings.Contains(s.out.String(), "by themselves") {
+			t.Errorf("names allow: %d %s", code, s.out)
+		}
+		// A script reads the same.
+		s.out.Reset()
+		s.json = true
+		var seen struct {
+			Name     string
+			Machines []peer
+		}
+		if code := s.run([]string{"status"}); code != cliDone || json.Unmarshal(s.out.Bytes(), &seen) != nil || seen.Name != "pc.int.example.com" ||
+			len(seen.Machines) != 4 || !seen.Machines[0].Self || seen.Machines[1].DNSName != "nas.int.example.com" || seen.Machines[1].Online == nil || !*seen.Machines[1].Online {
+			t.Errorf("%d %s", code, s.out)
+		}
+		s.json = false
+		// Its own address, and a ping by the word, the whole name or the address. Not of itself, and not of what is not there.
+		s.out.Reset()
+		if code := s.run([]string{"ip"}); code != cliDone || s.out.String() != "10.8.0.5\n" {
+			t.Errorf("ip: %d %q %s", code, s.out, s.errs)
+		}
+		var pinged []string
+		s.ping = func(address string) error { pinged = append(pinged, address); return nil }
+		for _, name := range []string{"nas", "NAS.int.example.com", "10.8.0.9", "printer"} {
+			if code := s.run([]string{"ping", name}); code != cliDone {
+				t.Errorf("ping %s: %d %s", name, code, s.errs)
+			}
+		}
+		if strings.Join(pinged, " ") != "10.8.0.9 10.8.0.9 10.8.0.9 192.168.1.20" {
+			t.Errorf("pinged %v", pinged)
+		}
+		for _, name := range []string{"pc", "nobody", "nas.example.org"} {
+			if code := s.run([]string{"ping", name}); code != cliNo || len(pinged) != 4 {
+				t.Errorf("ping %s: %d %v", name, code, pinged)
+			}
+		}
+		if code := s.run([]string{"ping"}); code != cliUsage {
+			t.Errorf("ping alone: %d", code)
 		}
 	}
-	if code := s.run([]string{"list", "more"}); code != cliUsage {
-		t.Errorf("list with more: %d", code)
+	// What is not a name of this server's is not shown as one: the device is there under what it is called.
+	s, _ := join(core.Me{Host: "www.example.org", Ending: "home", Address: "10.8.0.5", Names: []core.Name{
+		{Name: "bank.example.org", Address: "10.8.0.9", Device: "NAS\x1b[2J"}}}, false)
+	if strings.Contains(s.out.String(), "bank") || strings.Contains(s.out.String(), "www") || strings.Contains(s.out.String(), "\x1b") || !strings.Contains(s.out.String(), "NAS") {
+		t.Errorf("%q", s.out)
 	}
-	// A no, and nothing is taken. It says how to do it later.
-	if s, names := join("y\nn\n", public, false); len(names) != 0 || !strings.Contains(s.out.String(), "names allow") {
-		t.Errorf("%+v %s", names, s.out)
+	// A server from before this says no address and nobody's name: the lines are there, without what is not known.
+	s, names := join(core.Me{Ending: "home", Names: []core.Name{{Name: "nas.home", Address: "10.8.0.9", Device: "NAS"}}}, false)
+	if len(names) != 1 || !strings.Contains(s.out.String(), "10.8.0.9   nas   -   -\n") {
+		t.Errorf("%+v\n%s", names, s.out)
 	}
-	// --yes was a yes to the VPN, not to a domain: it is not taken, and it says how.
-	if s, names := join("", public, true); len(names) != 0 || !strings.Contains(s.out.String(), "names allow") {
-		t.Errorf("%+v %s", names, s.out)
+	// Who is not root can not read where the server is: the names that the service has, the address from the network card, and how to see more.
+	s, _ = join(public, false)
+	s.root, s.server.err = false, errors.New("not for you")
+	s.service.st.Here, s.service.st.Names = "10.8.0.1", map[string]string{"nas.int.example.com": "10.8.0.9"}
+	s.local = func() []netip.Prefix {
+		return []netip.Prefix{netip.MustParsePrefix("192.168.1.7/24"), netip.MustParsePrefix("10.8.0.5/24")}
 	}
-	// An ending that only exists in the VPN: nothing to ask.
-	private := core.Me{Host: "pc.home", Ending: "home", Names: []core.Name{{Name: "nas.home", Address: "10.8.0.9"}}}
-	if s, names := join("y\n", private, false); len(names) != 1 || names[0].Widen || !strings.Contains(s.out.String(), "This PC: pc.home") ||
-		strings.Contains(s.errs.String(), "Use those names") {
-		t.Errorf("%+v %s %s", names, s.out, s.errs)
+	s.out.Reset()
+	if code := s.run([]string{"status"}); code != cliDone || !strings.Contains(s.out.String(), "10.8.0.9   nas") || !strings.HasPrefix(s.out.String(), "10.8.0.5 ") ||
+		!strings.Contains(s.out.String(), "# For who owns a device") {
+		t.Errorf("%d\n%s", code, s.out)
 	}
-	// What is not a name of this server's is not shown as the name of this PC.
-	for _, wrong := range []string{"www.example.org", "a.b.home", "pc.home\x1b[2J", "home", "PC.home"} {
-		if s, _ := join("y\n", core.Me{Host: wrong, Ending: "home"}, false); strings.Contains(s.out.String(), "This PC:") {
-			t.Errorf("%q is shown: %s", wrong, s.out)
-		}
-	}
-	// A server from before this: no name, and nothing said about one.
-	if s, names := join("y\n", core.Me{}, false); len(names) != 0 || strings.Contains(s.out.String(), "This PC:") {
-		t.Errorf("%+v %s", names, s.out)
+	s.out.Reset()
+	if code := s.run([]string{"ip"}); code != cliDone || s.out.String() != "10.8.0.5\n" {
+		t.Errorf("ip without root: %d %q", code, s.out)
 	}
 }
 
@@ -335,7 +374,7 @@ func TestAnotherServerIsAQuestion(t *testing.T) {
 
 func TestStatusAndSwitches(t *testing.T) {
 	s := newScreen(t, "")
-	if code := s.run([]string{"status"}); code != cliOff || !strings.Contains(s.out.String(), "sudo opsdesk-vpn join") {
+	if code := s.run([]string{"status"}); code != cliOff || s.out.String() != "Logged out. To connect this PC: sudo opsdesk-vpn up.\n" {
 		t.Errorf("%d %s", code, s.out)
 	}
 	s.service.st = wire.Status{Phase: "active", Want: true, Connected: true, Handshake: time.Now().Unix(), Protection: &wire.Protection{DNS: true, DNSHeld: true}}
@@ -383,7 +422,7 @@ func TestChooseTheExit(t *testing.T) {
 	s.service.st = wire.Status{Phase: "active", Want: true, Connected: true, Handshake: 1, Here: "10.8.0.1"}
 	s.server.me.Choices, s.server.me.Direct, s.server.direct = []string{"home", "pia"}, []string{"pia"}, direct
 	_ = core.SaveSettings(core.Settings{Address: "https://vpn.example.com:8090"})
-	if code := s.run([]string{"exit"}); code != cliDone || !strings.Contains(s.out.String(), "✓ server") || !strings.Contains(s.out.String(), "  pia") {
+	if code := s.run([]string{"exit-node", "list"}); code != cliDone || !strings.HasPrefix(s.out.String(), "server   selected\nhome     -\npia      -\n") {
 		t.Errorf("%d %s %s", code, s.out, s.errs)
 	}
 	if code := s.run([]string{"exit", "nowhere"}); code != cliNo || len(s.server.asked) != 0 {

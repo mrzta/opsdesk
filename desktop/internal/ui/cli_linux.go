@@ -5,16 +5,15 @@ package ui
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -41,27 +40,34 @@ const (
 	cliOff   = 3 // status: the VPN is not connected
 )
 
-const cliHelp = `OpsDesk VPN %s, in a terminal. It connects this PC to your own OpsDesk VPN server.
+const cliHelp = `OpsDesk VPN %s
 
-  sudo opsdesk-vpn join [LINK]            connect with the link of an invitation; without one it asks for it
-  sudo opsdesk-vpn signin SERVER [NAME]   connect with a name and a password instead
-       opsdesk-vpn status [--json]        what the VPN does now; ends with 3 when it is not connected
-  sudo opsdesk-vpn up                     connect again
-  sudo opsdesk-vpn down                   disconnect: after it nothing is protected
-  sudo opsdesk-vpn exit [NAME|server]     where the internet goes out, or the choices
-  sudo opsdesk-vpn kill-switch on|off     reach nothing but the VPN, also not the devices at home
-  sudo opsdesk-vpn dns-protection on|off  ask for names only inside the VPN
-  sudo opsdesk-vpn leaks                  try to get past the VPN
-  opsdesk-vpn list                        this PC and your other devices: their addresses and names
-  sudo opsdesk-vpn names allow            use those names here; asked once, for an ending that is a domain of the internet
-  sudo opsdesk-vpn leave                  switch the VPN off and delete this PC's connection
-  sudo opsdesk-vpn update [on|off]        install the newest version now; it does that by itself once a day, unless off
-       opsdesk-vpn version
+USAGE
+  opsdesk-vpn <command> [flags]
 
-  --yes   say yes to every question, for a script
+COMMANDS
+  up          connect; the first time it asks for the link of your invitation
+  down        disconnect
+  status      this PC and your other devices
+  ip          the address of this PC in the VPN
+  ping        ping another device by its name
+  exit-node   list the exit nodes
+  set         change a setting: --exit-node=NAME, --auto-update[=false]
+  update      install the newest version now
+  logout      disconnect and delete this PC's connection
+  version
 
-The link of an invitation works once. Leave it out of the command and paste it when asked: then it is not kept in the
-history of the terminal. What the VPN part says is in: journalctl -u opsdesk-vpn
+  login SERVER [NAME]      connect with a name and a password, without an invitation
+  kill-switch on|off       reach nothing but the VPN, also not the devices at home
+  dns-protection on|off    ask for names only inside the VPN
+  leaks                    try to get past the VPN
+
+FLAGS
+  --exit-node=NAME   with up or set: where the internet goes out; empty for your server
+  --json             with status
+  --yes              say yes to every question, for a script
+
+Commands that change something need sudo. The log: journalctl -u opsdesk-vpn
 `
 
 // deviceServer is the server as this PC asks it about itself, inside the VPN.
@@ -85,6 +91,9 @@ type cli struct {
 	ready  func() error                           // nil: nothing to look at. What the VPN needs of this PC, before a link is used that works once
 	lock   func(wait bool) (free func(), ok bool) // one at a time changes the exit node: this program and the one that follows the server
 	upd    *updates                               // nil: something else brings new versions, like the snap store
+	flags  map[string]string                      // --exit-node=NAME and the like
+	local  func() []netip.Prefix                  // nil: the addresses of this PC's network cards
+	ping   func(address string) error             // nil: the ping of the system
 }
 
 // CLI is the program. args are those after its name.
@@ -135,6 +144,12 @@ func (c *cli) run(args []string) int {
 			words = append([]string{"help"}, words...)
 		case a == "--version":
 			words = append([]string{"version"}, words...)
+		case strings.HasPrefix(a, "--exit-node=") || a == "--auto-update" || strings.HasPrefix(a, "--auto-update="):
+			key, value, _ := strings.Cut(strings.TrimPrefix(a, "--"), "=")
+			if c.flags == nil {
+				c.flags = map[string]string{}
+			}
+			c.flags[key] = value
 		case len(a) > 1 && strings.HasPrefix(a, "-"):
 			return c.usage("There is no " + cut(a, 40) + ".")
 		default:
@@ -145,7 +160,11 @@ func (c *cli) run(args []string) int {
 		words = []string{"help"}
 	}
 	name, rest := words[0], words[1:]
-	most := map[string]int{"join": 1, "signin": 2, "exit": 1, "kill-switch": 1, "dns-protection": 1, "names": 1, "list": 0, "devices": 0, "update": 1}
+	most := map[string]int{"join": 1, "signin": 2, "login": 2, "exit": 1, "exit-node": 1, "kill-switch": 1, "dns-protection": 1, "names": 1, "update": 1,
+		"up": 1, "ping": 1}
+	if len(c.flags) > 0 && name != "up" && name != "set" {
+		return c.usage("--exit-node and --auto-update go with up or set.")
+	}
 	if len(rest) > most[name] {
 		return c.usage("That is too much after " + cut(name, 40) + ".")
 	}
@@ -166,13 +185,27 @@ func (c *cli) run(args []string) int {
 			return c.usage("Which server? Like: sudo " + cliName + " signin vpn.example.com anna")
 		}
 		err = c.signIn(first, strings.Join(rest[1:], ""))
-	case "status":
+	case "status", "list", "devices":
 		return c.status()
 	case "up", "connect":
-		err = c.up()
+		err = c.up(first)
+	case "set":
+		err = c.set()
+	case "ip":
+		err = c.ip()
+	case "ping":
+		if first == "" {
+			return c.usage("Which device? Like: " + cliName + " ping nas")
+		}
+		err = c.pingName(first)
+	case "exit-node":
+		if first != "" && first != "list" {
+			return c.usage("To choose one: sudo " + cliName + " set --exit-node=" + cut(first, 40))
+		}
+		err = c.exit("", false)
 	case "down", "disconnect":
 		err = c.down()
-	case "leave", "signout":
+	case "leave", "signout", "logout":
 		err = c.leave()
 	case "exit":
 		err = c.exit(first, len(rest) > 0)
@@ -182,13 +215,12 @@ func (c *cli) run(args []string) int {
 		err = c.protect(wire.OpLeaks, first)
 	case "leaks":
 		err = c.leaks()
-	case "list", "devices":
-		if first != "" {
-			return c.usage("list takes nothing after it")
+	case "names": // from before the names came by themselves
+		if first == "allow" {
+			c.say("The names of your other devices are used here by themselves now")
+			break
 		}
-		err = c.names("")
-	case "names":
-		err = c.names(first)
+		return c.status()
 	case "update":
 		err = c.update(first)
 	case "follow": // the system starts it (packaging/deb)
@@ -408,7 +440,7 @@ func (c *cli) bring(conf string, to core.Settings) error {
 	if err != nil {
 		return errors.New("The settings that your server gave are not valid: " + err.Error())
 	}
-	fmt.Fprintln(c.errs, "Connecting... This can take a minute.")
+	fmt.Fprintln(c.errs, "Connecting...")
 	res := bring(c.ask, wire.Request{Op: wire.OpImport, Settings: s, PrivateKey: private, Replace: true}, func() {}, c.wait)
 	if res.err != nil {
 		return errors.New("The VPN did not connect, so nothing was changed. " + sentence(res.err.Error()) + " Is the VPN's UDP port open on the server? What the VPN part tried: journalctl -u " + cliName)
@@ -419,8 +451,8 @@ func (c *cli) bring(conf string, to core.Settings) error {
 		c.problem(errors.New("The VPN works, but the server's address could not be saved, so the exit node can not be chosen here. " + err.Error()))
 	}
 	c.settle(settings, res.status)
+	c.takeNames()
 	c.status()
-	c.offerNames()
 	return nil
 }
 
@@ -461,81 +493,24 @@ func (c *cli) settings() core.Settings {
 	return s
 }
 
-// status says it in the lines of the window's menu.
-func (c *cli) status() int {
-	out, err := c.ask(wire.Request{Op: wire.OpStatus})
-	if err != nil {
-		c.problem(err)
-		return cliNo
-	}
-	st, settings := out.Status, c.settings()
-	code := cliOff
-	if st != nil && st.Phase == "active" && st.Want && st.Connected {
-		code = cliDone
-	}
-	if c.json {
-		name := ""
-		if st.There() {
-			_, name = c.where(settings, st)
-		}
-		text, _ := json.MarshalIndent(struct {
-			Server string       `json:"server"`
-			Name   string       `json:"name,omitempty"` // what the other devices call this PC
-			VPN    *wire.Status `json:"vpn"`
-		}{strings.TrimPrefix(settings.Address, "https://"), name, st}, "", "  ")
-		fmt.Fprintln(c.out, string(text))
-		return code
-	}
-	head, detail := VPNLine(st, time.Now())
-	if !st.There() {
-		head, detail = "VPN: not set up on this PC", "Connect it with the link of an invitation: sudo "+cliName+" join"
-	}
-	c.row("", head)
-	c.row("  ", detail)
-	if !st.There() {
-		return code
-	}
-	if settings.Address != "" {
-		fmt.Fprintln(c.out, "Server:", strings.TrimPrefix(settings.Address, "https://"))
-	}
-	where, name := c.where(settings, st)
-	c.row("", where)
-	if name != "" {
-		c.row("", "This PC: "+name)
-	}
-	if st.Protection != nil {
-		leaks, kill, notes := ProtectionLines(st)
-		for _, l := range append([]string{leaks, kill}, notes...) {
-			c.row("  ", l)
-		}
-	}
-	if st.NamesAsk != "" {
-		c.say("The names of your other devices end in .%s here. To use them: sudo %s names allow", st.NamesAsk, cliName)
-	}
-	return code
-}
-
-// where is the line about the exit node, and what the other devices call this PC. Only the server knows them, and a status does not
-// wait long for that.
-func (c *cli) where(settings core.Settings, st *wire.Status) (line, name string) {
-	if st.OnHold() {
-		return ExitLine(&core.Status{Me: core.Me{Device: "this"}}, st), ""
-	}
-	if settings.Address == "" || !serverThere(st) {
-		return "", ""
+// known is what the server says about this PC and the others. nil: it is not in reach, or who asks may not read where it is.
+// A status does not wait long for it.
+func (c *cli) known(settings core.Settings, st *wire.Status) *core.Status {
+	if settings.Address == "" || !serverThere(st) || st.OnHold() {
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	server, err := c.server(ctx, settings)
 	if err != nil {
-		return "", ""
+		return nil
 	}
 	defer server.CloseIdleConnections()
 	known, err := server.Check(ctx)
 	if err != nil {
-		return "", ""
+		return nil
 	}
-	return ExitLine(known, st), ownName(known)
+	return known
 }
 
 // ownName is what the other devices call this PC, when it is a name that a server can give: one word and the ending.
@@ -546,9 +521,8 @@ func ownName(known *core.Status) string {
 	return known.Me.Host
 }
 
-// offerNames is the question about the names of the other devices, right after this PC is connected: nobody has to know that there
-// is a command for it. With an ending that only exists in the VPN there is nothing to ask, and the names come by themselves.
-func (c *cli) offerNames() {
+// takeNames brings the names of the other devices at once. What follows the server does it too, some seconds later.
+func (c *cli) takeNames() {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	server, known, vpn, _, err := c.asked(ctx)
@@ -556,57 +530,58 @@ func (c *cli) offerNames() {
 		return
 	}
 	server.CloseIdleConnections()
-	names, ending, _ := newNames(known, true, vpn)
-	if len(names) == 0 || maps.Equal(names, vpn.Names) {
-		return
+	if names, ending, _ := newNames(known, true, vpn); len(names) > 0 && !maps.Equal(names, vpn.Names) {
+		_, _ = c.ask(wire.Request{Op: wire.OpNames, Names: names, Ending: ending})
 	}
-	agreed := false
-	if public, err := wire.Ending(ending); err != nil {
-		return
-	} else if public {
-		if !c.there || c.yes { // a yes to the VPN is not a yes to this
-			c.say("The names of your other devices end in .%s. To use them here: sudo %s names allow", ending, cliName)
-			return
-		}
-		fmt.Fprintln(c.errs, whole(fmt.Sprintf("Your other devices have names that end in .%s, and this PC can call them by those. "+
-			"That is a domain of the internet, so say yes only when it is yours, or of who runs your server", ending)))
-		if answer := strings.ToLower(c.typed("Use those names here? [y/N] ")); answer != "y" && answer != "yes" {
-			c.say("Then not. Later: sudo %s names allow", cliName)
-			return
-		}
-		agreed = true
-	}
-	if _, err := c.ask(wire.Request{Op: wire.OpNames, Names: names, Ending: ending, Widen: agreed}); err != nil {
-		c.problem(err)
-		return
-	}
-	c.say("This PC now knows your other devices by their names: %s", strings.Join(someNames(names), ", "))
 }
 
-// someNames are a few of them, to show how they look.
-func someNames(names map[string]string) []string {
-	all := slices.Sorted(maps.Keys(names))
-	if len(all) > 3 {
-		all = append(all[:3], fmt.Sprintf("and %d more", len(all)-3))
-	}
-	for i := range all {
-		all[i] = stripControl(all[i])
-	}
-	return all
-}
-
-func (c *cli) up() error {
-	now, err := c.ask(wire.Request{Op: wire.OpUp})
+// up connects. On a PC that has no connection yet it asks for the link of an invitation, or takes the one after it.
+func (c *cli) up(link string) error {
+	now, err := c.ask(wire.Request{Op: wire.OpStatus})
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(c.errs, "Connecting... This can take a minute.")
+	if !now.Status.There() {
+		if err := c.join(link); err != nil {
+			return err
+		}
+		return c.set()
+	}
+	if link != "" {
+		return errors.New("This PC is connected to a server already. For another one, first: sudo " + cliName + " logout")
+	}
+	if now, err = c.ask(wire.Request{Op: wire.OpUp}); err != nil {
+		return err
+	}
+	if !serverThere(now.Status) {
+		fmt.Fprintln(c.errs, "Connecting...")
+	}
 	for end := time.Now().Add(40 * time.Second); err == nil && !serverThere(now.Status) && time.Now().Before(end); now, err = c.ask(wire.Request{Op: wire.OpStatus}) {
 		c.wait()
 	}
 	c.settle(c.settings(), now.Status)
-	if c.status() != cliDone {
-		return errors.New("The VPN is not there yet. It keeps trying by itself")
+	if !serverThere(now.Status) {
+		return errors.New("Not connected yet. It keeps trying by itself")
+	}
+	return c.set()
+}
+
+// set is what the flags say: --exit-node=NAME, and empty for the server itself; --auto-update, and =false for not.
+func (c *cli) set() error {
+	if node, there := c.flags["exit-node"]; there {
+		if node == "" {
+			node = "server"
+		}
+		if err := c.exit(node, true); err != nil {
+			return err
+		}
+	}
+	if auto, there := c.flags["auto-update"]; there {
+		to, good := map[string]string{"": "on", "true": "on", "false": "off"}[auto]
+		if !good {
+			return errors.New("--auto-update or --auto-update=false")
+		}
+		return c.update(to)
 	}
 	return nil
 }
@@ -615,7 +590,7 @@ func (c *cli) down() error {
 	if _, err := c.ask(wire.Request{Op: wire.OpDown}); err != nil {
 		return err
 	}
-	c.say("The VPN is disconnected. Nothing is protected now")
+	c.say("Disconnected")
 	return nil
 }
 
@@ -633,7 +608,7 @@ func (c *cli) leave() error {
 	if err := core.SaveSettings(core.Settings{}); err != nil {
 		return err
 	}
-	c.say("This PC has no VPN here any more")
+	c.say("Logged out")
 	return nil
 }
 
@@ -726,21 +701,23 @@ func (c *cli) exit(to string, change bool) error {
 	}
 	defer server.CloseIdleConnections()
 	if !change {
-		c.row("", ExitLine(known, vpn))
 		choices, why := ExitChoices(withOwnExit(known, vpn), true)
+		var rows [][]string
 		for _, one := range choices {
-			name := one.Name
+			name, state := one.Name, "-"
 			if name == "" {
 				name = "server"
 			}
-			mark := "  "
 			if one.Current {
-				mark = "✓ "
+				state = "selected"
 			}
-			fmt.Fprintln(c.out, mark+stripControl(name))
+			rows = append(rows, []string{stripControl(name), state})
 		}
+		c.table(rows)
 		if why != "" {
-			c.say("It can not be chosen here: %s", why)
+			c.say("# It can not be chosen here: %s", why)
+		} else {
+			fmt.Fprintf(c.out, "\n# To use one: sudo %s set --exit-node=NAME\n", cliName)
 		}
 		return nil
 	}
@@ -751,7 +728,7 @@ func (c *cli) exit(to string, change bool) error {
 	if lower := strings.ToLower(to); lower != "server" && lower != "none" {
 		at := slices.IndexFunc(known.Me.Choices, func(name string) bool { return strings.EqualFold(name, to) })
 		if at < 0 {
-			return errors.New("Your server has no exit node with that name. The choices: sudo " + cliName + " exit")
+			return errors.New("Your server has no exit node with that name. The choices: sudo " + cliName + " exit-node list")
 		}
 		exit = known.Me.Choices[at]
 	}
@@ -767,66 +744,6 @@ func (c *cli) exit(to string, change bool) error {
 		return errors.New("The exit node was not changed. " + err.Error())
 	}
 	c.say("%s", ExitNews(exit, address))
-	return nil
-}
-
-// names shows what the other devices are called here. allow is the yes to their ending, which the service wants once.
-func (c *cli) names(what string) error {
-	switch what {
-	case "":
-		now, err := c.ask(wire.Request{Op: wire.OpStatus})
-		if err != nil {
-			return err
-		}
-		st := now.Status
-		if st == nil {
-			return nil
-		}
-		// This PC first: what the others call it, which only the server knows.
-		if st.There() {
-			if _, own := c.where(c.settings(), st); own != "" {
-				c.row("", "This PC: "+own)
-			}
-		}
-		all := make([]string, 0, len(st.Names))
-		for name, address := range st.Names {
-			all = append(all, wire.HostsLine(fmt.Sprintf("%-15s", stripControl(address)), stripControl(name), ""))
-		}
-		sort.Strings(all)
-		for _, l := range all {
-			fmt.Fprintln(c.out, l)
-		}
-		switch {
-		case st.NamesAsk != "":
-			c.say("The names of your other devices end in .%s, and this PC does not use them yet. To use them: sudo %s names allow", st.NamesAsk, cliName)
-		case st.NamesProblem != "":
-			c.say("%s", st.NamesProblem)
-		case len(all) == 0:
-			c.say("There are no names of other devices here")
-		}
-		return nil
-	case "allow":
-	default:
-		return errors.New("Say allow, or nothing")
-	}
-	if err := c.needRoot(); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	server, known, vpn, _, err := c.asked(ctx)
-	if err != nil {
-		return err
-	}
-	server.CloseIdleConnections()
-	names, ending, _ := newNames(known, true, vpn)
-	if len(names) == 0 {
-		return errors.New("Your server gives no names of other devices")
-	}
-	if _, err := c.ask(wire.Request{Op: wire.OpNames, Names: names, Ending: ending, Widen: true}); err != nil {
-		return err
-	}
-	c.say("This PC now knows your other devices by their names, which end in .%s", ending)
 	return nil
 }
 

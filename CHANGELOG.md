@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.22.0 (2026-12-31)
+
+**The app for a terminal says less, and shows your devices.** The first step of making every app work the way people know from other VPNs of this kind.
+
+- **`opsdesk-vpn status` is a table:** this PC and your other devices, each with its address, its name, whose it is and whether it is online. Below it is only what is wrong.
+- **The names of your devices come by themselves,** in every app. Nobody is asked any more, also not when they end in a domain of the internet, and `names allow` is gone.
+- **New words:** `up` also connects a PC for the first time and asks for the invitation, `ip`, `ping NAME`, `exit-node list`, `set --exit-node=NAME`, `set --auto-update`, `logout`. The words of before still work.
+- The server tells an app the address of its device, and of the others whose they are and whether they are there.
+
 ## 4.21.0 (2026-12-31)
 
 **The package for Debian and Ubuntu keeps itself up to date.** Until now somebody had to download and install every new file.

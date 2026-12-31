@@ -106,7 +106,7 @@ func aboutMe(ctx context.Context, op OpContext) map[string]any {
 	if client == nil || str(client["ip"]) != op.CallerIP {
 		return me
 	}
-	me["device"] = tok.Device
+	me["device"], me["address"], me["person"] = tok.Device, client["ip"], str(op.Meta.Load()[tok.Device]["person"])
 	if op.Straight { // the app on it takes over an exit that is chosen for it here
 		op.Meta.HasApp(tok.Device, str(client["pubkey"]))
 	}

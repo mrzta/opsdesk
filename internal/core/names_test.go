@@ -104,6 +104,11 @@ func TestNamesOfDevices(t *testing.T) {
 	if err != nil || self != "anna-s-pixel-9.internal" {
 		t.Errorf("its own name: %q %v", self, err)
 	}
+	for _, o := range others { // whose it is and whether it is there: an app shows the devices as a list
+		if _, whose := o["person"].(string); o["device"] != nil && (!whose || o["online"] == nil) {
+			t.Errorf("a device without its owner or its state: %v", o)
+		}
+	}
 	for _, o := range others {
 		if o["name"] == self {
 			t.Errorf("it is among the others: %v", others)

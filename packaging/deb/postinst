@@ -22,5 +22,5 @@ if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
   fi
 fi
 if [ "$1" = configure ] && [ -z "$2" ]; then
-  echo "OpsDesk VPN is installed, and keeps itself up to date. Connect this PC with the link of your invitation: sudo opsdesk-vpn join"
+  echo "OpsDesk VPN is installed, and keeps itself up to date. Connect this PC: sudo opsdesk-vpn up"
 fi
