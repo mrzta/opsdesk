@@ -40,10 +40,18 @@ type listPreset struct {
 	URL   string `json:"url"`
 }
 
+// HaGeZi's lists are no longer at GitHub, where every server had them from: the address answers 404, and a server with only that list
+// blocked nothing. They are at the project's own mirror at GitLab, with the same names. A list that somebody has from the old place
+// is fetched from the new one.
+const (
+	hageziWas = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/"
+	hageziNow = "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/"
+)
+
 var listPresets = []listPreset{
-	{"hagezi-pro", "HaGeZi Multi PRO (ads, tracking, malware; recommended)", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt"},
-	{"hagezi-light", "HaGeZi Multi LIGHT (fewer blocks, almost never breaks a site)", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt"},
-	{"hagezi-ultimate", "HaGeZi Multi ULTIMATE (strictest; can break some sites)", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/ultimate-onlydomains.txt"},
+	{"hagezi-pro", "HaGeZi Multi PRO (ads, tracking, malware; recommended)", "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/pro-onlydomains.txt"},
+	{"hagezi-light", "HaGeZi Multi LIGHT (fewer blocks, almost never breaks a site)", "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/light-onlydomains.txt"},
+	{"hagezi-ultimate", "HaGeZi Multi ULTIMATE (strictest; can break some sites)", "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/ultimate-onlydomains.txt"},
 	{"stevenblack", "StevenBlack unified hosts (ads and malware)", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"},
 }
 
@@ -55,6 +63,11 @@ func (h *Helper) dnsSettings() *dnsSettings {
 		ListCounts: map[string]int{},
 	}
 	readJSON(h.dnsSettingsFile(), st)
+	for i, address := range st.Lists {
+		if rest, moved := strings.CutPrefix(address, hageziWas); moved {
+			st.Lists[i] = hageziNow + rest
+		}
+	}
 	if len(st.Upstreams) == 0 {
 		st.Upstreams = []string{"9.9.9.9", "149.112.112.112"} // Quad9: it also refuses known malware
 	}
