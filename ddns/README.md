@@ -16,18 +16,32 @@ changes the record. While nothing changes, it leaves Cloudflare's API alone.
    curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/ddns/install.sh | sudo sh
    ```
 
-   It asks for the name, like `home.example.com`, and for the token. It tries both once at Cloudflare, and only then starts the container.
+   It asks for a name, like `home.example.com`, and for the token that may change it. It tries both once at Cloudflare, and only then puts
+   the name on its list. Then it asks for the next one: press Enter when the list is right, and the container starts.
 
 *You see:* `home.example.com: new A record, 203.0.113.7`, or `A is now …, and was …`. From then on the container always comes back by itself
 (`--restart always`), also after a restart of the machine, and only says something when the address changes or when something is wrong:
 `docker logs cloudflare-ddns`.
 
-- **To update it,** run the same line again. It asks nothing.
-- **Another name or token:** the same line, with `sudo DDNS_ASK=1 sh` at the end.
-- **Without questions,** for a script of your own: `sudo DDNS_NAME=home.example.com sh` at the end, with the token in `/opt/cloudflare-ddns/cloudflare.token`.
-- **To remove it:** `docker rm -f cloudflare-ddns`, and delete the folder `/opt/cloudflare-ddns`. The record at Cloudflare stays as it is.
+### A list of names
 
-The token is in `/opt/cloudflare-ddns/cloudflare.token`, which only root can read. A wrong name or token changes nothing on the machine.
+Run the same line again whenever you like. It shows the list, and you type another name to add it, or the number of one to take it off.
+
+- **Every name has its own token,** so the names can be in zones of several Cloudflare accounts. For a name of a domain that is on the list
+  already, press Enter at the token: it then takes the same one as the name above it.
+- **To update it,** run the same line again and press Enter. Without a terminal, as from a timer, it asks nothing and only updates.
+- **For a script of your own:** `sudo DDNS_NAME=home.example.com CLOUDFLARE_API_TOKEN=… sh` at the end adds that name, without questions.
+- **To remove all of it:** `docker rm -f cloudflare-ddns`, and delete `/opt/cloudflare-ddns` and `/etc/cloudflare-ddns`. The records at Cloudflare stay.
+
+### Where the tokens are
+
+The list is `/opt/cloudflare-ddns/domains`, with on every line a name and its token, **sealed** (AES-256-GCM). The key for them is in another
+place, `/etc/cloudflare-ddns/key`. Both are for root alone.
+
+So the folder by itself gives no token away: not in a backup, not on a screen that somebody sees, not in a copy of it. Be clear about what that
+does not do: who is root on this machine can read the key as well, and with it the tokens. Nothing keeps a secret from root on a machine that
+has to start a program by itself, without somebody typing a password. What limits the harm of a token that does get out is the token itself:
+make it for one zone, with *Edit zone DNS* and nothing more, and it can change DNS records of that domain and do nothing else.
 
 ### With Compose, by hand
 
@@ -48,6 +62,8 @@ docker compose up -d
 | `DDNS_NAME` | the name, like `home.example.com`. Several with commas between them. A name that has no record yet gets one |
 | `CLOUDFLARE_API_TOKEN_FILE` | a file with the token and nothing else |
 | `CLOUDFLARE_API_TOKEN` | or the token itself. A file is better: what is in the environment shows in `docker inspect` |
+| `DDNS_LIST` | or a file with a list: on every line a name, a space, and the token for it. That is how names get tokens of their own |
+| `DDNS_KEY_FILE` | the key, when the tokens in the list are sealed: 32 bytes as base64. `cloudflare-ddns seal` reads a token and writes it sealed |
 | `DDNS_IPV6=1` | the `AAAA` record too. The container then needs IPv6 itself: with Docker that mostly means `network_mode: host` |
 | `DDNS_EVERY=5m` | how often it looks, from `1m` to `24h` |
 
