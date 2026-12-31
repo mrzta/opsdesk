@@ -92,6 +92,9 @@ All of them, with what they mean, are in [`docker/env.example`](docker/env.examp
 
 ## For developers
 
+Also here, and of use without the VPN: [cloudflare-ddns](ddns/README.md), a small container that keeps a name at Cloudflare pointing at a server at
+home, whose address changes.
+
 One Go program is the whole server: `cmd/opsdesk` starts it, `internal/root` is the only part with rights, `internal/server` the page and
 its API, `frontend` the screens. `desktop` is the Windows app, the Ubuntu app and the one for a Linux terminal (Go) and `android` the Android app (Kotlin). `sh scripts/ci.sh` runs every
 check, as GitHub does before each release. How it fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

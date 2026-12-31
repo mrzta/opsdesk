@@ -25,7 +25,7 @@ RUN CGO_ENABLED=0 go build -trimpath -tags timetzdata -ldflags "-s -w -X main.bu
 WORKDIR /out/usr/lib/opsdesk-vpn
 COPY LICENSE NOTICE.md ./
 # What the installer puts on a server, so that it always fits this very image.
-COPY compose.yaml compose.host.yaml compose.domain.yaml compose.secrets.yaml compose.ddns.yaml docker/env.example install/
+COPY compose.yaml compose.host.yaml compose.domain.yaml compose.secrets.yaml docker/env.example install/
 COPY static static
 COPY --from=ui /src/static/app static/app
 

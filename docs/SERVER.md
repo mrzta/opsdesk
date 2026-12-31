@@ -40,6 +40,12 @@ All of them, with what they mean, are in [`docker/env.example`](../docker/env.ex
 - **The server itself on the VPN address,** for SSH for example: use [`compose.host.yaml`](../compose.host.yaml) as `compose.yaml`. Devices then also stay
   connected during an update. Port 53 on the VPN address must be free.
 
+## A server at home
+
+Its address on the internet can change, and then devices lose the way to it. Do you have a domain at Cloudflare? Then
+[cloudflare-ddns](../ddns/README.md) keeps a name of it pointing at your server: a small container of its own, beside OpsDesk. Use that name
+where you would type the server's number. The record has to be *DNS only*: Cloudflare's proxy passes no VPN on.
+
 ## A name for your server
 
 With a domain name, like `example.com`, your server gets a certificate from [Let's Encrypt](https://letsencrypt.org), free of charge, and renews it by itself. The web page and your invitations then open without a
