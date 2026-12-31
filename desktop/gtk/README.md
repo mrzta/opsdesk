@@ -106,6 +106,20 @@ to delete this PC's connection too.
   `systemd-resolved`, which then answers the names of the PC.
 - Not there: sharing the network this PC is on.
 
+## The package with the window
+
+`sh packaging/deb.sh amd64 desktop` builds `dist/OpsDesk-VPN-Desktop-<version>-amd64.deb`: the window, the service, and the update of the
+package for a terminal. It needs the GTK of Ubuntu 26.04.
+
+    sudo apt install ./OpsDesk-VPN-Desktop-<version>-amd64.deb
+    journalctl -u opsdesk-vpn                  # what the service says
+
+- The window is `opsdesk-vpn-desktop`, in the list of apps as OpsDesk VPN. The service is the same as in the package for a terminal.
+- Once a day it looks for a new version and installs it. Off and on: `sudo systemctl disable --now opsdesk-vpn-update.timer`, and `enable`.
+- It does not go together with the package for a terminal, and refuses to install beside the snap. The program for a terminal is in it
+  only to do the update (`/usr/lib/opsdesk-vpn/opsdesk-vpn`), not in the PATH: the two do not share a way to sign in yet.
+- Who uses the window has to be an administrator of the PC (in the group `sudo`), as for the terminal.
+
 ## The snap
 
 `sh packaging/snap.sh` builds `dist/OpsDesk-VPN-<version>-amd64.snap` with Docker. `.github/workflows/snap.yml` does the same for every change and

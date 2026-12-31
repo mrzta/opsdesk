@@ -40,6 +40,11 @@ func (n names) Deb(version, arch string) string {
 	return strings.ReplaceAll(n.Full, " ", "-") + "-" + version + "-" + arch + ".deb"
 }
 
+// DesktopDeb is the file name of the package with the app with a window, for Ubuntu.
+func (n names) DesktopDeb(version, arch string) string {
+	return strings.ReplaceAll(n.Full, " ", "-") + "-Desktop-" + version + "-" + arch + ".deb"
+}
+
 // MSI is the file name of the installer of one version.
 func (n names) MSI(version string) string {
 	return strings.ReplaceAll(n.Full, " ", "-") + "-" + version + "-x64.msi"

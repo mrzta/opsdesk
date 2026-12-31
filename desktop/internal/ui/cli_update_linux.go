@@ -39,7 +39,7 @@ func debUpdates() *updates {
 	return &updates{
 		new: func(current string) update.Updater {
 			u := update.New(current)
-			u.File = func(version string) string { return brand.This.Deb(version, runtime.GOARCH) }
+			u.File = func(version string) string { return debFile(version, linux.Window) }
 			return u
 		},
 		dir: filepath.Join(filepath.Dir(data), "update"),
@@ -58,6 +58,14 @@ func debUpdates() *updates {
 			return strings.TrimSpace(string(out)), err
 		},
 	}
+}
+
+// debFile is the file of a version for the package that is installed here: the one with the window, when its program is there.
+func debFile(version, window string) string {
+	if _, err := os.Stat(window); err == nil {
+		return brand.This.DesktopDeb(version, runtime.GOARCH)
+	}
+	return brand.This.Deb(version, runtime.GOARCH)
 }
 
 func (c *cli) update(what string) error {

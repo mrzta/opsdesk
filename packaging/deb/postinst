@@ -11,8 +11,13 @@ if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
   if ! busctl list --acquired --no-legend --no-pager 2>/dev/null | grep -q '^org\.freedesktop\.resolve1 '; then
     systemctl restart systemd-resolved.service || true
   fi
-  systemctl enable --quiet opsdesk-vpn.service opsdesk-vpn-follow.service
-  systemctl restart opsdesk-vpn.service opsdesk-vpn-follow.service || echo "OpsDesk VPN did not start. Why: journalctl -u opsdesk-vpn" >&2
+  # The package with the window has no follower: the window does that work.
+  units=opsdesk-vpn.service
+  [ ! -e /usr/lib/systemd/system/opsdesk-vpn-follow.service ] || units="$units opsdesk-vpn-follow.service"
+  # shellcheck disable=SC2086  # a list
+  systemctl enable --quiet $units
+  # shellcheck disable=SC2086
+  systemctl restart $units || echo "OpsDesk VPN did not start. Why: journalctl -u opsdesk-vpn" >&2
   # It keeps itself up to date from now on. Who switched that off keeps it off: only a new installation switches it on, the first
   # version that can do it, and an installation after the app was removed while it was on (prerm).
   if [ -z "$2" ] || dpkg --compare-versions "$2" lt 4.21.0 || [ -e /var/lib/opsdesk-vpn-client/updates-on ]; then
@@ -23,5 +28,9 @@ if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
   rm -f /var/lib/opsdesk-vpn-client/updates-on
 fi
 if [ "$1" = configure ] && [ -z "$2" ]; then
-  echo "OpsDesk VPN is installed, and keeps itself up to date. Connect this PC: sudo opsdesk-vpn up"
+  if [ -e /usr/lib/opsdesk-vpn/opsdesk-window ]; then
+    echo "OpsDesk VPN is installed, and keeps itself up to date. Open it from the apps of this PC."
+  else
+    echo "OpsDesk VPN is installed, and keeps itself up to date. Connect this PC: sudo opsdesk-vpn up"
+  fi
 fi
