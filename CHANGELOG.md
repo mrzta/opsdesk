@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.22.1 (2026-12-31)
+
+**Faults that a review of the whole code found.**
+
+- **Signed in to the page:** you stay signed in while you work, and are signed out 12 hours after the last time, or after a week. Until now it was 12 hours after signing in, in the middle of the work.
+- **"Sign out every browser" and switching two-factor sign-in off** say so when the server could not save it. Until now they said it was done.
+- **Android:** an invitation is used only after you said that the VPN of another server may go. A no used it up.
+- **An update of the server that fails** puts back its settings and compose file too, not only the version from before.
+- **The package for Debian and Ubuntu,** removed and installed again, keeps itself up to date as before. Who had switched that off keeps it off.
+- **The service on a PC:** who may not change the VPN is told so at once, and cannot keep the others waiting. An app that is open during an update reads the answer of the new service.
+
 ## 4.22.0 (2026-12-31)
 
 **The app for a terminal says less, and shows your devices.** The first step of making every app work the way people know from other VPNs of this kind.
