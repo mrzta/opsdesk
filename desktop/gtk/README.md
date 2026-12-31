@@ -58,6 +58,8 @@ To try it with the snap installed:
 `dpkg-deb`. The package has the same service, started by systemd, and the command line in place of the window:
 
     sudo apt install ./dist/OpsDesk-VPN-<version>-amd64.deb
+    # or the newest one that is out, which a release also has without the number in its name:
+    curl -fLO https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-amd64.deb && sudo apt install ./opsdesk-vpn-amd64.deb
     sudo opsdesk-vpn join                      # asks for the link of the invitation, so that it is not in the history of the terminal
     opsdesk-vpn status                         # ends with 3 when the VPN is not connected
     sudo opsdesk-vpn exit                      # where the internet goes out, and the choices

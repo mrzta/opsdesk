@@ -30,13 +30,21 @@ Never rented a server before? [Every step, with what you see](docs/SETUP.md).
    | Windows | the file that ends in `-x64.msi`, from the [newest version](https://github.com/mrzta/opsdesk-vpn/releases/latest) | paste the link, press **Next** |
    | Android | the file that ends in `.apk`, same page | press **Scan the code** |
    | Ubuntu 26.04 or newer | `sudo snap install opsdesk-vpn` | paste the link, press **Next** |
-   | Debian or Ubuntu without a screen | the file that ends in `-amd64.deb` or `-arm64.deb`: `sudo apt install ./OpsDesk-VPN-*.deb` | `sudo opsdesk-vpn join`, paste the link |
+   | Debian or Ubuntu without a screen | [`opsdesk-vpn-amd64.deb`](https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-amd64.deb), or [`arm64`](https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-arm64.deb) for a Raspberry Pi: the three lines below | `sudo opsdesk-vpn join`, paste the link |
    | iPhone, Mac, router, anything else | the free WireGuard app | on the web page: the three dots beside **Add person**, then **iPhone, router or other device without our app** |
 
 6. **Hide it from your own server too,** if you want: on the web page press **Add** next to *Exit Nodes*, fill in your
    [Private Internet Access](https://www.privateinternetaccess.com) account, and press **Route all here**.
 
-In a terminal, `opsdesk-vpn help` shows the other commands, like `status`, `exit` and `kill-switch`: [all of them](desktop/gtk/README.md#without-a-screen).
+Without a screen, that is three lines. The last one asks for the link of your invitation:
+
+```sh
+curl -fLO https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-amd64.deb
+sudo apt install ./opsdesk-vpn-amd64.deb
+sudo opsdesk-vpn join
+```
+
+`opsdesk-vpn help` shows the other commands, like `status`, `exit` and `kill-switch`: [all of them](desktop/gtk/README.md#without-a-screen).
 
 ## Who sees your traffic
 

@@ -55,10 +55,17 @@ need the others.
 
 *Ubuntu 26.04 or newer instead?* Open a terminal and type `sudo snap install opsdesk-vpn`. Start the app: it says what Ubuntu still has to allow. It then updates itself.
 
-*A Linux PC without a screen, like a server or a Raspberry Pi?* Download the file that ends in **`-amd64.deb`** (or `-arm64.deb`) from the
-[newest version](https://github.com/mrzta/opsdesk-vpn/releases/latest), and type `sudo apt install ./OpsDesk-VPN-*.deb`. Then type `sudo opsdesk-vpn join`,
-paste the link of your invitation and press Enter. `opsdesk-vpn help` shows the rest. It is for Debian 12 and Ubuntu 22.04, or newer
-([more](../desktop/gtk/README.md#without-a-screen)).
+*A Linux PC without a screen, like a server or a Raspberry Pi?* Type these three lines in its terminal. On a Raspberry Pi, write `arm64` in place of
+`amd64`, twice:
+
+```sh
+curl -fLO https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-amd64.deb
+sudo apt install ./opsdesk-vpn-amd64.deb
+sudo opsdesk-vpn join
+```
+
+The last one asks for the link of your invitation: paste it and press Enter. `opsdesk-vpn help` shows the rest. It is for Debian 12 and Ubuntu 22.04, or
+newer ([more](../desktop/gtk/README.md#without-a-screen)).
 
 *You see:* **Protected**. *Does it say that the server did not answer?* Open UDP 51820 too, as in step 3.
 
