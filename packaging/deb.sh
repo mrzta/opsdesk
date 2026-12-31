@@ -30,7 +30,8 @@ mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/lib/opsdesk-vpn" "$root/usr/l
 )
 
 cat NOTICE.md LICENSE > "$doc/copyright"
-install -m 644 packaging/deb/opsdesk-vpn.service packaging/deb/opsdesk-vpn-follow.service "$root/usr/lib/systemd/system/"
+install -m 644 packaging/deb/opsdesk-vpn.service packaging/deb/opsdesk-vpn-follow.service packaging/deb/opsdesk-vpn-update.service \
+  packaging/deb/opsdesk-vpn-update.timer "$root/usr/lib/systemd/system/"
 install -m 644 packaging/deb/completion "$root/usr/share/bash-completion/completions/opsdesk-vpn"
 sed "s/@VERSION@/$version/" packaging/deb/opsdesk-vpn.8 | gzip -9n > "$root/usr/share/man/man8/opsdesk-vpn.8.gz"
 install -m 755 packaging/deb/preinst packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm "$root/DEBIAN/"

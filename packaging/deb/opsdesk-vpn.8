@@ -54,6 +54,10 @@ The same list. \fBallow\fR is the yes to what the names end in, which is asked o
 .B leave
 Switch the VPN off and delete this PC's connection.
 .TP
+.BR update " [" on | off ]
+Install the newest version now. The package does that by itself once a day, and takes only a file that the project signed.
+\fBoff\fR ends that, and \fBon\fR brings it back. What it did: journalctl \-u opsdesk-vpn-update
+.TP
 .BR version ", " help
 .SH OPTIONS
 .TP

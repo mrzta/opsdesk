@@ -35,6 +35,11 @@ var This = names{
 	Adapter:       "OpsDesk VPN", Pipe: "OpsDeskVPN",
 }
 
+// Deb is the file name of the package for Debian and Ubuntu of one version: arch is amd64 or arm64.
+func (n names) Deb(version, arch string) string {
+	return strings.ReplaceAll(n.Full, " ", "-") + "-" + version + "-" + arch + ".deb"
+}
+
 // MSI is the file name of the installer of one version.
 func (n names) MSI(version string) string {
 	return strings.ReplaceAll(n.Full, " ", "-") + "-" + version + "-x64.msi"

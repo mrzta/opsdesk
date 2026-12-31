@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.21.0 (2026-12-31)
+
+**The package for Debian and Ubuntu keeps itself up to date.** Until now somebody had to download and install every new file.
+
+- **Once a day it looks for a new version** on the project's release page and installs it. The VPN stays on meanwhile.
+- **It takes only a file that the project signed** for that version, with the same key and the same check as the app for Windows. Nothing of the PC is sent.
+- **`sudo opsdesk-vpn update`** does it now, **`update off`** ends doing it by itself, and `update on` brings it back. A package from before this one is updated by hand once more, and then no more.
+
 ## 4.20.1 (2026-12-31)
 
 - **`opsdesk-vpn list`** in the app for a terminal: this PC and your other devices, with their addresses, their names and the word that is enough. `names` says the same.
