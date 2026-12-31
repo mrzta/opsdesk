@@ -230,6 +230,30 @@ func TestDNSServerSaveRefuses(t *testing.T) {
 	}
 }
 
+// HaGeZi's lists moved. A server that has one from the old place fetches it from the new one, and another list stays as it is.
+func TestTheListsMoved(t *testing.T) {
+	c := dnsCall(t)
+	if got := c.dnsSettings().Lists; len(got) != 1 || got[0] != hageziNow+"wildcard/pro-onlydomains.txt" {
+		t.Errorf("a new server: %v", got)
+	}
+	if err := writeJSON(c.dnsSettingsFile(), map[string]any{"blocking": true, "nightly": true, "lists": []string{
+		hageziWas + "wildcard/light-onlydomains.txt", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", hageziWas + "adblock/pro.txt"}}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := c.dnsSettings()
+	if strings.Join(st.Lists, " ") != hageziNow+"wildcard/light-onlydomains.txt https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts "+hageziNow+"adblock/pro.txt" {
+		t.Errorf("%v", st.Lists)
+	}
+	if err := st.check(); err != nil || !c.listsMissing(st) { // so it is fetched when the server starts
+		t.Errorf("%v %v", err, st.Lists)
+	}
+	for _, p := range listPresets {
+		if strings.Contains(p.URL, "github.com/hagezi") || strings.Contains(p.URL, hageziWas) {
+			t.Errorf("%s is still at the old place", p.ID)
+		}
+	}
+}
+
 func TestDNSChoices(t *testing.T) {
 	st := dnsChoices{
 		Upstreams: []string{" 9.9.9.9 ", "", "9.9.9.9", "2620:FE::FE#53", "192.168.1.5#"},

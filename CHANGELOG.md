@@ -8,6 +8,10 @@
 - **One word is enough:** `ssh nas` and `http://nas` work on a PC with Windows or Linux, as `nas.int.example.com` does. The word of the PC itself and `localhost` stay what they are.
 - **Nobody has to know a command for it.** The app for a terminal asks about the names right after `join`, once, when the ending is a domain of the internet. With an ending that only exists in the VPN there is nothing to ask.
 
+**Ad blocking blocks again.** HaGeZi's lists are gone from GitHub, so a server with only that list, as every new one has, blocked nothing.
+
+- **They come from the project's own mirror at GitLab now,** with the same content. A server that has a list from the old place fetches it from the new one when it starts after the update: nothing to do.
+
 ## 4.19.3 (2026-12-31)
 
 **The app for a terminal connects on a fresh Debian.** There `join` waited at "Connecting..." and never connected.
