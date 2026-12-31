@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.19.3 (2026-12-31)
+
+**The app for a terminal connects on a fresh Debian.** There `join` waited at "Connecting..." and never connected.
+
+- **Why:** systemd-resolved, which the VPN sets its DNS server through, came in the same installation and ran, but nothing could talk to it until it was started again.
+- **Now** the package and the VPN part each start it again when that is so, by themselves. `join` looks for it before it uses the link, which works once.
+- **Is it so on your PC?** `sudo systemctl restart systemd-resolved`, and the VPN connects within a minute.
+
 ## 4.19.0 (2026-12-31)
 
 **For a PC without a screen.** A server, a Raspberry Pi or any Debian or Ubuntu PC that you only reach in a terminal joins with the link of an invitation.
