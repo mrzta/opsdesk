@@ -1,8 +1,8 @@
-// Package ddns keeps a name at Cloudflare pointing at this server, for one whose address on the internet changes: a server at home.
-// It asks Cloudflare which address it is seen with, and changes the A record (and AAAA, when asked) of the name when that is another one.
+// Package ddns keeps a name at Cloudflare pointing at the machine it runs on, for one whose address on the internet changes: a server at
+// home. It asks Cloudflare which address it is seen with, and changes the A record (and AAAA, when asked) of the name when that is another one.
 //
-// It runs beside the server, as a container of its own without any rights (compose.ddns.yaml), and knows nothing of the VPN. The token is
-// one of Cloudflare for this zone alone (Zone, DNS, Edit); it is read from a file, only ever sent to Cloudflare's API, and never logged.
+// It is a program of its own (cmd/cloudflare-ddns, the image in ddns/), and knows nothing of the VPN. The token is one of Cloudflare for
+// this zone alone (Zone, DNS, Edit); it is only ever sent to Cloudflare's API, and never logged.
 package ddns
 
 import (
@@ -52,45 +52,44 @@ var (
 	id    = regexp.MustCompile(`^[0-9a-f]{32}$`) // of a zone or a record: it becomes part of an address
 )
 
-// FromEnv reads the settings: OPSDESK_DDNS_NAME (several with commas), CLOUDFLARE_API_TOKEN_FILE or CLOUDFLARE_API_TOKEN,
-// OPSDESK_DDNS_IPV6 and OPSDESK_DDNS_EVERY.
+// FromEnv reads the settings: DDNS_NAME (several with commas), CLOUDFLARE_API_TOKEN_FILE or CLOUDFLARE_API_TOKEN, DDNS_IPV6 and DDNS_EVERY.
 func FromEnv(get func(string) string, read func(string) ([]byte, error)) (Config, error) {
 	c := Config{Every: usual}
-	for _, n := range strings.Split(get("OPSDESK_DDNS_NAME"), ",") {
+	for _, n := range strings.Split(get("DDNS_NAME"), ",") {
 		n = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n)), ".")
 		switch {
 		case n == "":
 		case !name.MatchString(n) || len(n) > 253:
-			return c, fmt.Errorf("OPSDESK_DDNS_NAME has to be a name like vpn.example.com, and not: %.100s", n)
+			return c, fmt.Errorf("DDNS_NAME has to be a name like home.example.com, and not: %.100s", n)
 		default:
 			c.Names = append(c.Names, n)
 		}
 	}
 	if len(c.Names) == 0 {
-		return c, errors.New("there is no name to keep up to date: put OPSDESK_DDNS_NAME=vpn.example.com in .env")
+		return c, errors.New("there is no name to keep up to date: set DDNS_NAME, like DDNS_NAME=home.example.com")
 	}
 	c.Token = strings.TrimSpace(get("CLOUDFLARE_API_TOKEN"))
 	if file := get("CLOUDFLARE_API_TOKEN_FILE"); file != "" {
 		text, err := read(file)
 		if err != nil {
-			return c, fmt.Errorf("the token of Cloudflare could not be read from %s: put it in the file cloudflare.token beside .env", file)
+			return c, fmt.Errorf("the token of Cloudflare could not be read from %s: is the file there, and may this program read it?", file)
 		}
 		c.Token = strings.TrimSpace(string(text))
 	}
 	if !token.MatchString(c.Token) {
-		return c, errors.New("that is not an API token of Cloudflare: make one at dash.cloudflare.com, My Profile, API Tokens, with the template \"Edit zone DNS\" for your zone")
+		return c, errors.New("there is no API token of Cloudflare in CLOUDFLARE_API_TOKEN or in the file of CLOUDFLARE_API_TOKEN_FILE: make one at dash.cloudflare.com, My Profile, API Tokens, with the template \"Edit zone DNS\" for your zone")
 	}
-	switch strings.ToLower(strings.TrimSpace(get("OPSDESK_DDNS_IPV6"))) {
+	switch strings.ToLower(strings.TrimSpace(get("DDNS_IPV6"))) {
 	case "", "0", "false", "no", "off":
 	case "1", "true", "yes", "on":
 		c.IPv6 = true
 	default:
-		return c, errors.New("OPSDESK_DDNS_IPV6 is 1 or nothing")
+		return c, errors.New("DDNS_IPV6 is 1 or nothing")
 	}
-	if every := strings.TrimSpace(get("OPSDESK_DDNS_EVERY")); every != "" {
+	if every := strings.TrimSpace(get("DDNS_EVERY")); every != "" {
 		d, err := time.ParseDuration(every)
 		if err != nil || d < shortest || d > 24*time.Hour {
-			return c, errors.New("OPSDESK_DDNS_EVERY is a time like 5m, from 1m to 24h")
+			return c, errors.New("DDNS_EVERY is a time like 5m, from 1m to 24h")
 		}
 		c.Every = d
 	}
@@ -278,7 +277,7 @@ func (u *updater) point(ctx context.Context, kind, name string, ip netip.Addr) e
 	case len(found) > 1:
 		return fmt.Errorf("it has %d %s records at Cloudflare, and only one can follow this server: delete the others there", len(found), kind)
 	case len(found) == 0:
-		made := map[string]any{"type": kind, "name": name, "content": ip.String(), "ttl": newTTL, "proxied": false, "comment": "OpsDesk VPN keeps this up to date"}
+		made := map[string]any{"type": kind, "name": name, "content": ip.String(), "ttl": newTTL, "proxied": false, "comment": "cloudflare-ddns keeps this up to date"}
 		if err := u.call(ctx, http.MethodPost, "/zones/"+zone+"/dns_records", made, nil); err != nil {
 			return err
 		}
@@ -287,7 +286,7 @@ func (u *updater) point(ctx context.Context, kind, name string, ip netip.Addr) e
 	}
 	have := found[0]
 	if have.Proxied {
-		u.problem("proxied "+kind+" "+name, name+" goes through Cloudflare's proxy (the orange cloud), which passes no VPN on: switch it to \"DNS only\" there")
+		u.problem("proxied "+kind+" "+name, name+" goes through Cloudflare's proxy (the orange cloud): that passes web pages on and nothing else, so for a VPN, SSH or a game switch it to \"DNS only\" there")
 	} else {
 		u.problem("proxied "+kind+" "+name, "")
 	}
