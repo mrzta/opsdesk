@@ -246,8 +246,6 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 		vpnCommand(state, cmdVPNDown)
 	case "set_dns":
 		setLeaks(state, a.On)
-	case "allow_names":
-		allowNames(state)
 	case "set_share":
 		setShare(state, a.On)
 	case "set_kill":

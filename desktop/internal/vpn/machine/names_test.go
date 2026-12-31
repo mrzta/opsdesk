@@ -30,7 +30,7 @@ func TestNames(t *testing.T) {
 	}
 	for _, bad := range []string{"", "com", "co.uk", "local", "a b"} {
 		if w.do(wire.OpNames, func(r *wire.Request) {
-			r.Names, r.Ending, r.Widen = map[string]string{"google." + bad: "10.8.0.3"}, bad, true
+			r.Names, r.Ending = map[string]string{"google." + bad: "10.8.0.3"}, bad
 		}).Error == "" || len(w.names) > 0 {
 			t.Errorf("took the ending %q", bad)
 		}
@@ -82,9 +82,8 @@ func TestNamesInAPublicDomain(t *testing.T) {
 	is := func(when, ending string) {
 		t.Helper()
 		w.run(2 * time.Second)
-		s := w.must(wire.OpStatus, nil)
-		if s.NamesAsk != "" || (ending == "") != (len(w.names) == 0) || ending != "" && w.names["lenovo."+ending] != "10.8.0.2" {
-			t.Fatalf("%s: %v, asks for %q", when, w.names, s.NamesAsk)
+		if (ending == "") != (len(w.names) == 0) || ending != "" && w.names["lenovo."+ending] != "10.8.0.2" {
+			t.Fatalf("%s: %v", when, w.names)
 		}
 	}
 	set("home.lab")

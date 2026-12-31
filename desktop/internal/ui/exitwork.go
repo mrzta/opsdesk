@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"time"
 
 	"wintray/internal/core"
 	"wintray/internal/vpn/wire"
@@ -68,4 +69,34 @@ func (w exitWork) find(ctx context.Context) (string, *wire.Status, error) {
 	}
 	out, err := w.ask(wire.Request{Op: wire.OpExit})
 	return "", out.Status, err
+}
+
+// exitTimes says when this PC tries again to connect to its exit node, or to find out where the internet goes. It waits longer after
+// each try. The window apps and the terminal app decide with it, so that they decide the same.
+type exitTimes struct {
+	next time.Time
+	wait time.Duration
+}
+
+// due: try now, for the exit node that exitToMake named. settled: there is nothing to do, and nothing is on hold.
+func (e *exitTimes) due(exit string, vpn *wire.Status, busy bool, now time.Time) (try, settled bool) {
+	if exit == "" && (vpn == nil || !vpn.Waiting || !serverThere(vpn)) {
+		e.wait = 0
+		if vpn != nil && !vpn.OnHold() {
+			e.next = time.Time{}
+			return false, true
+		}
+		return false, false
+	}
+	return !busy && !now.Before(e.next), false
+}
+
+// tried counts one try: the next is later.
+func (e *exitTimes) tried(exit string, now time.Time) {
+	first, most := 30*time.Second, 5*time.Minute
+	if exit == "" {
+		first, most = 5*time.Second, time.Minute
+	}
+	e.wait = min(max(2*e.wait, first), most)
+	e.next = now.Add(e.wait)
 }

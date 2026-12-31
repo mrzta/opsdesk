@@ -195,3 +195,22 @@ func TestWiderNilAgreed(t *testing.T) {
 		t.Fatalf("Wider(nil) = %v", got)
 	}
 }
+
+// During an update an app and the service are of two versions for a moment. The service takes no request with something it does not
+// know; an app reads the answer of a newer service, and leaves out what it does not know.
+func TestAnAnswerOfANewerService(t *testing.T) {
+	frame := func(text string) *bytes.Buffer {
+		var b bytes.Buffer
+		binary.Write(&b, binary.BigEndian, uint32(len(text)))
+		b.WriteString(text)
+		return &b
+	}
+	var out Response
+	if err := Read(frame(`{"status":{"phase":"active","connected":true,"something_new":[1,2]},"more":true}`), &out); err != nil || out.Status == nil || !out.Status.Connected {
+		t.Errorf("%v %+v", err, out.Status)
+	}
+	var in Request
+	if err := Read(frame(`{"op":"status","something_new":true}`), &in); err == nil {
+		t.Error("the service took a request with something it does not know")
+	}
+}

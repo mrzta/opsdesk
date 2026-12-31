@@ -52,13 +52,12 @@ type app struct {
 	boxes []box
 	count int
 
-	exitBusy bool
-	exitStop context.CancelFunc
-	exitThen func()
-	exitNext time.Time
-	exitWait time.Duration
-	exitSaid string
-	exits    map[string]string
+	exitBusy  bool
+	exitStop  context.CancelFunc
+	exitThen  func()
+	exitTimes exitTimes // when it tries its exit node again
+	exitSaid  string
+	exits     map[string]string
 
 	tellNext time.Time
 	telling  bool
@@ -176,9 +175,8 @@ func (a *app) push() {
 	v := window.BuildView(in)
 	v.VPN.Title, v.VPN.Line, v.Names.Note, v.Leaks.Line = ubuntu(v.VPN.Title), ubuntu(v.VPN.Line), ubuntu(v.Names.Note), ubuntu(v.Leaks.Line)
 	for i := range v.Notices {
-		if n := &v.Notices[i]; n.Action != "allow_names" {
-			n.Title, n.Text = ubuntu(n.Title), ubuntu(n.Text)
-		}
+		n := &v.Notices[i]
+		n.Title, n.Text = ubuntu(n.Title), ubuntu(n.Text)
 	}
 	v.App.Text = "New versions are at github.com/mrzta/opsdesk-vpn."
 	data, err := json.Marshal(v)
@@ -254,10 +252,6 @@ func (a *app) act(act window.Action) {
 		}
 	case "set_share":
 		a.setShare(act.On)
-	case "allow_names":
-		if names, ending, _ := newNames(a.status, a.update.Link == core.Live, a.vpn); len(names) > 0 {
-			a.request(wire.Request{Op: wire.OpNames, Names: names, Ending: ending, Widen: true})
-		}
 	case "check_leaks":
 		a.checkLeaks()
 	case "choose_exit":
@@ -691,23 +685,15 @@ func machineID() string {
 // ---- exit nodes, names and leaks
 
 func (a *app) tendExit() {
-	exit, vpn := exitToMake(a.status, a.update.Link == core.Live, a.vpn), a.vpn
-	first, most := 30*time.Second, 5*time.Minute
-	if exit == "" {
-		if first, most = 5*time.Second, time.Minute; vpn == nil || !vpn.Waiting || !serverThere(vpn) {
-			a.exitWait = 0
-			if vpn != nil && !vpn.OnHold() {
-				a.exitNext, a.exitSaid = time.Time{}, ""
-			}
-			return
-		}
+	exit, now := exitToMake(a.status, a.update.Link == core.Live, a.vpn), time.Now()
+	try, settled := a.exitTimes.due(exit, a.vpn, a.exitBusy || a.changing, now)
+	if settled {
+		a.exitSaid = ""
 	}
-	if a.exitBusy || a.changing || time.Now().Before(a.exitNext) {
-		return
+	if try {
+		a.exitTimes.tried(exit, now)
+		a.changeExit(exit, true)
 	}
-	a.exitWait = min(max(2*a.exitWait, first), most)
-	a.exitNext = time.Now().Add(a.exitWait)
-	a.changeExit(exit, true)
 }
 
 // changeExit sends one change. quiet: nobody just asked for it; without an exit node it is still to be found out where the internet goes.

@@ -62,15 +62,14 @@ type appState struct {
 
 	upd updates
 
-	vpn      vpnState
-	exitBusy bool
-	exitNext time.Time // not again before, for the exit node this PC connects to by itself
-	exitWait time.Duration
-	exitSaid string // why the exit node is not there yet
-	exitStop context.CancelFunc
-	exitThen func() // what the person chose meanwhile
-	doMu     sync.Mutex
-	do       []func() // run on the UI thread
+	vpn       vpnState
+	exitBusy  bool
+	exitTimes exitTimes // when it tries its exit node again
+	exitSaid  string    // why the exit node is not there yet
+	exitStop  context.CancelFunc
+	exitThen  func() // what the person chose meanwhile
+	doMu      sync.Mutex
+	do        []func() // run on the UI thread
 
 	setup     *setupRun // the open setup window
 	installed bool      // started from the installer's last page

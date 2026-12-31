@@ -110,7 +110,7 @@ type Request struct {
 	Replace    bool              `json:"replace,omitempty"`     // import only: the person agreed that it takes the place of the VPN that is here
 	Package    *Package          `json:"package,omitempty"`     // install_update only
 	Names      map[string]string `json:"names,omitempty"`       // names only: all of them in full, with their addresses
-	Ending     string            `json:"ending,omitempty"`      // names only: what they end in; widen: the person agreed to it
+	Ending     string            `json:"ending,omitempty"`      // names only: what they end in
 	Networks   []string          `json:"networks,omitempty"`    // networks only: what the server carries beside the exit node
 	Link       *ShareLink        `json:"link,omitempty"`        // share only: the server's answer; none: the network this PC is on, from now on
 	Exit       *Exit             `json:"exit,omitempty"`        // exit only; none: out through the server; only a name: hold everything until it is made
@@ -226,7 +226,6 @@ type Status struct {
 
 	Networks     []string          `json:"networks,omitempty"`      // that the server carries beside the exit node
 	Names        map[string]string `json:"names,omitempty"`         // of the other devices, as the service was told
-	NamesAsk     string            `json:"names_ask,omitempty"`     // their ending, while the person has not agreed to it: then there are no names
 	NamesProblem string            `json:"names_problem,omitempty"` // why Windows does not know them
 	Here         string            `json:"here,omitempty"`          // the server's own address inside the VPN; only the service on Linux says it
 	LAN          string            `json:"lan,omitempty"`           // the network this PC is on, like 192.168.1.0/24
@@ -477,7 +476,11 @@ func Read(r io.Reader, v any) error {
 		return err
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
+	// The service takes nothing that it does not know. An answer is read by an app, which can be older or newer than the service for
+	// a moment during an update: what it does not know of the status it leaves out.
+	if _, answer := v.(*Response); !answer {
+		d.DisallowUnknownFields()
+	}
 	if err := d.Decode(v); err != nil {
 		return errors.New("the message is not valid")
 	}

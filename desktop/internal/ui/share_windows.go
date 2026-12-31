@@ -73,14 +73,6 @@ func setShare(state *appState, on bool) {
 	}()
 }
 
-// allowNames is the person's yes to names whose ending is also a domain on the internet.
-func allowNames(state *appState) {
-	names, ending, _ := newNames(state.status, state.update.Link == core.Live, state.vpn.status)
-	if len(names) > 0 {
-		vpnRequest(state, wire.Request{Op: wire.OpNames, Names: names, Ending: ending, Widen: true})
-	}
-}
-
 // tendShare brings the server's answer about the network, and the names, to the service, and to the server what it has missed.
 func tendShare(state *appState) {
 	live := state.update.Link == core.Live

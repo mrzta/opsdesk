@@ -54,9 +54,6 @@ func newNames(s *core.Status, live bool, vpn *wire.Status) (names map[string]str
 			names[n.Name] = n.Address
 		}
 	}
-	if len(names) > 0 && vpn.NamesAsk == ending {
-		return names, ending, false // the person has not said yes yet
-	}
 	return names, ending, !maps.Equal(names, vpn.Names)
 }
 
