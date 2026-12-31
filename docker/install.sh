@@ -37,6 +37,58 @@ use_name() {
   fi
   [ "$files" = "$had" ] || { sed -i '/^COMPOSE_FILE=/d' .env; [ -z "$files" ] || echo "COMPOSE_FILE=$files" >> .env; }
 }
+# use_ddns puts the small container that keeps a name at Cloudflare pointing here (compose.ddns.yaml) among what Docker starts, or takes it out.
+use_ddns() {
+  [ -z "$(tail -c1 .env)" ] || echo >> .env
+  sed -i '/^OPSDESK_DDNS_NAME=/d' .env
+  [ -z "$1" ] || echo "OPSDESK_DDNS_NAME=$1" >> .env
+  had=$(setting COMPOSE_FILE)
+  files=$(printf %s "$had" | sed 's/:compose\.ddns\.yaml//')
+  if [ -n "$1" ]; then
+    if [ -z "$files" ]; then
+      files=compose.yaml
+      [ ! -f compose.override.yaml ] || files=$files:compose.override.yaml # what Docker takes by itself
+    fi
+    files=$files:compose.ddns.yaml
+  fi
+  [ "$files" = "$had" ] || { sed -i '/^COMPOSE_FILE=/d' .env; [ -z "$files" ] || echo "COMPOSE_FILE=$files" >> .env; }
+}
+a_name='([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]'
+# ask_ddns asks for the name and for the token of Cloudflare, and tries both once before anything is switched on. It leaves the name in ddns,
+# or nothing when the person goes without or it did not work.
+ask_ddns() { # why it asks, the name to offer
+  ddns=""
+  printf '\n%s\nDo you have a domain at Cloudflare? Then a name of it can follow this server by itself.\nType that name, like vpn.example.com, and press Enter%s. Or type n to go without: ' \
+    "$1" "${2:+, or only press Enter for $2}" > /dev/tty
+  read -r typed < /dev/tty || typed=n
+  typed=$(printf %s "${typed:-$2}" | tr '[:upper:]' '[:lower:]' | sed 's|^https://||; s|[/.[:space:]]*$||')
+  case $typed in "" | n | no) return 0 ;; esac
+  printf %s "$typed" | grep -Eqx "$a_name" || { echo "That is not a name like vpn.example.com, so it goes on without. To be asked again: the same line, with OPSDESK_DDNS=1 before sh."; return 0; }
+  wrote=""
+  if [ ! -s cloudflare.token ]; then
+    printf '\nNow a token, so that this server may change that one name. At dash.cloudflare.com: My Profile, API Tokens, Create Token,\nthe template "Edit zone DNS", and under Zone Resources only your domain. Paste it here and press Enter.\nYou see nothing while you paste: ' > /dev/tty
+    trap 'stty echo < /dev/tty 2>/dev/null; exit 130' INT TERM
+    stty -echo < /dev/tty 2>/dev/null || true
+    read -r secret < /dev/tty || secret=""
+    stty echo < /dev/tty 2>/dev/null || true
+    trap - INT TERM
+    echo > /dev/tty
+    printf %s "$secret" | grep -Eqx '[A-Za-z0-9_-]{20,200}' || { echo "That is not a token of Cloudflare, so it goes on without. To be asked again: the same line, with OPSDESK_DDNS=1 before sh."; return 0; }
+    (umask 077; printf '%s\n' "$secret" > cloudflare.token)
+    secret="" wrote=1
+  fi
+  echo "Asking Cloudflare ..."
+  if said=$(docker run --rm --user 0:0 --cap-drop ALL --read-only --entrypoint opsdesk -e OPSDESK_DDNS_NAME="$typed" -e CLOUDFLARE_API_TOKEN_FILE=/run/token \
+    -v "$DIR/cloudflare.token:/run/token:ro" "$IMAGE" ddns --once 2>&1); then
+    ddns=$typed
+    echo "$typed now points at this server, and follows it when its address changes."
+    return 0
+  fi
+  printf '%s\n' "$said" | sed 's/^[0-9-]* [0-9:,]* [A-Z]* opsdesk[^]]*\] //' | grep -v '^usage\|^  ' || true
+  case $said in *"usage: opsdesk"*) echo "This version of OpsDesk can not do that yet." ;; esac
+  [ -z "$wrote" ] || rm -f cloudflare.token
+  echo "So it goes on without the name at Cloudflare. To be asked again: the same line, with OPSDESK_DDNS=1 before sh."
+}
 is_public() { # an address on the internet, not one of a home, office or provider network
   case "$1" in
     "" | 10.* | 127.* | 169.254.* | 192.168.* | 172.1[6-9].* | 172.2?.* | 172.3[01].* | 100.6[4-9].* | 100.[7-9]?.* | 100.1[01]?.* | 100.12[0-7].*) return 1 ;;
@@ -78,7 +130,9 @@ elif ls /etc/wireguard/*.conf >/dev/null 2>&1; then
   file=compose.host.yaml
 fi
 get "$file" compose.yaml
+new=""
 if [ ! -f .env ]; then
+  new=1
   get docker/env.example .env.new
   # The key for saved credentials as a Docker secret, outside the data volume and its copies. Only for a
   # new install: an existing one already has its key in the volume, and credentials sealed with it.
@@ -141,6 +195,37 @@ if [ -n "${OPSDESK_VPN_DOMAIN+set}" ]; then
 fi
 [ -z "$name" ] || [ "$file" != compose.yaml ] || get compose.domain.yaml compose.domain.yaml
 use_name "$name"
+
+# A server at home: its address on the internet changes, and a name at Cloudflare can follow it. It is asked once, at a new server that is
+# not on the internet with its own address, and whenever this line has OPSDESK_DDNS=1. With OPSDESK_DDNS= and nothing after it, it stops.
+ddns=$(setting OPSDESK_DDNS_NAME)
+if grep -q 'compose\.ddns\.yaml' .env && [ -z "$ddns" ]; then ddns=$name; fi # the name of the server itself
+can_ask=""
+! (: < /dev/tty) 2>/dev/null || can_ask=1
+if [ -n "${OPSDESK_DDNS+set}" ]; then
+  case $OPSDESK_DDNS in
+    "" | 0 | n | no | off)
+      [ -z "$ddns" ] || echo "The name at Cloudflare no longer follows this server. Its record stays as it is now."
+      ddns=""
+      rm -f cloudflare.token
+      docker rm -f opsdesk-ddns >/dev/null 2>&1 || true
+      ;;
+    *)
+      [ -n "$can_ask" ] || die "Nobody is there to answer. Run the line in a terminal, or see docs/SERVER.md for how to do it by hand."
+      rm -f cloudflare.token # a new one is asked for
+      ask_ddns "A name at Cloudflare for this server." "${ddns:-$name}"
+      ;;
+  esac
+  unset OPSDESK_DDNS
+elif [ -n "$new" ] && [ -n "$can_ask" ] && [ "$file" = compose.yaml ] && ! is_public "$(setting HOST_IP)"; then
+  ask_ddns "Is this server at home, behind a router? Then its address on the internet can change, and devices would lose the way to it." "$name"
+fi
+if [ -n "$ddns" ] && [ ! -s cloudflare.token ]; then # without it Docker starts nothing at all
+  echo "The file $DIR/cloudflare.token is gone, so the name at Cloudflare no longer follows this server. To give a new token: the same line, with OPSDESK_DDNS=1 before sh."
+  ddns=""
+fi
+[ -z "$ddns" ] || get compose.ddns.yaml compose.ddns.yaml
+use_ddns "$ddns"
 
 first="" moving=""
 before=$(docker inspect -f '{{.Image}}' opsdesk 2>/dev/null) || before="" # the version that runs now
@@ -205,6 +290,16 @@ wait_healthy() {
 echo "Starting ..."
 no_name="" started=1
 docker compose --progress quiet up -d || started=""
+if [ -z "$started" ] && [ -n "$ddns" ]; then # the VPN comes first
+  use_ddns ""
+  if docker compose --progress quiet up -d; then
+    started=1
+    echo "What keeps the name at Cloudflare up to date did not start, so OpsDesk goes on without it. To try again: the same line, with OPSDESK_DDNS=1 before sh."
+    ddns=""
+  else
+    use_ddns "$ddns"
+  fi
+fi
 if [ -z "$started" ] && [ -n "$name" ]; then # the VPN comes first
   use_name ""
   if docker compose --progress quiet up -d; then
@@ -309,6 +404,7 @@ else
   echo
 fi
 [ -z "$moving" ] || echo "The old package is off but still installed, in case you want to go back."
+[ -z "$ddns" ] || { echo "$ddns follows this server at Cloudflare. What it does: docker logs opsdesk-ddns"; echo; }
 [ -z "$no_name" ] || { echo "$no_name"; echo; }
 [ -z "$cert" ] || [ -n "$trusted" ] || { echo "Check code of this server. The certificate that your browser shows has the same one, as SHA-256; if not, somebody is in between:"; echo "$cert" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//'; }
 echo
