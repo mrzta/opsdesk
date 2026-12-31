@@ -5,6 +5,7 @@
 **A PC with Debian or Ubuntu can be an exit node, and can share its network from a terminal.**
 
 - **A device of yours as an exit node:** `sudo opsdesk-vpn set --advertise-exit-node` on a PC with the package for a terminal. The server's page asks you once whether to allow it. It is then in the list of exit nodes, on the page and in every app, and the internet of the devices that you send there leaves from that PC's connection. It carries only addresses on the internet, not the network that the PC is on, and IPv4 only. `--advertise-exit-node=false` ends it.
+- **Device to device, without the server in between (a first step):** `sudo opsdesk-vpn set --direct` on two PCs with the package for a terminal. They then talk to each other directly where the routers on both sides allow it, and through the server where not; `opsdesk-vpn status` says `online, direct`. It is off until you switch it on, on both, and not yet in the apps for Windows and Android or the app with a window. Each device learns the internet address of the other.
 - **Share the network of a PC without a screen:** `sudo opsdesk-vpn set --advertise-routes`, as the apps with a window could already. `opsdesk-vpn status` says what became of both.
 - **Two PCs on the same network:** when one shares it already, the question for the other now has **Share this one instead**. Before, you had to find the first one and stop it there.
 - A PC can now share its network and be an exit node at the same time.

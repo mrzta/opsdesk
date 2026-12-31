@@ -78,6 +78,8 @@ func (s *service) ask(r wire.Request) (wire.Response, error) {
 		if s.st.Share = &now; now.Net == "" && !now.Exit {
 			s.st.Share = nil
 		}
+	case wire.OpPeers:
+		s.st.Peers = r.Peers
 	case wire.OpForget:
 		s.st = wire.Status{Phase: "idle"}
 	}
@@ -132,6 +134,12 @@ func (a *answers) ShareLAN(_ context.Context, network, key string, exit bool) (*
 	}
 	a.me.LAN = lan
 	return lan, nil
+}
+
+func (a *answers) WantDirect(_ context.Context, on bool) error {
+	a.asked = append(a.asked, fmt.Sprintf("direct %v", on))
+	a.me.PeerToPeer = on
+	return a.err
 }
 
 func (a *answers) CloseIdleConnections() {}
@@ -587,5 +595,41 @@ func TestShareTheNetwork(t *testing.T) {
 	}
 	if code := s.run([]string{"set", "--advertise-exit-node=false"}); code != cliDone || s.service.st.Share != nil || s.server.me.LAN.Exit != "" {
 		t.Errorf("%d %+v %+v", code, s.service.st.Share, s.server.me.LAN)
+	}
+}
+
+// Other devices without the server in between: the server is asked, and what follows it brings the devices to the service.
+func TestDirectToOtherDevices(t *testing.T) {
+	s := newScreen(t, "")
+	s.service.st = wire.Status{Phase: "active", Want: true, Connected: true, Handshake: 1, Here: "10.8.0.1"}
+	_ = core.SaveSettings(core.Settings{Address: "https://vpn.example.com:8090"})
+	if code := s.run([]string{"set", "--direct"}); code != cliDone || strings.Join(s.server.asked, ",") != "direct true" {
+		t.Fatalf("%d %v %s", code, s.server.asked, s.errs)
+	}
+	nas := wire.Peer{Address: "10.8.0.9", PublicKey: "k", Endpoint: "198.51.101.9:51820"}
+	s.server.me.Peers, s.server.me.Names = []wire.Peer{nas}, []core.Name{{Name: "", Address: "10.8.0.9", Device: "nas", Online: true}}
+	s.server.me.Address = "10.8.0.2"
+	f := &follower{c: s.cli}
+	now := time.Now()
+	s.service.got = nil
+	for i := range 4 {
+		f.step(now.Add(time.Duration(i) * time.Minute))
+	}
+	told := 0
+	for _, r := range s.service.got {
+		if r.Op == wire.OpPeers && len(r.Peers) == 1 && r.Peers[0] == nas {
+			told++
+		}
+	}
+	if told != 1 {
+		t.Fatalf("told %d times: %+v", told, s.service.got)
+	}
+	s.service.st.Direct = []string{"10.8.0.9"}
+	s.out.Reset()
+	if code := s.run([]string{"status"}); code != cliDone || !strings.Contains(s.out.String(), "online, direct") {
+		t.Errorf("%d %s %s", code, s.out, s.errs)
+	}
+	if code := s.run([]string{"set", "--direct=false"}); code != cliDone || s.server.me.PeerToPeer || len(s.service.st.Peers) != 0 {
+		t.Errorf("%d %+v", code, s.service.st.Peers)
 	}
 }

@@ -138,6 +138,7 @@ type Machine struct {
 	dead     bool // the server took what was sent, and nothing came back
 	exit     exitState
 	share    shareState
+	peers    peersState
 	names    namesState
 }
 
@@ -329,6 +330,7 @@ func (m *Machine) Tick() {
 	m.tendExit()
 	m.tendShare()
 	m.tendNames()
+	m.tendPeers()
 	m.protect(false)
 }
 
@@ -780,6 +782,12 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		if err := m.setExitNode(r.On); err != nil {
 			return fail(err)
 		}
+	case wire.OpPeers:
+		if err := wire.GoodPeers(r.Peers); err != nil {
+			return fail(err)
+		}
+		m.peers.want, m.peers.next = slices.Clone(r.Peers), time.Time{}
+		m.tendPeers()
 	case wire.OpNames:
 		if err := wire.GoodNames(r.Names, r.Ending); err != nil {
 			return fail(err)
@@ -866,6 +874,7 @@ func (m *Machine) status() *wire.Status {
 	st.LAN, _ = m.Engine.Home()
 	st.Share = m.shareStatus()
 	st.Names, st.NamesProblem = m.s.Names, m.names.problem
+	st.Peers, st.Direct = m.peers.want, m.peers.direct
 	if e := m.goes(); e != nil {
 		st.Networks = e.Exit.Networks
 		st.Exit, st.Waiting, st.ExitLost = e.Exit.Name, e.Exit.Name == "", m.exit.lost || e.Exit.Name != "" && e.Private == ""

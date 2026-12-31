@@ -17,8 +17,11 @@ type Me struct {
 	Networks   []string `json:"networks"` // with a direct exit: what the server still carries
 	Names      []Name   `json:"names"`    // of the other devices that this one reaches; nil: a server from before 4.8.0
 	Ending     string   `json:"ending"`   // of the names, as the owner chose it; "": there are none, only addresses
-	Host       string   `json:"host"`     // what the other devices call this one, like lenovo.home.example; "": no ending, or a server before 4.20
-	LAN        *LAN     `json:"lan"`      // nil: a server from before 4.8.0
+	// The other devices that this one may reach without the server in between, when it asked for that (PeerToPeer).
+	Peers      []wire.Peer `json:"peers"`
+	PeerToPeer bool        `json:"peer_to_peer"`
+	Host       string      `json:"host"` // what the other devices call this one, like lenovo.home.example; "": no ending, or a server before 4.20
+	LAN        *LAN        `json:"lan"`  // nil: a server from before 4.8.0
 }
 
 // Name is another device, or a thing in a network, with what it can be called instead of its address.
