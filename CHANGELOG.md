@@ -8,6 +8,7 @@
 - **Share the network of a PC without a screen:** `sudo opsdesk-vpn set --advertise-routes`, as the apps with a window could already. `opsdesk-vpn status` says what became of both.
 - **Two PCs on the same network:** when one shares it already, the question for the other now has **Share this one instead**. Before, you had to find the first one and stop it there.
 - A PC can now share its network and be an exit node at the same time.
+- **Check for Updates in the Ubuntu app** that came as a package: the button starts the update at once. Before, the app said that it does not update itself, which was no longer true.
 
 ## 4.23.0 (2026-12-31)
 
