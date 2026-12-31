@@ -124,7 +124,11 @@ func Run() error {
 			switch r.Op {
 			case wire.OpInstall:
 				out = m.Handle(wire.Request{Op: wire.OpStatus})
-				out.Error = "This app does not update itself."
+				if !Packaged() {
+					out.Error = "This app does not update itself."
+				} else if err := UpdateNow(); err != nil {
+					out.Error = err.Error()
+				}
 			case wire.OpTry:
 				out = m.Handle(wire.Request{Op: wire.OpStatus})
 				found := engine.FindLeaks()

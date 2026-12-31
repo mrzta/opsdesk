@@ -2,6 +2,7 @@ package linux
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -12,10 +13,24 @@ func Updates() string {
 	if rev := os.Getenv("SNAP_REVISION"); rev != "" && !strings.HasPrefix(rev, "x") {
 		return "the snap store brings new versions by itself"
 	}
-	if _, err := os.Stat(UpdateTimer); err == nil && os.Getenv("SNAP") == "" {
-		return "the package looks for new versions once a day and installs them by itself"
+	if Packaged() {
+		return "" // it has one: the package's
 	}
 	return "new versions are on the project's page"
+}
+
+// Packaged is whether this app came as a package for Debian and Ubuntu, which keeps itself up to date.
+func Packaged() bool {
+	_, err := os.Stat(UpdateTimer)
+	return err == nil && os.Getenv("SNAP") == ""
+}
+
+// UpdateNow starts the update of the package, as its timer does once a day. It does not wait: a new version starts this service again.
+func UpdateNow() error {
+	if out, err := exec.Command("systemctl", "start", "--no-block", "opsdesk-vpn-update.service").CombinedOutput(); err != nil {
+		return fmt.Errorf("the update could not be started: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // UpdateTimer is there when this app came as a package for Debian and Ubuntu: the system starts its update with it. Window is the app

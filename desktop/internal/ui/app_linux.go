@@ -63,9 +63,11 @@ type app struct {
 	telling  bool
 	checking bool
 
-	shareBusy bool
-	shareSaid string
-	shareNext time.Time
+	shareBusy  bool
+	shareSaid  string
+	updating   bool // the service was asked to update the package
+	updateSaid string
+	shareNext  time.Time
 
 	leaks window.LeakInfo
 }
@@ -165,6 +167,9 @@ func (a *app) push() {
 		ConnectedSince: a.since, ExitSaid: a.exitSaid, ShareSaid: a.shareSaid, Addresses: a.exits, Leaks: a.leaks, CheckingLeaks: a.checking, StartupEnabled: true,
 		ExitWhy: core.ExitWhy(a.status, a.update.Link == core.Live), UpdaterOff: linux.Updates(),
 		Device: a.settings.Address != "" && a.vpn.There(), Seen: a.seen, Login: a.login}
+	if linux.Packaged() {
+		in.AppUpdate = window.AppUpdate{Checking: a.updating, Said: cmp.Or(a.updateSaid, "The package looks for a new version once a day and installs it by itself.")}
+	}
 	if in.Login.Problem == "" {
 		in.Login.Problem = a.away
 	}
@@ -254,6 +259,8 @@ func (a *app) act(act window.Action) {
 		a.setShare(act.On)
 	case "check_leaks":
 		a.checkLeaks()
+	case "check_app_updates":
+		a.checkUpdate()
 	case "choose_exit":
 		if a.status != nil && a.update.Link == core.Live && act.Exit != withOwnExit(a.status, a.vpn).Me.Exit {
 			a.changeExit(act.Exit, false)
@@ -915,6 +922,23 @@ func (a *app) tendShare() {
 		if out.lan != nil && gen == a.gen {
 			a.shareNext = time.Time{}
 			a.heardLAN(out.lan)
+		}
+	})
+}
+
+// checkUpdate starts the update of the package now. The service does it, as root; this app only hears that it began.
+func (a *app) checkUpdate() {
+	if a.updating || !linux.Packaged() {
+		return
+	}
+	a.updating, a.updateSaid = true, ""
+	work(a, "look for a new version", func() (wire.Response, error) {
+		return askService(wire.Request{Op: wire.OpInstall})
+	}, func(_ wire.Response, err error) {
+		a.updating = false
+		a.updateSaid = "Looking for a new version now. A new one installs by itself within a minute. Open the app again after that."
+		if err != nil {
+			a.updateSaid = sentence(err.Error())
 		}
 	})
 }
