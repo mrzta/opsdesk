@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -406,6 +407,7 @@ func (c *cli) bring(conf string, to core.Settings) error {
 	}
 	c.settle(settings, res.status)
 	c.status()
+	c.offerNames()
 	return nil
 }
 
@@ -459,10 +461,15 @@ func (c *cli) status() int {
 		code = cliDone
 	}
 	if c.json {
+		name := ""
+		if st.There() {
+			_, name = c.where(settings, st)
+		}
 		text, _ := json.MarshalIndent(struct {
 			Server string       `json:"server"`
+			Name   string       `json:"name,omitempty"` // what the other devices call this PC
 			VPN    *wire.Status `json:"vpn"`
-		}{strings.TrimPrefix(settings.Address, "https://"), st}, "", "  ")
+		}{strings.TrimPrefix(settings.Address, "https://"), name, st}, "", "  ")
 		fmt.Fprintln(c.out, string(text))
 		return code
 	}
@@ -478,7 +485,11 @@ func (c *cli) status() int {
 	if settings.Address != "" {
 		fmt.Fprintln(c.out, "Server:", strings.TrimPrefix(settings.Address, "https://"))
 	}
-	c.row("", c.where(settings, st))
+	where, name := c.where(settings, st)
+	c.row("", where)
+	if name != "" {
+		c.row("", "This PC: "+name)
+	}
 	if st.Protection != nil {
 		leaks, kill, notes := ProtectionLines(st)
 		for _, l := range append([]string{leaks, kill}, notes...) {
@@ -491,26 +502,84 @@ func (c *cli) status() int {
 	return code
 }
 
-// where is the line about the exit node. Only the server knows it, and a status does not wait long for that.
-func (c *cli) where(settings core.Settings, st *wire.Status) string {
+// where is the line about the exit node, and what the other devices call this PC. Only the server knows them, and a status does not
+// wait long for that.
+func (c *cli) where(settings core.Settings, st *wire.Status) (line, name string) {
 	if st.OnHold() {
-		return ExitLine(&core.Status{Me: core.Me{Device: "this"}}, st)
+		return ExitLine(&core.Status{Me: core.Me{Device: "this"}}, st), ""
 	}
 	if settings.Address == "" || !serverThere(st) {
-		return ""
+		return "", ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	server, err := c.server(ctx, settings)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	defer server.CloseIdleConnections()
 	known, err := server.Check(ctx)
 	if err != nil {
+		return "", ""
+	}
+	return ExitLine(known, st), ownName(known)
+}
+
+// ownName is what the other devices call this PC, when it is a name that a server can give: one word and the ending.
+func ownName(known *core.Status) string {
+	if known == nil || known.Me.Host == "" || wire.GoodNames(map[string]string{known.Me.Host: "10.0.0.1"}, known.Me.Ending) != nil {
 		return ""
 	}
-	return ExitLine(known, st)
+	return known.Me.Host
+}
+
+// offerNames is the question about the names of the other devices, right after this PC is connected: nobody has to know that there
+// is a command for it. With an ending that only exists in the VPN there is nothing to ask, and the names come by themselves.
+func (c *cli) offerNames() {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	server, known, vpn, _, err := c.asked(ctx)
+	if err != nil {
+		return
+	}
+	server.CloseIdleConnections()
+	names, ending, _ := newNames(known, true, vpn)
+	if len(names) == 0 || maps.Equal(names, vpn.Names) {
+		return
+	}
+	agreed := false
+	if public, err := wire.Ending(ending); err != nil {
+		return
+	} else if public {
+		if !c.there || c.yes { // a yes to the VPN is not a yes to this
+			c.say("The names of your other devices end in .%s. To use them here: sudo %s names allow", ending, cliName)
+			return
+		}
+		fmt.Fprintln(c.errs, whole(fmt.Sprintf("Your other devices have names that end in .%s, and this PC can call them by those. "+
+			"That is a domain of the internet, so say yes only when it is yours, or of who runs your server", ending)))
+		if answer := strings.ToLower(c.typed("Use those names here? [y/N] ")); answer != "y" && answer != "yes" {
+			c.say("Then not. Later: sudo %s names allow", cliName)
+			return
+		}
+		agreed = true
+	}
+	if _, err := c.ask(wire.Request{Op: wire.OpNames, Names: names, Ending: ending, Widen: agreed}); err != nil {
+		c.problem(err)
+		return
+	}
+	c.say("This PC now knows your other devices by their names: %s", strings.Join(someNames(names), ", "))
+}
+
+// someNames are a few of them, to show how they look.
+func someNames(names map[string]string) []string {
+	all := slices.Sorted(maps.Keys(names))
+	if len(all) > 3 {
+		all = append(all[:3], fmt.Sprintf("and %d more", len(all)-3))
+	}
+	for i := range all {
+		all[i] = stripControl(all[i])
+	}
+	return all
 }
 
 func (c *cli) up() error {

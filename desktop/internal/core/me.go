@@ -15,6 +15,7 @@ type Me struct {
 	Networks   []string `json:"networks"` // with a direct exit: what the server still carries
 	Names      []Name   `json:"names"`    // of the other devices that this one reaches; nil: a server from before 4.8.0
 	Ending     string   `json:"ending"`   // of the names, as the owner chose it; "": there are none, only addresses
+	Host       string   `json:"host"`     // what the other devices call this one, like lenovo.home.example; "": no ending, or a server before 4.20
 	LAN        *LAN     `json:"lan"`      // nil: a server from before 4.8.0
 }
 
