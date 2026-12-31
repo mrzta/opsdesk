@@ -53,7 +53,7 @@ need the others.
 - *Does Windows say that Smart App Control blocked it?* Leave that protection on, and see *Without our app* below.
 - Paste the link of your invitation and press **Next**. No link? Type the server, then the name and the password.
 
-*Ubuntu 26.04 or newer instead?* Open a terminal and type `sudo snap install opsdesk-vpn`. Start the app: it says what Ubuntu still has to allow. It then updates itself.
+*Ubuntu 26.04 or newer instead?* Download [opsdesk-vpn-desktop-amd64.deb](https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-desktop-amd64.deb), open a terminal in that folder and type `sudo apt install ./opsdesk-vpn-desktop-amd64.deb`. Start **OpsDesk VPN** from the apps. It then updates itself, once a day.
 
 *A Linux PC without a screen, like a server or a Raspberry Pi?* Type these three lines in its terminal. On a Raspberry Pi, write `arm64` in place of
 `amd64`, twice:

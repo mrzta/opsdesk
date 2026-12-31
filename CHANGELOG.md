@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.23.0 (2026-12-31)
+
+**The app with a window for Ubuntu comes as a package of its own, and keeps itself up to date.** Until now it was only a snap, and a new version had to come through the snap store.
+
+- **`opsdesk-vpn-desktop-amd64.deb`,** for Ubuntu 26.04 or newer: `sudo apt install ./opsdesk-vpn-desktop-amd64.deb`, and OpsDesk VPN is in the list of apps. It has the same window and the same service as the snap.
+- **Once a day it looks for a new version** on the project's release page and installs it, as the package for a terminal does, and only a file that the project's key signed. To switch that off: `sudo systemctl disable --now opsdesk-vpn-update.timer`.
+- **One of the two packages on a PC:** the one with the window and the one for a terminal do not go together yet. Each has its own way to sign in.
+- The snap stays, as a file on the release page.
+
 ## 4.22.1 (2026-12-31)
 
 **Faults that a review of the whole code found.**

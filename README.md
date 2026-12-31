@@ -29,7 +29,7 @@ Never rented a server before? [Every step, with what you see](docs/SETUP.md).
    |---|---|---|
    | Windows | the file that ends in `-x64.msi`, from the [newest version](https://github.com/mrzta/opsdesk-vpn/releases/latest) | paste the link, press **Next** |
    | Android | the file that ends in `.apk`, same page | press **Scan the code** |
-   | Ubuntu 26.04 or newer | `sudo snap install opsdesk-vpn` | paste the link, press **Next** |
+   | Ubuntu 26.04 or newer | [opsdesk-vpn-desktop-amd64.deb](https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-desktop-amd64.deb), then `sudo apt install ./opsdesk-vpn-desktop-amd64.deb` | open **OpsDesk VPN**, paste the link, press **Next** |
    | Debian or Ubuntu without a screen | [`opsdesk-vpn-amd64.deb`](https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-amd64.deb), or [`arm64`](https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-arm64.deb) for a Raspberry Pi: the three lines below | `sudo opsdesk-vpn join`, paste the link |
    | iPhone, Mac, router, anything else | the free WireGuard app | on the web page: the three dots beside **Add person**, then **iPhone, router or other device without our app** |
 

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -183,5 +184,19 @@ func TestThePackageUpdatesItself(t *testing.T) {
 	s = start()
 	if code := s.run([]string{"update"}); code != cliNo || !strings.Contains(s.errs.String(), "development build") {
 		t.Errorf("%d %s", code, s.errs)
+	}
+}
+
+// Each package takes its own file: the one with the window never becomes the one without, by an update.
+func TestThePackageWithTheWindowTakesItsOwnFile(t *testing.T) {
+	window := filepath.Join(t.TempDir(), "opsdesk-window")
+	if got := debFile("4.23.0", window); got != "OpsDesk-VPN-4.23.0-"+runtime.GOARCH+".deb" {
+		t.Errorf("without a window: %s", got)
+	}
+	if err := os.WriteFile(window, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := debFile("4.23.0", window); got != "OpsDesk-VPN-Desktop-4.23.0-"+runtime.GOARCH+".deb" {
+		t.Errorf("with a window: %s", got)
 	}
 }

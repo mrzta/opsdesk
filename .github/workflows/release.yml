@@ -250,9 +250,9 @@ jobs:
           cd desktop && go run ./cmd/sign "$VERSION" "$msi" "$msi.sig"
           # The package updates itself as the Windows app does, and takes only a file that this key signed for this version
           # (desktop/internal/ui/cli_update_linux.go).
-          for arch in amd64 arm64; do
-            deb=$GITHUB_WORKSPACE/built/snap/OpsDesk-VPN-$VERSION-$arch.deb
-            [ -f "$deb" ] || { echo "the package for $arch is not there" >&2; exit 1; }
+          for name in "OpsDesk-VPN-$VERSION-amd64" "OpsDesk-VPN-$VERSION-arm64" "OpsDesk-VPN-Desktop-$VERSION-amd64"; do
+            deb=$GITHUB_WORKSPACE/built/snap/$name.deb
+            [ -f "$deb" ] || { echo "the package $name is not there" >&2; exit 1; }
             go run ./cmd/sign "$VERSION" "$deb" "$deb.sig"
           done
       # One release has all apps. Its tag starts with "desktop-v", because the Windows apps and the servers that people have look for that
@@ -263,7 +263,8 @@ jobs:
           mkdir all phone
           cp built/windows/*-x64.msi built/windows/*-x64.msi.sig built/android/*.apk built/snap/*.snap built/snap/*.deb built/snap/*.deb.sig all/
           # Once more without the number in the name, so that one address always gives the newest: releases/latest/download/opsdesk-vpn-amd64.deb
-          for arch in amd64 arm64; do cp built/snap/*-"$arch".deb "all/opsdesk-vpn-$arch.deb"; done
+          for arch in amd64 arm64; do cp "built/snap/OpsDesk-VPN-$VERSION-$arch.deb" "all/opsdesk-vpn-$arch.deb"; done
+          cp "built/snap/OpsDesk-VPN-Desktop-$VERSION-amd64.deb" all/opsdesk-vpn-desktop-amd64.deb
           cp built/android/*.apk phone/
           (cd all && sha256sum -- *.msi *.apk *.snap *.deb > SHA256SUMS)
           (cd phone && sha256sum -- *.apk > SHA256SUMS)
@@ -276,11 +277,11 @@ jobs:
           |---|---|
           | Windows | OpsDesk VPN for Windows |
           | Android | OpsDesk VPN for Android |
-          | Ubuntu 26.04 or newer | nothing: type \`sudo snap install opsdesk-vpn\` in a terminal |
+          | Ubuntu 26.04 or newer | [opsdesk-vpn-desktop-amd64.deb]($home/releases/download/desktop-v$VERSION/opsdesk-vpn-desktop-amd64.deb): open it, or \`sudo apt install ./opsdesk-vpn-desktop-amd64.deb\` |
           | Debian or Ubuntu without a screen | [opsdesk-vpn-amd64.deb]($home/releases/download/desktop-v$VERSION/opsdesk-vpn-amd64.deb), or [opsdesk-vpn-arm64.deb]($home/releases/download/desktop-v$VERSION/opsdesk-vpn-arm64.deb) for a Raspberry Pi |
 
-          On Ubuntu the app says what is still to be allowed. "OpsDesk VPN for Ubuntu, with a window" is only for a PC that can not use the snap store:
-          \`sudo snap install --dangerous ./OpsDesk-VPN-$VERSION-amd64.snap\`.
+          Both packages for Ubuntu and Debian keep themselves up to date. The same app with a window is there as a snap too:
+          \`sudo snap install --dangerous ./OpsDesk-VPN-$VERSION-amd64.snap\`. A snap from a file does not update itself.
 
           Without a screen, three lines in a terminal. The last one asks for the link of your invitation:
 
@@ -306,7 +307,8 @@ jobs:
               case ${f##*/} in
                 *-x64.msi) what="OpsDesk VPN for Windows" ;;
                 *.apk) what="OpsDesk VPN for Android" ;;
-                *.snap) what="OpsDesk VPN for Ubuntu, with a window (only without the snap store)" ;;
+                *.snap) what="OpsDesk VPN for Ubuntu, with a window, as a snap" ;;
+                opsdesk-vpn-desktop-amd64.deb) what="OpsDesk VPN for Ubuntu, with a window" ;;
                 opsdesk-vpn-amd64.deb) what="OpsDesk VPN for Debian and Ubuntu, in a terminal (Intel or AMD)" ;;
                 opsdesk-vpn-arm64.deb) what="OpsDesk VPN for Debian and Ubuntu, in a terminal (ARM, like a Raspberry Pi)" ;;
                 SHA256SUMS) what="To check a download: SHA256SUMS" ;;

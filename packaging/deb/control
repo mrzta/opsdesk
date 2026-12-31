@@ -4,6 +4,7 @@ Architecture: @ARCH@
 Maintainer: OpsDesk VPN <noreply@github.com>
 Installed-Size: @SIZE@
 Depends: systemd, systemd-resolved | systemd (<< 251.3-2~), dbus
+Conflicts: opsdesk-vpn-desktop
 Section: net
 Priority: optional
 Homepage: https://github.com/mrzta/opsdesk-vpn
@@ -17,4 +18,4 @@ Description: Connects this PC to your own OpsDesk VPN server, from a terminal
  connection breaks. It connects again by itself when the PC starts.
  .
  You need an OpsDesk VPN server. A PC with a screen and Ubuntu 26.04 or newer
- has the app with a window: sudo snap install opsdesk-vpn
+ has the app with a window: the package opsdesk-vpn-desktop.
