@@ -1,0 +1,5 @@
+#!/bin/sh
+# Takes the line out that names an assistant as a second author: GitHub lists whoever such a line names as a contributor.
+grep -viE '^co-authored-by:.*(claude|anthropic)' "$1" > "$1.own" || true
+cat "$1.own" > "$1"
+rm -f "$1.own"

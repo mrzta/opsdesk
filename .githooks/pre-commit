@@ -1,0 +1,13 @@
+#!/bin/sh
+# A commit here is its person's own: one in the name of an assistant puts that assistant on the list of contributors on GitHub.
+# Git takes this folder after:  git config core.hooksPath .githooks
+who="$(git var GIT_AUTHOR_IDENT) $(git var GIT_COMMITTER_IDENT)"
+case $who in
+  *@anthropic.com* | *"Claude <"*)
+    echo "This commit would be in the name of an assistant: ${who%% [0-9]*}" >&2
+    echo "Give it your own name first, for this folder only:" >&2
+    echo "  git config user.name \"\$(git log origin/main --author=users.noreply.github.com -1 --format=%an)\"" >&2
+    echo "  git config user.email \"\$(git log origin/main --author=users.noreply.github.com -1 --format=%ae)\"" >&2
+    exit 1
+    ;;
+esac
