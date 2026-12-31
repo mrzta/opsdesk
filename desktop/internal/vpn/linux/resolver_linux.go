@@ -23,6 +23,15 @@ func call(method string, args ...any) error {
 	return b.Object("org.freedesktop.resolve1", "/org/freedesktop/resolve1").Call(manager+method, 0, args...).Err
 }
 
+// ResolverThere says whether systemd-resolved answers. Without it no tunnel starts: its names could not be asked through the VPN alone.
+func ResolverThere() error {
+	b, err := dbus.SystemBus()
+	if err == nil {
+		err = b.Object("org.freedesktop.resolve1", "/org/freedesktop/resolve1").Call("org.freedesktop.DBus.Peer.Ping", 0).Err
+	}
+	return err
+}
+
 // Set gives a link its servers. The domain "." as a route makes that every name is asked there and nowhere else.
 func (Resolved) Set(link int, servers []netip.Addr, all bool) error {
 	type server struct {

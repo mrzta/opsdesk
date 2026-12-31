@@ -79,6 +79,7 @@ type cli struct {
 	server func(context.Context, core.Settings) (deviceServer, error)
 	secret func(prompt string) (string, error) // what is typed is not shown
 	wait   func()
+	ready  func() error                           // nil: nothing to look at. What the VPN needs of this PC, before a link is used that works once
 	lock   func(wait bool) (free func(), ok bool) // one at a time changes the exit node: this program and the one that follows the server
 }
 
@@ -96,6 +97,13 @@ func CLI(args []string) int {
 			return client, nil
 		},
 		wait: func() { time.Sleep(time.Second) },
+		ready: func() error {
+			if err := linux.ResolverThere(); err != nil {
+				return errors.New("The VPN needs systemd-resolved, which answers the names on this PC, and it does not run. Start it, and then try again: " +
+					"sudo systemctl enable --now systemd-resolved. Does it not start? Why: systemctl status systemd-resolved")
+			}
+			return nil
+		},
 		lock: func(wait bool) (func(), bool) {
 			return exitLock(filepath.Join(filepath.Dir(data), "run", "exit.lock"), wait)
 		},
@@ -296,6 +304,11 @@ func (c *cli) join(link string) error {
 	if _, err := c.ask(wire.Request{Op: wire.OpStatus}); err != nil { // the link works once: not for nothing
 		return err
 	}
+	if c.ready != nil {
+		if err := c.ready(); err != nil {
+			return err
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	found, pin, err := l.Known(ctx)
@@ -381,7 +394,7 @@ func (c *cli) bring(conf string, to core.Settings) error {
 	if err != nil {
 		return errors.New("The settings that your server gave are not valid: " + err.Error())
 	}
-	fmt.Fprintln(c.errs, "Connecting...")
+	fmt.Fprintln(c.errs, "Connecting... This can take a minute.")
 	res := bring(c.ask, wire.Request{Op: wire.OpImport, Settings: s, PrivateKey: private, Replace: true}, func() {}, c.wait)
 	if res.err != nil {
 		return errors.New("The VPN did not connect, so nothing was changed. " + sentence(res.err.Error()) + " Is the VPN's UDP port open on the server? What the VPN part tried: journalctl -u " + cliName)
@@ -505,7 +518,7 @@ func (c *cli) up() error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(c.errs, "Connecting...")
+	fmt.Fprintln(c.errs, "Connecting... This can take a minute.")
 	for end := time.Now().Add(40 * time.Second); err == nil && !serverThere(now.Status) && time.Now().Before(end); now, err = c.ask(wire.Request{Op: wire.OpStatus}) {
 		c.wait()
 	}
