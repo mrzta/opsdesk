@@ -118,7 +118,7 @@ func TestTheNameFollowsTheAddress(t *testing.T) {
 	u, said := c.updater("vpn.home.example.com")
 	now := time.Now()
 	u.now = func() time.Time { return now }
-	// There is no record yet: it is made, without Cloudflare's proxy, which passes no VPN on.
+	// There is no record yet: it is made, without Cloudflare's proxy, which only passes web pages on.
 	if !u.Once(t.Context()) || len(c.records) != 1 {
 		t.Fatalf("%v %s", c.records, said)
 	}
@@ -249,23 +249,23 @@ func TestSettings(t *testing.T) {
 		return nil, errors.New("no such file")
 	}
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
-	c, err := FromEnv(env(map[string]string{"OPSDESK_DDNS_NAME": " VPN.Example.com. , nas.example.com", "CLOUDFLARE_API_TOKEN_FILE": "/run/secrets/cloudflare_token",
-		"OPSDESK_DDNS_IPV6": "1", "OPSDESK_DDNS_EVERY": "10m"}), file)
+	c, err := FromEnv(env(map[string]string{"DDNS_NAME": " VPN.Example.com. , nas.example.com", "CLOUDFLARE_API_TOKEN_FILE": "/run/secrets/cloudflare_token",
+		"DDNS_IPV6": "1", "DDNS_EVERY": "10m"}), file)
 	if err != nil || strings.Join(c.Names, " ") != "vpn.example.com nas.example.com" || c.Token != goodToken || !c.IPv6 || c.Every != 10*time.Minute {
 		t.Fatalf("%+v %v", c, err)
 	}
-	if c, err := FromEnv(env(map[string]string{"OPSDESK_DDNS_NAME": "vpn.example.com", "CLOUDFLARE_API_TOKEN": goodToken}), file); err != nil || c.Every != usual || c.IPv6 {
+	if c, err := FromEnv(env(map[string]string{"DDNS_NAME": "vpn.example.com", "CLOUDFLARE_API_TOKEN": goodToken}), file); err != nil || c.Every != usual || c.IPv6 {
 		t.Errorf("%+v %v", c, err)
 	}
 	for name, wrong := range map[string]map[string]string{
 		"no name":      {"CLOUDFLARE_API_TOKEN": goodToken},
-		"not a name":   {"OPSDESK_DDNS_NAME": "https://vpn.example.com/x", "CLOUDFLARE_API_TOKEN": goodToken},
-		"an address":   {"OPSDESK_DDNS_NAME": "203.0.113.7", "CLOUDFLARE_API_TOKEN": goodToken},
-		"no token":     {"OPSDESK_DDNS_NAME": "vpn.example.com"},
-		"no file":      {"OPSDESK_DDNS_NAME": "vpn.example.com", "CLOUDFLARE_API_TOKEN_FILE": "/nowhere", "CLOUDFLARE_API_TOKEN": goodToken},
-		"not a token":  {"OPSDESK_DDNS_NAME": "vpn.example.com", "CLOUDFLARE_API_TOKEN": "a b\r\nX-Other: 1"},
-		"too often":    {"OPSDESK_DDNS_NAME": "vpn.example.com", "CLOUDFLARE_API_TOKEN": goodToken, "OPSDESK_DDNS_EVERY": "1s"},
-		"not a switch": {"OPSDESK_DDNS_NAME": "vpn.example.com", "CLOUDFLARE_API_TOKEN": goodToken, "OPSDESK_DDNS_IPV6": "maybe"},
+		"not a name":   {"DDNS_NAME": "https://vpn.example.com/x", "CLOUDFLARE_API_TOKEN": goodToken},
+		"an address":   {"DDNS_NAME": "203.0.113.7", "CLOUDFLARE_API_TOKEN": goodToken},
+		"no token":     {"DDNS_NAME": "vpn.example.com"},
+		"no file":      {"DDNS_NAME": "vpn.example.com", "CLOUDFLARE_API_TOKEN_FILE": "/nowhere", "CLOUDFLARE_API_TOKEN": goodToken},
+		"not a token":  {"DDNS_NAME": "vpn.example.com", "CLOUDFLARE_API_TOKEN": "a b\r\nX-Other: 1"},
+		"too often":    {"DDNS_NAME": "vpn.example.com", "CLOUDFLARE_API_TOKEN": goodToken, "DDNS_EVERY": "1s"},
+		"not a switch": {"DDNS_NAME": "vpn.example.com", "CLOUDFLARE_API_TOKEN": goodToken, "DDNS_IPV6": "maybe"},
 	} {
 		if _, err := FromEnv(env(wrong), file); err == nil || strings.Contains(err.Error(), goodToken) {
 			t.Errorf("%s: %v", name, err)

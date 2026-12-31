@@ -1,0 +1,79 @@
+# cloudflare-ddns (ddns/, cmd/cloudflare-ddns, internal/ddns): a small program of its own, with an image of its own. It is tested and built
+# for every change to it. A change to it on main also publishes the image, when the repository variable RELEASE_HERE is "yes": as
+# ghcr.io/mrzta/cloudflare-ddns, for Intel or AMD and for ARM. It is not part of a release of OpsDesk VPN, and has no number of one.
+name: cloudflare-ddns
+on:
+  pull_request:
+    paths: [ddns/**, cmd/cloudflare-ddns/**, internal/ddns/**, go.mod, .github/workflows/ddns.yml]
+  push:
+    branches: [main]
+    paths: [ddns/**, cmd/cloudflare-ddns/**, internal/ddns/**, .github/workflows/ddns.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ddns-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  image:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      NAME: ghcr.io/mrzta/cloudflare-ddns
+      # A fixed version, as in packaging/trivy-scan.sh.
+      TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Tests
+        run: |
+          set -euo pipefail
+          test -z "$(gofmt -l cmd/cloudflare-ddns internal/ddns)"
+          go vet ./cmd/cloudflare-ddns ./internal/ddns
+          go test -race -count=1 ./internal/ddns
+          touch ddns/cloudflare.token
+          if said=$(DDNS_NAME="" docker compose -f ddns/compose.yaml config -q 2>&1); then echo "it starts without a name" >&2; exit 1; fi
+          case $said in *DDNS_NAME*) ;; *) echo "$said" >&2; exit 1 ;; esac # it says what is missing
+          DDNS_NAME=home.example.com docker compose -f ddns/compose.yaml config -q
+          rm ddns/cloudflare.token
+      - name: Build it, and try it
+        run: |
+          set -euo pipefail
+          docker build -q -f ddns/Dockerfile --build-arg VERSION="${GITHUB_SHA::12}" -t ddns:test .
+          [ "$(docker run --rm ddns:test --version)" = "${GITHUB_SHA::12}" ]
+          # Without a name it does nothing and says why.
+          code=0; said=$(docker run --rm ddns:test --once 2>&1) || code=$?
+          echo "$said"
+          [ "$code" = 2 ]
+          case $said in *DDNS_NAME*) ;; *) exit 1 ;; esac
+          # With a token that Cloudflare does not know it changes nothing, says so, and does not show the token. It is the address of
+          # this runner that it finds, so the list of certificate authorities is in the image.
+          code=0; said=$(docker run --rm --read-only --cap-drop ALL -e DDNS_NAME=home.example.com -e CLOUDFLARE_API_TOKEN=not-a-real-token-0123456789abcdef ddns:test --once 2>&1) || code=$?
+          echo "$said"
+          [ "$code" = 1 ]
+          case $said in *not-a-real-token*) exit 1 ;; *"was not changed"*) ;; *) exit 1 ;; esac
+          [ "$(docker image inspect -f '{{.Config.User}}' ddns:test)" = 65532:65532 ]
+      - name: Scan it
+        run: |
+          set -euo pipefail
+          docker run --rm -e TRIVY_DB_REPOSITORY="ghcr.io/aquasecurity/trivy-db,public.ecr.aws/aquasecurity/trivy-db" -e TRIVY_NO_PROGRESS=true \
+            -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image --scanners vuln,secret --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 ddns:test
+      - name: Publish
+        if: vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use >/dev/null
+          # Go builds for the other processor by itself, so nothing is emulated.
+          docker buildx build -f ddns/Dockerfile --platform linux/amd64,linux/arm64 --build-arg VERSION="${GITHUB_SHA::12}" \
+            -t "$NAME:latest" -t "$NAME:${GITHUB_SHA::12}" --push .

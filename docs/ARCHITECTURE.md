@@ -155,6 +155,9 @@ a backup of what is there, and puts that back when anything fails.
 `sh scripts/ci.sh` runs what GitHub runs: the screens' types and build, and the tests of the server. `scripts/test-image.sh` builds the image and really
 uses it: a new server's VPN, page, DNS, an exit, two attempts to leak, a restart, the host's network.
 
+`cloudflare-ddns` (`ddns/`, `cmd/cloudflare-ddns`, `internal/ddns`) is a program of its own with an image of its own, which only shares this
+repository: it keeps a name at Cloudflare pointing at a machine whose address changes, and `.github/workflows/ddns.yml` builds and publishes it.
+
 Every push to `main` publishes the image and the apps for Windows, Android and Ubuntu, all with the same number, also when only one of them changed. All of these checks,
 the installed Windows trial and the installed snap have to pass first, or nothing goes out (`.github/workflows/release.yml`). The number is the one in `.github/version`; when that is out
 already, it is the next one (`packaging/next-version.sh`), because an app only takes a higher number than its own. One release on GitHub has all apps. Its tag is `desktop-v…`, which

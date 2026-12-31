@@ -1,0 +1,33 @@
+# cloudflare-ddns: keeps a name at Cloudflare pointing at this machine. Beside this file:
+#   cloudflare.token   the API token, and nothing else (chmod 600)
+#   .env               DDNS_NAME=home.example.com
+# Then: docker compose up -d, and docker compose logs to see what it did.
+name: cloudflare-ddns
+
+services:
+  ddns:
+    image: ghcr.io/mrzta/cloudflare-ddns:latest
+    container_name: cloudflare-ddns
+    restart: unless-stopped
+    # Root in name only, so that it can read a token that is for root alone on this machine. It has none of root's rights.
+    user: "0:0"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    pids_limit: 32
+    mem_limit: 32m
+    environment:
+      DDNS_NAME: ${DDNS_NAME:?put DDNS_NAME=home.example.com in .env}
+      DDNS_IPV6: ${DDNS_IPV6:-}
+      DDNS_EVERY: ${DDNS_EVERY:-}
+      CLOUDFLARE_API_TOKEN_FILE: /run/secrets/cloudflare_token
+    secrets:
+      - cloudflare_token
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "2" }
+
+secrets:
+  cloudflare_token:
+    file: ./cloudflare.token

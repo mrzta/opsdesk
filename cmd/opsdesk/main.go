@@ -6,16 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"strings"
-	"syscall"
 
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/container"
-	"github.com/mrzta/opsdesk/internal/ddns"
 	"github.com/mrzta/opsdesk/internal/domain"
 	"github.com/mrzta/opsdesk/internal/helper"
 	"github.com/mrzta/opsdesk/internal/logs"
@@ -32,7 +27,6 @@ const usage = `usage: opsdesk COMMAND
   make-vpn ADDRESS                   for the installer
   set-password [USERNAME]            or --disable-2fa, --remove-passkeys, --web-on
   collect-history                    the work of one minute, now
-  ddns [--once]                      keeps this server's name at Cloudflare pointing here (compose.ddns.yaml)
   version`
 
 var buildVersion = "unknown" // set when it is built
@@ -61,9 +55,6 @@ func run(args []string) (code int, err error) {
 	logs.Start(name, os.Getenv("OPSDESK_VPN_LOG_LEVEL"))
 	if args[0] == "helper" {
 		return root.New().Main(args[1:], os.Stdin, os.Stdout, os.Stderr), nil
-	}
-	if args[0] == "ddns" { // a container of its own, which knows nothing of the server's settings
-		return keepName(args[1:])
 	}
 	cfg, err := config.FromEnv(buildVersion, os.Getenv)
 	if err != nil {
@@ -98,35 +89,6 @@ func run(args []string) (code int, err error) {
 		return 0, nil
 	}
 	return 2, errors.New(usage)
-}
-
-// keepName runs until it is stopped. --once looks one time: 0 when the name points here now, 1 when not.
-func keepName(args []string) (int, error) {
-	once := len(args) == 1 && args[0] == "--once"
-	if len(args) > 0 && !once {
-		return 2, errors.New(usage)
-	}
-	c, err := ddns.FromEnv(os.Getenv, os.ReadFile)
-	if err != nil {
-		return 2, err
-	}
-	c.Log = func(format string, a ...any) {
-		if text, warn := strings.CutPrefix(fmt.Sprintf(format, a...), "[warn] "); warn {
-			log.Print(text)
-		} else {
-			logs.Notice("%s", text)
-		}
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-	if once {
-		if !ddns.Once(ctx, c) {
-			return 1, nil
-		}
-		return 0, nil
-	}
-	ddns.Run(ctx, c)
-	return 0, nil
 }
 
 // showDomain tells the installer how it goes with the certificate for this server's name: 0 with the address, 1 with what is wrong, 3 while it is not known yet.
