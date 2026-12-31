@@ -44,7 +44,7 @@ sudo apt install ./opsdesk-vpn-amd64.deb
 sudo opsdesk-vpn up
 ```
 
-`opsdesk-vpn help` shows the other commands, like `status`, `exit` and `kill-switch`: [all of them](desktop/gtk/README.md#without-a-screen).
+`opsdesk-vpn help` shows the other commands, like `status`, `exit-node` and `kill-switch`: [all of them](desktop/gtk/README.md#without-a-screen).
 
 ## Who sees your traffic
 

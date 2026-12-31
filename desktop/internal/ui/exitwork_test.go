@@ -137,3 +137,33 @@ func TestTheServerIsAskedOnlyWhileEverythingIsHeld(t *testing.T) {
 		t.Fatalf("%v, asked %d times: %+v", err, p.asked, p.now())
 	}
 }
+
+// It waits longer after each try, and starts anew when there is nothing left to do.
+func TestWhenTheExitIsTriedAgain(t *testing.T) {
+	var e exitTimes
+	now, vpn := time.Unix(1000, 0), &wire.Status{}
+	if try, settled := e.due("", nil, false, now); try || settled {
+		t.Error("without the service nothing is known")
+	}
+	if try, settled := e.due("", vpn, false, now); try || !settled {
+		t.Error("nothing to do, and nothing on hold")
+	}
+	if try, _ := e.due("pia", vpn, true, now); try {
+		t.Error("tried while another change runs")
+	}
+	for _, wait := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 5 * time.Minute, 5 * time.Minute} {
+		if try, _ := e.due("pia", vpn, false, now); !try {
+			t.Fatalf("not tried at %v", now)
+		}
+		if e.tried("pia", now); e.wait != wait {
+			t.Fatalf("waits %v, not %v", e.wait, wait)
+		}
+		if try, _ := e.due("pia", vpn, false, now.Add(wait-time.Second)); try {
+			t.Fatalf("tried before %v were over", wait)
+		}
+		now = now.Add(wait)
+	}
+	if e.due("", vpn, false, now); e.wait != 0 || !e.next.IsZero() {
+		t.Errorf("did not start anew: %+v", e)
+	}
+}

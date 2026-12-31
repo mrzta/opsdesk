@@ -4,8 +4,6 @@ import (
 	"errors"
 	"maps"
 	"time"
-
-	"wintray/internal/vpn/wire"
 )
 
 // namesState is what Windows' own list of names has from this app.
@@ -14,19 +12,14 @@ type namesState struct {
 	known   bool // what is there; not after a start: a crash can have left some
 	next    time.Time
 	problem string
-	ask     string // an ending that the person has to agree to first
 }
 
 // setNames takes the names of the person's other devices from the server. They were checked: each is one word and the ending that the
 // owner of the server chose, so no other name can come this way. Nobody is asked, also not for an ending that is a domain of the
 // internet: who joins a server gets its names, as its DNS answers them already.
-func (m *Machine) setNames(names map[string]string, ending string) error {
+func (m *Machine) setNames(names map[string]string) error {
 	next := m.s
-	if public, _ := wire.Ending(ending); public && len(names) > 0 {
-		next.Ending = ending
-	}
-	m.names.ask = ""
-	if maps.Equal(names, m.s.Names) && next.Ending == m.s.Ending {
+	if maps.Equal(names, m.s.Names) {
 		return nil
 	}
 	next.Names = maps.Clone(names)
@@ -54,5 +47,5 @@ func (m *Machine) tendNames() {
 		m.names.problem, m.names.next = err.Error(), m.Now().Add(time.Minute)
 		return
 	}
-	m.names = namesState{there: maps.Clone(want), known: true, ask: m.names.ask}
+	m.names = namesState{there: maps.Clone(want), known: true}
 }

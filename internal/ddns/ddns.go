@@ -329,8 +329,8 @@ func (u *updater) point(ctx context.Context, kind, name string, ip netip.Addr) e
 	return nil
 }
 
-// zone is the one that the name is in: the longest that the token may see. vpn.home.example.com is asked for as home.example.com and
-// then as example.com.
+// zone is the one that the name is in: the longest that the token may see. vpn.home.example.com is asked for as itself, then as
+// home.example.com, then as example.com.
 func (u *updater) zone(ctx context.Context, token, name string) (string, error) {
 	if found := u.zones[name]; found != "" {
 		return found, nil

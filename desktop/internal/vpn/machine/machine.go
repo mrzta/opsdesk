@@ -68,7 +68,6 @@ type State struct {
 	OldDone  bool              `json:"old_done,omitempty"`
 	Exit     *ExitProfile      `json:"exit,omitempty"`   // nil: the internet leaves through the server, because that was chosen
 	Names    map[string]string `json:"names,omitempty"`  // of the person's other devices, and their addresses
-	Ending   string            `json:"ending,omitempty"` // of names, a public domain, that the person agreed to
 	Share    *ShareProfile     `json:"share,omitempty"`  // nil: this PC shares no network
 	First    bool              `json:"first,omitempty"`  // the person's file has not worked yet
 	Before   *State            `json:"before,omitempty"` // so what it replaced is kept until it does
@@ -421,12 +420,7 @@ func (m *Machine) answersOld() bool {
 	if m.s.Current != nil {
 		s = m.s.Current.Settings
 	}
-	if s.Check == "" {
-		at, _, _ := m.Engine.Stats()
-		return !at.IsZero() && !at.Before(m.since)
-	}
-	a, err := netip.ParsePrefix(s.Addresses[0])
-	return err == nil && m.Engine.Answers(a.Addr().String(), s.Check)
+	return m.answers(s)
 }
 
 // accept makes the new tunnel the one in use.
@@ -786,7 +780,7 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		if err := wire.GoodNames(r.Names, r.Ending); err != nil {
 			return fail(err)
 		}
-		if err := m.setNames(r.Names, r.Ending); err != nil {
+		if err := m.setNames(r.Names); err != nil {
 			return fail(err)
 		}
 	case wire.OpNetworks:
@@ -867,7 +861,7 @@ func (m *Machine) status() *wire.Status {
 	stats, on := m.Engine.Stats, m.running
 	st.LAN, _ = m.Engine.Home()
 	st.Share = m.shareStatus()
-	st.Names, st.NamesAsk, st.NamesProblem = m.s.Names, m.names.ask, m.names.problem
+	st.Names, st.NamesProblem = m.s.Names, m.names.problem
 	if e := m.goes(); e != nil {
 		st.Networks = e.Exit.Networks
 		st.Exit, st.Waiting, st.ExitLost = e.Exit.Name, e.Exit.Name == "", m.exit.lost || e.Exit.Name != "" && e.Private == ""

@@ -20,16 +20,15 @@ import (
 const followEvery = 10 * time.Second // as core does for a window
 
 type follower struct {
-	c        *cli
-	settings core.Settings
-	server   deviceServer
-	status   *core.Status
-	live     bool // the server just answered
-	looked   time.Time
-	exitNext time.Time
-	exitWait time.Duration
-	tellNext time.Time
-	last     string
+	c         *cli
+	settings  core.Settings
+	server    deviceServer
+	status    *core.Status
+	live      bool // the server just answered
+	looked    time.Time
+	exitTimes exitTimes // when it tries its exit node again
+	tellNext  time.Time
+	last      string
 }
 
 // follow runs until the system stops it.
@@ -122,17 +121,7 @@ func (f *follower) look(now time.Time) {
 // goes when the service does not know. It waits longer after each try.
 func (f *follower) tendExit(now time.Time, vpn *wire.Status) {
 	exit := exitToMake(f.status, f.live, vpn)
-	first, most := 30*time.Second, 5*time.Minute
-	if exit == "" {
-		if first, most = 5*time.Second, time.Minute; !vpn.Waiting || !serverThere(vpn) {
-			f.exitWait = 0
-			if !vpn.OnHold() {
-				f.exitNext = time.Time{}
-			}
-			return
-		}
-	}
-	if now.Before(f.exitNext) {
+	if try, _ := f.exitTimes.due(exit, vpn, false, now); !try {
 		return
 	}
 	free, ok := f.c.lock(false)
@@ -141,8 +130,7 @@ func (f *follower) tendExit(now time.Time, vpn *wire.Status) {
 		return
 	}
 	defer free()
-	f.exitWait = min(max(2*f.exitWait, first), most)
-	f.exitNext = now.Add(f.exitWait)
+	f.exitTimes.tried(exit, now)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	defer cancel()
 	var err error
@@ -168,8 +156,7 @@ func (f *follower) tendExit(now time.Time, vpn *wire.Status) {
 	f.looked = time.Time{}
 }
 
-// tendNames brings the names of the other devices, and the networks behind the server, to the service. A new ending waits for the person's
-// yes (opsdesk-vpn names allow).
+// tendNames brings the names of the other devices, and the networks behind the server, to the service.
 func (f *follower) tendNames(now time.Time, vpn *wire.Status) {
 	names, ending, other := newNames(f.status, f.live, vpn)
 	networks := newNetworks(f.status, f.live, vpn)

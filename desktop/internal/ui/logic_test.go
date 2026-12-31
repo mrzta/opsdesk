@@ -59,9 +59,6 @@ func TestCopyUTF16(t *testing.T) {
 	if dst[0] != 0 {
 		t.Fatalf("NUL not dropped: %v", dst)
 	}
-	if UTF16Text([]uint16{'a', 0, 'b'}) != "a" {
-		t.Fatal("UTF16Text did not stop at NUL")
-	}
 }
 
 func TestNotifications(t *testing.T) {

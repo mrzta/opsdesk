@@ -196,20 +196,29 @@ func serve(l *net.UnixListener, answer func(wire.Request) wire.Response) {
 		if err != nil {
 			return
 		}
+		// Who may not ask is told so at once, and takes no slot: else eight callers that say nothing would keep everybody out.
+		uid, err := caller(c)
+		if err == nil && !allowed(uid) {
+			err = errors.New("Only an administrator of this PC can change its VPN.")
+		}
+		if err != nil {
+			go refuse(c, err)
+			continue
+		}
 		slots <- struct{}{}
 		go func() {
 			defer func() { <-slots }()
 			defer safe.Recover(logLine, "request")
-			uid, err := caller(c)
-			if err == nil && !allowed(uid) {
-				err = errors.New("Only an administrator of this PC can change its VPN.")
-			}
-			if err != nil {
-				wire.Serve(c, func(wire.Request) wire.Response { return wire.Response{Error: err.Error()} })
-				return
-			}
 			wire.Serve(c, answer)
 		}()
+	}
+}
+
+// refuse says no without reading what was asked.
+func refuse(c net.Conn, why error) {
+	defer c.Close()
+	if c.SetDeadline(time.Now().Add(2*time.Second)) == nil {
+		wire.Write(c, wire.Response{Error: why.Error()})
 	}
 }
 
