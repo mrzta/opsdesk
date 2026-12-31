@@ -299,7 +299,8 @@ func TestTheDevicesAfterJoin(t *testing.T) {
 	}
 	// A server from before this says no address and nobody's name: the lines are there, without what is not known.
 	s, names := join(core.Me{Ending: "home", Names: []core.Name{{Name: "nas.home", Address: "10.8.0.9", Device: "NAS"}}}, false)
-	if len(names) != 1 || !strings.Contains(s.out.String(), "10.8.0.9   nas   -   -\n") {
+	lines := strings.Split(s.out.String(), "\n") // how wide the table is depends on what this computer is called
+	if len(names) != 1 || len(lines) < 2 || strings.Join(strings.Fields(lines[1]), " ") != "10.8.0.9 nas - -" {
 		t.Errorf("%+v\n%s", names, s.out)
 	}
 	// Who is not root can not read where the server is: the names that the service has, the address from the network card, and how to see more.
