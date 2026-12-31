@@ -2,7 +2,7 @@
 import { Download, Laptop, QrCode, Router, Server, Smartphone, Tablet, Tv } from "lucide-preact";
 import { useEffect, useState } from "preact/hooks";
 import { CopyButton, Said, Switch, useAct } from "./act";
-import { call, fetchRaw, read, save } from "./api";
+import { ApiFailure, call, fetchRaw, read, save } from "./api";
 import { confirmed } from "./confirm-you";
 import { type Device, type Links, rate, readPeople, useRead } from "./data";
 import { failText } from "./crash";
@@ -60,6 +60,7 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
         {at && !!lost && !dns?.direct && <small class="warn">{at} is not answering{links?.home.includes(d.name) ? ", so it goes out through this server meanwhile" : ", so it has no internet"}.</small>}
         {at && !lost && dns && !dns.ok && <small class="warn">{dns.text}.</small>}
         {d.share?.state === "on" && <small class={node?.alive ? "ok" : ""}>Shares its network {d.share.net} with {d.share.all ? "everybody" : "its own person's devices"}{node?.alive ? "" : ", not connected now"}</small>}
+        {d.share?.exit === "on" && <small class={node?.alive ? "ok" : ""}>Is an exit node: the internet of other devices can leave from it{node?.alive ? "" : ", not connected now"}</small>}
         {d.reach.from === "device" && <small>Reaches {reachText(d.reach, false, d.person)}</small>}
         {act.error && <small class="error" role="alert">{act.error}</small>}
         {act.note && <small class="ok" role="status">{act.note}</small>}
@@ -78,7 +79,8 @@ export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null
         { text: "What it may reach", run: () => openReach({ device: d }, reload) },
         { text: "Code or link that works once", run: () => openLink(d) },
         { text: "Code for the Windows app", run: () => openPcCode(d) },
-        !!d.share && { text: d.share.state === "on" ? "Shared network" : "Share its network", run: () => openShare(d, reload) },
+        !!d.share?.net && { text: d.share.state === "on" ? "Shared network" : "Share its network", run: () => openShare(d, reload) },
+        !!d.share?.exit && { text: d.share.exit === "on" ? "Exit node" : "Use as an exit node", run: () => openExitNode(d, reload) },
         { text: "Remove", danger: true, run: () => openRemove(d, reload) },
       ]} />
     </li>
@@ -90,7 +92,15 @@ function Share({ d, reload, close }: { d: Device; reload: Reload; close: () => v
   const act = useAct(reload);
   const share = d.share!;
   const [all, setAll] = useState(share.all);
-  const answer = async (on: boolean) => (await act.run(() => call("clients.share_lan", { name: d.name, net: share.net, on, all: on && all }), () => "")) && close();
+  const [taken, setTaken] = useState(false); // another device shares a network with the same addresses
+  const answer = async (on: boolean, instead = false) => (await act.run(async () => {
+    try {
+      return await call("clients.share_lan", { name: d.name, net: share.net, on, all: on && all, instead });
+    } catch (e) {
+      setTaken(e instanceof ApiFailure && e.error.code === "same_network");
+      throw e;
+    }
+  }, () => "")) && close();
   return (
     <div class="flow">
       <p>{d.display} offers the network it is on, <strong>{share.net}</strong>. Then other devices reach what is there, like a printer or a disk, also from far away.</p>
@@ -102,6 +112,7 @@ function Share({ d, reload, close }: { d: Device; reload: Reload; close: () => v
       </fieldset>
       <div class="btn-row">
         <button type="button" class="btn" disabled={act.busy} onClick={() => void answer(true)}>{act.busy ? "Changing…" : share.state === "on" ? "Save" : "Allow"}</button>
+        {taken && <button type="button" class="btn" disabled={act.busy} onClick={() => void answer(true, true)}>Share this one instead</button>}
         <button type="button" class={share.state === "on" ? "btn danger" : "btn secondary"} disabled={act.busy} onClick={() => void answer(false)}>{share.state === "on" ? "Stop sharing" : "Do not allow"}</button>
       </div>
     </div>
@@ -344,3 +355,22 @@ function Add({ reload, close }: { reload: Reload; close: () => void }) {
   );
 }
 export const openAdd = (reload: Reload) => void ask<void>("Add a device without our app", (close) => <Add reload={reload} close={() => close()} />);
+
+/** The PC offers it in its app; whether the internet of other devices may leave from it is decided here. */
+function ExitNode({ d, reload, close }: { d: Device; reload: Reload; close: () => void }) {
+  const act = useAct(reload);
+  const on = d.share?.exit === "on";
+  const answer = async (yes: boolean) => (await act.run(() => call("clients.exit_node", { name: d.name, on: yes }), () => "")) && close();
+  return (
+    <div class="flow">
+      <p>{d.display} offers to be an exit node. Then you can send the internet of other devices out through the connection that {d.display} is on, under Exit Nodes. Websites see the address of that place.</p>
+      <p><small>It carries ordinary internet traffic, not the network that it is on. It has to stay on and connected.</small></p>
+      <Said act={act} />
+      <div class="btn-row">
+        {!on && <button type="button" class="btn" disabled={act.busy} onClick={() => void answer(true)}>{act.busy ? "Changing…" : "Allow"}</button>}
+        <button type="button" class={on ? "btn danger" : "btn secondary"} disabled={act.busy} onClick={() => void answer(false)}>{on ? "Stop it" : "Do not allow"}</button>
+      </div>
+    </div>
+  );
+}
+export const openExitNode = (d: Device, reload: Reload) => void ask<void>(`${d.display} as an exit node?`, (close) => <ExitNode d={d} reload={reload} close={() => close()} />);

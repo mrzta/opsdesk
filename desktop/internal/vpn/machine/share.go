@@ -11,7 +11,9 @@ import (
 
 // ShareProfile is the network that this PC lets other devices of the VPN reach. It is known by its router too: many
 // networks have the same addresses, and only the one that the person was on when they said so is shared.
+// A PC that is an exit node has one too, with or without a network: the internet of other devices leaves from it.
 type ShareProfile struct {
+	Exit    bool            `json:"exit,omitempty"`
 	Private string          `json:"private"`
 	Public  string          `json:"public"`
 	Net     string          `json:"net"`
@@ -21,6 +23,7 @@ type ShareProfile struct {
 
 type shareState struct {
 	on    bool
+	home  bool      // it runs with the shared network, and not only as an exit node
 	since time.Time // the tunnel to the server it runs in
 	at    time.Time
 	next  time.Time // not again before
@@ -30,6 +33,10 @@ type shareState struct {
 func (m *Machine) setShare(on bool, link *wire.ShareLink) error {
 	next, was := m.s, m.s.Share
 	switch {
+	case !on && was != nil && was.Exit: // it stays an exit node
+		now := *was
+		now.Net, now.Router = "", ""
+		next.Share = &now
 	case !on:
 		next.Share = nil
 	case link == nil:
@@ -42,6 +49,12 @@ func (m *Machine) setShare(on bool, link *wire.ShareLink) error {
 		}
 		if was != nil && was.Net == network && was.Router == router {
 			return nil
+		}
+		if was != nil && was.Exit { // the way there stays: it carries the internet
+			now := *was
+			now.Net, now.Router = network, router
+			next.Share = &now
+			break
 		}
 		private, public, err := m.Engine.NewKey()
 		if err != nil {
@@ -60,6 +73,36 @@ func (m *Machine) setShare(on bool, link *wire.ShareLink) error {
 		if now.Link == was.Link || now.Link != nil && was.Link != nil && *now.Link == *was.Link {
 			return nil
 		}
+		next.Share = &now
+	}
+	if err := m.Store.Save(next); err != nil {
+		m.Log("the state could not be saved: %v", err)
+		return errors.New("The choice could not be saved.")
+	}
+	m.s = next
+	m.endShare()
+	m.share.next = time.Time{}
+	m.tendShare()
+	return nil
+}
+
+// setExitNode offers this PC as an exit node for the other devices, or ends that. The server's answer comes as for a network.
+func (m *Machine) setExitNode(on bool) error {
+	next, was := m.s, m.s.Share
+	switch {
+	case on == (was != nil && was.Exit):
+		return nil
+	case on && was == nil:
+		private, public, err := m.Engine.NewKey()
+		if err != nil {
+			return err
+		}
+		next.Share = &ShareProfile{Private: private, Public: public, Exit: true}
+	case !on && was.Net == "":
+		next.Share = nil
+	default:
+		now := *was
+		now.Exit = on
 		next.Share = &now
 	}
 	if err := m.Store.Save(next); err != nil {
@@ -106,27 +149,32 @@ func (m *Machine) endShare() {
 // atHome is whether this PC is on the network that it shares.
 func (m *Machine) atHome() bool {
 	network, router := m.Engine.Home()
-	return m.s.Share != nil && network == m.s.Share.Net && router == m.s.Share.Router
+	return m.s.Share != nil && m.s.Share.Net != "" && network == m.s.Share.Net && router == m.s.Share.Router
 }
 
 // tendShare keeps the way to the shared network open while that is wanted, allowed and possible, and at no other time.
 func (m *Machine) tendShare() {
 	now, s := m.Now(), m.s.Share
-	if s == nil || s.Link == nil || !m.s.Want || !m.running || m.s.Phase != Active || m.s.Current == nil || !m.atHome() {
+	home := m.atHome()
+	if s == nil || s.Link == nil || !m.s.Want || !m.running || m.s.Phase != Active || m.s.Current == nil || !home && !s.Exit {
 		m.endShare()
 		return
 	}
 	_, running := m.Engine.ShareStats()
 	silent := !running || now.Sub(m.share.at) > StaleAfter && !m.shareAnswers()
-	if m.share.on && m.share.since.Equal(m.since) && !silent {
+	if m.share.on && m.share.since.Equal(m.since) && m.share.home == home && !silent {
 		return
 	}
 	m.endShare()
 	if now.Before(m.share.next) {
 		return
 	}
-	m.share.since, m.share.at, m.share.next = m.since, now, now.Add(10*time.Second)
-	if err := m.Engine.ShareUp(*s, m.address()); err != nil {
+	m.share.since, m.share.at, m.share.next, m.share.home = m.since, now, now.Add(10*time.Second), home
+	up := *s
+	if !home { // an exit node somewhere else: the network there is not the one that it shares
+		up.Net, up.Router = "", ""
+	}
+	if err := m.Engine.ShareUp(up, m.address()); err != nil {
 		m.Log("the network could not be shared, trying again: %v", err)
 		return
 	}
@@ -153,5 +201,5 @@ func (m *Machine) shareStatus() *wire.ShareStatus {
 	if s == nil {
 		return nil
 	}
-	return &wire.ShareStatus{Net: s.Net, Key: s.Public, Link: s.Link, Active: m.shareAnswers(), Away: !m.atHome()}
+	return &wire.ShareStatus{Net: s.Net, Exit: s.Exit, Key: s.Public, Link: s.Link, Active: m.shareAnswers(), Away: s.Net != "" && !m.atHome()}
 }

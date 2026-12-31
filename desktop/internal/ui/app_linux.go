@@ -815,7 +815,7 @@ func (a *app) tendNames() {
 }
 
 // tellLAN tells the server which network this PC offers, "" for none any more.
-func tellLAN(settings core.Settings, network, key string) (*core.LAN, error) {
+func tellLAN(settings core.Settings, network, key string, exit bool) (*core.LAN, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	client, err := device(ctx, settings)
@@ -823,7 +823,7 @@ func tellLAN(settings core.Settings, network, key string) (*core.LAN, error) {
 		return nil, err
 	}
 	defer client.CloseIdleConnections()
-	return client.ShareLAN(ctx, network, key)
+	return client.ShareLAN(ctx, network, key, exit)
 }
 
 // heardLAN keeps the server's answer until it is asked again.
@@ -852,13 +852,13 @@ func (a *app) setShare(on bool) {
 			return answer{now: out.Status}, err
 		}
 		if !on {
-			lan, late := tellLAN(settings, "", "")
+			lan, late := tellLAN(shareLeft(settings, out.Status))
 			if late != nil {
 				logApp("[warn] share: the server was not told that it ended: %v", late) // tendShare does it later
 			}
 			return answer{out.Status, lan}, nil
 		}
-		lan, err := tellLAN(settings, out.Status.Share.Net, out.Status.Share.Key)
+		lan, err := tellLAN(settings, out.Status.Share.Net, out.Status.Share.Key, out.Status.Share.Exit)
 		if err != nil {
 			if back, no := askService(wire.Request{Op: wire.OpShare}); no == nil {
 				out = back
@@ -898,7 +898,7 @@ func (a *app) tendShare() {
 	}
 	work(a, "shared network", func() (out answer, err error) {
 		if step.Offer {
-			out.lan, err = tellLAN(settings, step.Net, step.Key)
+			out.lan, err = tellLAN(settings, step.Net, step.Key, step.Exit)
 			return out, err
 		}
 		told, err := askService(wire.Request{Op: wire.OpShare, On: true, Link: step.Link})

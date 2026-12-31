@@ -15,6 +15,7 @@ type shareStep struct {
 	Offer bool // tell the server: this network with this key, or none any more
 	Net   string
 	Key   string
+	Exit  bool            // and this PC as an exit node
 	Link  *wire.ShareLink // tell the service: the server's answer; empty: not allowed
 }
 
@@ -23,15 +24,15 @@ func nextShareStep(lan *core.LAN, vpn *wire.Status) (s shareStep) {
 		return s
 	}
 	if vpn.Share == nil {
-		s.Offer = lan.State != "" && lan.State != "off"
+		s.Offer = lan.State != "" && lan.State != "off" || lan.Exit != ""
 		return s
 	}
-	if lan.Net != vpn.Share.Net || lan.Key != vpn.Share.Key {
-		s.Offer, s.Net, s.Key = true, vpn.Share.Net, vpn.Share.Key
+	if lan.Net != vpn.Share.Net || lan.Key != vpn.Share.Key || (lan.Exit != "") != vpn.Share.Exit {
+		s.Offer, s.Net, s.Key, s.Exit = true, vpn.Share.Net, vpn.Share.Key, vpn.Share.Exit
 		return s
 	}
 	now, was := lan.Link(), wire.ShareLink{}
-	if lan.State == "on" && now == was { // the server could not say now where
+	if (lan.State == "on" || lan.Exit == "on") && now == was { // the server could not say now where
 		return s
 	}
 	if vpn.Share.Link != nil {
@@ -67,4 +68,12 @@ func newNetworks(s *core.Status, live bool, vpn *wire.Status) []string {
 		return nil
 	}
 	return s.Me.Networks
+}
+
+// shareLeft is what the server is told when the network is no longer shared: nothing, or that this PC is an exit node still.
+func shareLeft(settings core.Settings, st *wire.Status) (core.Settings, string, string, bool) {
+	if st != nil && st.Share != nil {
+		return settings, st.Share.Net, st.Share.Key, st.Share.Exit
+	}
+	return settings, "", "", false
 }

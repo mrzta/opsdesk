@@ -19,26 +19,32 @@ import (
 // RegisterShares registers the admin's answer.
 func RegisterShares(r *Registry) {
 	define(r, "clients.share_lan", ModeWrite, "Let other devices reach the network that this device offers to share, or stop it.",
-		"not_found nothing_offered changed is_exit same_network helper_failed", "name:str, net:str, on:bool, all:bool", shareLAN)
+		"not_found nothing_offered changed same_network helper_failed", "name:str, net:str, on:bool, all:bool, instead:bool", shareLAN)
+	define(r, "clients.exit_node", ModeWrite, "Let the internet of other devices leave from this device, which offers to be an exit node, or stop it.",
+		"not_found nothing_offered uses_exit helper_failed", "name:str, on:bool", exitNode)
 }
 
-// offer is what is kept of it with the device. State: asked, on, or refused.
+// A PC offers to be an exit node in the same way: the internet of other devices then leaves from its own connection. It is one link
+// for both, and a question of its own for the admin.
+
+// offer is what is kept of it with the device. State: asked, on, or refused; "" without a network. Exit is the same for the exit node.
 type offer struct {
 	Net   string `json:"net"`
 	Key   string `json:"key"` // the PC's public key for the link
 	State string `json:"state"`
+	Exit  string `json:"exit,omitempty"`
 	All   bool   `json:"all,omitempty"`
 	At    int64  `json:"at"`
 }
 
 func offerOf(e map[string]any) (o offer, there bool) {
 	text, err := json.Marshal(e["share"])
-	return o, err == nil && json.Unmarshal(text, &o) == nil && o.Net != ""
+	return o, err == nil && json.Unmarshal(text, &o) == nil && (o.Net != "" || o.Exit != "")
 }
 
 // row is what the console shows of it.
 func (f offer) row() map[string]any {
-	return map[string]any{"net": f.Net, "state": f.State, "all": f.All}
+	return map[string]any{"net": f.Net, "state": f.State, "all": f.All, "exit": f.Exit}
 }
 
 func (o OpContext) keepOffer(device string, f *offer) error {
@@ -49,51 +55,108 @@ func (o OpContext) keepOffer(device string, f *offer) error {
 	})
 }
 
-// OfferLAN is the PC's side: this network, with this key; without one it shares nothing any more.
-func OfferLAN(ctx context.Context, op OpContext, network, key string) (map[string]any, error) {
+// OfferLAN is the PC's side: this network, with this key, and whether it is an exit node too; without both it shares nothing any more.
+func OfferLAN(ctx context.Context, op OpContext, network, key string, exit bool) (map[string]any, error) {
 	device := op.AppToken.Device
 	if err := op.ownDevice(ctx, device); err != nil {
 		return nil, err
 	}
 	was, there := offerOf(op.Meta.Load()[device])
-	if network == "" {
-		if there && was.State == "on" {
+	if network == "" && !exit {
+		if there && (was.State == "on" || was.Exit == "on") {
 			if err := op.link(ctx, device, offer{}); err != nil {
 				return nil, err
 			}
 		}
 		if there {
-			op.logFor("share_lan", device, "ended", field{Key: "net", Value: was.Net})
+			op.logFor("share_lan", device, "ended", field{Key: "net", Value: was.Net}, field{Key: "exit", Value: was.Exit})
 		}
 		if err := op.keepOffer(device, nil); err != nil {
 			return nil, err
 		}
 		return op.sharing(ctx, device), nil
 	}
-	n, err := netip.ParsePrefix(network)
-	if err != nil || n != n.Masked() || !n.Addr().Is4() || !n.Addr().IsPrivate() || n.Bits() < 16 || n.Bits() > 30 {
-		return nil, fail("invalid_input", "Only an ordinary home or office network can be shared, like 192.168.1.0/24.", 400)
-	}
 	if raw, err := base64.StdEncoding.DecodeString(key); err != nil || len(raw) != 32 {
 		return nil, fail("invalid_input", "The key is not valid.", 400)
 	}
-	if vpn, err := netip.ParsePrefix(str(op.netStatus(ctx)["wg_subnet"])); err != nil || vpn.Overlaps(n) {
-		return nil, fail("same_network", "Your network uses the same addresses as the VPN itself, so it can't be shared.", 409)
+	if network != "" {
+		n, err := netip.ParsePrefix(network)
+		if err != nil || n != n.Masked() || !n.Addr().Is4() || !n.Addr().IsPrivate() || n.Bits() < 16 || n.Bits() > 30 {
+			return nil, fail("invalid_input", "Only an ordinary home or office network can be shared, like 192.168.1.0/24.", 400)
+		}
+		if vpn, err := netip.ParsePrefix(str(op.netStatus(ctx)["wg_subnet"])); err != nil || vpn.Overlaps(n) {
+			return nil, fail("same_network", "Your network uses the same addresses as the VPN itself, so it can't be shared.", 409)
+		}
 	}
-	if there && was.Net == network && was.Key == key {
+	if there && was.Net == network && was.Key == key && (was.Exit != "") == exit {
 		return op.sharing(ctx, device), nil
 	}
-	if there && was.State == "on" { // another one, or the app was installed again and this may be another place: that is a new question
-		if err := op.link(ctx, device, offer{}); err != nil {
+	// Another network, or the app was installed again and this may be another place: that is a new question. What has not changed stays
+	// as the admin answered it.
+	now := offer{Net: network, Key: key, At: time.Now().Unix()}
+	same := there && was.Key == key
+	if network != "" {
+		now.State = "asked"
+		if same && was.Net == network {
+			now.State, now.All = was.State, was.All
+		}
+	}
+	if exit {
+		now.Exit = "asked"
+		if same && was.Exit != "" {
+			now.Exit = was.Exit
+		}
+	}
+	if there && (was.State == "on" || was.Exit == "on") && (now.State != was.State || now.Exit != was.Exit) {
+		if err := op.link(ctx, device, now); err != nil {
 			return nil, err
 		}
 	}
-	now := offer{Net: network, Key: key, State: "asked", At: time.Now().Unix()}
 	if err := op.keepOffer(device, &now); err != nil {
 		return nil, err
 	}
-	op.logFor("share_lan", device, now.State, field{Key: "net", Value: network})
+	op.logFor("share_lan", device, cmp.Or(now.State, "none"), field{Key: "net", Value: network}, field{Key: "exit", Value: now.Exit})
 	return op.sharing(ctx, device), nil
+}
+
+type exitNodeInput struct {
+	Name string `json:"name"`
+	On   bool   `json:"on"`
+}
+
+// exitNode is the admin's answer to a device that offers to be an exit node.
+func exitNode(ctx context.Context, op OpContext, in exitNodeInput) (any, error) {
+	client, err := op.findClient(ctx, in.Name)
+	if err != nil {
+		return nil, helperFailed(err)
+	}
+	if client == nil {
+		return nil, fail("not_found", "Client not found.", 404)
+	}
+	f, there := offerOf(op.Meta.Load()[in.Name])
+	if !there || f.Exit == "" {
+		return nil, fail("nothing_offered", in.Name+" does not offer to be an exit node now. Switch it on, on that PC, first.", 409)
+	}
+	was := f.Exit
+	if f.Exit = map[bool]string{true: "on", false: "refused"}[in.On]; in.On {
+		links, err := op.linksStatus(ctx)
+		if err != nil {
+			return nil, helperFailed(err)
+		}
+		if exits, _ := links["exits"].(map[string]any); str(exits[in.Name]) != "" {
+			return nil, fail("uses_exit", "The internet of "+in.Name+" goes through "+str(exits[in.Name])+" itself. Let it go out by this server first, under Exit Nodes.", 409)
+		}
+	}
+	if in.On || was == "on" {
+		if err := op.link(ctx, in.Name, f); err != nil {
+			return nil, err
+		}
+	}
+	if err := op.keepOffer(in.Name, &f); err != nil {
+		return nil, err
+	}
+	op.logFor("exit_node", in.Name, f.Exit)
+	return map[string]any{"name": in.Name, "on": in.On}, nil
 }
 
 type shareInput struct {
@@ -101,6 +164,8 @@ type shareInput struct {
 	Net  string `json:"net"` // the one that the admin was shown
 	On   bool   `json:"on"`
 	All  bool   `json:"all" def:"false"` // everybody on the VPN, and not only the same person's devices
+	// Another PC shares a network with the same addresses: this one takes its place, and that one is no longer allowed.
+	Instead bool `json:"instead" def:"false"`
 }
 
 func shareLAN(ctx context.Context, op OpContext, in shareInput) (any, error) {
@@ -112,7 +177,7 @@ func shareLAN(ctx context.Context, op OpContext, in shareInput) (any, error) {
 		return nil, fail("not_found", "Client not found.", 404)
 	}
 	f, there := offerOf(op.Meta.Load()[in.Name])
-	if !there {
+	if !there || f.Net == "" {
 		return nil, fail("nothing_offered", in.Name+" does not offer a network now. Switch it on in the app on that PC first.", 409)
 	}
 	was := f.State
@@ -149,16 +214,26 @@ func (o OpContext) canShare(ctx context.Context, in shareInput, f offer) error {
 	}
 	for _, n := range rows(links["nodes"]) {
 		if n["name"] == in.Name {
-			if truthy(n["exit"]) {
-				return fail("is_exit", in.Name+" is an exit node for other devices, so it can't share its network too.", 409)
-			}
 			continue
 		}
 		for _, lan := range texts(n["lans"]) {
-			if other, err := netip.ParsePrefix(lan); err == nil && other.Overlaps(mine) {
-				return fail("same_network", str(n["name"])+" already shares a network with the same addresses, "+lan+", and devices can't tell the two apart. "+
-					"Stop that one first, or change the addresses in one of the two routers.", 409)
+			other, err := netip.ParsePrefix(lan)
+			if err != nil || !other.Overlaps(mine) {
+				continue
 			}
+			if theirs, there := offerOf(o.Meta.Load()[str(n["name"])]); in.Instead && there && theirs.State == "on" {
+				theirs.State, theirs.All = "refused", false
+				if err := o.link(ctx, str(n["name"]), theirs); err != nil {
+					return err
+				}
+				if err := o.keepOffer(str(n["name"]), &theirs); err != nil {
+					return helperFailed(err)
+				}
+				o.logFor("share_lan", str(n["name"]), "refused", field{Key: "net", Value: theirs.Net}, field{Key: "for", Value: in.Name + " instead"})
+				break
+			}
+			return fail("same_network", str(n["name"])+" already shares a network with the same addresses, "+lan+", and devices can't tell the two apart. "+
+				"Stop that one first, or change the addresses in one of the two routers.", 409)
 		}
 	}
 	return nil
@@ -166,7 +241,7 @@ func (o OpContext) canShare(ctx context.Context, in shareInput, f offer) error {
 
 // link makes the link of a device that shares, or takes it away.
 func (o OpContext) link(ctx context.Context, device string, f offer) error {
-	given := map[string]any{"pub": f.Key, "exit": false, "lans": []string{}}
+	given := map[string]any{"pub": f.Key, "exit": f.Exit == "on", "lans": []string{}}
 	if f.State == "on" {
 		given["lans"] = []string{f.Net}
 		if !f.All {
@@ -215,8 +290,8 @@ func (o OpContext) shareAgain(ctx context.Context, person string) {
 // sharing is what the PC is told: the answer, and once it is yes, its side of the link.
 func (o OpContext) sharing(ctx context.Context, device string) map[string]any {
 	f, there := offerOf(o.Meta.Load()[device])
-	out := map[string]any{"state": cmp.Or(f.State, "off"), "net": f.Net, "key": f.Key}
-	if !there || f.State != "on" {
+	out := map[string]any{"state": cmp.Or(f.State, "off"), "net": f.Net, "key": f.Key, "exit": f.Exit}
+	if !there || f.State != "on" && f.Exit != "on" {
 		return out
 	}
 	links, err := o.linksStatus(ctx)

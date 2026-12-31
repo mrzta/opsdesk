@@ -135,13 +135,14 @@ const (
 	OpImport   = "import"  // a .conf the person chose
 	OpUp       = "up"
 	OpDown     = "down"
-	OpBlock    = "block"    // the kill switch
-	OpLeaks    = "leaks"    // DNS leak protection
-	OpExitKey  = "exit_key" // make a key for the exit node, answer the public half
-	OpExit     = "exit"     // connect straight to an exit node with that key, or no longer
-	OpNetworks = "networks" // other networks behind the server than before
-	OpNames    = "names"    // the names of the person's other devices
-	OpShare    = "share"    // let other devices reach the network this PC is on, or no longer
+	OpBlock    = "block"     // the kill switch
+	OpLeaks    = "leaks"     // DNS leak protection
+	OpExitKey  = "exit_key"  // make a key for the exit node, answer the public half
+	OpExit     = "exit"      // connect straight to an exit node with that key, or no longer
+	OpNetworks = "networks"  // other networks behind the server than before
+	OpNames    = "names"     // the names of the person's other devices
+	OpShare    = "share"     // let other devices reach the network this PC is on, or no longer
+	OpExitNode = "exit_node" // let the internet of other devices leave from this PC, or no longer
 	OpInstall  = "install_update"
 	OpTry      = "try_leaks" // try to get past the VPN; only the service on Linux does it
 	OpForget   = "forget"    // uninstall with "remove my data": the tunnel, key and settings
@@ -178,7 +179,8 @@ func Shareable(network string) error {
 
 // ShareStatus is the network that this PC shares, or offers to.
 type ShareStatus struct {
-	Net    string     `json:"net"`
+	Net    string     `json:"net"`            // "": it shares none, and is an exit node only
+	Exit   bool       `json:"exit,omitempty"` // it is an exit node, or offers to be
 	Key    string     `json:"key"`            // this PC's public one for it
 	Link   *ShareLink `json:"link,omitempty"` // nil: not allowed yet, as far as the service was told
 	Active bool       `json:"active"`         // the server is there

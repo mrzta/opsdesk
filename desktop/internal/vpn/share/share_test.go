@@ -198,3 +198,37 @@ func TestShare(t *testing.T) {
 }
 
 var _ conn.Bind = (*bind)(nil)
+
+// An exit node carries the internet, and nothing that is somebody's own network.
+func TestAnExitNodeReachesOnlyTheInternet(t *testing.T) {
+	home := Home{Own: netip.MustParseAddr("192.168.1.5"), Mine: []netip.Addr{netip.MustParseAddr("192.168.1.5"), netip.MustParseAddr("203.0.114.7")},
+		Others: []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24"), netip.MustParsePrefix("203.0.114.0/29")}}
+	s := &Share{link: Link{Exit: true}, world: World{Home: func() Home { return home }}}
+	for _, to := range []string{"9.9.9.9", "1.1.1.1", "203.0.115.1"} {
+		if own, ok := s.from(netip.MustParseAddr(to)); !ok || own != anywhere {
+			t.Errorf("%s is not reached", to)
+		}
+	}
+	for _, to := range []string{"192.168.1.9", "10.8.0.1", "100.64.0.1", "127.0.0.1", "169.254.169.254", "172.16.0.1", "198.18.240.1", "224.0.0.251", "255.255.255.255",
+		"203.0.114.7", "203.0.114.1", "0.0.0.0"} {
+		if _, ok := s.from(netip.MustParseAddr(to)); ok {
+			t.Errorf("%s is reached", to)
+		}
+	}
+	// With a network that it shares too, that one goes as before, from this PC's address there.
+	s.link.Net = netip.MustParsePrefix("192.168.1.0/24")
+	if own, ok := s.from(netip.MustParseAddr("192.168.1.9")); !ok || own != home.Own {
+		t.Errorf("the shared network: %v %v", own, ok)
+	}
+	if _, ok := s.from(netip.MustParseAddr("9.9.9.9")); !ok {
+		t.Error("the internet beside a shared network")
+	}
+	// One that is no exit node carries none of it.
+	s.link.Exit = false
+	if _, ok := s.from(netip.MustParseAddr("9.9.9.9")); ok {
+		t.Error("the internet without being an exit node")
+	}
+	if _, err := Start(Link{Address: netip.MustParseAddr("198.18.240.2"), Here: netip.MustParseAddr("10.8.0.2")}, World{}); err == nil {
+		t.Error("a link for nothing starts")
+	}
+}

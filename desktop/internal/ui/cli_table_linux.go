@@ -186,6 +186,7 @@ func (c *cli) status() int {
 	if exit != "" {
 		notes = append(notes, "Exit node: "+exit)
 	}
+	notes = append(notes, shareNotes(st.Share, known)...)
 	if st.NamesProblem != "" {
 		notes = append(notes, said(st.NamesProblem))
 	}
@@ -275,4 +276,39 @@ func (c *cli) pingName(name string) error {
 		}
 	}
 	return ping(address)
+}
+
+// shareNotes say what became of the network that this PC shares and of it as an exit node, in the words of the window.
+func shareNotes(s *wire.ShareStatus, known *core.Status) (notes []string) {
+	if s == nil {
+		return nil
+	}
+	lan := &core.LAN{}
+	if known != nil && known.Me.LAN != nil && known.Me.LAN.Key == s.Key {
+		lan = known.Me.LAN
+	}
+	line := func(what, state string, away bool) string {
+		switch {
+		case away:
+			return "Shares " + what + ", but this PC is not on that network now"
+		case state == "asked":
+			return "Offers " + what + ": the owner of the server has to allow it on the server's page"
+		case state == "refused":
+			return "Offers " + what + ": the owner of the server did not allow it"
+		case s.Active:
+			return "Offers " + what + ", and it is in use by your server"
+		}
+		return "Offers " + what + ": the way from your server to this PC is not open yet"
+	}
+	if s.Net != "" {
+		state := ""
+		if lan.Net == s.Net {
+			state = lan.State
+		}
+		notes = append(notes, line("its network "+s.Net, state, s.Away))
+	}
+	if s.Exit {
+		notes = append(notes, line("to be an exit node", lan.Exit, false))
+	}
+	return notes
 }

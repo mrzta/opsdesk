@@ -2,6 +2,9 @@
 // through a link of its own inside the VPN; here it ends in a small network stack in this program, which opens the same
 // connection from this PC. So Windows forwards nothing, no route or address translation is added, and nothing but that one
 // network can be reached: not the internet, not this PC itself, and no other network that it is on.
+//
+// A PC that is an exit node does the same for the internet: what other devices send there leaves from this PC's own connection.
+// Then only addresses on the internet can be reached: no network at home or at work, and not this PC.
 package share
 
 import (
@@ -40,6 +43,7 @@ import (
 const (
 	mtu      = 1200      // fits into the VPN also when that runs through an exit node, so nothing is cut in pieces
 	most     = 256       // connections at a time
+	mostOut  = 2048      // for an exit node: a browser alone opens dozens
 	window   = 256 << 10 // of one, each way
 	pings    = 16
 	dialTime = 10 * time.Second
@@ -53,7 +57,8 @@ type Link struct {
 	Here    netip.Addr     // this PC inside the VPN
 	Server  netip.AddrPort // the server inside the VPN, and the link's port: the same on both sides
 	Address netip.Addr     // this PC on the link; the server has the one before it
-	Net     netip.Prefix   // the network that is shared
+	Net     netip.Prefix   // the network that is shared; not valid: none
+	Exit    bool           // this PC is an exit node: the internet of other devices leaves here
 }
 
 // World is what this PC can do on its network.
@@ -62,9 +67,23 @@ type World struct {
 	Ping func(from, to netip.Addr) bool // does it answer?
 	Logf func(format string, a ...any)
 
-	// Control, if there is one, prepares each connection to the shared network before it is made.
+	// Control, if there is one, prepares each connection to the shared network before it is made. Out does that for one to the
+	// internet, for an exit node.
 	Control func(network, address string, c syscall.RawConn) error
+	Out     func(network, address string, c syscall.RawConn) error
 }
+
+// notInternet are the addresses that an exit node does not carry: they are somebody's own network, or nobody's.
+var notInternet = func() (all []netip.Prefix) {
+	for _, n := range []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24",
+		"192.0.2.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3"} {
+		all = append(all, netip.MustParsePrefix(n))
+	}
+	return all
+}()
+
+// anywhere is what a connection of an exit node leaves from: the address that this PC has for it.
+var anywhere = netip.IPv4Unspecified()
 
 // Home is where this PC is now.
 type Home struct {
@@ -92,10 +111,14 @@ func Start(l Link, w World) (*Share, error) {
 	if err := errors.Join(err1, err2); err != nil || len(private) != 32 || len(peer) != 32 {
 		return nil, errors.New("the keys of the shared network are not valid")
 	}
-	if !l.Address.Is4() || !l.Here.Is4() || !l.Net.IsValid() || l.Net != l.Net.Masked() || !l.Net.Addr().Is4() {
+	if l.Net.IsValid() && (l.Net != l.Net.Masked() || !l.Net.Addr().Is4()) || !l.Net.IsValid() && !l.Exit || !l.Address.Is4() || !l.Here.Is4() {
 		return nil, errors.New("the addresses of the shared network are not valid")
 	}
-	s := &Share{link: l, world: w, room: make(chan struct{}, most), pings: make(chan struct{}, pings)}
+	room := most
+	if l.Exit {
+		room = mostOut
+	}
+	s := &Share{link: l, world: w, room: make(chan struct{}, room), pings: make(chan struct{}, pings)}
 	s.ctx, s.stop = context.WithCancel(context.Background())
 	var err error
 	if s.path, err = s.newPath(); err != nil {
@@ -141,6 +164,9 @@ func (s *Share) Handshake() time.Time {
 // from is this PC's own address on the shared network, for a connection to that address there; not ok: it may not be reached.
 func (s *Share) from(to netip.Addr) (own netip.Addr, ok bool) {
 	n := s.link.Net
+	if !n.IsValid() || !n.Contains(to) {
+		return anywhere, s.out(to)
+	}
 	last := n.Addr().As4()
 	for i := range 32 - n.Bits() {
 		last[3-i/8] |= 1 << (i % 8)
@@ -159,9 +185,22 @@ func (s *Share) from(to netip.Addr) (own netip.Addr, ok bool) {
 	return h.Own, true
 }
 
-// dial connects from this PC's address on the shared network. A test puts a network of its own here.
+// out is whether an address is on the internet, and this PC an exit node for it.
+func (s *Share) out(to netip.Addr) bool {
+	if !s.link.Exit || !to.Is4() || slices.ContainsFunc(notInternet, func(n netip.Prefix) bool { return n.Contains(to) }) {
+		return false
+	}
+	h := s.world.Home()
+	return !slices.Contains(h.Mine, to) && !slices.ContainsFunc(h.Others, func(o netip.Prefix) bool { return o.Contains(to) })
+}
+
+// dial connects from this PC's address on the shared network, or for an exit node from the one it has for the internet. A test puts a
+// network of its own here.
 var dial = func(ctx context.Context, w World, from net.Addr, to netip.AddrPort) (net.Conn, error) {
 	d := net.Dialer{Timeout: dialTime, LocalAddr: from, Control: w.Control}
+	if w.Out != nil && isAnywhere(from) {
+		d.Control = w.Out
+	}
 	return d.DialContext(ctx, from.Network()+"4", to.String())
 }
 
@@ -295,7 +334,7 @@ func (s *Share) newPath() (*path, error) {
 		}
 	}
 	p.stack.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: 1}})
-	p.stack.SetTransportProtocolHandler(tcp.ProtocolNumber, tcp.NewForwarder(p.stack, 0, most, s.tcp).HandlePacket)
+	p.stack.SetTransportProtocolHandler(tcp.ProtocolNumber, tcp.NewForwarder(p.stack, 0, cap(s.room), s.tcp).HandlePacket)
 	p.stack.SetTransportProtocolHandler(udp.ProtocolNumber, udp.NewForwarder(p.stack, s.udp).HandlePacket)
 	p.events <- tun.EventUp
 	go func() {
@@ -398,3 +437,13 @@ func (p *path) File() *os.File           { return nil }
 func (p *path) Events() <-chan tun.Event { return p.events }
 func (p *path) MTU() (int, error)        { return mtu, nil }
 func (p *path) BatchSize() int           { return 1 }
+
+func isAnywhere(from net.Addr) bool {
+	switch a := from.(type) {
+	case *net.TCPAddr:
+		return a.IP.IsUnspecified()
+	case *net.UDPAddr:
+		return a.IP.IsUnspecified()
+	}
+	return false
+}
