@@ -78,6 +78,7 @@ To try it with the snap installed:
 | `opsdesk-vpn list` | this PC and the other devices: their addresses and names (`names` says the same) |
 | `sudo opsdesk-vpn names allow` | the yes to the ending of those names, when it is a domain of the internet |
 | `sudo opsdesk-vpn leave` | switches the VPN off and deletes this PC's connection |
+| `sudo opsdesk-vpn update [on\|off]` | installs the newest version now; `off` and `on` are for doing that by itself, once a day |
 
 It ends with 0 when it worked, 1 when it did not (and says why), 2 for a command it does not know, and 3 for `status` without a connection.
 `man opsdesk-vpn` has the same, and Tab completes the commands. To take it away: `sudo apt remove opsdesk-vpn`, or `sudo apt purge opsdesk-vpn`
@@ -92,7 +93,11 @@ to delete this PC's connection too.
 - **For the whole PC.** The server's address is in `/var/lib/opsdesk-vpn-client/config`, for root, so the commands that need it want `sudo`. The service
   answers root and members of `sudo`, as for the window.
 - **An update leaves the VPN on,** `apt remove` opens the PC again and keeps the connection for the next installation, and `apt purge` deletes it with its key.
-- It does not update itself: install the newer file. It refuses to install beside the snap, because both would make the same tunnel. On Debian it brings
+- **It keeps itself up to date.** Once a day `opsdesk-vpn-update.timer` starts `opsdesk-vpn update`: it reads the list of releases on GitHub, takes the
+  package of a newer one, and installs it with `apt` only when the project's key signed that file for that version, as the app for Windows does
+  (`desktop/internal/update`). Nothing of the PC is sent. `sudo opsdesk-vpn update off` ends that, `on` brings it back, and `sudo opsdesk-vpn update`
+  does it now. What it did: `journalctl -u opsdesk-vpn-update`.
+- It refuses to install beside the snap, because both would make the same tunnel. On Debian it brings
   `systemd-resolved`, which then answers the names of the PC.
 - Not there: sharing the network this PC is on.
 

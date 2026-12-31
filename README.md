@@ -75,7 +75,7 @@ not answer, its devices have no internet: nothing goes out another way, unless y
 
 ## Afterwards
 
-The apps update themselves; the package for a terminal does not, so install the newer file. To update the server, about once a month, run the line
+The apps update themselves, the package for a terminal too. To update the server, about once a month, run the line
 of step 1 again. Everything else is in [docs/SERVER.md](docs/SERVER.md): a forgotten password, a lost phone, a new device, backups, moving to
 another server, and how to stop.
 

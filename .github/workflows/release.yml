@@ -239,7 +239,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: built
-      - name: Sign the Windows app
+      - name: Sign the Windows app and the packages for Debian
         env:
           DESKTOP_SIGN_KEY: ${{ secrets.DESKTOP_SIGN_KEY }}
         run: |
@@ -248,13 +248,20 @@ jobs:
           [ -f "$1" ] || { echo "Windows MSI not found" >&2; exit 1; }
           msi=$1
           cd desktop && go run ./cmd/sign "$VERSION" "$msi" "$msi.sig"
+          # The package updates itself as the Windows app does, and takes only a file that this key signed for this version
+          # (desktop/internal/ui/cli_update_linux.go).
+          for arch in amd64 arm64; do
+            deb=$GITHUB_WORKSPACE/built/snap/OpsDesk-VPN-$VERSION-$arch.deb
+            [ -f "$deb" ] || { echo "the package for $arch is not there" >&2; exit 1; }
+            go run ./cmd/sign "$VERSION" "$deb" "$deb.sig"
+          done
       # One release has all apps. Its tag starts with "desktop-v", because the Windows apps and the servers that people have look for that
       # (desktop/internal/update, internal/updates). The Android apps look for "android-v" (Updater.kt), so their file is there once more.
       - name: Releases
         run: |
           set -euo pipefail
           mkdir all phone
-          cp built/windows/*-x64.msi built/windows/*-x64.msi.sig built/android/*.apk built/snap/*.snap built/snap/*.deb all/
+          cp built/windows/*-x64.msi built/windows/*-x64.msi.sig built/android/*.apk built/snap/*.snap built/snap/*.deb built/snap/*.deb.sig all/
           # Once more without the number in the name, so that one address always gives the newest: releases/latest/download/opsdesk-vpn-amd64.deb
           for arch in amd64 arm64; do cp built/snap/*-"$arch".deb "all/opsdesk-vpn-$arch.deb"; done
           cp built/android/*.apk phone/
@@ -282,6 +289,8 @@ jobs:
           sudo apt install ./opsdesk-vpn-amd64.deb
           sudo opsdesk-vpn join
           \`\`\`
+
+          It then keeps itself up to date.
 
           $more
           EOF
