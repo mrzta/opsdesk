@@ -255,6 +255,8 @@ jobs:
           set -euo pipefail
           mkdir all phone
           cp built/windows/*-x64.msi built/windows/*-x64.msi.sig built/android/*.apk built/snap/*.snap built/snap/*.deb all/
+          # Once more without the number in the name, so that one address always gives the newest: releases/latest/download/opsdesk-vpn-amd64.deb
+          for arch in amd64 arm64; do cp built/snap/*-"$arch".deb "all/opsdesk-vpn-$arch.deb"; done
           cp built/android/*.apk phone/
           (cd all && sha256sum -- *.msi *.apk *.snap *.deb > SHA256SUMS)
           (cd phone && sha256sum -- *.apk > SHA256SUMS)
@@ -268,12 +270,18 @@ jobs:
           | Windows | the file that ends in \`-x64.msi\` |
           | Android | the file that ends in \`.apk\` |
           | Ubuntu 26.04 or newer | nothing: type \`sudo snap install opsdesk-vpn\` in a terminal |
-          | Debian or Ubuntu without a screen | the file that ends in \`-amd64.deb\`, or \`-arm64.deb\` for a Raspberry Pi |
+          | Debian or Ubuntu without a screen | [opsdesk-vpn-amd64.deb]($home/releases/download/desktop-v$VERSION/opsdesk-vpn-amd64.deb), or [opsdesk-vpn-arm64.deb]($home/releases/download/desktop-v$VERSION/opsdesk-vpn-arm64.deb) for a Raspberry Pi |
 
           On Ubuntu the app says what is still to be allowed. The file that ends in \`.snap\` is only for a PC that can not use the snap store:
           \`sudo snap install --dangerous ./OpsDesk-VPN-$VERSION-amd64.snap\`.
 
-          Without a screen: \`sudo apt install ./OpsDesk-VPN-$VERSION-amd64.deb\`, then \`sudo opsdesk-vpn join\` and paste the link of your invitation.
+          Without a screen, three lines in a terminal. The last one asks for the link of your invitation:
+
+          \`\`\`sh
+          curl -fLO $home/releases/latest/download/opsdesk-vpn-amd64.deb
+          sudo apt install ./opsdesk-vpn-amd64.deb
+          sudo opsdesk-vpn join
+          \`\`\`
 
           $more
           EOF
