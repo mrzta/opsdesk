@@ -298,7 +298,9 @@ func (o OpContext) namesAnd(ctx context.Context, device string) (names []map[str
 		}
 		reached[str(c["ip"])] = true
 		called, _ := strings.CutSuffix(shown(e["display_name"], name), " ("+person+")")
-		out = append(out, map[string]any{"name": full(hosts[name]), "address": c["ip"], "device": called})
+		// Whose it is and whether it is there now: an app shows its devices as a list, and not only their names.
+		out = append(out, map[string]any{"name": full(hosts[name]), "address": c["ip"], "device": called,
+			"person": str(e["person"]), "online": truthy(c["online"])})
 	}
 	if ending == "" {
 		return out, self, nil

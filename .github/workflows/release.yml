@@ -287,7 +287,7 @@ jobs:
           \`\`\`sh
           curl -fLO $home/releases/latest/download/opsdesk-vpn-amd64.deb
           sudo apt install ./opsdesk-vpn-amd64.deb
-          sudo opsdesk-vpn join
+          sudo opsdesk-vpn up
           \`\`\`
 
           It then keeps itself up to date.

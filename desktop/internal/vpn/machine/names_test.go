@@ -71,36 +71,31 @@ func TestNames(t *testing.T) {
 	is("forgotten", nil)
 }
 
-// An ending that is a domain on the internet too needs the person's yes on this PC, once. Before it no name is there, and none of the
-// ending before.
+// An ending that is a domain on the internet too is taken as every other: nobody is asked, and the names are there at once.
 func TestNamesInAPublicDomain(t *testing.T) {
 	w := connected(t)
-	set := func(ending string, agreed bool) *wire.Status {
+	set := func(ending string) *wire.Status {
 		return w.must(wire.OpNames, func(r *wire.Request) {
-			r.Names, r.Ending, r.Widen = map[string]string{"lenovo." + ending: "10.8.0.2"}, ending, agreed
+			r.Names, r.Ending = map[string]string{"lenovo." + ending: "10.8.0.2"}, ending
 		})
 	}
-	is := func(when, ending, ask string) {
+	is := func(when, ending string) {
 		t.Helper()
 		w.run(2 * time.Second)
 		s := w.must(wire.OpStatus, nil)
-		if s.NamesAsk != ask || (ending == "") != (len(w.names) == 0) || ending != "" && w.names["lenovo."+ending] != "10.8.0.2" {
+		if s.NamesAsk != "" || (ending == "") != (len(w.names) == 0) || ending != "" && w.names["lenovo."+ending] != "10.8.0.2" {
 			t.Fatalf("%s: %v, asks for %q", when, w.names, s.NamesAsk)
 		}
 	}
-	set("home.lab", false)
-	is("one that nobody can have", "home.lab", "")
-	set("vpn.example.com", false)
-	is("a domain", "", "vpn.example.com")
-	set("vpn.example.com", false)
-	is("asked again", "", "vpn.example.com")
-	set("vpn.example.com", true)
-	is("agreed", "vpn.example.com", "")
+	set("home.lab")
+	is("one that nobody can have", "home.lab")
+	set("vpn.example.com")
+	is("a domain", "vpn.example.com")
 	w.restart()
-	set("vpn.example.com", false)
-	is("after a restart it still counts", "vpn.example.com", "")
-	set("bank.example.org", false) // the server changes it: agreed was the other one
-	is("another domain", "", "bank.example.org")
+	set("vpn.example.com")
+	is("after a restart", "vpn.example.com")
+	set("int.example.org") // the owner of the server changes it
+	is("another domain", "int.example.org")
 	w.must(wire.OpNames, func(r *wire.Request) { r.Names = map[string]string{} })
-	is("no names any more", "", "")
+	is("no names any more", "")
 }

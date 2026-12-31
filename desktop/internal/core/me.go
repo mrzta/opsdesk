@@ -6,6 +6,8 @@ import "wintray/internal/vpn/wire"
 // "manage" also brings this PC's VPN settings.
 type Me struct {
 	Device     string   `json:"device"`
+	Address    string   `json:"address"` // of this device in the VPN; "": a server from before 4.22
+	Person     string   `json:"person"`  // whose device this is
 	Scope      string   `json:"scope"`
 	Exit       string   `json:"exit"`
 	Choices    []string `json:"choices"`
@@ -24,6 +26,8 @@ type Name struct {
 	Name    string `json:"name"` // "": the owner chose no ending yet
 	Address string `json:"address"`
 	Device  string `json:"device"` // what a device is called on the page; "": the name was added by hand
+	Person  string `json:"person"` // whose device it is; "": a server from before 4.22, or a name added by hand
+	Online  bool   `json:"online"` // the server heard from it a moment ago
 }
 
 // LAN is what the server knows of the network that this PC offers to its other devices.

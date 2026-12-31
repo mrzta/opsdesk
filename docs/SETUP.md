@@ -61,7 +61,7 @@ need the others.
 ```sh
 curl -fLO https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-amd64.deb
 sudo apt install ./opsdesk-vpn-amd64.deb
-sudo opsdesk-vpn join
+sudo opsdesk-vpn up
 ```
 
 The last one asks for the link of your invitation: paste it and press Enter. `opsdesk-vpn help` shows the rest. It is for Debian 12 and Ubuntu 22.04, or
