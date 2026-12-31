@@ -8,7 +8,7 @@ services:
   ddns:
     image: ghcr.io/mrzta/cloudflare-ddns:latest
     container_name: cloudflare-ddns
-    restart: unless-stopped
+    restart: always
     # Root in name only, so that it can read a token that is for root alone on this machine. It has none of root's rights.
     user: "0:0"
     cap_drop: [ALL]

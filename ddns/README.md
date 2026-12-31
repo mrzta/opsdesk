@@ -10,31 +10,35 @@ changes the record. While nothing changes, it leaves Cloudflare's API alone.
 
 1. **Make a token** at [dash.cloudflare.com](https://dash.cloudflare.com/profile/api-tokens): *My Profile*, *API Tokens*, *Create Token*, the template
    **Edit zone DNS**, and under *Zone Resources* only your domain. It can change the DNS records of that one domain, and nothing else.
-2. **Put it in a folder** on the machine, with [`compose.yaml`](compose.yaml) beside it:
+2. **Run this line** on the machine, which needs Docker:
 
    ```sh
-   mkdir cloudflare-ddns && cd cloudflare-ddns
-   curl -fsSLO https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/ddns/compose.yaml
-   echo "DDNS_NAME=home.example.com" > .env
-   (umask 077; cat > cloudflare.token)   # paste the token, press Enter, then Ctrl+D
+   curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/ddns/install.sh | sudo sh
    ```
 
-3. **Start it,** and look at what it did:
+   It asks for the name, like `home.example.com`, and for the token. It tries both once at Cloudflare, and only then starts the container.
 
-   ```sh
-   docker compose up -d
-   docker compose logs
-   ```
+*You see:* `home.example.com: new A record, 203.0.113.7`, or `A is now …, and was …`. From then on the container always comes back by itself
+(`--restart always`), also after a restart of the machine, and only says something when the address changes or when something is wrong:
+`docker logs cloudflare-ddns`.
 
-*You see:* `home.example.com: new A record, 203.0.113.7`, or `A is now …, and was …`. From then on it only says something when the address
-changes or when something is wrong.
+- **To update it,** run the same line again. It asks nothing.
+- **Another name or token:** the same line, with `sudo DDNS_ASK=1 sh` at the end.
+- **Without questions,** for a script of your own: `sudo DDNS_NAME=home.example.com sh` at the end, with the token in `/opt/cloudflare-ddns/cloudflare.token`.
+- **To remove it:** `docker rm -f cloudflare-ddns`, and delete the folder `/opt/cloudflare-ddns`. The record at Cloudflare stays as it is.
 
-Without Compose it is one line. The token is then in a file that the container can read:
+The token is in `/opt/cloudflare-ddns/cloudflare.token`, which only root can read. A wrong name or token changes nothing on the machine.
+
+### With Compose, by hand
+
+With [`compose.yaml`](compose.yaml), in a folder of your own:
 
 ```sh
-docker run -d --name cloudflare-ddns --restart unless-stopped --read-only --cap-drop ALL --user 0:0 \
-  -e DDNS_NAME=home.example.com -e CLOUDFLARE_API_TOKEN_FILE=/token -v "$PWD/cloudflare.token:/token:ro" \
-  ghcr.io/mrzta/cloudflare-ddns:latest
+mkdir cloudflare-ddns && cd cloudflare-ddns
+curl -fsSLO https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/ddns/compose.yaml
+echo "DDNS_NAME=home.example.com" > .env
+(umask 077; cat > cloudflare.token)   # paste the token, press Enter, then Ctrl+D
+docker compose up -d
 ```
 
 ## Settings
