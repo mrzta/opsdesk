@@ -34,7 +34,14 @@ type Settings struct {
 	OpenAfterUpdate bool `json:"open_after_update,omitempty"`
 }
 
+// Home is the folder of the settings when a program keeps them for the whole PC and not for one person: the command line on Linux, which root
+// runs. "": the person's own folder.
+var Home string
+
 func configFile() (string, error) {
+	if Home != "" {
+		return filepath.Join(Home, "tray.json"), nil
+	}
 	if base := os.Getenv("APPDATA"); base != "" {
 		return filepath.Join(base, brand.This.Folder, "tray.json"), nil
 	}

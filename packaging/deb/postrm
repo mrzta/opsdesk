@@ -1,0 +1,9 @@
+#!/bin/sh
+# apt purge also deletes this PC's connection, with its key. apt remove keeps it for the next installation.
+set -e
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+fi
+if [ "$1" = purge ]; then
+  rm -rf /var/lib/opsdesk-vpn-client
+fi

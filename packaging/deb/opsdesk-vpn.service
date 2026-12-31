@@ -1,0 +1,15 @@
+# The VPN of this PC (desktop/cmd/linuxservice). It has the tunnel and the rules that let nothing past it; opsdesk-vpn asks it on a socket.
+[Unit]
+Description=OpsDesk VPN
+Documentation=https://github.com/mrzta/opsdesk-vpn man:opsdesk-vpn(8)
+Wants=systemd-resolved.service
+After=dbus.service systemd-resolved.service
+
+[Service]
+ExecStart=/usr/lib/opsdesk-vpn/opsdesk-service
+Restart=always
+RestartSec=2
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,31 @@
+# What the window does on a PC with a screen: it asks the server, inside the VPN, where the internet of this PC goes out and what the other
+# devices are called, and tells the service (desktop/internal/ui/cli_follow_linux.go). It has no rights of its own in the network: only the
+# service changes anything there.
+[Unit]
+Description=OpsDesk VPN, following its server
+Documentation=https://github.com/mrzta/opsdesk-vpn man:opsdesk-vpn(8)
+Requires=opsdesk-vpn.service
+After=opsdesk-vpn.service
+
+[Service]
+ExecStart=/usr/bin/opsdesk-vpn follow
+Restart=always
+RestartSec=5
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+StateDirectory=opsdesk-vpn-client
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

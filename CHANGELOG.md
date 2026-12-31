@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.19.0 (2026-12-31)
+
+**For a PC without a screen.** A server, a Raspberry Pi or any Debian or Ubuntu PC that you only reach in a terminal joins with the link of an invitation.
+
+- **One file to install:** the one that ends in `-amd64.deb` or `-arm64.deb`. Then type `sudo opsdesk-vpn join` and paste the link. That is all: no name and no password.
+- **The same protection as the Ubuntu app:** the key is made on the PC, nothing goes past the VPN while it is on, and it is back after a restart.
+- **The rest in one command each:** `status`, `up`, `down`, `exit` for where the internet goes out, `kill-switch`, `dns-protection`, `leaks`, `names`, `leave`, and `signin` for who has a name and a password.
+- **For scripts:** nothing is used up unless somebody says yes or the command has `--yes`, `status --json` is for programs, and `status` ends with 3 when the VPN is not connected.
+
 ## 4.18.0 (2026-12-30)
 
 **A certificate that browsers trust.** Do you have a domain name? Then your web page and your invitations open without a warning.

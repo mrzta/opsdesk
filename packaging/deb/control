@@ -1,0 +1,20 @@
+Package: opsdesk-vpn
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: OpsDesk VPN <noreply@github.com>
+Installed-Size: @SIZE@
+Depends: systemd, systemd-resolved | systemd (<< 251.3-2~), dbus
+Section: net
+Priority: optional
+Homepage: https://github.com/mrzta/opsdesk-vpn
+Description: Connects this PC to your own OpsDesk VPN server, from a terminal
+ OpsDesk VPN is your own VPN, on a server you rent or own. This is the app for
+ a PC without a screen: paste the link of your invitation after
+ "sudo opsdesk-vpn join", and this PC is connected.
+ .
+ It uses the WireGuard that is part of Linux. While the VPN is on, the internet
+ traffic and the questions for names only go through it, also when the
+ connection breaks. It connects again by itself when the PC starts.
+ .
+ You need an OpsDesk VPN server. A PC with a screen and Ubuntu 26.04 or newer
+ has the app with a window: sudo snap install opsdesk-vpn
