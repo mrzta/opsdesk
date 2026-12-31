@@ -263,15 +263,21 @@ func removeName(ctx context.Context, op OpContext, in nameInput) (any, error) {
 
 // namesFor are the names that a device can use: of the devices that it may reach, and what was added by hand in a network that it reaches.
 func (o OpContext) namesFor(ctx context.Context, device string) ([]map[string]any, error) {
+	names, _, err := o.namesAnd(ctx, device)
+	return names, err
+}
+
+// namesAnd is namesFor, and the name of the device itself: "" without an ending, or for a device that is not there.
+func (o OpContext) namesAnd(ctx context.Context, device string) (names []map[string]any, self string, err error) {
 	snap, err := o.Snapshot(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	st, clients := o.netStatus(ctx), rows(snap["clients"])
 	known, _ := o.Meta.Devices(ctx, snap, false)
 	r, err := o.rules(ctx, clients, known)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	own, person, ending := ownNames(st), str(known[device]["person"]), str(st["ending"])
 	hosts, out := hostNames(clients, known, own, ending, o.serverHost(ctx)), []map[string]any{}
@@ -280,6 +286,9 @@ func (o OpContext) namesFor(ctx context.Context, device string) ([]map[string]an
 			return ""
 		}
 		return name + "." + ending
+	}
+	if hosts[device] != "" {
+		self = full(hosts[device])
 	}
 	reached := map[string]bool{}
 	for _, c := range clients {
@@ -292,11 +301,11 @@ func (o OpContext) namesFor(ctx context.Context, device string) ([]map[string]an
 		out = append(out, map[string]any{"name": full(hosts[name]), "address": c["ip"], "device": called})
 	}
 	if ending == "" {
-		return out, nil
+		return out, self, nil
 	}
 	networks, err := o.deviceNetworks(ctx, device)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if f, there := offerOf(known[device]); there { // this PC is on it itself
 		networks = append(networks, f.Net)
@@ -312,5 +321,5 @@ func (o OpContext) namesFor(ctx context.Context, device string) ([]map[string]an
 			out = append(out, map[string]any{"name": full(name), "address": own[name], "device": ""})
 		}
 	}
-	return out, nil
+	return out, self, nil
 }

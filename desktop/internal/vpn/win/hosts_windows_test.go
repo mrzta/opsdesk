@@ -14,6 +14,8 @@ func TestHostsFile(t *testing.T) {
 	hostsFile = func() (string, error) { return path, nil }
 	defer func() { hostsFile = real }()
 	e := &Engine{Log: t.Logf}
+	defer func(was string) { self = was }(self)
+	self = "pixel" // this PC: nobody else is pixel here
 	two := map[string]string{"pixel.internal": "10.8.0.3", "lenovo.internal": "10.8.0.2"}
 	for name, old := range map[string]string{
 		"usual":       "# Copyright (c) Microsoft Corp.\r\n#\r\n# 127.0.0.1 localhost\r\n",
@@ -39,13 +41,13 @@ func TestHostsFile(t *testing.T) {
 			}
 		}
 		now := read()
-		if !strings.HasPrefix(now, old) || strings.Count(now, "\r\n10.8.0.2 lenovo.internal\r\n10.8.0.3 pixel.internal\r\n") != 1 {
+		if !strings.HasPrefix(now, old) || strings.Count(now, "\r\n10.8.0.2 lenovo.internal lenovo\r\n10.8.0.3 pixel.internal\r\n") != 1 {
 			t.Errorf("%s: %q", name, now)
 		}
 		if err := e.Names(map[string]string{"tv.internal": "10.8.0.9"}); err != nil {
 			t.Fatal(err)
 		}
-		if now = read(); strings.Contains(now, "lenovo") || !strings.Contains(now, "\r\n10.8.0.9 tv.internal\r\n") {
+		if now = read(); strings.Contains(now, "lenovo") || !strings.Contains(now, "\r\n10.8.0.9 tv.internal tv\r\n") {
 			t.Errorf("%s, other names: %q", name, now)
 		}
 		if err := e.Names(nil); err != nil {
@@ -64,6 +66,7 @@ func TestHostsFile(t *testing.T) {
 	for in, want := range map[string]string{
 		"a\r\n" + begin + "\r\n10.8.0.2 x.internal\r\n" + end + "\r\n10.0.0.1 theirs\r\n": "a\r\n10.0.0.1 theirs\r\n",
 		"a\r\n" + begin + "\r\n10.8.0.2 x.internal\r\n":                                   "a\r\n",
+		"a\r\n" + begin + "\r\n10.8.0.2 x.internal x\r\n10.8.0.3 y.internal\r\n":          "a\r\n", // with the word alone, as it is written now
 	} {
 		if got, err := withNames([]byte(in), nil); err != nil || string(got) != want {
 			t.Errorf("%q: %q %v", in, got, err)

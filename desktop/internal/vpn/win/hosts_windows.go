@@ -14,12 +14,16 @@ import (
 	"golang.org/x/sys/windows"
 
 	"wintray/brand"
+	"wintray/internal/vpn/wire"
 )
 
 // The names of the person's other devices are in Windows' own list, the hosts file, while the VPN is wanted. So nobody has to be
 // asked for them: not the server, and not the exit node, which does not know them.
 
 const hostsMost = 4 << 20
+
+// self is what this PC is called: no other device gets that word for itself here.
+var self = func() string { name, _ := os.Hostname(); return wire.Self(name) }()
 
 // hostsFile is Windows' own. A test has one of its own.
 var hostsFile = func() (string, error) {
@@ -37,7 +41,7 @@ func withNames(old []byte, names map[string]string) ([]byte, error) {
 		return nil, errors.New("Windows' list of names has a form that this app does not know")
 	}
 	begin, end := hostsMarks()
-	ours := regexp.MustCompile(`^` + regexp.QuoteMeta(begin) + `(\r?\n[0-9.]+ [a-z0-9.-]+)*(\r?\n)?`)
+	ours := regexp.MustCompile(`^` + regexp.QuoteMeta(begin) + `(\r?\n[0-9.]+ [a-z0-9.-]+( [a-z0-9-]+)?)*(\r?\n)?`)
 	rest := slices.Clone(old)
 	for {
 		i := bytes.Index(rest, []byte(begin))
@@ -72,7 +76,7 @@ func withNames(old []byte, names map[string]string) ([]byte, error) {
 		out.WriteString("#+ the line above this part had no end\r\n")
 	}
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		fmt.Fprintf(out, "%s %s\r\n", names[name], name)
+		out.WriteString(wire.HostsLine(names[name], name, self) + "\r\n")
 	}
 	out.WriteString(end + "\r\n")
 	return out.Bytes(), nil
