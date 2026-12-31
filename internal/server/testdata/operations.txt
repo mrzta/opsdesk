@@ -1,6 +1,6 @@
 # operations_test.go says how to read this and how to record it again.
 === auth=none
-GET /api/health && GET /api/v1 => 200 200 cdd67b16
+GET /api/health && GET /api/v1 => 200 200 6dc7d1e7
 GET /api/v1/session => 200 487a4696
 web_interface.get && web_interface.get?bogus=1 && web_interface.get {} => 200 400 200 cd6a5e22
 ! with X-CSRF-Token: wrong && web_interface.get {} => 400 eef8f1f8

@@ -3,6 +3,7 @@
 ## 4.24.1 (2026-12-31)
 
 - **From the app with a window to the package for a terminal without a new invitation:** the first command with `sudo` takes the server over from the app that was on the PC before. Until now `opsdesk-vpn` said that the PC was not connected to a server, while its VPN ran.
+- **Two devices can share the same network, one as the spare of the other.** When a second device in the same place offers a network that is shared already, the question now has **Both, in the same place**: the server sends the traffic through the one that answers, and moves to the other within about two minutes when it is off. **Only this one** stops the first, as before. Two different places with the same addresses still can't both be shared: say "both" only for devices on the same router.
 - Removing the package with the window no longer says that a service it never had could not be stopped.
 
 ## 4.24.0 (2026-12-31)

@@ -152,6 +152,22 @@ func TestSharingANetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused(lan, "same_network")
+	// Both, when the admin says that they are in the same place; never a network that only overlaps.
+	if _, err := shareLAN(ctx, op, shareInput{Name: "pc", Net: lan, On: true, Both: true}); err != nil || h.links["phone"] == nil || h.links["pc"] == nil {
+		t.Fatalf("both: %v %v", err, h.links)
+	}
+	if _, err := shareLAN(ctx, op, shareInput{Name: "pc", Net: lan, On: false}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OfferLAN(ctx, pc, "", "", false); err != nil {
+		t.Fatal(err)
+	}
+	offer(lan, key, "asked")
+	h.links["guest"] = map[string]any{"lans": []any{"192.168.0.0/16"}}
+	if _, err := shareLAN(ctx, op, shareInput{Name: "pc", Net: lan, On: true, Both: true}); err == nil || err.(*OpError).Code != "same_network" {
+		t.Errorf("a network that overlaps another one: %v", err)
+	}
+	delete(h.links, "guest")
 	if _, err := shareLAN(ctx, op, shareInput{Name: "pc", Net: lan, On: true, Instead: true}); err != nil || h.links["phone"] != nil || h.links["pc"] == nil ||
 		phone.sharing(ctx, "phone")["state"] != "refused" {
 		t.Fatalf("%v %v", err, h.links)

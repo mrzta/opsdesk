@@ -19,7 +19,7 @@ import (
 // RegisterShares registers the admin's answer.
 func RegisterShares(r *Registry) {
 	define(r, "clients.share_lan", ModeWrite, "Let other devices reach the network that this device offers to share, or stop it.",
-		"not_found nothing_offered changed same_network helper_failed", "name:str, net:str, on:bool, all:bool, instead:bool", shareLAN)
+		"not_found nothing_offered changed same_network helper_failed", "name:str, net:str, on:bool, all:bool, instead:bool, both:bool", shareLAN)
 	define(r, "clients.exit_node", ModeWrite, "Let the internet of other devices leave from this device, which offers to be an exit node, or stop it.",
 		"not_found nothing_offered uses_exit helper_failed", "name:str, on:bool", exitNode)
 }
@@ -166,6 +166,9 @@ type shareInput struct {
 	All  bool   `json:"all" def:"false"` // everybody on the VPN, and not only the same person's devices
 	// Another PC shares a network with the same addresses: this one takes its place, and that one is no longer allowed.
 	Instead bool `json:"instead" def:"false"`
+	// Or both share it: they are in the same place, and one takes over when the other is off. The admin says so, because this server
+	// can not tell one network from another with the same addresses.
+	Both bool `json:"both" def:"false"`
 }
 
 func shareLAN(ctx context.Context, op OpContext, in shareInput) (any, error) {
@@ -218,7 +221,7 @@ func (o OpContext) canShare(ctx context.Context, in shareInput, f offer) error {
 		}
 		for _, lan := range texts(n["lans"]) {
 			other, err := netip.ParsePrefix(lan)
-			if err != nil || !other.Overlaps(mine) {
+			if err != nil || !other.Overlaps(mine) || in.Both && other == mine {
 				continue
 			}
 			if theirs, there := offerOf(o.Meta.Load()[str(n["name"])]); in.Instead && there && theirs.State == "on" {
@@ -232,8 +235,8 @@ func (o OpContext) canShare(ctx context.Context, in shareInput, f offer) error {
 				o.logFor("share_lan", str(n["name"]), "refused", field{Key: "net", Value: theirs.Net}, field{Key: "for", Value: in.Name + " instead"})
 				break
 			}
-			return fail("same_network", str(n["name"])+" already shares a network with the same addresses, "+lan+", and devices can't tell the two apart. "+
-				"Stop that one first, or change the addresses in one of the two routers.", 409)
+			return fail("same_network", str(n["name"])+" already shares a network with the same addresses, "+lan+". Are the two in the same place, on the same router? "+
+				"Then both can share it, and one takes over when the other is off. In two different places only one of them can.", 409)
 		}
 	}
 	return nil

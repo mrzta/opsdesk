@@ -93,9 +93,9 @@ function Share({ d, reload, close }: { d: Device; reload: Reload; close: () => v
   const share = d.share!;
   const [all, setAll] = useState(share.all);
   const [taken, setTaken] = useState(false); // another device shares a network with the same addresses
-  const answer = async (on: boolean, instead = false) => (await act.run(async () => {
+  const answer = async (on: boolean, how: "" | "instead" | "both" = "") => (await act.run(async () => {
     try {
-      return await call("clients.share_lan", { name: d.name, net: share.net, on, all: on && all, instead });
+      return await call("clients.share_lan", { name: d.name, net: share.net, on, all: on && all, instead: how === "instead", both: how === "both" });
     } catch (e) {
       setTaken(e instanceof ApiFailure && e.error.code === "same_network");
       throw e;
@@ -112,7 +112,8 @@ function Share({ d, reload, close }: { d: Device; reload: Reload; close: () => v
       </fieldset>
       <div class="btn-row">
         <button type="button" class="btn" disabled={act.busy} onClick={() => void answer(true)}>{act.busy ? "Changing…" : share.state === "on" ? "Save" : "Allow"}</button>
-        {taken && <button type="button" class="btn" disabled={act.busy} onClick={() => void answer(true, true)}>Share this one instead</button>}
+        {taken && <button type="button" class="btn" disabled={act.busy} onClick={() => void answer(true, "both")}>Both, in the same place</button>}
+        {taken && <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void answer(true, "instead")}>Only this one</button>}
         <button type="button" class={share.state === "on" ? "btn danger" : "btn secondary"} disabled={act.busy} onClick={() => void answer(false)}>{share.state === "on" ? "Stop sharing" : "Do not allow"}</button>
       </div>
     </div>
