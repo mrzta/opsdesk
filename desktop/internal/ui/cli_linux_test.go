@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -631,5 +633,43 @@ func TestDirectToOtherDevices(t *testing.T) {
 	}
 	if code := s.run([]string{"set", "--direct=false"}); code != cliDone || s.server.me.PeerToPeer || len(s.service.st.Peers) != 0 {
 		t.Errorf("%d %+v", code, s.service.st.Peers)
+	}
+}
+
+// After the app with a window, the program for a terminal knows the same server: nobody needs a new invitation.
+func TestTheServerOfTheWindowIsTakenOver(t *testing.T) {
+	newScreen(t, "")
+	dir := t.TempDir()
+	file := filepath.Join(dir, "tray.json")
+	pin := strings.Repeat("ab", 32)
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, bad := range []string{"", "{", `{"address":"http://vpn.example.com:8090"}`, `{"address":"https://vpn.example.com:8090/x"}`,
+		`{"address":"https://a@vpn.example.com"}`, `{"address":"https://vpn.example.com:8090","pin_sha256":"zz"}`} {
+		if write(bad); adopt(file) {
+			t.Errorf("took %q", bad)
+		}
+	}
+	link := filepath.Join(dir, "link.json")
+	write(`{"address":"https://vpn.example.com:8090","pin_sha256":"` + pin + `","no_vpn_setup":true}`)
+	if err := os.Symlink(file, link); err != nil {
+		t.Fatal(err)
+	}
+	if adopt(link) || adopt(filepath.Join(dir, "none.json")) || adopt("") {
+		t.Error("a link, or nothing, is taken")
+	}
+	if !adopt(file) {
+		t.Fatal("not taken over")
+	}
+	if s, err := core.LoadSettings(); err != nil || s.Address != "https://vpn.example.com:8090" || s.PinSHA256 != pin || s.NoVPNSetup {
+		t.Errorf("%+v %v", s, err)
+	}
+	write(`{"address":"https://other.example.com:8090"}`)
+	if adopt(file) {
+		t.Error("it knows a server, and takes another one")
 	}
 }
