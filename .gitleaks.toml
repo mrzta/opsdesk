@@ -1,0 +1,7 @@
+# What the scan for secrets leaves alone: the keys and tokens in the tests are made up for them.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "made-up keys in tests"
+paths = ['''_test\.go$''', '''/src/test/''', '''/testdata/''']

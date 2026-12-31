@@ -72,11 +72,27 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+  # Secrets in the files, and known faults in what the code is built from (scripts/scan.sh).
+  scans:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            desktop/go.sum
+      - run: cd frontend && npm ci --ignore-scripts
+      - run: sh scripts/scan.sh
   checks:
-    needs: [part, windows, authors]
+    needs: [part, windows, authors, scans]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "$RESULT" = "success success success" || test "$RESULT" = "success success skipped"
+      - run: test "$RESULT" = "success success success success" || test "$RESULT" = "success success skipped success"
         env:
-          RESULT: ${{ needs.part.result }} ${{ needs.windows.result }} ${{ needs.authors.result }}
+          RESULT: ${{ needs.part.result }} ${{ needs.windows.result }} ${{ needs.authors.result }} ${{ needs.scans.result }}
