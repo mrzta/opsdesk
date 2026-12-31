@@ -43,6 +43,12 @@ The exit nodes of your server, and which one is chosen.
 .BR set " " \-\-exit\-node=\fINAME\fR
 Where the internet of this PC goes out. Empty, \-\-exit\-node=, is your server itself.
 .TP
+.BR set " " \-\-direct [ =false ]
+Reach your other devices without the server in between, where the routers on both sides allow it. The other device needs it too.
+Where it does not work, the server carries the traffic as before.
+.B status
+says which devices are reached so.
+.TP
 .BR set " " \-\-advertise\-exit\-node [ =false ]
 Offer this PC as an exit node: the internet of your other devices can then leave from its connection.
 The owner of the server allows it on the server's page.

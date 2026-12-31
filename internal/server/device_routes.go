@@ -128,3 +128,24 @@ func (s *Server) handleDeviceExit(w http.ResponseWriter, r *http.Request) {
 		"exit": done["exit"], "new_config": false, "address": done["address"],
 	}})
 }
+
+// handleDeviceDirect is a device that wants to reach its other devices without this server in between, or no longer.
+func (s *Server) handleDeviceDirect(w http.ResponseWriter, r *http.Request) {
+	op, ok := s.device(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		On bool `json:"on"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, defaultFormLimit)).Decode(&body) != nil {
+		writeV1Error(w, http.StatusBadRequest, "invalid_input", "Say on or off.")
+		return
+	}
+	out, err := core.WantDirect(r.Context(), op, body.On)
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": out})
+}

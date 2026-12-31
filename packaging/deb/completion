@@ -8,7 +8,7 @@ _opsdesk_vpn() {
   case ${COMP_WORDS[1]} in
     kill-switch | dns-protection) mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur") ;;
     exit-node) mapfile -t COMPREPLY < <(compgen -W "list" -- "$cur") ;;
-    set | up) mapfile -t COMPREPLY < <(compgen -W "--exit-node= --advertise-exit-node --advertise-exit-node=false --advertise-routes --advertise-routes=false --auto-update --auto-update=false" -- "$cur") ;;
+    set | up) mapfile -t COMPREPLY < <(compgen -W "--exit-node= --direct --direct=false --advertise-exit-node --advertise-exit-node=false --advertise-routes --advertise-routes=false --auto-update --auto-update=false" -- "$cur") ;;
     update) mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur") ;;
     status) mapfile -t COMPREPLY < <(compgen -W "--json" -- "$cur") ;;
   esac

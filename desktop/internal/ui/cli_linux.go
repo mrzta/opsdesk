@@ -52,7 +52,7 @@ COMMANDS
   ip          the address of this PC in the VPN
   ping        ping another device by its name
   exit-node   list the exit nodes
-  set         change a setting: --exit-node=NAME, --advertise-exit-node, --advertise-routes, --auto-update
+  set         change a setting: --exit-node=NAME, --direct, --advertise-exit-node, --advertise-routes, --auto-update
   update      install the newest version now
   logout      disconnect and delete this PC's connection
   version
@@ -66,6 +66,8 @@ FLAGS
   --exit-node=NAME   with up or set: where the internet goes out; empty for your server
   --advertise-routes with up or set: your other devices reach the network this PC is on (its LAN), once the
                      owner of the server allowed it on the server's page; =false ends it
+  --direct           with up or set: reach your other devices without the server in between where the routers on
+                     both sides allow it, and through the server where not. The other device needs it too; =false ends it
   --advertise-exit-node  with up or set: the internet of your other devices can leave from this PC, once the
                      owner of the server allowed it; =false ends it
   --json             with status
@@ -79,6 +81,7 @@ type deviceServer interface {
 	exitServer
 	SetExit(ctx context.Context, exit string) (newConfig bool, address string, err error)
 	ShareLAN(ctx context.Context, network, publicKey string, exit bool) (*core.LAN, error)
+	WantDirect(ctx context.Context, on bool) error
 }
 
 type cli struct {
@@ -139,6 +142,7 @@ func CLI(args []string) int {
 
 func (c *cli) run(args []string) int {
 	var words []string
+	c.flags = nil
 	for _, a := range args {
 		switch {
 		case a == "--yes" || a == "-y":
@@ -151,7 +155,7 @@ func (c *cli) run(args []string) int {
 			words = append([]string{"version"}, words...)
 		case strings.HasPrefix(a, "--exit-node=") || a == "--auto-update" || strings.HasPrefix(a, "--auto-update=") ||
 			a == "--advertise-routes" || strings.HasPrefix(a, "--advertise-routes=") ||
-			a == "--advertise-exit-node" || strings.HasPrefix(a, "--advertise-exit-node="):
+			a == "--advertise-exit-node" || strings.HasPrefix(a, "--advertise-exit-node=") || a == "--direct" || strings.HasPrefix(a, "--direct="):
 			key, value, _ := strings.Cut(strings.TrimPrefix(a, "--"), "=")
 			if c.flags == nil {
 				c.flags = map[string]string{}
@@ -628,6 +632,35 @@ func (c *cli) share(op string, on bool) error {
 	return nil
 }
 
+// direct says to the server that this PC wants to reach its other devices without the server in between, or no longer. The server
+// then names the devices that want the same, and what follows the server brings them to the service.
+func (c *cli) direct(on bool) error {
+	if err := c.needRoot(); err != nil {
+		return err
+	}
+	settings := c.settings()
+	if settings.Address == "" {
+		return errors.New("This PC is not connected to a server yet: sudo " + cliName + " up")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	server, err := c.server(ctx, settings)
+	if err != nil {
+		return err
+	}
+	defer server.CloseIdleConnections()
+	if err := server.WantDirect(ctx, on); err != nil {
+		return err
+	}
+	if !on {
+		_, _ = c.ask(wire.Request{Op: wire.OpPeers}) // at once, not when the server is next asked
+		c.say("This PC reaches your other devices through your server only")
+		return nil
+	}
+	c.say("This PC reaches your other devices without the server in between where that works. Switch it on, on the other device too. %s status says which ones", cliName)
+	return nil
+}
+
 // shareNow is all that this PC offers, as the service has it.
 func shareNow(ctx context.Context, st *wire.Status) (context.Context, string, string, bool) {
 	if st == nil || st.Share == nil {
@@ -644,6 +677,15 @@ func (c *cli) set() error {
 			return errors.New("--advertise-routes or --advertise-routes=false. The network is the one this PC is on.")
 		}
 		if err := c.share(wire.OpShare, on); err != nil {
+			return err
+		}
+	}
+	if direct, there := c.flags["direct"]; there {
+		on, good := map[string]bool{"": true, "true": true, "false": false}[direct]
+		if !good {
+			return errors.New("--direct or --direct=false")
+		}
+		if err := c.direct(on); err != nil {
 			return err
 		}
 	}

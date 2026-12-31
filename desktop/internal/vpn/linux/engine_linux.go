@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -52,6 +53,9 @@ type Engine struct {
 
 	home  home
 	share *sharer
+
+	peers map[wgtypes.Key]bool // the other devices that the tunnel to the server has as peers of its own (peers_linux.go)
+	heard map[wgtypes.Key]heard
 }
 
 // Up starts the tunnel, replacing the one that runs. A name that cannot be found yet is no failure: Lookup finds it later.
@@ -287,16 +291,17 @@ func config(p machine.Profile, at netip.AddrPort) (*wgtypes.Config, error) {
 func (e *Engine) Stats() (at time.Time, rx, tx uint64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return stats(Adapter, e.on)
+	return stats(Adapter, e.on, e.profile.Settings.Server.PublicKey)
 }
 
 func (e *Engine) ExitStats() (at time.Time, rx, tx uint64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return stats(ExitAdapter, e.out)
+	return stats(ExitAdapter, e.out, "")
 }
 
-func stats(name string, on bool) (at time.Time, rx, tx uint64) {
+// stats are those of the server of a tunnel: the one with this key, when the tunnel has other devices as peers too.
+func stats(name string, on bool, server string) (at time.Time, rx, tx uint64) {
 	if !on {
 		return
 	}
@@ -310,6 +315,13 @@ func stats(name string, on bool) (at time.Time, rx, tx uint64) {
 		return
 	}
 	p := d.Peers[0]
+	if key, err := wgtypes.ParseKey(server); err == nil && server != "" {
+		i := slices.IndexFunc(d.Peers, func(x wgtypes.Peer) bool { return x.PublicKey == key })
+		if i < 0 {
+			return
+		}
+		p = d.Peers[i]
+	}
 	if p.LastHandshakeTime.Unix() > 0 {
 		at = p.LastHandshakeTime
 	}

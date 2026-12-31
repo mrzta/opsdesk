@@ -83,6 +83,11 @@ func (c *Client) ShareLAN(ctx context.Context, network, publicKey string, exit b
 	return &out, nil
 }
 
+// WantDirect says that this device wants to reach its other devices without the server in between, or no longer.
+func (c *Client) WantDirect(ctx context.Context, on bool) error {
+	return c.change(ctx, "/api/v1/device/direct", map[string]bool{"on": on}, &struct{}{})
+}
+
 // change sends one change, once, and reads the answer.
 func (c *Client) change(ctx context.Context, path string, ask any, into any) error {
 	body, err := json.Marshal(ask)

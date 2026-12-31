@@ -100,6 +100,32 @@ func (e *Exit) Validate() error {
 	return s.Validate()
 }
 
+// Peer is another device of the same VPN, as the server knows it: this PC may talk to it without the server in between.
+type Peer struct {
+	Address   string `json:"address"`    // in the VPN
+	PublicKey string `json:"public_key"` // of its tunnel to the server
+	Endpoint  string `json:"endpoint"`   // where the server hears it from, on the internet
+}
+
+// GoodPeers says what is wrong with them, or nil. An address on the internet only: a private one could be anybody's.
+func GoodPeers(peers []Peer) error {
+	if len(peers) > 64 {
+		return errors.New("too many devices")
+	}
+	seen := map[string]bool{}
+	for _, p := range peers {
+		ip, err := netip.ParseAddr(p.Address)
+		at, err2 := netip.ParseAddrPort(p.Endpoint)
+		key, err3 := base64.StdEncoding.DecodeString(p.PublicKey)
+		if err != nil || err2 != nil || err3 != nil || len(key) != 32 || !ip.Is4() || !ip.IsPrivate() || at.Port() == 0 || !at.Addr().IsGlobalUnicast() ||
+			at.Addr().IsPrivate() || seen[p.Address] || seen[p.PublicKey] {
+			return errors.New("the server named a device in a way that this app does not know")
+		}
+		seen[p.Address], seen[p.PublicKey] = true, true
+	}
+	return nil
+}
+
 // Request is one message to the service.
 type Request struct {
 	Op         string            `json:"op"`
@@ -111,6 +137,7 @@ type Request struct {
 	Package    *Package          `json:"package,omitempty"`     // install_update only
 	Names      map[string]string `json:"names,omitempty"`       // names only: all of them in full, with their addresses
 	Ending     string            `json:"ending,omitempty"`      // names only: what they end in
+	Peers      []Peer            `json:"peers,omitempty"`       // peers only
 	Networks   []string          `json:"networks,omitempty"`    // networks only: what the server carries beside the exit node
 	Link       *ShareLink        `json:"link,omitempty"`        // share only: the server's answer; none: the network this PC is on, from now on
 	Exit       *Exit             `json:"exit,omitempty"`        // exit only; none: out through the server; only a name: hold everything until it is made
@@ -143,6 +170,7 @@ const (
 	OpNames    = "names"     // the names of the person's other devices
 	OpShare    = "share"     // let other devices reach the network this PC is on, or no longer
 	OpExitNode = "exit_node" // let the internet of other devices leave from this PC, or no longer
+	OpPeers    = "peers"     // the other devices that this PC may try to reach without the server in between; none: no more of that
 	OpInstall  = "install_update"
 	OpTry      = "try_leaks" // try to get past the VPN; only the service on Linux does it
 	OpForget   = "forget"    // uninstall with "remove my data": the tunnel, key and settings
@@ -229,6 +257,8 @@ type Status struct {
 	Networks     []string          `json:"networks,omitempty"`      // that the server carries beside the exit node
 	Names        map[string]string `json:"names,omitempty"`         // of the other devices, as the service was told
 	NamesProblem string            `json:"names_problem,omitempty"` // why Windows does not know them
+	Peers        []Peer            `json:"peers,omitempty"`         // the other devices that it tries to reach by itself, as the service was told
+	Direct       []string          `json:"direct,omitempty"`        // the addresses of those that it reaches so now
 	Here         string            `json:"here,omitempty"`          // the server's own address inside the VPN; only the service on Linux says it
 	LAN          string            `json:"lan,omitempty"`           // the network this PC is on, like 192.168.1.0/24
 	Share        *ShareStatus      `json:"share,omitempty"`         // nil: it shares none

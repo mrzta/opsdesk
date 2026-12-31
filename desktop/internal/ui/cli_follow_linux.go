@@ -5,6 +5,7 @@ package ui
 import (
 	"context"
 	"os/signal"
+	"slices"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -28,6 +29,7 @@ type follower struct {
 	looked    time.Time
 	exitTimes exitTimes // when it tries its exit node again
 	shareNext time.Time // not again before, for the network that this PC shares
+	peersNext time.Time
 	tellNext  time.Time
 	last      string
 }
@@ -94,6 +96,7 @@ func (f *follower) step(now time.Time) *wire.Status {
 	f.tendExit(now, vpn)
 	f.tendNames(now, vpn)
 	f.tendShare(now, vpn)
+	f.tendPeers(now, vpn)
 	return vpn
 }
 
@@ -206,5 +209,18 @@ func (f *follower) tendShare(now time.Time, vpn *wire.Status) {
 	if err != nil {
 		f.shareNext = now.Add(time.Minute)
 		logApp("[warn] shared network: %v", err)
+	}
+}
+
+// tendPeers tells the service which other devices it may try to reach without the server in between, when they are other ones than
+// it has. A server that does not answer changes nothing: the ways that work go on.
+func (f *follower) tendPeers(now time.Time, vpn *wire.Status) {
+	if !f.live || f.status == nil || vpn.Phase != "active" || now.Before(f.peersNext) || slices.Equal(f.status.Me.Peers, vpn.Peers) {
+		return
+	}
+	f.peersNext = now.Add(10 * time.Second)
+	if _, err := f.c.ask(wire.Request{Op: wire.OpPeers, Peers: f.status.Me.Peers}); err != nil {
+		f.peersNext = now.Add(time.Minute)
+		logApp("[warn] other devices without the server: %v", err)
 	}
 }
