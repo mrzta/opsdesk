@@ -786,7 +786,7 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		if err := wire.GoodNames(r.Names, r.Ending); err != nil {
 			return fail(err)
 		}
-		if err := m.setNames(r.Names, r.Ending, r.Widen); err != nil {
+		if err := m.setNames(r.Names, r.Ending); err != nil {
 			return fail(err)
 		}
 	case wire.OpNetworks:

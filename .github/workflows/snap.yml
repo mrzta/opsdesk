@@ -84,7 +84,7 @@ jobs:
           code=0; sudo opsdesk-vpn status || code=$?
           [ "$code" = 3 ] # the service answers, and there is no VPN yet
           # Nobody is there to say yes, so nothing is asked of any server and nothing changes.
-          said=$(echo "https://vpn.invalid:8090/i/short" | sudo opsdesk-vpn join 2>&1 || true)
+          said=$(echo "https://vpn.invalid:8090/i/short" | sudo opsdesk-vpn up 2>&1 || true)
           case $said in *"not complete"*) ;; *) echo "$said"; exit 1 ;; esac
           said=$(opsdesk-vpn leave --yes 2>&1 || true)
           case $said in *sudo*) ;; *) echo "$said"; exit 1 ;; esac

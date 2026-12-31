@@ -17,23 +17,15 @@ type namesState struct {
 	ask     string // an ending that the person has to agree to first
 }
 
-// setNames takes the names of the person's other devices from the server. They were checked. With an ending that is also a public
-// domain they wait for the person's yes, and so nobody can move a website of the internet unseen.
-func (m *Machine) setNames(names map[string]string, ending string, agreed bool) error {
+// setNames takes the names of the person's other devices from the server. They were checked: each is one word and the ending that the
+// owner of the server chose, so no other name can come this way. Nobody is asked, also not for an ending that is a domain of the
+// internet: who joins a server gets its names, as its DNS answers them already.
+func (m *Machine) setNames(names map[string]string, ending string) error {
 	next := m.s
-	public := false
-	if len(names) > 0 {
-		public, _ = wire.Ending(ending)
-	}
-	switch {
-	case public && agreed:
+	if public, _ := wire.Ending(ending); public && len(names) > 0 {
 		next.Ending = ending
-	case public && ending != m.s.Ending:
-		m.names.ask, names = ending, nil
 	}
-	if len(names) > 0 || !public {
-		m.names.ask = ""
-	}
+	m.names.ask = ""
 	if maps.Equal(names, m.s.Names) && next.Ending == m.s.Ending {
 		return nil
 	}

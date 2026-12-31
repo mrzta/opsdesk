@@ -41,7 +41,7 @@ Without a screen, that is three lines. The last one asks for the link of your in
 ```sh
 curl -fLO https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-amd64.deb
 sudo apt install ./opsdesk-vpn-amd64.deb
-sudo opsdesk-vpn join
+sudo opsdesk-vpn up
 ```
 
 `opsdesk-vpn help` shows the other commands, like `status`, `exit` and `kill-switch`: [all of them](desktop/gtk/README.md#without-a-screen).
