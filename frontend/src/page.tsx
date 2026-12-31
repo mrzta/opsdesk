@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Session, signOut } from "./api";
 import { type Device, type Links, rate, readDevices, readHost, readLinks, readPeople, usePoll } from "./data";
-import { openAdd, openShare } from "./devices";
+import { openAdd, openExitNode, openShare } from "./devices";
 import { Exits, exitNodes, Unused } from "./exits";
 import { Menu } from "./menu";
 import { openAddPerson, People } from "./people";
@@ -90,6 +90,13 @@ export function Page({ me, onReach }: { me: Session; onReach: (error: string) =>
             <Network size={18} aria-hidden="true" />
             <p><strong>{d.display}</strong> wants to share the network it is on, {d.share!.net}, with other devices.</p>
             <button type="button" class="btn" onClick={() => openShare(d, reload)}>Answer</button>
+          </div>
+        ))}
+        {at !== "settings" && list.filter((d) => d.share?.exit === "asked").map((d) => (
+          <div class="info" role="status" key={`${d.name} exit`}>
+            <Globe size={18} aria-hidden="true" />
+            <p><strong>{d.display}</strong> offers to be an exit node: the internet of other devices could leave from it.</p>
+            <button type="button" class="btn" onClick={() => openExitNode(d, reload)}>Answer</button>
           </div>
         ))}
         {at === "settings" ? <Settings /> : (

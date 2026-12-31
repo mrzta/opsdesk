@@ -27,6 +27,7 @@ type follower struct {
 	live      bool // the server just answered
 	looked    time.Time
 	exitTimes exitTimes // when it tries its exit node again
+	shareNext time.Time // not again before, for the network that this PC shares
 	tellNext  time.Time
 	last      string
 }
@@ -92,6 +93,7 @@ func (f *follower) step(now time.Time) *wire.Status {
 	}
 	f.tendExit(now, vpn)
 	f.tendNames(now, vpn)
+	f.tendShare(now, vpn)
 	return vpn
 }
 
@@ -174,5 +176,35 @@ func (f *follower) tendNames(now time.Time, vpn *wire.Status) {
 	if err != nil {
 		f.tellNext = now.Add(time.Minute)
 		logApp("[warn] names: %v", err)
+	}
+}
+
+// tendShare brings the server's answer about the network that this PC shares to the service, and to the server what it has missed:
+// the window's rule (share.go).
+func (f *follower) tendShare(now time.Time, vpn *wire.Status) {
+	if !f.live || f.status == nil || f.server == nil || now.Before(f.shareNext) {
+		return
+	}
+	step := nextShareStep(f.status.Me.LAN, vpn)
+	if step == (shareStep{}) {
+		return
+	}
+	f.shareNext = now.Add(10 * time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var err error
+	if step.Offer {
+		var lan *core.LAN
+		if lan, err = f.server.ShareLAN(ctx, step.Net, step.Key, step.Exit); lan != nil {
+			st := *f.status // until the server says it itself
+			st.Me.LAN = lan
+			f.status, f.shareNext = &st, time.Time{}
+		}
+	} else if _, err = f.c.ask(wire.Request{Op: wire.OpShare, On: true, Link: step.Link}); err == nil {
+		logApp("the shared network: the server's answer is with the VPN")
+	}
+	if err != nil {
+		f.shareNext = now.Add(time.Minute)
+		logApp("[warn] shared network: %v", err)
 	}
 }

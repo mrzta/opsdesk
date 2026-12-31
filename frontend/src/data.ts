@@ -24,7 +24,7 @@ export type Device = {
   month_h: string;
   expiry: { state: string; label: string };
   /** The network that this PC offers to the other devices. */
-  share?: { net: string; state: "asked" | "on" | "refused"; all: boolean };
+  share?: { net: string; state: "" | "asked" | "on" | "refused"; all: boolean; exit?: "" | "asked" | "on" | "refused" };
   /** Whose it is; "": nobody's. */
   person: string;
   /** Somebody signed in with the app on it. */

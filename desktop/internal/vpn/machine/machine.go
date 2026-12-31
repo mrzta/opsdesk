@@ -776,6 +776,10 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		if err := m.setShare(r.On, r.Link); err != nil {
 			return fail(err)
 		}
+	case wire.OpExitNode:
+		if err := m.setExitNode(r.On); err != nil {
+			return fail(err)
+		}
 	case wire.OpNames:
 		if err := wire.GoodNames(r.Names, r.Ending); err != nil {
 			return fail(err)

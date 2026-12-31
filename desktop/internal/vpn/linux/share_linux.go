@@ -40,11 +40,13 @@ func (o shareOrder) link() (l share.Link, err error) {
 		return l, errors.New("nobody allowed it")
 	}
 	var errs [4]error
-	l.Private, l.Peer = o.Private, o.Link.PublicKey
+	l.Private, l.Peer, l.Exit = o.Private, o.Link.PublicKey, o.Exit
 	l.Here, errs[0] = netip.ParseAddr(o.Here)
 	l.Server, errs[1] = netip.ParseAddrPort(o.Link.Endpoint)
 	l.Address, errs[2] = netip.ParseAddr(o.Link.Address)
-	l.Net, errs[3] = netip.ParsePrefix(o.Net)
+	if o.Net != "" || !o.Exit {
+		l.Net, errs[3] = netip.ParsePrefix(o.Net)
+	}
 	return l, errors.Join(errs[:]...)
 }
 
@@ -108,7 +110,7 @@ func Share() error {
 			h.look(false, false)
 		}
 	}()
-	s, err := share.Start(l, share.World{Home: h.now, Ping: ping, Logf: said, Control: nearby})
+	s, err := share.Start(l, share.World{Home: h.now, Ping: ping, Logf: said, Control: nearby, Out: marked})
 	if err != nil {
 		said("%v", err)
 		return err
@@ -136,7 +138,11 @@ func ping(from, to netip.Addr) bool {
 		return false
 	}
 	defer unix.Close(fd)
-	if errors.Join(unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_MARK, mark), unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_DONTROUTE, 1),
+	near := 1 // a device on the shared network is never behind a router; one on the internet, for an exit node, always is
+	if from.IsUnspecified() {
+		near = 0
+	}
+	if errors.Join(unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_MARK, mark), unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_DONTROUTE, near),
 		unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Sec: 2}),
 		unix.Bind(fd, &unix.SockaddrInet4{Addr: from.As4()}), unix.Connect(fd, &unix.SockaddrInet4{Addr: to.As4()})) != nil {
 		return false

@@ -73,17 +73,18 @@ func (c *Client) setExit(ctx context.Context, ask map[string]string) (newConfig 
 	return out.NewConfig, address, out.Direct, nil
 }
 
-// ShareLAN offers the network that this PC is on to the other devices; "" ends it. The key is this PC's for the way there.
-func (c *Client) ShareLAN(ctx context.Context, network, publicKey string) (*LAN, error) {
+// ShareLAN offers the network that this PC is on to the other devices, and this PC as an exit node; "" and false end it. The key is
+// this PC's for the way there.
+func (c *Client) ShareLAN(ctx context.Context, network, publicKey string, exit bool) (*LAN, error) {
 	var out LAN
-	if err := c.change(ctx, "/api/v1/device/lan", map[string]string{"net": network, "public_key": publicKey}, &out); err != nil {
+	if err := c.change(ctx, "/api/v1/device/lan", map[string]any{"net": network, "public_key": publicKey, "exit": exit}, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
 // change sends one change, once, and reads the answer.
-func (c *Client) change(ctx context.Context, path string, ask map[string]string, into any) error {
+func (c *Client) change(ctx context.Context, path string, ask any, into any) error {
 	body, err := json.Marshal(ask)
 	if err != nil {
 		return err

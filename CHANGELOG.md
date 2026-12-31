@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.24.0 (2026-12-31)
+
+**A PC with Debian or Ubuntu can be an exit node, and can share its network from a terminal.**
+
+- **A device of yours as an exit node:** `sudo opsdesk-vpn set --advertise-exit-node` on a PC with the package for a terminal. The server's page asks you once whether to allow it. It is then in the list of exit nodes, on the page and in every app, and the internet of the devices that you send there leaves from that PC's connection. It carries only addresses on the internet, not the network that the PC is on, and IPv4 only. `--advertise-exit-node=false` ends it.
+- **Share the network of a PC without a screen:** `sudo opsdesk-vpn set --advertise-routes`, as the apps with a window could already. `opsdesk-vpn status` says what became of both.
+- **Two PCs on the same network:** when one shares it already, the question for the other now has **Share this one instead**. Before, you had to find the first one and stop it there.
+- A PC can now share its network and be an exit node at the same time.
+
 ## 4.23.0 (2026-12-31)
 
 **The app with a window for Ubuntu comes as a package of its own, and keeps itself up to date.** Until now it was only a snap, and a new version had to come through the snap store.

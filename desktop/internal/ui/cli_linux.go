@@ -52,7 +52,7 @@ COMMANDS
   ip          the address of this PC in the VPN
   ping        ping another device by its name
   exit-node   list the exit nodes
-  set         change a setting: --exit-node=NAME, --auto-update[=false]
+  set         change a setting: --exit-node=NAME, --advertise-exit-node, --advertise-routes, --auto-update
   update      install the newest version now
   logout      disconnect and delete this PC's connection
   version
@@ -64,6 +64,10 @@ COMMANDS
 
 FLAGS
   --exit-node=NAME   with up or set: where the internet goes out; empty for your server
+  --advertise-routes with up or set: your other devices reach the network this PC is on (its LAN), once the
+                     owner of the server allowed it on the server's page; =false ends it
+  --advertise-exit-node  with up or set: the internet of your other devices can leave from this PC, once the
+                     owner of the server allowed it; =false ends it
   --json             with status
   --yes              say yes to every question, for a script
 
@@ -74,6 +78,7 @@ Commands that change something need sudo. The log: journalctl -u opsdesk-vpn
 type deviceServer interface {
 	exitServer
 	SetExit(ctx context.Context, exit string) (newConfig bool, address string, err error)
+	ShareLAN(ctx context.Context, network, publicKey string, exit bool) (*core.LAN, error)
 }
 
 type cli struct {
@@ -144,7 +149,9 @@ func (c *cli) run(args []string) int {
 			words = append([]string{"help"}, words...)
 		case a == "--version":
 			words = append([]string{"version"}, words...)
-		case strings.HasPrefix(a, "--exit-node=") || a == "--auto-update" || strings.HasPrefix(a, "--auto-update="):
+		case strings.HasPrefix(a, "--exit-node=") || a == "--auto-update" || strings.HasPrefix(a, "--auto-update=") ||
+			a == "--advertise-routes" || strings.HasPrefix(a, "--advertise-routes=") ||
+			a == "--advertise-exit-node" || strings.HasPrefix(a, "--advertise-exit-node="):
 			key, value, _ := strings.Cut(strings.TrimPrefix(a, "--"), "=")
 			if c.flags == nil {
 				c.flags = map[string]string{}
@@ -163,7 +170,7 @@ func (c *cli) run(args []string) int {
 	most := map[string]int{"join": 1, "signin": 2, "login": 2, "exit": 1, "exit-node": 1, "kill-switch": 1, "dns-protection": 1, "names": 1, "update": 1,
 		"up": 1, "ping": 1}
 	if len(c.flags) > 0 && name != "up" && name != "set" {
-		return c.usage("--exit-node and --auto-update go with up or set.")
+		return c.usage("Flags like --exit-node and --advertise-routes go with up or set.")
 	}
 	if len(rest) > most[name] {
 		return c.usage("That is too much after " + cut(name, 40) + ".")
@@ -566,8 +573,89 @@ func (c *cli) up(link string) error {
 	return c.set()
 }
 
-// set is what the flags say: --exit-node=NAME, and empty for the server itself; --auto-update, and =false for not.
+// share offers the network that this PC is on to the person's other devices, or this PC as an exit node, or ends that. The service
+// chooses the network and makes the key; the server's owner allows it on the server's page; what follows the server
+// (cli_follow_linux.go) brings the answer.
+func (c *cli) share(op string, on bool) error {
+	if err := c.needRoot(); err != nil {
+		return err
+	}
+	settings := c.settings()
+	if settings.Address == "" {
+		return errors.New("This PC is not connected to a server yet: sudo " + cliName + " up")
+	}
+	what := map[string]string{wire.OpShare: "its network", wire.OpExitNode: "to be an exit node"}[op]
+	before, _ := c.ask(wire.Request{Op: wire.OpStatus})
+	out, err := c.ask(wire.Request{Op: op, On: on})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var lan *core.LAN
+	server, err := c.server(ctx, settings)
+	if err == nil {
+		defer server.CloseIdleConnections()
+		lan, err = server.ShareLAN(shareNow(ctx, out.Status))
+	}
+	switch {
+	case err != nil && on:
+		// What the server does not know of is not offered here either.
+		was := before.Status != nil && before.Status.Share != nil && (op == wire.OpExitNode && before.Status.Share.Exit || op == wire.OpShare && before.Status.Share.Net != "")
+		if !was {
+			_, _ = c.ask(wire.Request{Op: op})
+		}
+		return errors.New("This PC does not offer " + what + ". " + sentence(err.Error()))
+	case err != nil:
+		logApp("[warn] share: the server was not told that it ended: %v", err) // what follows the server tells it later
+		fallthrough
+	case !on:
+		c.say("This PC no longer offers %s", what)
+		return nil
+	}
+	state, of := lan.State, "its network "+lan.Net
+	if op == wire.OpExitNode {
+		state, of = lan.Exit, "to be an exit node"
+	}
+	switch state {
+	case "on":
+		c.say("This PC offers %s, and the owner of the server allowed it", of)
+	case "refused":
+		c.say("This PC offers %s, but the owner of the server said no on the server's page", of)
+	default:
+		c.say("This PC offers %s. The owner of the server allows it on the server's page. It then works by itself", of)
+	}
+	return nil
+}
+
+// shareNow is all that this PC offers, as the service has it.
+func shareNow(ctx context.Context, st *wire.Status) (context.Context, string, string, bool) {
+	if st == nil || st.Share == nil {
+		return ctx, "", "", false
+	}
+	return ctx, st.Share.Net, st.Share.Key, st.Share.Exit
+}
+
+// set is what the flags say: --exit-node=NAME, and empty for the server itself; the others are switches, with =false for not.
 func (c *cli) set() error {
+	if routes, there := c.flags["advertise-routes"]; there {
+		on, good := map[string]bool{"": true, "true": true, "false": false}[routes]
+		if !good {
+			return errors.New("--advertise-routes or --advertise-routes=false. The network is the one this PC is on.")
+		}
+		if err := c.share(wire.OpShare, on); err != nil {
+			return err
+		}
+	}
+	if node, there := c.flags["advertise-exit-node"]; there {
+		on, good := map[string]bool{"": true, "true": true, "false": false}[node]
+		if !good {
+			return errors.New("--advertise-exit-node or --advertise-exit-node=false")
+		}
+		if err := c.share(wire.OpExitNode, on); err != nil {
+			return err
+		}
+	}
 	if node, there := c.flags["exit-node"]; there {
 		if node == "" {
 			node = "server"

@@ -34,7 +34,8 @@ type Name struct {
 type LAN struct {
 	State string `json:"state"` // off, asked, on or refused
 	Net   string `json:"net"`
-	Key   string `json:"key"` // this PC's
+	Key   string `json:"key"`  // this PC's
+	Exit  string `json:"exit"` // the same for this PC as an exit node: "", asked, on or refused
 	// Once it is on: the server's side of the way there.
 	PublicKey string `json:"public_key"`
 	Endpoint  string `json:"endpoint"`
@@ -43,7 +44,7 @@ type LAN struct {
 
 // Link is that way, empty while there is none.
 func (l *LAN) Link() wire.ShareLink {
-	if l.State != "on" || l.PublicKey == "" {
+	if l.State != "on" && l.Exit != "on" || l.PublicKey == "" {
 		return wire.ShareLink{}
 	}
 	return wire.ShareLink{PublicKey: l.PublicKey, Endpoint: l.Endpoint, Address: l.Address}

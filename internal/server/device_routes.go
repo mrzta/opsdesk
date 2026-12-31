@@ -72,12 +72,14 @@ func (s *Server) handleDeviceLAN(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Net string `json:"net"`
 		Key string `json:"public_key"`
+		// A PC that offers to be an exit node. An app from before this says nothing, and offers none.
+		Exit bool `json:"exit"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, defaultFormLimit)).Decode(&body) != nil {
 		writeV1Error(w, http.StatusBadRequest, "invalid_input", "Say which network.")
 		return
 	}
-	out, err := core.OfferLAN(r.Context(), op, body.Net, body.Key)
+	out, err := core.OfferLAN(r.Context(), op, body.Net, body.Key, body.Exit)
 	if err != nil {
 		refuse(w, err)
 		return

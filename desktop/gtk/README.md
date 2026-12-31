@@ -104,7 +104,10 @@ to delete this PC's connection too.
   does it now. What it did: `journalctl -u opsdesk-vpn-update`.
 - It refuses to install beside the snap, because both would make the same tunnel. On Debian it brings
   `systemd-resolved`, which then answers the names of the PC.
-- Not there: sharing the network this PC is on.
+- `sudo opsdesk-vpn set --advertise-routes` offers the network this PC is on to the other devices, and `--advertise-exit-node` offers
+  this PC as an exit node: the internet of other devices then leaves from its connection. The owner of the server allows each on the
+  server's page, and it then works by itself. `=false` ends it. An exit node carries only addresses on the internet, IPv4, in a
+  process without rights (`internal/vpn/share`); it is made for a few devices, not for a whole office.
 
 ## The package with the window
 

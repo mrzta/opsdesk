@@ -119,7 +119,7 @@ func aboutMe(ctx context.Context, op OpContext) map[string]any {
 	for _, n := range rows(links["nodes"]) {
 		name := str(n["name"])
 		alone := byItself(links, name)
-		if truthy(n["exit"]) && (alone || asInt64(n["lost"]) == 0) {
+		if truthy(n["exit"]) && name != tok.Device && (alone || asInt64(n["lost"]) == 0) { // not itself, when it is an exit node
 			choices = append(choices, name)
 			if alone {
 				direct = append(direct, name)

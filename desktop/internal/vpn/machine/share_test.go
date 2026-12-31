@@ -100,3 +100,60 @@ func TestShare(t *testing.T) {
 		t.Error("the service stopped, and the network is still shared")
 	}
 }
+
+// A PC that is an exit node: with or without a network that it shares, and also when it is somewhere else.
+func TestExitNode(t *testing.T) {
+	w := connected(t)
+	on := func(r *wire.Request) { r.On = true }
+	allowed := func(r *wire.Request) {
+		r.On, r.Link = true, &wire.ShareLink{PublicKey: serverKey, Endpoint: "10.8.0.1:51901", Address: "198.18.240.6"}
+	}
+	w.home = [2]string{"192.168.1.0/24", "aa"}
+	s := w.must(wire.OpExitNode, on).Share
+	if s == nil || !s.Exit || s.Net != "" || s.Key == "" || s.Link != nil || s.Away {
+		t.Fatalf("%+v", s)
+	}
+	key := s.Key
+	if w.run(12 * time.Second); w.shared != nil {
+		t.Fatal("it carries the internet before anybody allowed it")
+	}
+	w.must(wire.OpShare, allowed)
+	if w.run(12 * time.Second); w.shared == nil || !w.shared.Exit || w.shared.Net != "" {
+		t.Fatalf("allowed: %+v", w.shared)
+	}
+	// It shares its network too: the same way there, with the same key.
+	if s = w.must(wire.OpShare, on).Share; s.Key != key || s.Net != "192.168.1.0/24" || !s.Exit || s.Link == nil {
+		t.Fatalf("%+v", s)
+	}
+	if w.run(12 * time.Second); w.shared == nil || w.shared.Net != "192.168.1.0/24" || !w.shared.Exit {
+		t.Fatalf("with a network: %+v", w.shared)
+	}
+	// In a café with the same addresses it is an exit node still, and shares nothing of that place.
+	w.home = [2]string{"192.168.1.0/24", "bb"}
+	if w.run(12 * time.Second); w.shared == nil || w.shared.Net != "" || !w.shared.Exit {
+		t.Fatalf("somewhere else: %+v", w.shared)
+	}
+	if s = w.must(wire.OpStatus, nil).Share; !s.Away || !s.Active {
+		t.Errorf("%+v", s)
+	}
+	w.home = [2]string{"192.168.1.0/24", "aa"}
+	if w.run(12 * time.Second); w.shared == nil || w.shared.Net == "" {
+		t.Fatalf("back: %+v", w.shared)
+	}
+	// The network off: an exit node still. The exit node off too: nothing is left.
+	if s = w.must(wire.OpShare, nil).Share; s == nil || !s.Exit || s.Net != "" || s.Key != key {
+		t.Fatalf("%+v", s)
+	}
+	w.must(wire.OpShare, on)
+	if s = w.must(wire.OpExitNode, nil).Share; s == nil || s.Exit || s.Net == "" {
+		t.Fatalf("%+v", s)
+	}
+	if w.run(12 * time.Second); w.shared == nil || w.shared.Exit {
+		t.Fatalf("only the network: %+v", w.shared)
+	}
+	w.must(wire.OpExitNode, on)
+	w.must(wire.OpShare, nil)
+	if s = w.must(wire.OpExitNode, nil).Share; s != nil || w.shared != nil {
+		t.Errorf("%+v %+v", s, w.shared)
+	}
+}

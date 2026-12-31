@@ -60,6 +60,24 @@ func (s *service) ask(r wire.Request) (wire.Response, error) {
 		s.st.Protection.Kill, s.st.Protection.KillHeld = r.On, r.On
 	case wire.OpNames:
 		s.st.Names = r.Names
+	case wire.OpShare, wire.OpExitNode:
+		now := wire.ShareStatus{Key: "key"}
+		if s.st.Share != nil {
+			now = *s.st.Share
+		}
+		switch {
+		case r.Op == wire.OpExitNode:
+			now.Exit = r.On
+		case r.On && r.Link != nil:
+			now.Link = r.Link
+		case r.On:
+			now.Net = "192.168.1.0/24"
+		default:
+			now.Net = ""
+		}
+		if s.st.Share = &now; now.Net == "" && !now.Exit {
+			s.st.Share = nil
+		}
 	case wire.OpForget:
 		s.st = wire.Status{Phase: "idle"}
 	}
@@ -98,6 +116,22 @@ func (a *answers) SetExit(_ context.Context, exit string) (bool, string, error) 
 	a.asked = append(a.asked, "set "+exit)
 	a.me.Exit = exit
 	return false, "198.51.100.7", a.err
+}
+
+func (a *answers) ShareLAN(_ context.Context, network, key string, exit bool) (*core.LAN, error) {
+	a.asked = append(a.asked, strings.TrimSpace(fmt.Sprintf("share %s %s", network, map[bool]string{true: "exit"}[exit])))
+	if a.err != nil {
+		return nil, a.err
+	}
+	lan := &core.LAN{State: "off", Key: key}
+	if network != "" {
+		lan.State, lan.Net = "asked", network
+	}
+	if exit {
+		lan.Exit = "asked"
+	}
+	a.me.LAN = lan
+	return lan, nil
 }
 
 func (a *answers) CloseIdleConnections() {}
@@ -492,5 +526,66 @@ func TestFollowTheServer(t *testing.T) {
 	f.step(later.Add(2 * time.Hour))
 	if got := s.service.got; len(got) != 1 || got[0].Op != wire.OpNames || got[0].Widen || got[0].Names["nas.home"] != "10.8.0.9" {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A PC without a screen shares the network it is on. The owner of the server allows it, and what follows the server brings that to the service.
+func TestShareTheNetwork(t *testing.T) {
+	s := newScreen(t, "")
+	s.service.st = wire.Status{Phase: "active", Want: true, Connected: true, Handshake: 1, Here: "10.8.0.1"}
+	if code := s.run([]string{"set", "--advertise-routes"}); code != cliNo || len(s.service.ops()) != 0 {
+		t.Fatalf("without a server: %d %v", code, s.service.ops())
+	}
+	_ = core.SaveSettings(core.Settings{Address: "https://vpn.example.com:8090"})
+	if code := s.run([]string{"set", "--advertise-routes=maybe"}); code != cliNo || len(s.service.ops()) != 0 {
+		t.Fatalf("%d %v", code, s.service.ops())
+	}
+	if code := s.run([]string{"set", "--advertise-routes"}); code != cliDone || strings.Join(s.server.asked, ",") != "share 192.168.1.0/24" ||
+		!strings.Contains(s.out.String(), "offers its network 192.168.1.0/24.") {
+		t.Fatalf("%d %v %s %s", code, s.server.asked, s.out, s.errs)
+	}
+	if notes := shareNotes(s.service.st.Share, &core.Status{Me: s.server.me}); len(notes) != 1 || !strings.Contains(notes[0], "has to allow it") {
+		t.Errorf("%q", notes)
+	}
+	// The owner says yes: the service gets the way there, once.
+	f := &follower{c: s.cli}
+	now := time.Now()
+	s.service.got = nil
+	s.server.me.LAN = &core.LAN{State: "on", Net: "192.168.1.0/24", Key: "key", PublicKey: "server", Endpoint: "10.8.0.0:51821", Address: "10.9.0.2"}
+	for i := range 4 {
+		f.step(now.Add(time.Duration(i) * time.Minute))
+	}
+	got := s.service.got
+	if len(got) != 1 || got[0].Op != wire.OpShare || !got[0].On || got[0].Link == nil || got[0].Link.PublicKey != "server" {
+		t.Fatalf("%+v", got)
+	}
+	// A server that does not take it: this PC does not offer it either.
+	if code := s.run([]string{"set", "--advertise-routes=false"}); code != cliDone {
+		t.Fatal(s.errs)
+	}
+	s.server.err, s.server.asked = errors.New("no"), nil
+	if code := s.run([]string{"set", "--advertise-routes"}); code != cliNo || s.service.st.Share != nil {
+		t.Errorf("%d %+v", code, s.service.st.Share)
+	}
+	s.server.err = nil
+	if code := s.run([]string{"set", "--advertise-routes=false"}); code != cliDone || s.service.st.Share != nil || s.server.me.LAN.State != "off" {
+		t.Errorf("%d %+v %+v", code, s.service.st.Share, s.server.me.LAN)
+	}
+	// As an exit node, beside a network: one does not end the other, and the server hears of both each time.
+	s.server.asked = nil
+	if code := s.run([]string{"up", "--advertise-exit-node", "--advertise-routes"}); code != cliDone {
+		t.Fatalf("%d %s", code, s.errs)
+	}
+	if got := strings.Join(s.server.asked, ","); got != "share 192.168.1.0/24,share 192.168.1.0/24 exit" || !s.service.st.Share.Exit {
+		t.Fatalf("%s %+v", got, s.service.st.Share)
+	}
+	if notes := shareNotes(s.service.st.Share, &core.Status{Me: s.server.me}); len(notes) != 2 || !strings.Contains(notes[1], "exit node") {
+		t.Errorf("%q", notes)
+	}
+	if code := s.run([]string{"set", "--advertise-routes=false"}); code != cliDone || s.service.st.Share == nil || !s.service.st.Share.Exit || s.server.me.LAN.Exit != "asked" {
+		t.Errorf("%d %+v %+v", code, s.service.st.Share, s.server.me.LAN)
+	}
+	if code := s.run([]string{"set", "--advertise-exit-node=false"}); code != cliDone || s.service.st.Share != nil || s.server.me.LAN.Exit != "" {
+		t.Errorf("%d %+v %+v", code, s.service.st.Share, s.server.me.LAN)
 	}
 }
