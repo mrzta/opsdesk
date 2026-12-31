@@ -65,16 +65,6 @@ func CopyUTF16(dst []uint16, text string) {
 	dst[len(units)] = 0
 }
 
-func UTF16Text(p []uint16) string {
-	for i, v := range p {
-		if v == 0 {
-			p = p[:i]
-			break
-		}
-	}
-	return string(utf16.Decode(p))
-}
-
 // TrayState is the icon key and tooltip for the current update.
 type TrayState struct {
 	Icon string

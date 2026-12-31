@@ -507,23 +507,15 @@ func exitWorkOf(state *appState, settings core.Settings) exitWork {
 // tendExit finds out where the internet goes while that is not known, connects again to an exit node that stopped
 // answering, and takes over one the server still carries.
 func tendExit(state *appState) {
-	exit, vpn := exitToMake(state.status, state.update.Link == core.Live, state.vpn.status), state.vpn.status
-	first, most := 30*time.Second, 5*time.Minute
-	if exit == "" {
-		if first, most = 5*time.Second, time.Minute; vpn == nil || !vpn.Waiting || !serverThere(vpn) {
-			state.exitWait = 0
-			if vpn != nil && !vpn.OnHold() {
-				state.exitNext, state.exitSaid = time.Time{}, ""
-			}
-			return
-		}
+	exit, now := exitToMake(state.status, state.update.Link == core.Live, state.vpn.status), time.Now()
+	try, settled := state.exitTimes.due(exit, state.vpn.status, state.exitBusy || state.vpn.changing.Load(), now)
+	if settled {
+		state.exitSaid = ""
 	}
-	if state.exitBusy || state.vpn.changing.Load() || time.Now().Before(state.exitNext) {
-		return
+	if try {
+		state.exitTimes.tried(exit, now)
+		changeExit(state, exit, true)
 	}
-	state.exitWait = min(max(2*state.exitWait, first), most)
-	state.exitNext = time.Now().Add(state.exitWait)
-	changeExit(state, exit, true)
 }
 
 // setExit sends one change. The tick moves only when it is confirmed.
