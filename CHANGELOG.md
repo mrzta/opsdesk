@@ -9,6 +9,7 @@
 - **Android:** an invitation is used only after you said that the VPN of another server may go. A no used it up.
 - **An update of the server that fails** puts back its settings and compose file too, not only the version from before.
 - **The package for Debian and Ubuntu,** removed and installed again, keeps itself up to date as before. Who had switched that off keeps it off.
+- **The list of files of a release says what each file is:** "OpsDesk VPN for Windows", "for Android", and so on. The other files are marked as what the apps update themselves with.
 - **The service on a PC:** who may not change the VPN is told so at once, and cannot keep the others waiting. An app that is open during an update reads the answer of the new service.
 
 ## 4.22.0 (2026-12-31)

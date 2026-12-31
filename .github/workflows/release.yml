@@ -270,16 +270,16 @@ jobs:
           home=https://github.com/$GH_REPO
           more="[How to set it up]($home#set-it-up). [What is new]($home/blob/main/CHANGELOG.md). To check a download, compare its SHA-256 with SHA256SUMS."
           cat > all.md <<EOF
-          All apps, in one place. You need one file:
+          All apps, in one place. You need one file. The other files are for the apps themselves: they update with them.
 
           | For | Download |
           |---|---|
-          | Windows | the file that ends in \`-x64.msi\` |
-          | Android | the file that ends in \`.apk\` |
+          | Windows | OpsDesk VPN for Windows |
+          | Android | OpsDesk VPN for Android |
           | Ubuntu 26.04 or newer | nothing: type \`sudo snap install opsdesk-vpn\` in a terminal |
           | Debian or Ubuntu without a screen | [opsdesk-vpn-amd64.deb]($home/releases/download/desktop-v$VERSION/opsdesk-vpn-amd64.deb), or [opsdesk-vpn-arm64.deb]($home/releases/download/desktop-v$VERSION/opsdesk-vpn-arm64.deb) for a Raspberry Pi |
 
-          On Ubuntu the app says what is still to be allowed. The file that ends in \`.snap\` is only for a PC that can not use the snap store:
+          On Ubuntu the app says what is still to be allowed. "OpsDesk VPN for Ubuntu, with a window" is only for a PC that can not use the snap store:
           \`sudo snap install --dangerous ./OpsDesk-VPN-$VERSION-amd64.snap\`.
 
           Without a screen, three lines in a terminal. The last one asks for the link of your invitation:
@@ -295,13 +295,30 @@ jobs:
           $more
           EOF
           cat > phone.md <<EOF
-          The Android apps get their updates here. It is the same file as in [the release with all apps]($home/releases/latest): the one that ends in \`.apk\`.
+          The Android apps get their updates here. It is the same file as in [the release with all apps]($home/releases/latest): OpsDesk VPN for Android.
 
           $more
           EOF
+          # named gives every file of a folder with what it is, as the list of a release shows it. The names of the files themselves stay:
+          # the apps that people have look for them, to update themselves.
+          named() {
+            for f in "$1"/*; do
+              case ${f##*/} in
+                *-x64.msi) what="OpsDesk VPN for Windows" ;;
+                *.apk) what="OpsDesk VPN for Android" ;;
+                *.snap) what="OpsDesk VPN for Ubuntu, with a window (only without the snap store)" ;;
+                opsdesk-vpn-amd64.deb) what="OpsDesk VPN for Debian and Ubuntu, in a terminal (Intel or AMD)" ;;
+                opsdesk-vpn-arm64.deb) what="OpsDesk VPN for Debian and Ubuntu, in a terminal (ARM, like a Raspberry Pi)" ;;
+                SHA256SUMS) what="To check a download: SHA256SUMS" ;;
+                *) what="Used by the apps to update themselves: ${f##*/}" ;;
+              esac
+              printf '%s#%s\n' "$f" "$what"
+            done
+          }
           put() { # tag, folder, title, latest: one that is there already stays as it is, so that this job can be started again
             if gh release view "$1" >/dev/null 2>&1; then echo "$1 is there already"; return; fi
-            gh release create "$1" "$2"/* --title "$3" --target "$GITHUB_SHA" --latest="$4" --notes-file "$2.md"
+            mapfile -t files < <(named "$2")
+            gh release create "$1" "${files[@]}" --title "$3" --target "$GITHUB_SHA" --latest="$4" --notes-file "$2.md"
           }
           put "android-v$VERSION" phone "OpsDesk VPN for Android $VERSION" false
           put "desktop-v$VERSION" all "OpsDesk VPN $VERSION" true

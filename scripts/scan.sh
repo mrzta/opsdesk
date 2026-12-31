@@ -11,10 +11,14 @@ fi
 step() { printf '\n== %s\n' "$*"; }
 step "secrets"
 $gitleaks dir --no-banner --redact .
+# Built for this computer once: it also looks at the code as it is built for Windows, and must not be built for Windows itself.
+tools=$(mktemp -d)
+trap 'rm -rf "$tools"' EXIT
+GOBIN=$tools GOOS='' GOARCH='' go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 step "known faults: the server"
-go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+"$tools/govulncheck" ./...
 step "known faults: the desktop apps"
-(cd desktop && go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... && GOOS=windows go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...)
+(cd desktop && "$tools/govulncheck" ./... && GOOS=windows "$tools/govulncheck" ./...)
 step "known faults: the page"
 (cd frontend && npm audit --audit-level=moderate)
 printf '\nall scans passed\n'
