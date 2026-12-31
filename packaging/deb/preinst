@@ -1,0 +1,7 @@
+#!/bin/sh
+# Two apps would each make the VPN of this PC, with the same names for the tunnel and the rules.
+set -e
+if [ "$1" = install ] && [ -e /snap/opsdesk-vpn ]; then
+  echo "This PC has OpsDesk VPN as a snap already. Use that one, or remove it first: sudo snap remove opsdesk-vpn" >&2
+  exit 1
+fi

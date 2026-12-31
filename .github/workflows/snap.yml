@@ -1,9 +1,10 @@
 # Builds the Ubuntu app as a snap, installs it and tries it: for every change to it, and for every release (release.yml calls this file, with the
 # number of that release, and publishes what is built here). The snap store is separate: desktop/gtk/README.md.
+# The app for a PC without a screen is built here too, as a package for Debian and Ubuntu (packaging/deb.sh): it has the same service.
 name: snap
 on:
   pull_request:
-    paths: [desktop/gtk/**, desktop/internal/window/**, desktop/internal/desk/**, desktop/internal/ui/**, desktop/internal/core/**, desktop/internal/vpn/**, desktop/cmd/linuxservice/**, desktop/go.mod, snap/**, packaging/snap.sh, .github/workflows/snap.yml, .github/version]
+    paths: [desktop/gtk/**, desktop/internal/window/**, desktop/internal/desk/**, desktop/internal/ui/**, desktop/internal/core/**, desktop/internal/vpn/**, desktop/cmd/linuxservice/**, desktop/cmd/cli/**, desktop/go.mod, snap/**, packaging/snap.sh, packaging/deb.sh, packaging/deb/**, .github/workflows/snap.yml, .github/version]
   workflow_call:
     inputs:
       version:
@@ -34,8 +35,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libadwaita-1-0 shellcheck >/dev/null
-          shellcheck packaging/snap.sh packaging/snap-store.sh snap/hooks/* desktop/internal/vpn/linux/leaks.sh
-          cd desktop && go vet ./gtk/... ./cmd/linuxservice ./internal/ui ./internal/vpn/linux
+          shellcheck packaging/snap.sh packaging/snap-store.sh snap/hooks/* desktop/internal/vpn/linux/leaks.sh \
+            packaging/deb.sh packaging/deb/preinst packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm
+          shellcheck -s bash packaging/deb/completion
+          cd desktop && go vet ./gtk/... ./cmd/linuxservice ./cmd/cli ./internal/ui ./internal/vpn/linux
           go test ./gtk/... ./internal/window ./internal/desk/... ./internal/ui ./internal/core ./internal/vpn/...
       - name: Try to leak
         run: |
@@ -62,9 +65,32 @@ jobs:
           sudo snap remove opsdesk-vpn
           left=$(sudo nft list tables)
           case $left in *opsdesk*) echo "the rules stay behind: $left"; exit 1 ;; esac # the hook opens this PC
+      # The same service without the snap around it, with the command line in place of the window.
+      - name: The package for a PC without a screen
+        run: |
+          sh packaging/deb.sh amd64
+          sh packaging/deb.sh arm64
+          sudo apt-get install -y -qq ./dist/*-amd64.deb
+          systemctl is-active opsdesk-vpn.service opsdesk-vpn-follow.service
+          [ "$(opsdesk-vpn version)" = "OpsDesk VPN $(cat .github/version)" ]
+          code=0; sudo opsdesk-vpn status || code=$?
+          [ "$code" = 3 ] # the service answers, and there is no VPN yet
+          # Nobody is there to say yes, so nothing is asked of any server and nothing changes.
+          said=$(echo "https://vpn.invalid:8090/i/short" | sudo opsdesk-vpn join 2>&1 || true)
+          case $said in *"not complete"*) ;; *) echo "$said"; exit 1 ;; esac
+          said=$(opsdesk-vpn leave --yes 2>&1 || true)
+          case $said in *sudo*) ;; *) echo "$said"; exit 1 ;; esac
+          sudo nft 'add table inet opsdesk_vpn; add chain inet opsdesk_vpn leaving { type filter hook output priority 0; }' # as a stopped service leaves it
+          sudo apt-get remove -y -qq opsdesk-vpn
+          left=$(sudo nft list tables)
+          case $left in *opsdesk*) echo "the rules stay behind: $left"; exit 1 ;; esac # removing it opens this PC
+          sudo apt-get purge -y -qq opsdesk-vpn
+          [ ! -e /var/lib/opsdesk-vpn-client ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: snap
-          path: dist/*.snap
+          path: |
+            dist/*.snap
+            dist/*.deb
           if-no-files-found: error
           retention-days: 7

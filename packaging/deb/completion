@@ -1,0 +1,14 @@
+# bash completion for opsdesk-vpn
+_opsdesk_vpn() {
+  local cur=${COMP_WORDS[COMP_CWORD]}
+  if [ "$COMP_CWORD" -eq 1 ]; then
+    mapfile -t COMPREPLY < <(compgen -W "join signin status up down exit kill-switch dns-protection leaks names leave version help" -- "$cur")
+    return
+  fi
+  case ${COMP_WORDS[1]} in
+    kill-switch | dns-protection) mapfile -t COMPREPLY < <(compgen -W "on off" -- "$cur") ;;
+    names) mapfile -t COMPREPLY < <(compgen -W "allow" -- "$cur") ;;
+    status) mapfile -t COMPREPLY < <(compgen -W "--json" -- "$cur") ;;
+  esac
+}
+complete -F _opsdesk_vpn opsdesk-vpn
