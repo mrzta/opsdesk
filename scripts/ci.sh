@@ -12,7 +12,7 @@ if want lint; then
   step "the screens: types and build"
   sh frontend/build.sh
   step "shellcheck"
-  shellcheck frontend/build.sh scripts/ci.sh scripts/test-image.sh docker/install.sh \
+  shellcheck frontend/build.sh scripts/ci.sh scripts/test-image.sh scripts/authors.sh .githooks/* docker/install.sh \
     packaging/scan-image.sh packaging/trivy-scan.sh packaging/go-live.sh packaging/next-version.sh
 fi
 if want go; then

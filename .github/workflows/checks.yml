@@ -58,11 +58,25 @@ jobs:
       # What must never leak is tested here: the firewall's rules, the service and the way to an exit node.
       - run: cd desktop && go vet ./... && go test ./...
         shell: bash
+  # Whose the commits are: none in the name of an assistant (scripts/authors.sh).
+  authors:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: sh scripts/authors.sh "$BASE" "$HEAD"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
   checks:
-    needs: [part, windows]
+    needs: [part, windows, authors]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "$RESULT" = "success success"
+      - run: test "$RESULT" = "success success success" || test "$RESULT" = "success success skipped"
         env:
-          RESULT: ${{ needs.part.result }} ${{ needs.windows.result }}
+          RESULT: ${{ needs.part.result }} ${{ needs.windows.result }} ${{ needs.authors.result }}
