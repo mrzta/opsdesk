@@ -8,6 +8,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"wintray/internal/vpn/wire"
 )
 
 // The names of the person's other devices are in the system's own list while the VPN is wanted, so nobody has to be asked for them.
@@ -19,6 +21,9 @@ const (
 )
 
 var hostsFile = "/etc/hosts"
+
+// self is what this PC is called: no other device gets that word for itself here.
+var self = func() string { name, _ := os.Hostname(); return wire.Self(name) }()
 
 // withNames is the file with these names in our part of it, or without that part. The rest stays as it is.
 func withNames(old string, names map[string]string) (string, error) {
@@ -50,7 +55,7 @@ func withNames(old string, names map[string]string) (string, error) {
 	}
 	out += hostsBegin + "\n"
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		out += fmt.Sprintf("%s %s\n", names[name], name)
+		out += wire.HostsLine(names[name], name, self) + "\n"
 	}
 	return out + hostsEnd + "\n", nil
 }

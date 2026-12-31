@@ -361,8 +361,10 @@ func TestWhoMayAsk(t *testing.T) {
 
 func TestNames(t *testing.T) {
 	const old = "127.0.0.1 localhost\n10.0.0.1 mine"
+	defer func(was string) { self = was }(self)
+	self = "b" // this PC: nobody else is b here
 	with, err := withNames(old, map[string]string{"b.internal": "10.8.0.4", "a.internal": "10.8.0.3"})
-	if err != nil || with != old+"\n"+hostsBegin+"\n10.8.0.3 a.internal\n10.8.0.4 b.internal\n"+hostsEnd+"\n" {
+	if err != nil || with != old+"\n"+hostsBegin+"\n10.8.0.3 a.internal a\n10.8.0.4 b.internal\n"+hostsEnd+"\n" {
 		t.Fatalf("%q %v", with, err)
 	}
 	if again, err := withNames(with+"10.0.0.2 later\n", nil); err != nil || again != old+"\n10.0.0.2 later\n" {

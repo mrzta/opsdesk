@@ -85,6 +85,9 @@ func TestNamesOfDevices(t *testing.T) {
 	if err != nil || len(plain) != 1 || plain[0]["name"] != "" || plain[0]["address"] != "10.8.0.2" || plain[0]["device"] != "LENOVO" {
 		t.Errorf("without an ending: %v %v", plain, err)
 	}
+	if _, self, err := op.namesAnd(ctx, "pixel"); err != nil || self != "" {
+		t.Errorf("a name for itself without an ending: %q %v", self, err)
+	}
 	if rows, err := clientRows(ctx, op, false, op.nowSecs()); err != nil || rows[0]["host"] != "" {
 		t.Errorf("a name was made up: %v %v", rows[0]["host"], err)
 	}
@@ -93,6 +96,21 @@ func TestNamesOfDevices(t *testing.T) {
 	}
 	if _, err := setEnding(ctx, op, endingInput{Ending: "Internal."}); err != nil || h.ending != "internal" || !h.alone {
 		t.Error(err, h.ending, h.alone)
+	}
+
+	// A device is told what the others call it, and that is not among the names of the others.
+	op.dropState("net")
+	others, self, err := op.namesAnd(ctx, "pixel")
+	if err != nil || self != "anna-s-pixel-9.internal" {
+		t.Errorf("its own name: %q %v", self, err)
+	}
+	for _, o := range others {
+		if o["name"] == self {
+			t.Errorf("it is among the others: %v", others)
+		}
+	}
+	if _, self, err := op.namesAnd(ctx, "nobody"); err != nil || self != "" {
+		t.Errorf("a name for a device that is not there: %q %v", self, err)
 	}
 
 	// By hand: only a private address, and never the name of a device.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.20.0 (2026-12-31)
+
+**Every device knows its name, and the others by one word.** With an ending for the names (Settings, Names), like `int.example.com`:
+
+- **A device is told what the others call it.** The app for a terminal shows it: `opsdesk-vpn status` has a line `This PC: mac.int.example.com`, and `status --json` has it as `name`.
+- **One word is enough:** `ssh nas` and `http://nas` work on a PC with Windows or Linux, as `nas.int.example.com` does. The word of the PC itself and `localhost` stay what they are.
+- **Nobody has to know a command for it.** The app for a terminal asks about the names right after `join`, once, when the ending is a domain of the internet. With an ending that only exists in the VPN there is nothing to ask.
+
 ## 4.19.3 (2026-12-31)
 
 **The app for a terminal connects on a fresh Debian.** There `join` waited at "Connecting..." and never connected.
