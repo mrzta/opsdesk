@@ -99,8 +99,8 @@ func CLI(args []string) int {
 		wait: func() { time.Sleep(time.Second) },
 		ready: func() error {
 			if err := linux.ResolverThere(); err != nil {
-				return errors.New("The VPN needs systemd-resolved, which answers the names on this PC, and it does not run. Start it, and then try again: " +
-					"sudo systemctl enable --now systemd-resolved. Does it not start? Why: systemctl status systemd-resolved")
+				return errors.New("The VPN needs systemd-resolved, which answers the names on this PC, and it does not answer. Start it again, and then try once more: " +
+					"sudo systemctl enable systemd-resolved && sudo systemctl restart systemd-resolved. Does it not start? Why: systemctl status systemd-resolved")
 			}
 			return nil
 		},
