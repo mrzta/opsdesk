@@ -596,7 +596,8 @@ func (c *Call) cmdLinkSet(args []string) error {
 			return die("that network is the VPN's own")
 		}
 		for name, other := range st.Links {
-			if name != args[0] && slices.ContainsFunc(other.LANs, func(lan string) bool { o, ok := parseNet(lan); return ok && o.Overlaps(n) }) {
+			// The very same network from two nodes is one place with a spare: the first that answers carries it (offeredLANs).
+			if name != args[0] && slices.ContainsFunc(other.LANs, func(lan string) bool { o, ok := parseNet(lan); return ok && o.Overlaps(n) && o != n }) {
 				return die("%s shares a network with the same addresses", name)
 			}
 		}

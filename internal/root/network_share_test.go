@@ -140,6 +140,15 @@ func TestAPhoneWithAnExitReachesASharedNetwork(t *testing.T) {
 	if _, err := c.Do(strings.Fields(`link-set phone {"pub":"`+pubKey+`","lans":["192.168.50.0/25"],"for":[]}`), strings.NewReader("")); err == nil || !strings.Contains(err.Error(), "nas shares") {
 		t.Error("two networks with the same addresses:", err)
 	}
+	// The very same network from a second device is a spare for the first, and each can go again without the other.
+	if err := writeNew(c.linkKeyFile(4), pubKey+"\n", 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k.must(t, c, `link-set phone {"pub":"`+pubKey+`","lans":["`+lan+`"],"for":[]}`)
+	if out, err := c.Do([]string{"links-status"}, strings.NewReader("")); err != nil || !strings.Contains(string(out), `"nodes":["nas","phone"]`) {
+		t.Errorf("one network from two devices: %v %s", err, out)
+	}
+	k.must(t, c, `link-set phone {"lans":[]}`)
 
 	// An address that is something else here is not taken.
 	for _, bad := range []string{"10.8.0.9", "10.20.30.40", there, "8.8.8.8", "198.18.240.5"} {
