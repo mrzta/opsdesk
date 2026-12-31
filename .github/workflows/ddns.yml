@@ -62,6 +62,18 @@ jobs:
           [ "$code" = 1 ]
           case $said in *not-a-real-token*) exit 1 ;; *"was not changed"*) ;; *) exit 1 ;; esac
           [ "$(docker image inspect -f '{{.Config.User}}' ddns:test)" = 65532:65532 ]
+          # A list with a sealed token: the image seals it, reads it again with the key, and it is in nothing that it says.
+          work=$(mktemp -d) && chmod 755 "$work"
+          head -c 32 /dev/urandom | base64 > "$work/key"
+          sealed=$(echo not-a-real-token-0123456789abcdef | docker run --rm -i -e DDNS_KEY_FILE=/run/ddns/key -v "$work/key:/run/ddns/key:ro" ddns:test seal)
+          case $sealed in sealed:*) ;; *) exit 1 ;; esac
+          echo "home.example.com $sealed" > "$work/domains"
+          chmod 644 "$work/key" "$work/domains"
+          code=0; said=$(docker run --rm --read-only --cap-drop ALL -e DDNS_LIST=/run/ddns/domains -e DDNS_KEY_FILE=/run/ddns/key \
+            -v "$work/domains:/run/ddns/domains:ro" -v "$work/key:/run/ddns/key:ro" ddns:test --once 2>&1) || code=$?
+          echo "$said"
+          [ "$code" = 1 ]
+          case $said in *not-a-real-token*) exit 1 ;; *"was not changed"*) ;; *) exit 1 ;; esac
       - name: Scan it
         run: |
           set -euo pipefail
