@@ -25,6 +25,13 @@ BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker build -q --build-arg VERSION="$(cat .git
   --build-arg APP_FEED=https://github.com/mrzta/opsdesk-vpn -t "$OPSDESK_IMAGE" .
 echo "size: $(docker image inspect -f '{{.Size}}' "$OPSDESK_IMAGE" | numfmt --to=si)"
 sh packaging/scan-image.sh "$OPSDESK_IMAGE"
+# The scan finds what it has to find, and an image that it cannot look at is not a clean one.
+printf 'FROM opsdesk:test\nRUN printf "ghp%%s%%030d" _ 7 > /root/notes\n' | docker build -q -t opsdesk:bad - >/dev/null
+if sh packaging/scan-image.sh opsdesk:bad >/dev/null 2>&1; then fail "the scan did not see a token"; fi
+printf 'FROM opsdesk:test\nRUN rm /usr/bin/opsdesk\n' | docker build -q -t opsdesk:bad - >/dev/null
+if sh packaging/scan-image.sh opsdesk:bad >/dev/null 2>&1; then fail "the scan says that an image without OpsDesk is clean"; fi
+if sh packaging/scan-image.sh opsdesk:none >/dev/null 2>&1; then fail "the scan says that an image that is not there is clean"; fi
+docker rmi opsdesk:bad >/dev/null
 
 step "a download that is cut off"
 cut_off docker/install.sh
