@@ -26,7 +26,7 @@ export function Menu({ label, items }: { label: string; items: Item[] }) {
   };
   return (
     <>
-      <button ref={button} type="button" class="icon" aria-label={label} title="More" aria-haspopup="menu" aria-expanded={open} onClick={show}>
+      <button ref={button} type="button" class="icon" aria-label={label} title="Actions" aria-haspopup="menu" aria-expanded={open} onClick={show}>
         <Ellipsis size={18} aria-hidden="true" />
       </button>
       <div ref={list} popover="auto" role="menu" class="menu" aria-label={label} onKeyDown={move} onToggle={(e) => setOpen((e as ToggleEvent).newState === "open")}>

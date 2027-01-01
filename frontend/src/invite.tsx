@@ -69,7 +69,7 @@ export function Ready({ who, token, brief, auto }: { who: Who; token: string; br
     <div class="flow">
       {auto && data && !data.host && (
         <>
-          <p class="warn" role="status">The invitation can not go to {to} yet: your server has no mail account. You set it up once.</p>
+          <p class="warn" role="status">The invitation can not go to {to} yet, because your server has no mail account. You set that up once.</p>
           <div class="btn-row"><button type="button" class="btn" onClick={() => void setUp()}>Set up mail and send it</button></div>
         </>
       )}
@@ -95,8 +95,8 @@ export function Ready({ who, token, brief, auto }: { who: Who; token: string; br
       {brief && made?.svg ? <p class="muted">The code {auto && "and the mail are the same invitation, which "}works once, for {auto ? "3 days" : "24 hours"}. Whoever has it can use your VPN as {who.display}.</p> : (
         <>
           <p class="muted">{who.person
-            ? `Or send the link to ${who.display}. It is the same as the code, and works once. The apps take it where they ask for the server. A browser shows a new password with it, and then the old one ends.`
-            : "Or send the link to whoever uses the device. It is the same as the code, and works once. A browser shows a code and a file with it, for the WireGuard app."}</p>
+            ? `Or send the link to ${who.display}. It does the same as the code, and works once. In the app it goes where it asks for the server. Opened in a browser it shows a new password, and the old one stops working.`
+            : "Or send the link to whoever uses the device. It does the same as the code, and works once. Opened in a browser it shows a code and a file for the WireGuard app."}</p>
           <p class="mono box">{made?.link ?? "…"}</p>
           <div class="btn-row"><CopyButton text={made?.link ?? ""} label="Copy the link" primary /></div>
           <Said act={act} />
@@ -107,7 +107,7 @@ export function Ready({ who, token, brief, auto }: { who: Who; token: string; br
             </form>
           ) : (
             <>
-              <p class="muted">Do you want to send it by mail from here? Your server needs a mail account for that, once.</p>
+              <p class="muted">To send it by mail from here, your server needs a mail account of yours. You set that up once.</p>
               <div class="btn-row"><button type="button" class="btn secondary" onClick={() => void setUp()}>Set up mail</button></div>
             </>
           ))}
@@ -135,11 +135,11 @@ export function Invite({ who }: { who: Who }) {
       const r = await act.run(() => confirmed(() => call<{ token: string }>(who.person ? "people.invite" : "invites.create", { name: who.name, ttl })), () => "");
       if (r) setToken(r.token);
     }}>
-      <p class="muted">{who.person ? `A code to scan and a link to send, which let ${who.display} set up the app. Nobody has to type anything.` : `A code to scan and a link to send, which set up ${who.display} once.`} One that you made before for {who.person ? "them" : "it"} stops working.</p>
+      <p class="muted">{who.person ? `You get a code to scan and a link to send. With either, ${who.display} sets up the OpsDesk app without typing anything.` : `You get a code to scan and a link to send. Either sets up ${who.display} once.`} One that you made before stops working.</p>
       <ReachLine name={who.name} person={who.person} />
       <Said act={act} />
       <label class="field">
-        <span>Works for</span>
+        <span>It works for</span>
         <select value={ttl} onChange={(e) => setTtl(e.currentTarget.value)}>
           <option value="1h">1 hour</option>
           <option value="24h">24 hours</option>
@@ -147,7 +147,7 @@ export function Invite({ who }: { who: Who }) {
           <option value="7d">7 days</option>
         </select>
       </label>
-      <div class="btn-row"><button class="btn" disabled={act.busy}>Make the code and the link</button></div>
+      <div class="btn-row"><button class="btn" disabled={act.busy}>{act.busy ? "Making…" : who.person ? "Make the invitation" : "Make the link"}</button></div>
     </form>
   );
 }

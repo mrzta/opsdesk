@@ -46,8 +46,8 @@ export class Boundary extends Component<Props, { failed: boolean; tried: boolean
             : <><strong>This part could not be shown.</strong> Try again, or reload the page. The rest of OpsDesk still works.</>}
         </p>
         <div class="crash-acts">
-          {!this.state.tried && <button type="button" class="btn primary" onClick={() => this.setState({ failed: false, tried: true })}>Try again</button>}
-          <button type="button" class={`btn ${this.state.tried ? "primary" : "secondary"}`} onClick={() => location.reload()}>Reload</button>
+          {!this.state.tried && <button type="button" class="btn" onClick={() => this.setState({ failed: false, tried: true })}>Try again</button>}
+          <button type="button" class={`btn ${this.state.tried ? "" : "secondary"}`} onClick={() => location.reload()}>Reload</button>
           {this.props.close && <button type="button" class="btn secondary" onClick={this.props.close}>Close</button>}
         </div>
       </div>

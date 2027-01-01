@@ -4,6 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { call, read } from "./api";
 import { subnetsOverlap } from "./cidr";
 import { failText } from "./crash";
+import { Mark, Waiting } from "./parts";
 import { Moved, Restore } from "./restore";
 
 type Proposal = {
@@ -47,12 +48,12 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
     <label class="field" for={`su-${k}`}>
       <span>{label}</span>
       <input id={`su-${k}`} required autoComplete="off" value={f[k]} onInput={(e) => setF({ ...f, [k]: e.currentTarget.value })} />
-      <span class="sub">{hint}</span>
+      <small>{hint}</small>
     </label>
   );
   return (
     <main class="main setup">
-      <p class="brand">OpsDesk VPN</p>
+      <p class="brand"><Mark />OpsDesk VPN</p>
       {moved ? (
         <section class="card pad flow" aria-live="polite">
           <h1>Your VPN has moved here</h1>
@@ -67,42 +68,37 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
               <strong>One thing left, on your router:</strong> forward UDP port {done.port} to this server, so that devices can connect from outside.
             </p>
           )}
-          {done.notes.map((n) => <p class="muted">{n}</p>)}
-          <div class="btn-row"><a class="btn" href="/app">Add the first person</a></div>
+          {done.notes.map((n) => <p class="muted" key={n}>{n}</p>)}
+          <div class="btn-row"><a class="btn" href="/app">Go to the first steps</a></div>
         </section>
       ) : (
         <>
-          <h1>Set up your VPN</h1>
-          <p class="muted">This happens once. OpsDesk creates the keys and the private network, turns on DNS with ad blocking, and starts WireGuard.</p>
-          {!p && !err && <span class="skeleton" role="status" aria-label="Loading" />}
+          <div class="flow tight">
+            <h1>Set up your VPN</h1>
+            <p class="muted">You do this once. OpsDesk makes the keys and a private network for your devices, turns on DNS with ad blocking, and starts WireGuard.</p>
+          </div>
+          {!p && !err && <div class="card"><Waiting rows={3} /></div>}
           {err && <p class="error" role="alert">{err}</p>}
           {p && (
             <form class="card pad flow" onSubmit={(e) => (e.preventDefault(), void create())}>
-              <div class="flow">
-                <h2>Networks this server is on</h2>
-                {p.interfaces.length === 0 && <p class="muted">No private network was found.</p>}
-                <ul class="muted">
-                  {p.interfaces.map((i) => <li><strong>{i.name}</strong> {i.network}: {i.name === f.lan_interface ? "your LAN, the way to the internet" : "already in use here"}</li>)}
-                </ul>
-                {clash && <p class="error" role="alert">The VPN network {f.subnet} overlaps {clash.network} ({clash.name}), which this server already uses. Pick another range under More options.</p>}
-                <p class="muted">
-                  The <strong>VPN network</strong> ({f.subnet || "…"}) is a separate private range that only WireGuard uses, for your devices.
-                  It is picked so it does not overlap any network above; if you change it, keep it clear of them.
-                </p>
-              </div>
-              {text("host", "Public address", "Where devices connect from outside: this server's address, your router's, or a name that points to it. You can change it later.")}
-              <details>
+              {text("host", "Public address", "Where devices find this server on the internet: its address, that of your router, or a name that points to it. You can change it later.")}
+              {clash && <p class="error" role="alert">The VPN network {f.subnet} has addresses in common with {clash.network} ({clash.name}), which this server already uses. Choose another one under More options.</p>}
+              <details open={!!clash}>
                 <summary>More options</summary>
-                <div class="form-grid">
-                  {!p.published_port && text("port", "UDP port", "51820 is WireGuard's usual port.")}
-                  {text("subnet", "VPN network", "WireGuard's own private addresses for your devices. Choose it now: it can't be changed later.")}
+                <div class="flow">
+                  {!p.published_port && text("port", "UDP port", "51820 is the usual port of WireGuard.")}
+                  {text("subnet", "VPN network", "The private addresses that your devices get in the VPN. It may not overlap a network below. It can't be changed later.")}
                   {p.interfaces.length > 1 && <label class="field" for="su-lan">
                     <span>Network interface</span>
                     <select id="su-lan" value={f.lan_interface} onChange={(e) => setF({ ...f, lan_interface: e.currentTarget.value })}>
-                      {p.interfaces.map((i) => <option value={i.name}>{i.name} ({i.network})</option>)}
+                      {p.interfaces.map((i) => <option key={i.name} value={i.name}>{i.name} ({i.network})</option>)}
                     </select>
-                    <span class="sub">The one that leads to the internet.</span>
+                    <small>The one that leads to the internet.</small>
                   </label>}
+                  <div class="field">
+                    <span>Networks this server is on</span>
+                    {p.interfaces.length ? <ul class="muted">{p.interfaces.map((i) => <li key={i.name}><span class="mono">{i.network}</span> on {i.name}{i.name === f.lan_interface ? ", the way to the internet" : ""}</li>)}</ul> : <p class="muted">No private network was found.</p>}
+                  </div>
                 </div>
               </details>
               <div class="btn-row">
@@ -113,6 +109,7 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
           {p && (
             <section class="card pad flow">
               <h2>Moving from another server?</h2>
+              <p class="muted">Restore its backup instead. Your devices keep working as they are.</p>
               <Restore onMoved={setMoved} />
             </section>
           )}
@@ -121,7 +118,7 @@ export function SetupView({ user, csrf }: { user: string; csrf: string }) {
       {user && user !== "internal" && (
         <form class="signout" method="post" action="/logout">
           <input type="hidden" name="csrf" value={csrf} />
-          <button class="btn-link">Sign out {user}</button>
+          <button class="link">Sign out {user}</button>
         </form>
       )}
     </main>

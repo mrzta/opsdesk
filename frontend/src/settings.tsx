@@ -1,29 +1,47 @@
-// The settings window: the VPN server, signing in, the apps that may connect, and OpsDesk itself.
+// The settings, in sections that each have a link of their own: #settings/mail.
 import type { VNode } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { CopyButton, Said, Switch, useAct, type Act } from "./act";
 import { call, lockedBackup, read, currentSession, save } from "./api";
 import { confirmed } from "./confirm-you";
-import { day, readHost, useRead } from "./data";
+import { day, moment, readHost, useRead } from "./data";
 import { Mail } from "./mail";
 import { ask } from "./modal";
-import { BlockLists, Names } from "./names";
+import { AdBlocking, Names } from "./names";
+import { Section, Waiting } from "./parts";
 import { Moved, Restore } from "./restore";
+import { linkTo, type Route } from "./route";
 import { AddPasskeyWindow, ChangePasswordForm, Disable2faWindow, NewRecoveryCodesWindow, RemovePasskeyWindow, SignOutWindow, WebOffWindow } from "./signin-windows";
 
-export function Settings() {
+const SECTIONS = {
+  server: ["VPN server", Server],
+  access: ["Access", Network],
+  names: ["Names", Names],
+  ads: ["Ad blocking", AdBlocking],
+  mail: ["Mail", Mail],
+  signin: ["Sign-in", SigningIn],
+  web: ["Web interface", WebInterface],
+  backup: ["Backup", Backup],
+  about: ["About", About],
+} as const;
+type SectionName = keyof typeof SECTIONS;
+export const sectionOf = (item: string) => (item in SECTIONS ? item : "server") as SectionName;
+
+export function Settings({ at }: { at: Route }) {
+  const now = sectionOf(at.item);
+  const list = useRef<HTMLElement>(null);
+  const Shown = SECTIONS[now][1];
+  useEffect(() => list.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" }), [now]); // on a phone the list is wider than the page
   return (
-    <div class="settings">
-      <Server />
-      <Network />
-      <Names />
-      <BlockLists />
-      <Mail />
-      <SigningIn />
-      <Apps />
-      <WebInterface />
-      <About />
-    </div>
+    <>
+      <header class="head"><h1>Settings</h1></header>
+      <div class="settings">
+        <nav class="sections" aria-label="Settings" ref={list}>
+          {(Object.keys(SECTIONS) as SectionName[]).map((x) => <a key={x} href={linkTo("settings", x)} aria-current={x === now ? "page" : undefined}>{SECTIONS[x][0]}</a>)}
+        </nav>
+        <div class="section-body"><Shown key={now} /></div>
+      </div>
+    </>
   );
 }
 
@@ -39,39 +57,34 @@ function Server() {
     e.preventDefault();
     const r = await act.run(
       () => call<{ port_note: string; warnings: string[] }>("server.settings_save", { host: now.host, port: now.port, mtu: s!.mtu, keepalive: s!.keepalive, client_allowed_ips: s!.client_allowed_ips }),
-      (x) => ["Saved. Devices need their new file or QR code once.", x.port_note, ...x.warnings].filter(Boolean).join(" "),
+      (x) => ["Saved. Set up every device again once, with its new code or file.", x.port_note, ...x.warnings].filter(Boolean).join(" "),
     );
     if (r) setV(null);
   }
   return (
-    <section>
-      <h3>VPN server</h3>
+    <Section title="VPN server" lead="Where devices find this server on the internet.">
       {error && <p class="error" role="alert">{error}</p>}
       <Said act={act} />
+      {!s && !error && <div class="card"><Waiting rows={1} /></div>}
       {s && (
-        <form class="form" onSubmit={save}>
+        <form class="card pad form" onSubmit={save}>
           <div class="pair">
-            <label class="field"><span>Address devices connect to</span><input required value={now.host} onInput={(e) => setV({ ...now, host: e.currentTarget.value })} /></label>
+            <label class="field"><span>Address</span><input required value={now.host} onInput={(e) => setV({ ...now, host: e.currentTarget.value })} /></label>
             <label class="field"><span>UDP port</span><input required inputMode="numeric" value={now.port} onInput={(e) => setV({ ...now, port: e.currentTarget.value })} /></label>
           </div>
-          {v && <p class="warn">Devices may lose the VPN until they have their new file or QR code, the one you are using too.</p>}
+          {v && <p class="warn">Devices can lose the VPN until you set them up again with their new code or file. That goes for the one you are using too.</p>}
           {v && <div class="btn-row"><button class="btn" disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</button><button type="button" class="btn secondary" onClick={() => setV(null)}>Cancel</button></div>}
         </form>
       )}
-    </section>
+    </Section>
   );
 }
 
-type Net = {
-  dns: { state: { label: string }; service: { installed: boolean }; blocking: { enabled: boolean; nightly: boolean; lists: string[]; presets: { url: string }[]; queries_today: number; blocked_pct_today: number } };
-  lan: { available: boolean; lan_access: boolean; subnet: string; client_to_client: boolean; c2c_source: string; split_clients: { name: string; has_lan: boolean }[] };
-};
+type Net = { lan: { available: boolean; lan_access: boolean; subnet: string; client_to_client: boolean; c2c_source: string; split_clients: { name: string; has_lan: boolean }[] } };
 
 function Network() {
-  const { data, error, again } = useRead(() => read<{ network: Net }>("network.summary").then((r) => r.network));
+  const { data: lan, error, again } = useRead(() => read<{ network: Net }>("network.summary").then((r) => r.network.lan));
   const act = useAct(again);
-  const lan = data?.lan;
-  const dns = data?.dns;
   const apply = (change: { lan_access?: boolean; client_to_client?: boolean }) =>
     act.run(() => call("network.apply", {
       lan_access: lan!.lan_access,
@@ -80,36 +93,27 @@ function Network() {
       split_clients: lan!.split_clients.filter((c) => c.has_lan).map((c) => c.name),
       ...change,
     }));
+  const byHand = lan?.c2c_source === "wg0.conf";
   return (
-    <section>
-      <h3>Network</h3>
+    <Section title="Access" lead="What devices reach besides the internet. What you set for one device or one person goes before this.">
       {error && <p class="error" role="alert">{error}</p>}
       <Said act={act} />
-      {lan?.available && (
-        <div class="line">
-          <span><strong>Reach the server's home network</strong><small>{lan.subnet || "The network this server is on"}</small></span>
-          <Switch on={lan.lan_access} label="Reach the server's home network" busy={act.busy} onChange={(on) => void apply({ lan_access: on })} />
-        </div>
-      )}
+      {!lan && !error && <div class="card"><Waiting rows={2} /></div>}
       {lan && (
-        <div class="line">
-          <span><strong>All devices reach each other</strong><small>{lan.c2c_source === "wg0.conf" ? "Set by hand in the server's WireGuard file" : lan.client_to_client ? "Also those of different people. A rule for a device or a person goes before this" : "Only the devices of the same person do. A rule for a device or a person goes before this"}</small></span>
-          <Switch on={lan.client_to_client} label="All devices reach each other" busy={act.busy || lan.c2c_source === "wg0.conf"} onChange={(on) => void apply({ client_to_client: on })} />
+        <div class="card">
+          <div class="line">
+            <span><strong>All devices reach each other</strong><small>{byHand ? "Set by hand in the WireGuard file of the server." : lan.client_to_client ? "Also the devices of different people." : "Off: a device only reaches the other devices of its owner."}</small></span>
+            <Switch on={lan.client_to_client} label="All devices reach each other" busy={act.busy || byHand} onChange={(on) => void apply({ client_to_client: on })} />
+          </div>
+          {lan.available && (
+            <div class="line">
+              <span><strong>Devices reach the server's network</strong><small>{lan.subnet ? `What is on ${lan.subnet}, like a printer or a disk.` : "What is on the same network as this server, like a printer or a disk."}</small></span>
+              <Switch on={lan.lan_access} label="Devices reach the server's network" busy={act.busy} onChange={(on) => void apply({ lan_access: on })} />
+            </div>
+          )}
         </div>
       )}
-      {dns?.service.installed && (
-        <div class="line">
-          <span>
-            <strong>Block ads</strong>
-            <small>{dns.blocking.enabled ? `${dns.blocking.queries_today.toLocaleString()} lookups today, ${dns.blocking.blocked_pct_today}% blocked` : dns.state.label}</small>
-          </span>
-          <Switch on={dns.blocking.enabled} label="Block ads" busy={act.busy} onChange={(on) => void act.run(() => call("dns.server_save", {
-            part: "blocking", blocking: on, nightly: on || dns.blocking.nightly,
-            lists: dns.blocking.lists.length ? dns.blocking.lists : dns.blocking.presets.slice(0, 1).map((p) => p.url),
-          }))} />
-        </div>
-      )}
-    </section>
+    </Section>
   );
 }
 
@@ -130,38 +134,48 @@ function SigningIn() {
   const addPasskey = () => open("Add a passkey", (close, setLocked, a, d) => <AddPasskeyWindow act={a} close={close} setLocked={setLocked} totpEnabled={d.totp_enabled} />);
   const elsewhere = !!data?.passkeys_at && data.passkeys_at !== location.origin;
   return (
-    <section>
-      <h3>Signing in</h3>
-      {error && <p class="error" role="alert">{error}</p>}
-      <Said act={act} />
-      {data && (
-        <>
-          <div class="line">
-            <span><strong>Password</strong></span>
-            <button type="button" class="btn secondary" onClick={() => open("Change password", (_c, _l, _a, d) => <ChangePasswordForm totpEnabled={d.totp_enabled} />)}>Change</button>
-          </div>
-          <div class="line">
-            <span><strong>Two-factor code</strong><small class={data.recovery_left <= 2 ? "warn" : ""}>{data.recovery_left} recovery codes left</small></span>
-            <button type="button" class="btn secondary" onClick={() => open("New recovery codes", (close, setLocked, a) => <NewRecoveryCodesWindow act={a} close={close} setLocked={setLocked} />)}>New codes</button>
-            <button type="button" class="btn secondary" onClick={() => open("Set up two-factor again?", (close, _l, a) => <Disable2faWindow act={a} close={close} />)}>Set up again</button>
-          </div>
-          <div class="line">
-            <span><strong>Passkeys</strong><small>{data.passkeys_why || (data.passkeys.length ? "" : "Sign in with your fingerprint, face or PIN")}</small></span>
-            {elsewhere ? <a href={data.passkeys_at}>Add one at {data.passkeys_at.replace("https://", "")}</a> : !data.passkeys_why && <button type="button" class="btn secondary" onClick={addPasskey}>Add</button>}
-          </div>
-          {data.passkeys.map((p) => (
-            <div class="line sub" key={p.id}>
-              <span>{p.name}<small>Added {day(p.created)}</small></span>
-              <button type="button" class="btn secondary" aria-label={`Remove ${p.name}`} onClick={() => open("Remove passkey?", (close, _l, a, d) => <RemovePasskeyWindow act={a} close={close} id={p.id} totpEnabled={d.totp_enabled} />)}>Remove</button>
+    <>
+      <Section title="Sign-in" lead="Your own account, which controls this whole VPN.">
+        {error && <p class="error" role="alert">{error}</p>}
+        <Said act={act} />
+        {!data && !error && <div class="card"><Waiting rows={4} /></div>}
+        {data && (
+          <div class="card">
+            <div class="line">
+              <span><strong>Password</strong></span>
+              <button type="button" class="btn secondary" aria-label="Change the password" onClick={() => open("Change password", (_c, _l, _a, d) => <ChangePasswordForm totpEnabled={d.totp_enabled} />)}>Change</button>
             </div>
-          ))}
-          <div class="line">
-            <span><strong>Signed-in browsers</strong>{data.sessions.map((s) => <small key={s.created}>{s.browser}{s.current ? " (this one)" : `, last ${new Date(s.seen * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`}, from {s.ip}</small>)}</span>
-            <button type="button" class="btn secondary" onClick={() => open("Sign out everywhere?", (close, _l, a) => <SignOutWindow act={a} close={close} />)}>Sign out all</button>
+            <div class="line">
+              <span><strong>Two-factor code</strong><small class={data.recovery_left <= 2 ? "warn" : ""}>{data.recovery_left} recovery codes left, for when your phone is gone.</small></span>
+              <button type="button" class="btn secondary" onClick={() => open("New recovery codes", (close, setLocked, a) => <NewRecoveryCodesWindow act={a} close={close} setLocked={setLocked} />)}>New codes</button>
+              <button type="button" class="btn secondary" onClick={() => open("Set up two-factor again?", (close, _l, a) => <Disable2faWindow act={a} close={close} />)}>Set up again</button>
+            </div>
+            <div class="line">
+              <span><strong>Passkeys</strong><small>{data.passkeys_why || "Sign in with your fingerprint, face or PIN."}</small></span>
+              {elsewhere ? <a href={data.passkeys_at}>Add one at {data.passkeys_at.replace("https://", "")}</a> : !data.passkeys_why && <button type="button" class="btn secondary" aria-label="Add a passkey" onClick={addPasskey}>Add</button>}
+            </div>
+            {data.passkeys.map((p) => (
+              <div class="line sub" key={p.id}>
+                <span>{p.name}<small>Added {day(p.created)}</small></span>
+                <button type="button" class="btn secondary" aria-label={`Remove ${p.name}`} onClick={() => open("Remove passkey?", (close, _l, a, d) => <RemovePasskeyWindow act={a} close={close} id={p.id} totpEnabled={d.totp_enabled} />)}>Remove</button>
+              </div>
+            ))}
           </div>
-        </>
-      )}
-    </section>
+        )}
+        {data && (
+          <>
+            <h3>Signed-in browsers</h3>
+            <div class="card">
+              {data.sessions.map((s) => (
+                <div class="line" key={s.created}><span><strong>{s.browser}</strong><small>{s.current ? "This browser" : `Last used ${moment(s.seen)}`}, from {s.ip}</small></span></div>
+              ))}
+              <div class="line"><span class="muted">Do you see one that is not yours?</span><button type="button" class="btn secondary" onClick={() => open("Sign out everywhere?", (close, _l, a) => <SignOutWindow act={a} close={close} />)}>Sign out all</button></div>
+            </div>
+          </>
+        )}
+      </Section>
+      <Apps />
+    </>
   );
 }
 
@@ -173,16 +187,16 @@ function Apps() {
   const act = useAct(again);
   if (!data?.tokens.length && !error) return null;
   return (
-    <section>
+    <section class="section">
       <h3>Connected apps</h3>
       {error && <p class="error" role="alert">{error}</p>}
       <Said act={act} />
-      {data?.tokens.map((t) => (
+      {data && <div class="card">{data.tokens.map((t) => (
         <div class="line" key={t.id}>
-          <span><strong>{t.name}</strong><small>{t.last_used ? `Last used ${day(t.last_used)}` : "Never used"} · ends {day(t.expires)}</small></span>
+          <span><strong>{t.name}</strong><small>{t.last_used ? `Last used ${day(t.last_used)}` : "Never used"}, ends {day(t.expires)}</small></span>
           <button type="button" class="btn secondary" disabled={act.busy} aria-label={`Disconnect ${t.name}`} onClick={() => void act.run(() => call("app_tokens.revoke", { id: t.id }), () => `${t.name} is disconnected.`)}>Disconnect</button>
         </div>
-      ))}
+      ))}</div>}
     </section>
   );
 }
@@ -192,36 +206,38 @@ type Web = { on: boolean; password_sign_in: boolean; needs_code: boolean; comman
 
 /** Whether a browser gets these pages at all. The apps do not need them. */
 function WebInterface() {
-  // A server from before this setting has no such row.
-  const { data, again } = useRead(() => read<{ part: Web }>("web_interface.get").then((r) => r.part));
+  const { data, error, again } = useRead(() => read<{ part: Web }>("web_interface.get").then((r) => r.part));
   const act = useAct(again);
-  if (!data?.password_sign_in) return null;
+  const lead = "This page in a browser. The apps work without it.";
+  if (!data) return <Section title="Web interface" lead={lead}>{error ? <p class="error" role="alert">{error}</p> : <div class="card"><Waiting rows={3} /></div>}</Section>;
+  if (!data.password_sign_in) return <Section title="Web interface" lead={lead}><p class="card pad">Signing in with a password is off on this server, so there is nothing to choose here.</p></Section>;
   const change = (on: boolean) => on
     ? void act.run(() => call("web_interface.set", { on }), () => "The web interface is on.")
     : void ask<void>("Turn off the web interface?", (close) => <WebOffWindow act={act} web={data} close={() => close()} />);
   const inside = (on: boolean) => void act.run(
     () => confirmed(() => call("web_interface.inside_only", { on })),
-    () => on ? `These pages now only open from inside the VPN, at ${data.vpn_address}. Save that address.` : "These pages open from everywhere again.",
+    () => on ? `This page now only opens from inside the VPN, at ${data.vpn_address}. Save that address.` : "This page opens from everywhere again.",
   );
   return (
-    <section>
-      <h3>Web interface</h3>
+    <Section title="Web interface" lead={lead}>
       <Said act={act} />
+      <div class="card">
       <div class="line">
-        <span><strong>Open OpsDesk in a browser</strong><small>{data.on ? "The Windows and Android apps work without it" : "Off"}</small></span>
+        <span><strong>Open OpsDesk in a browser</strong><small>{data.on ? "Off, browsers get no page at all. You turn it on again on the server." : "Off"}</small></span>
         <Switch on={data.on} label="Open OpsDesk in a browser" busy={act.busy} onChange={change} />
       </div>
       <div class="line">
         <span>
           <strong>Only from inside the VPN</strong>
           <small>{data.inside_only
-            ? <>These pages open at {data.vpn_address} while the VPN is on. The way back without it, on the server: <span class="mono">{data.command}</span></>
-            : "Nobody on the internet gets to these pages. The apps and invitations go on working"}</small>
+            ? <>This page opens at {data.vpn_address} while the VPN is on. Without the VPN, this line on the server opens it again: <span class="mono">{data.command}</span></>
+            : "Then nobody on the internet can open this page. The apps and invitations keep working."}</small>
         </span>
         <Switch on={data.inside_only} label="Only from inside the VPN" busy={act.busy} onChange={inside} />
       </div>
       <Certificate at={data.domain} act={act} again={again} />
-    </section>
+      </div>
+    </Section>
   );
 }
 
@@ -237,8 +253,8 @@ function Certificate({ at, act, again }: { at: Domain; act: Act; again: () => un
     if (currentSession()?.address) return null; // the owner's own proxy has one
     return (
       <div class="line">
-        <span><strong>A certificate that browsers trust</strong><small>Do you have a name for this server, like vpn.example.com? Then the warning of the browser goes away</small></span>
-        <button type="button" class="btn secondary" onClick={() => void ask<void>("A name for this server", (close) => <NameWindow close={() => close()} />)}>How…</button>
+        <span><strong>A certificate that browsers trust</strong><small>With a name for this server, like vpn.example.com, browsers stop warning about this page.</small></span>
+        <button type="button" class="btn secondary" onClick={() => void ask<void>("A name for this server", (close) => <NameWindow close={() => close()} />)}>Show me how</button>
       </div>
     );
   }
@@ -247,7 +263,7 @@ function Certificate({ at, act, again }: { at: Domain; act: Act; again: () => un
     <div class="line">
       <span>
         <strong>{at.name}</strong>
-        {at.url && <small>{at.url === location.origin ? "This page" : <a href={at.url}>{at.url}</a>} opens without a warning. {at.problem ? `The certificate ends on ${day(at.until)}` : `The certificate is good until ${day(at.until)}, and is renewed long before`}</small>}
+        {at.url && <small>{at.url === location.origin ? "This page" : <a href={at.url}>{at.url}</a>} opens without a warning. {at.problem ? `The certificate ends on ${day(at.until)}.` : `The certificate is good until ${day(at.until)}, and is renewed long before.`}</small>}
         {at.busy || waits ? <small role="status">Getting the certificate from Let's Encrypt…</small> : at.problem && <small class="warn" role="alert">{at.problem}</small>}
       </span>
       {at.next > 0 && !at.busy && <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void retry()}>Try again</button>}
@@ -287,28 +303,38 @@ function About() {
   const act = useAct();
   const check = () => act.run(() => call<Check>("updates.check"), ({ check: c }) => {
     if (c.error) throw new Error(c.error);
-    return c.newer ? `Version ${c.latest?.version} is out. Sign in to your server and run the same line again that installed it. It is on github.com/mrzta/opsdesk-vpn.` : "This is the newest version.";
+    return c.newer ? `Version ${c.latest?.version} is out. To update, sign in to your server and run the line again that installed it. It is on github.com/mrzta/opsdesk-vpn.` : "This is the newest version.";
   });
   return (
-    <section>
-      <h3>OpsDesk</h3>
+    <Section title="About">
       <Said act={act} />
-      <div class="line">
-        <span>
-          <strong>Version {currentSession()?.app_version}</strong>
-          <small>Open source, under the GNU AGPL: <a href="https://github.com/mrzta/opsdesk-vpn" target="_blank" rel="noreferrer">the source code</a></small>
-        </span>
-        <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void check()}>Check for updates</button>
+      <div class="card">
+        <div class="line">
+          <span><strong>OpsDesk VPN {currentSession()?.app_version}</strong><small>The apps on your devices update themselves.</small></span>
+          <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void check()}>{act.busy ? "Checking…" : "Check for updates"}</button>
+        </div>
+        <div class="line">
+          <span><strong>Open source</strong><small>Under the GNU Affero General Public License. <a href="https://github.com/mrzta/opsdesk-vpn" target="_blank" rel="noreferrer">See the source code</a></small></span>
+        </div>
       </div>
-      <div class="line">
-        <span><strong>Backup of the VPN</strong><small>To move to another server with every device</small></span>
-        <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void ask<void>("Backup of the VPN", (close) => <BackupWindow close={() => close()} />)}>Download…</button>
+    </Section>
+  );
+}
+
+function Backup() {
+  return (
+    <Section title="Backup" lead="The devices with their keys, the people, the settings and your account, in one locked file. The accounts of Private Internet Access and of your mail are not in it.">
+      <div class="card">
+        <div class="line">
+          <span><strong>Download a backup</strong><small>To keep, or to move to another server with every device.</small></span>
+          <button type="button" class="btn secondary" onClick={() => void ask<void>("Download a backup", (close) => <BackupWindow close={() => close()} />)}>Download</button>
+        </div>
+        <div class="line">
+          <span><strong>Restore a backup here</strong><small>It replaces everything that is on this server now.</small></span>
+          <button type="button" class="btn secondary" onClick={() => void ask<void>("Restore a backup here", () => <RestoreHere />)}>Restore</button>
+        </div>
       </div>
-      <div class="line">
-        <span><strong>Restore a backup here</strong><small>This server takes the place of the one in the backup</small></span>
-        <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void ask<void>("Restore a backup here", () => <RestoreHere />)}>Restore…</button>
-      </div>
-    </section>
+    </Section>
   );
 }
 
