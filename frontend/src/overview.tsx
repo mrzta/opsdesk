@@ -19,30 +19,30 @@ export const waiting = (devices: Device[], people: Person[], links: Links | null
   + (links ? exitNodes(links).filter((n) => n.lost || n.problem).length : 0) + people.filter(missed).length;
 
 export function Overview({ devices, people, links, host, error, reload }: Known) {
-  const summary = usePoll(readSummary, 60).data;
+  const { data: summary, error: unread } = usePoll(readSummary, 60);
   const fresh = !!devices && !!people && !devices.length;
   return (
     <>
       <header class="head"><h1 tabIndex={-1}>Overview</h1></header>
-      <Health devices={devices} links={links} host={host} error={error} summary={summary} reload={reload} />
+      <Health devices={devices} links={links} host={host} error={error} summary={summary} known={!!devices && (!!summary || !!unread)} reload={reload} />
       {fresh && <FirstSteps devices={devices} people={people} links={links} reload={reload} />}
       {devices && people && !(fresh && !waiting(devices, people, links)) && <Attention devices={devices} people={people} links={links} summary={summary} reload={reload} />}
     </>
   );
 }
 
-function Health({ devices, links, host, error, summary, reload }: Omit<Known, "people"> & { summary: Summary | null }) {
+function Health({ devices, links, host, error, summary, known, reload }: Omit<Known, "people"> & { summary: Summary | null; known: boolean }) {
   const vpn = summary?.vpn.state;
   const bad = !!error || vpn?.tone === "bad";
   const unsure = !bad && vpn?.tone === "warn";
-  const title = error ? "The server does not answer" : bad ? "The VPN is down" : unsure ? "The VPN needs a look" : devices ? "The VPN is running" : "Looking at the VPN…";
+  const title = error ? "The server does not answer" : bad ? "The VPN is down" : unsure ? "The VPN needs a look" : known ? "The VPN is running" : "Looking at the VPN…";
   const text = error || (bad || unsure ? vpn!.detail : [host && `Devices connect to ${host}.`, !!summary?.vpn.up_since && `Running since ${day(summary.vpn.up_since)}.`].filter(Boolean).join(" "));
   const sum = (of: "rate_down" | "rate_up") => rate((devices ?? []).reduce((n, d) => n + (d.online ? d[of] : 0), 0));
   const nodes = links ? exitNodes(links) : [];
   const block = summary?.dns.service.installed ? summary.dns.blocking : null;
   return (
     <section class="card health" aria-label="State of the VPN">
-      <div class={`health-top ${bad ? "bad" : unsure ? "warn" : devices ? "good" : ""}`} role="status">
+      <div class={`health-top ${bad ? "bad" : unsure ? "warn" : known ? "good" : ""}`} role="status">
         {bad || unsure ? <TriangleAlert size={24} aria-hidden="true" /> : <CircleCheck size={24} aria-hidden="true" />}
         <div><h2>{title}</h2><p class="muted">{text || "\u00a0"}</p></div>
         {error && <button type="button" class="btn secondary" onClick={() => void reload()}>Try again</button>}
