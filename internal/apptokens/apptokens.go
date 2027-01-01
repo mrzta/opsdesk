@@ -57,10 +57,11 @@ type Store struct {
 	path  string
 	lock  jsonstate.SharedLock
 	exits *auth.RequestLimiter
+	other *auth.RequestLimiter
 }
 
 func NewStore(path string) *Store {
-	return &Store{path: path, lock: jsonstate.SharedLock{Path: path + ".lock"}, exits: auth.NewRequestLimiter(10, time.Minute)}
+	return &Store{path: path, lock: jsonstate.SharedLock{Path: path + ".lock"}, exits: auth.NewRequestLimiter(10, time.Minute), other: auth.NewRequestLimiter(30, time.Minute)}
 }
 
 // change hands over the tokens that have not ended, and saves what it gets back; nil: nothing to save.
@@ -185,3 +186,6 @@ func (s *Store) Keep(id string) error {
 
 // TakeExitChange allows ten exit changes for each token in any minute.
 func (s *Store) TakeExitChange(id string) bool { return s.exits.Allow(id) }
+
+// TakeChange allows a device thirty changes of one kind in any minute. Each is written to the disk and to the log of who did what.
+func (s *Store) TakeChange(kind, id string) bool { return s.other.Allow(kind + " " + id) }

@@ -30,6 +30,9 @@ func WantDirect(ctx context.Context, op OpContext, on bool, local string) (map[s
 	e := op.Meta.Load()[device]
 	was, said := e["peer_to_peer"].(bool)
 	if !said || was != on || str(e["peer_local"]) != local {
+		if !op.AppTokens.TakeChange("direct", op.AppToken.ID) {
+			return nil, errManyChanges
+		}
 		if err := op.Meta.Set(device, func(e map[string]any) {
 			e["peer_to_peer"] = on
 			if delete(e, "peer_local"); local != "" {

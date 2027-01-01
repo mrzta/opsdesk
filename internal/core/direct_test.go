@@ -2,9 +2,12 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -133,5 +136,40 @@ func TestDevicesBehindTheSameRouter(t *testing.T) {
 	}
 	if sameRouter(netip.Addr{}, netip.Addr{}) {
 		t.Error("two that are nowhere are at the same place")
+	}
+}
+
+// Every change is written to the disk and to the log. A device that changes its mind without an end must not push out what others did.
+func TestADeviceChangesItsMindOnlySoOften(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	h := &directHelper{namesHelper: namesHelper{own: map[string]string{}}, snapshot: `{"clients":[{"name":"pc","ip":"10.8.0.2","enabled":true},{"name":"nas","ip":"10.8.0.3","enabled":true}]}`}
+	op := NewOpContext(config.Config{State: dir, ActionLog: filepath.Join(dir, "actions.log")}, h)
+	pc, nas := op, op
+	pc.AppToken, pc.CallerIP = DeviceToken("pc"), "10.8.0.2"
+	nas.AppToken, nas.CallerIP = DeviceToken("nas"), "10.8.0.3"
+	key := strings.Repeat("A", 43) + "="
+	for what, change := range map[string]func(op OpContext, i int) error{
+		"direct": func(op OpContext, i int) error { _, err := WantDirect(ctx, op, i%2 == 0, ""); return err },
+		"its network": func(op OpContext, i int) error {
+			_, err := OfferLAN(ctx, op, []string{"192.168.1.0/24", ""}[i%2], key, false)
+			return err
+		},
+	} {
+		_ = os.Remove(op.Config.ActionLog)
+		var refused *OpError
+		for i := range 300 {
+			if err := change(pc, i); err != nil && (!errors.As(err, &refused) || refused.Code != "rate_limited") {
+				t.Fatalf("%s: %v", what, err)
+			}
+		}
+		if log, _ := os.ReadFile(op.Config.ActionLog); refused == nil || strings.Count(string(log), "\n") > 30 {
+			t.Errorf("%s: %d lines in the log", what, strings.Count(string(log), "\n"))
+		}
+		for range 60 { // what is so already is no change
+			if err := change(nas, 0); err != nil {
+				t.Errorf("%s: another device: %v", what, err)
+				break
+			}
+		}
 	}
 }
