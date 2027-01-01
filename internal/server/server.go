@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/netip"
 	"path"
@@ -684,6 +685,17 @@ func refuse(w http.ResponseWriter, err error) {
 		return
 	}
 	writeV1Error(w, http.StatusInternalServerError, "internal", err.Error())
+}
+
+// refuseStranger is refuse where nobody signed in. What went wrong inside can name files, programs and addresses of this server, so it is only in the log.
+func refuseStranger(w http.ResponseWriter, r *http.Request, err error) {
+	known := &core.OpError{Code: "internal", Status: http.StatusInternalServerError}
+	if errors.As(err, &known) && known.Code != "helper_failed" && known.Code != "refused" {
+		refuse(w, err)
+		return
+	}
+	log.Printf("%s was refused: %v", r.URL.Path, err)
+	writeV1Error(w, known.Status, known.Code, "The server could not do this now. Try again, or ask whoever runs it: the reason is in its log.")
 }
 
 func writeResult(w http.ResponseWriter, result any) {

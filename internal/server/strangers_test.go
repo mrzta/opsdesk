@@ -411,3 +411,49 @@ func TestAStrangerBeginsFewPasskeys(t *testing.T) {
 		t.Errorf("somebody else: %d, not %d", got, asked)
 	}
 }
+
+// failing is a root helper that says in its own words why it can not.
+type failing struct {
+	*box
+	no atomic.Value // the command
+}
+
+func (h *failing) Call(ctx context.Context, argv []string, stdin []byte) ([]byte, error) {
+	if h.no.Load() == argv[0] {
+		return nil, &helper.HelperError{Message: "helper failed: open /etc/wireguard/wg0.conf on 192.0.2.77: permission denied"}
+	}
+	return h.box.Call(ctx, argv, stdin)
+}
+
+// What goes wrong inside names files and addresses of this server. Where nobody signed in the answer does not.
+func TestAStrangerReadsNothingFromInside(t *testing.T) {
+	h := &failing{box: &box{online: map[string]bool{}, devices: []map[string]any{{"name": "pc", "pubkey": "P", "ip": "10.8.0.9", "enabled": true}}}}
+	s := serverWith(t, h, 8, 1, `,"totp":{"secret":"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ","last_step":-1,"recovery":[]}`)
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	code, _, err := s.PCs.NewCode("pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := s.Invites.Create("pc", "", "24h", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		fails, at, body string
+		status          int
+		code            string
+	}{
+		{"client-key-prepare", "/pc/join", `{"code":"` + code + `","public_key":"` + key + `"}`, http.StatusConflict, "refused"},
+		{"conf", "/api/v1/people/join", `{"token":"` + token + `"}`, http.StatusInternalServerError, "internal"},
+		{"links-status", "/api/v1/device/exit", `{"exit":"home"}`, http.StatusBadGateway, "helper_failed"},
+	} {
+		h.no.Store(x.fails)
+		r, w := httptest.NewRequest(http.MethodPost, x.at, strings.NewReader(x.body)), httptest.NewRecorder()
+		r.RemoteAddr = "10.8.0.9:5000"
+		r.Header.Set(deviceHeader, "1")
+		s.Handler().ServeHTTP(w, r)
+		if text := w.Body.String(); w.Code != x.status || !strings.Contains(text, `"`+x.code+`"`) || strings.Contains(text, "/etc") || strings.Contains(text, "192.0.2.77") {
+			t.Errorf("%s: %d %s", x.at, w.Code, text)
+		}
+	}
+}

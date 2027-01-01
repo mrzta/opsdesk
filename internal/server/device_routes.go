@@ -82,7 +82,7 @@ func (s *Server) handleDeviceLAN(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := core.OfferLAN(r.Context(), op, body.Net, body.Key, body.Exit)
 	if err != nil {
-		refuse(w, err)
+		refuseStranger(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": out})
@@ -104,7 +104,7 @@ func (s *Server) handleDeviceExit(w http.ResponseWriter, r *http.Request) {
 		oneTunnel, _ := body["one_tunnel"].(bool)
 		direct, err := core.DirectExit(r.Context(), op, node, key, oneTunnel)
 		if err != nil {
-			refuse(w, err)
+			refuseStranger(w, r, err)
 			return
 		}
 		if direct != nil {
@@ -122,7 +122,7 @@ func (s *Server) handleDeviceExit(w http.ResponseWriter, r *http.Request) {
 	}
 	done, err := core.AppSetExit(r.Context(), op, node)
 	if err != nil {
-		refuse(w, err)
+		refuseStranger(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": map[string]any{
@@ -146,7 +146,7 @@ func (s *Server) handleDeviceDirect(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := core.WantDirect(r.Context(), op, body.On, body.Local)
 	if err != nil {
-		refuse(w, err)
+		refuseStranger(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": out})
