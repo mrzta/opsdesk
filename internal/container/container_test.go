@@ -217,6 +217,33 @@ func TestMasterKey(t *testing.T) {
 	}
 }
 
+// Half a key or half a certificate would be read at every start after that. And root writes in a folder of the web interface, so never through a link.
+func TestAllOfAFileOrNothing(t *testing.T) {
+	c, _ := sandbox(t)
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+	write(t, c.state("tls/x"), "")
+	for _, name := range []string{"master.key", "setup-token"} {
+		if err := os.Symlink(elsewhere, c.state(name)); err != nil {
+			t.Skip("no links here:", err)
+		}
+	}
+	if err := errors.Join(c.masterKey(), c.setupLink(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if exists(elsewhere) || len(readText(c.state("master.key"))) != 32 || len(readText(c.state("setup-token"))) != 49 {
+		t.Errorf("written through a link: %q", readText(elsewhere))
+	}
+	// What can not be finished leaves what was there.
+	old := chown
+	chown = func(string, int, int) error { return errors.New("no") }
+	err := errors.Join(keep(c.state("tls/x"), []byte("new"), 0o600), c.certificate())
+	chown = old
+	left, _ := os.ReadDir(c.state("tls"))
+	if err == nil || len(left) != 1 || readText(c.state("tls/x")) != "" {
+		t.Errorf("%v: %v %q", err, left, readText(c.state("tls/x")))
+	}
+}
+
 func TestFetch(t *testing.T) {
 	data := []byte("a backup")
 	sum := sha256.Sum256(data)

@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/mrzta/opsdesk/internal/jsonstate"
 )
 
 const (
@@ -49,7 +51,7 @@ func NewCookieCodec(stateDir string) *CookieCodec {
 	if err != nil || len(key) < 16 {
 		key = []byte(hex.EncodeToString(randomBytes(32)))
 		if err == nil || os.IsNotExist(err) {
-			err = os.WriteFile(path, key, 0o600)
+			err = jsonstate.Write(path, key)
 		}
 		if err != nil {
 			log.Printf("ERROR %s: %v. Everybody has to sign in again after a restart", path, err)
