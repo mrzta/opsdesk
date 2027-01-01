@@ -1,5 +1,5 @@
 // Package updates finds newer releases of OpsDesk and of its Windows app. A newer image is only reported: it is
-// installed with `docker compose pull`. Versions come from the image's own label on GitHub, or from a Gitea or
+// installed with the line that installed this one. Versions come from the image's own label on GitHub, or from a Gitea or
 // GitHub repository that the owner entered.
 package updates
 
@@ -33,10 +33,11 @@ const (
 	github   = "https://github.com"
 	registry = "ghcr.io"
 	image    = "mrzta/opsdesk"
-	command  = "docker compose pull && docker compose up -d"
-	purpose  = "updates.token"
-	daily    = 86400
-	noFeed   = "Your server could not read the newest version. Try again later."
+	// The installer keeps a copy first, and goes back to this version when the new one does not start.
+	command = "curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/docker/install.sh | sh"
+	purpose = "updates.token"
+	daily   = 86400
+	noFeed  = "Your server could not read the newest version. Try again later."
 )
 
 // Service holds the update source and the last answer, both in one file.

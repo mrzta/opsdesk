@@ -90,6 +90,15 @@ only introduces two devices: the other's public key, where it hears it from, and
 network. It does so only when each may reach the other, because what goes directly does not pass the firewall here. So a device that you
 let reach yours also learns the address of your internet connection. Phones go through the server.
 
+WireGuard hears an address only from the peer that it is set for, so both devices have to change the way at about the same time. Each says a
+word every few seconds while the direct way is used. After 20 seconds without one a PC takes the other device out of its tunnel, so that the
+other one hears nothing either and does the same; then the server carries it, and half a minute later both try again. A device that never
+answers is tried for five minutes, and after that for two minutes of every ten. On Ubuntu a device that comes directly reaches the
+PC's own address in the VPN and nothing behind it, as through the server.
+
+A PC cannot hear that a device was removed while its app is closed or the server is away. So its service holds the list for five minutes
+only, and the app says it again every minute: without the app everything goes through the server.
+
 WireGuard itself is part of the Linux of the server, and of a PC with Ubuntu. The image has only the tools for it. The installer loads it, also for
 the next start, and says when the server does not update itself. What is in the image is looked at every Monday (`.github/workflows/wireguard.yml`).
 
