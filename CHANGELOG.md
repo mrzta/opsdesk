@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.3 (2027-01-01)
+
+- **WireGuard is kept up to date.** Every Monday the published image of the server is looked at: is there a newer WireGuard, or a vulnerability with a fix that was not known when it was built. Then the maintainer gets a message, and publishing again takes it. The WireGuard library of the Android app is watched now too, as that of the desktop apps was.
+
 ## 4.25.2 (2027-01-01)
 
 - The scan of the image (Trivy) runs for every change now, not only for a release: a critical or high vulnerability that has a fix stops a pull request.
