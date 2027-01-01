@@ -22,7 +22,8 @@ The apps update themselves. For the rest, sign in to your server as in step 1:
 | See what goes on | `docker logs -f opsdesk` |
 | Change a setting | edit `/opt/opsdesk/.env`, then `cd /opt/opsdesk && docker compose up -d` |
 | Stop with it | first press Disconnect and uninstall the app on **every** device, or they wait for a server that is gone. Then delete the server on your hosting company's website |
-| Remove it, but keep the server | `cd /opt/opsdesk && docker compose down -v`, then delete `/opt/opsdesk`, `/etc/opsdesk-vpn` and, if nothing else uses it, `/etc/wireguard` |
+| Remove it, but keep the server | <code>curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/docker/uninstall.sh &#124; sudo sh</code>. It asks first, then removes the program, the admin account, every device and every key. Docker stays |
+| Set it up and take it down again and again | the same line with `sudo OPSDESK_UNINSTALL=yes sh` at the end asks nothing. `OPSDESK_KEEP_DATA=1` before `sh` keeps the keys and the account, so the next install is the same VPN. With a name, put `OPSDESK_VPN_ACME=https://acme-staging-v02.api.letsencrypt.org/directory` in `.env` while you try: Let's Encrypt gives a name only a few real certificates a week |
 
 ## Back up and move
 
