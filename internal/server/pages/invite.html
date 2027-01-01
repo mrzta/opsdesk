@@ -1,51 +1,68 @@
-{{define "title"}}VPN access{{end}}
+{{define "title"}}Invitation{{end}}
 {{define "body"}}
-<h1>VPN access</h1>
-<p class="muted">{{.Hostname}}</p>
 {{if .Message}}
+<h1>This link does not open</h1>
 <p>{{.Message}}</p>
-<p class="muted">Nothing else is shown from this link.</p>
 {{else if and .Granted .Person}}
-<p>Install the OpsDesk VPN app,
-  <a href="https://github.com/mrzta/opsdesk-vpn/releases/latest" rel="noreferrer">for Windows, Android or Ubuntu</a> (the file that ends in -x64.msi, .apk or .snap), and type these three in it:</p>
-<dl class="login">
+<h1>Your password</h1>
+<p class="warn"><strong>Write it down now, or take a photo.</strong> It is shown only this once, and the link is used up. Lost it? Ask for a new link.</p>
+<dl>
   <dt>Server</dt><dd>{{.Server}}</dd>
   <dt>Name</dt><dd>{{.Person}}</dd>
   <dt>Password</dt><dd>{{.Password}}</dd>
 </dl>
-<p>On Android or Ubuntu with the app: <a href="{{.Join}}">open the app with the server and the name filled in</a>. Then you only type the password.</p>
-<p><strong>Write the password down now, or take a photo.</strong> It is shown only this once, and the link is used up. Lost it? Ask for a new link.</p>
+<ol>
+  <li><strong>Get the app.</strong> <a href="https://github.com/mrzta/opsdesk-vpn/releases/latest" rel="noreferrer">Download OpsDesk VPN</a>: the file that ends in -x64.msi is for Windows, .apk for Android and .snap for Ubuntu.</li>
+  <li><strong>Type these three in it.</strong> On Android or Ubuntu you can <a href="{{.Join}}">open the app with the server and the name filled in</a>. Then you only type the password.</li>
+</ol>
 {{else if .Granted}}
-<p>This is <strong>{{.Client}}</strong>'s VPN config for <strong>{{.Hostname}}</strong>. Scan it with the WireGuard app: <b>+</b>, then <b>Create from QR code</b>.</p>
-<img class="qr" src="/i/{{.Token}}/qr.svg" alt="QR code for {{.Client}}" width="300" height="300">
+<h1>Connect {{.Client}}</h1>
+<p>In the WireGuard app, press <strong>+</strong>, then <strong>Create from QR code</strong>, and scan this.</p>
+<img class="qr" src="/i/{{.Token}}/qr.svg" alt="QR code for {{.Client}}" width="260" height="260">
+<p>On this device itself, or on a computer, open the file in the app instead.</p>
 <a class="button" href="/i/{{.Token}}/download">Download {{.Client}}.conf</a>
-<p class="muted">This link is used up. For ten minutes you can reload this page if the scan failed; after that, ask for a new link.</p>
+<p class="muted">The link is used up. For ten minutes you can reload this page if the scan failed. After that, ask for a new link.</p>
 {{else if .Person}}
-<p>You are invited to use the VPN on <strong>{{.Hostname}}</strong>, as <strong>{{.Person}}</strong>. This link works once, on the phone or PC that you want to use.</p>
+<h1>You are invited</h1>
+<p>You can use the VPN on <strong>{{.Hostname}}</strong>, as <strong>{{.Person}}</strong>. This invitation works once, on the phone or PC that you want to use.</p>
 {{if .Android}}
-<p>First <a href="{{.Apps}}" rel="noreferrer">get the app</a>: the file that ends in .apk. Then:</p>
+<ol>
+  <li><strong>Get the app.</strong> <a href="{{.Apps}}" rel="noreferrer">Download OpsDesk VPN</a>: the file that ends in .apk.</li>
+  <li><strong>Connect.</strong> Come back to this page and press the button.</li>
+</ol>
 <a class="button" href="{{.InApp}}">Connect this Android phone</a>
 {{else if .Code}}
-<p><strong>An Android phone:</strong> <a href="{{.Apps}}" rel="noreferrer">get the app</a> on it, press <strong>Scan the code</strong> there and point it here.</p>
-<img class="qr" src="{{.Code}}" alt="The code of this invitation" width="260" height="260">
+<section>
+<h2>Android phone</h2>
+<p><a href="{{.Apps}}" rel="noreferrer">Get the app</a> on it, press <strong>Scan the code</strong> there and point it here.</p>
+<img class="qr" src="{{.Code}}" alt="The code of this invitation" width="220" height="220">
+</section>
 {{end}}
-<p><strong>A PC:</strong> <a href="{{.Apps}}" rel="noreferrer">get the app</a> on it, and paste this link where the app asks for the server. Then you are done here.</p>
-<p>Only if the app does not take the link: this shows you a password to type there, once. Write it down.</p>
+<section>
+<h2>{{if .Android}}On a PC instead{{else}}PC{{end}}</h2>
+<p><a href="{{.Apps}}" rel="noreferrer">Get the app</a> on it, and paste the link of this page where the app asks for the server.</p>
+</section>
+<details>
+<summary>The app does not take the link</summary>
+<p>Then type a password there. It is shown once, so write it down. This link is used up then, and a password that you had before stops working. Whoever has the password can use this VPN as you.</p>
 <form method="post" action="/i/{{.Token}}/open">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <button class="secondary">Show my password</button>
 </form>
-<p class="muted">Then the link is used up, and a password that you had before stops working. Whoever has the password can use this VPN as you.</p>
+</details>
 {{else}}
-<p>This link gives <strong>{{.Client}}</strong> access to the VPN on <strong>{{.Hostname}}</strong>. It works once.</p>
-<p>Install the WireGuard app first:
-  <a href="https://apps.apple.com/app/wireguard/id1441195209" rel="noreferrer">iPhone or iPad</a>,
-  <a href="https://play.google.com/store/apps/details?id=com.wireguard.android" rel="noreferrer">Android</a> or
-  <a href="https://www.wireguard.com/install/" rel="noreferrer">computer</a>.</p>
+<h1>Connect to the VPN</h1>
+<p>This link connects <strong>{{.Client}}</strong> to the VPN on <strong>{{.Hostname}}</strong>. It works once, so open it on the device it is for.</p>
+<ol>
+  <li><strong>Get the WireGuard app</strong> for <a href="https://apps.apple.com/app/wireguard/id1441195209" rel="noreferrer">iPhone or iPad</a>,
+    <a href="https://play.google.com/store/apps/details?id=com.wireguard.android" rel="noreferrer">Android</a> or a
+    <a href="https://www.wireguard.com/install/" rel="noreferrer">computer</a>.</li>
+  <li><strong>Show the code</strong> and scan it, or download the file.</li>
+</ol>
 <form method="post" action="/i/{{.Token}}/open">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <button>Show my VPN config</button>
+  <button>Show the code</button>
 </form>
-<p class="muted">The config contains a private key. Only open this link on the device it is for.</p>
+<p class="muted">The code holds a private key. Whoever has it can use the VPN as this device.</p>
 {{end}}
 {{end}}

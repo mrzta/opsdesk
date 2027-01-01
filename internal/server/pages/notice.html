@@ -2,5 +2,5 @@
 {{define "body"}}
 <h1>{{.Title}}</h1>
 <p>{{.Message}}</p>
-{{if .Home}}<p><a href="/">Open OpsDesk</a></p>{{end}}
+{{if .Home}}<a class="button" href="/">Open {{.AppName}}</a>{{end}}
 {{end}}
