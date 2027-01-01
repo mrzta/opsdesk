@@ -26,6 +26,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -87,6 +88,10 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	time.Local = time.UTC
+	// The world's server has a name, and the answer of the real DNS is not the same everywhere.
+	core.LookHost = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("203.0.113.5"), netip.MustParseAddr("2001:db8::5")}, nil
+	}
 	os.Exit(m.Run())
 }
 

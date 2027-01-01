@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.25.0 (2027-01-01)
+
+- **The VPN no longer hangs on a name.** A server that devices find by a name, like `vpn.example.com`, now also tells the apps its addresses themselves. When the name is not found, or one address does not answer, the tunnel goes on at another one after 15 seconds, and back when that one stops. WireGuard knows the server by its key, so nothing else changes. For the apps on Windows and Ubuntu and the package for a terminal; not yet on Android, and not for a WireGuard profile without the app.
+- The addresses are what the name gives, IPv4 first and IPv6 after it. `OPSDESK_VPN_ADDRESSES` in `.env` names them by hand, for an address that the name does not give. The server does not yet find its own IPv6 address, and the installer does not ask for it.
+
 ## 4.24.1 (2026-12-31)
 
 - **From the app with a window to the package for a terminal without a new invitation:** the first command with `sudo` takes the server over from the app that was on the PC before. Until now `opsdesk-vpn` said that the PC was not connected to a server, while its VPN ran.

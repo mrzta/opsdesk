@@ -126,6 +126,20 @@ func GoodPeers(peers []Peer) error {
 	return nil
 }
 
+// GoodWays checks the addresses that the server gave for itself. They only say where its tunnel is looked for: the key says who it is.
+func GoodWays(ways []string) error {
+	if len(ways) > 4 {
+		return errors.New("too many addresses of the server")
+	}
+	for i, w := range ways {
+		at, err := netip.ParseAddrPort(w)
+		if err != nil || at.Port() == 0 || !at.Addr().IsGlobalUnicast() || at.Addr().Zone() != "" || at.String() != w || slices.Contains(ways[:i], w) {
+			return errors.New("the server gave an address of itself that this app does not know")
+		}
+	}
+	return nil
+}
+
 // Request is one message to the service.
 type Request struct {
 	Op         string            `json:"op"`
@@ -136,6 +150,7 @@ type Request struct {
 	Replace    bool              `json:"replace,omitempty"`     // import only: the person agreed that it takes the place of the VPN that is here
 	Package    *Package          `json:"package,omitempty"`     // install_update only
 	Names      map[string]string `json:"names,omitempty"`       // names only: all of them in full, with their addresses
+	Ways       []string          `json:"ways,omitempty"`        // names only: the server's own addresses with the port; none: keep those it has
 	Ending     string            `json:"ending,omitempty"`      // names only: what they end in
 	Peers      []Peer            `json:"peers,omitempty"`       // peers only
 	Networks   []string          `json:"networks,omitempty"`    // networks only: what the server carries beside the exit node
@@ -256,6 +271,7 @@ type Status struct {
 
 	Networks     []string          `json:"networks,omitempty"`      // that the server carries beside the exit node
 	Names        map[string]string `json:"names,omitempty"`         // of the other devices, as the service was told
+	Ways         []string          `json:"ways,omitempty"`          // the server's own addresses, as the service was told
 	NamesProblem string            `json:"names_problem,omitempty"` // why Windows does not know them
 	Peers        []Peer            `json:"peers,omitempty"`         // the other devices that it tries to reach by itself, as the service was told
 	Direct       []string          `json:"direct,omitempty"`        // the addresses of those that it reaches so now

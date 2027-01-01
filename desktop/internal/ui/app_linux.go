@@ -797,6 +797,10 @@ func (a *app) tendNames() {
 	live := a.update.Link == core.Live
 	names, ending, other := newNames(a.status, live, a.vpn)
 	networks := newNetworks(a.status, live, a.vpn)
+	var ways []string
+	if other {
+		ways = newWays(a.status, a.vpn)
+	}
 	if a.telling || !other && networks == nil || time.Now().Before(a.tellNext) {
 		return
 	}
@@ -806,7 +810,7 @@ func (a *app) tendNames() {
 			out, err = askService(wire.Request{Op: wire.OpNetworks, Networks: networks})
 		}
 		if other && err == nil {
-			out, err = askService(wire.Request{Op: wire.OpNames, Names: names, Ending: ending})
+			out, err = askService(wire.Request{Op: wire.OpNames, Names: names, Ending: ending, Ways: ways})
 		}
 		return out, err
 	}, func(out wire.Response, err error) {

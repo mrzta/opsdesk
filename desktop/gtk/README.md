@@ -104,6 +104,9 @@ to delete this PC's connection too.
   does it now. What it did: `journalctl -u opsdesk-vpn-update`.
 - It refuses to install beside the snap, because both would make the same tunnel. On Debian it brings
   `systemd-resolved`, which then answers the names of the PC.
+- The server's own addresses (`ways` in what the server says, `internal/core/ways.go` there): the service keeps them next to the profile
+  and tries them as more places of the same server (`places` in `internal/vpn/machine/machine.go`), 15 seconds each, when the name in
+  the profile is not found or an address does not answer. What is saved stays the profile's address.
 - `sudo opsdesk-vpn set --direct` lets this PC reach the other devices without the server in between (`internal/vpn/linux/peers_linux.go`).
   The server names two devices to each other when both asked for it and both may reach the other. Each adds the other to its tunnel,
   at the address that the server hears it from, and sends nothing that way before the other answered there. A device that is quiet
