@@ -334,4 +334,14 @@ OPSDESK_UNINSTALL=yes sh docker/uninstall.sh >/dev/null || fail "uninstall"
 clean || fail "something of OpsDesk is still on the server"
 if docker volume inspect opsdesk-state >/dev/null 2>&1; then fail "the data is still there"; fi
 OPSDESK_UNINSTALL=yes sh docker/uninstall.sh >/dev/null || fail "uninstall, with nothing there"
+
+step "a server that is not ready"
+blocker() { ip link add blocker type wireguard && wg set blocker listen-port 51820 && ip link set blocker up; }
+blocker || fail "this test could not take the VPN's port"
+if said=$(OPSDESK_IMAGE=opsdesk:before OPSDESK_RAW="file://$PWD" sh docker/install.sh 2>&1); then fail "installed although the VPN's port is taken: $said"; fi
+echo "$said" | grep -q "UDP port 51820, for the VPN, is in use by another program" || fail "it does not say what is wrong: $said"
+echo "$said" | grep -q "Nothing was started" || fail "it does not say that nothing was started: $said"
+[ -z "$(docker ps -aq -f name='^opsdesk$')" ] || fail "started on a server that was not ready"
+ip link delete blocker
+OPSDESK_UNINSTALL=yes sh docker/uninstall.sh >/dev/null || fail "uninstall, after an install that did not begin"
 echo "the image works"

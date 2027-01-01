@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.25.1 (2027-01-01)
+
+- **The installer looks first whether the server is ready.** Before a first install starts anything it checks that the server's Linux has WireGuard, that the port of the VPN and the port of the page are free, and that the disk has room. What is wrong is said all at once, with what to do, and nothing is started. With a name it also says where the name leads, and which program has port 443.
+- **A page of its own for a reverse proxy:** `docs/REVERSE-PROXY.md`, with what goes through the proxy and what never does, nginx, Caddy and Traefik, a proxy on another machine, how to see that it works, and what the usual faults look like.
+
 ## 4.25.0 (2027-01-01)
 
 - **The VPN no longer hangs on a name.** A server that devices find by a name, like `vpn.example.com`, now also tells the apps its addresses themselves. When the name is not found, or one address does not answer, the tunnel goes on at another one after 15 seconds, and back when that one stops. WireGuard knows the server by its key, so nothing else changes. For the apps on Windows and Ubuntu and the package for a terminal; not yet on Android, and not for a WireGuard profile without the app.
