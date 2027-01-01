@@ -88,18 +88,31 @@ func (s *PCStore) NewCode(device string) (string, int64, error) {
 	return shown, until, jsonstate.WriteJSON(s.path, f)
 }
 
-// UseCode is the device a code was made for, once; empty when it is wrong, used or too old.
-func (s *PCStore) UseCode(code string) (string, error) {
+// UseCode is the device a code was made for, once; empty when it is wrong, used or too old. giveBack makes it good again for the rest of its time, when what
+// it was for did not come of it. Until then nobody else can use it.
+func (s *PCStore) UseCode(code string) (device string, giveBack func() error, err error) {
 	hash := auth.Hash(strings.NewReplacer("-", "", " ", "").Replace(strings.ToUpper(code)))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := s.read()
 	row, ok := f.Codes[hash]
 	if !ok {
-		return "", nil
+		return "", nil, nil
 	}
 	delete(f.Codes, hash)
-	return row.Device, jsonstate.WriteJSON(s.path, f)
+	giveBack = func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		f := s.read()
+		for _, r := range f.Codes {
+			if r.Device == row.Device { // a newer one has taken its place
+				return nil
+			}
+		}
+		f.Codes[hash] = row
+		return jsonstate.WriteJSON(s.path, f)
+	}
+	return row.Device, giveBack, jsonstate.WriteJSON(s.path, f)
 }
 
 // Next is where the server moves to, or nil.
