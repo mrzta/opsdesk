@@ -51,7 +51,7 @@ func listClients(ctx context.Context, op OpContext, in listClientsInput) (any, e
 }
 
 func (o OpContext) dnsBypass(ctx context.Context) map[string]any {
-	return o.Cache.Get("dns-bypass", time.Minute, func() (map[string]any, error) { return o.helperJSON(ctx, "dns-bypass-status") })
+	return o.Cache.Get(ctx, "dns-bypass", time.Minute, func(ctx context.Context) (map[string]any, error) { return o.helperJSON(ctx, "dns-bypass-status") })
 }
 
 // rates is how fast each device sends and receives now, by its key.

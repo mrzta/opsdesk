@@ -330,6 +330,7 @@ func newestApp(x Settings, releases []map[string]any) any {
 // RefreshApp asks for the newest Windows app when the last answer is older than age seconds. It returns what is
 // known (nil: nothing) and what went wrong.
 func (s *Service) RefreshApp(ctx context.Context, age int64) (any, string) {
+	ctx = context.WithoutCancel(ctx) // who hangs up must not look like a server that does not answer
 	s.asking.Lock()
 	defer s.asking.Unlock()
 	x, now := s.Load(), time.Now().Unix()

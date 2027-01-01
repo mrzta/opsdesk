@@ -48,6 +48,7 @@ func (o OpContext) serverWays(ctx context.Context) []string {
 	if ways.of == endpoint && time.Since(ways.at) < waysFresh {
 		return slices.Clone(ways.list)
 	}
+	at := time.Now()
 	var found []netip.Addr
 	for _, text := range strings.Fields(os.Getenv("OPSDESK_VPN_ADDRESSES")) {
 		if ip, err := netip.ParseAddr(text); err == nil {
@@ -57,12 +58,14 @@ func (o OpContext) serverWays(ctx context.Context) []string {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		found = append(found, ip)
 	} else {
-		short, cancel := context.WithTimeout(ctx, 3*time.Second)
+		short, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second) // it is not only for who asked first
 		ips, err := LookHost(short, host)
 		cancel()
-		if err != nil && ways.of == endpoint {
-			ways.at = time.Now().Add(time.Minute - waysFresh) // asked again in a minute
-			return slices.Clone(ways.list)
+		if err != nil {
+			if at = time.Now().Add(time.Minute - waysFresh); ways.of == endpoint { // asked again in a minute
+				ways.at = at
+				return slices.Clone(ways.list)
+			}
 		}
 		slices.SortStableFunc(ips, func(a, b netip.Addr) int { return a.Unmap().BitLen() - b.Unmap().BitLen() })
 		found = append(found, ips...)
@@ -75,6 +78,6 @@ func (o OpContext) serverWays(ctx context.Context) []string {
 			list = append(list, way)
 		}
 	}
-	ways.of, ways.at, ways.list = endpoint, time.Now(), list
+	ways.of, ways.at, ways.list = endpoint, at, list
 	return slices.Clone(list)
 }

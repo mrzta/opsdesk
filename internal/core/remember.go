@@ -72,7 +72,10 @@ func (s *Status) forget(vpn bool) {
 	}
 }
 
-const failRetry = 5 * time.Second
+const (
+	failRetry = 5 * time.Second
+	fetchFor  = 150 * time.Second // as long as the helper's own memory waits
+)
 
 // Cache keeps slow answers for a while. An answer that could not be fetched is empty, and is tried again soon.
 type Cache struct {
@@ -98,15 +101,17 @@ func (c *Cache) row(key string) *cacheRow {
 	return c.rows[key]
 }
 
-// Get is the value of key, fetched at most once per ttl.
-func (c *Cache) Get(key string, ttl time.Duration, fetch func() (map[string]any, error)) map[string]any {
+// Get is the value of key, fetched at most once per ttl. It is not only for who asked first: when that one hangs up, the fetch goes on for the others.
+func (c *Cache) Get(ctx context.Context, key string, ttl time.Duration, fetch func(ctx context.Context) (map[string]any, error)) map[string]any {
 	row := c.row(key)
 	row.mu.Lock()
 	defer row.mu.Unlock()
 	if time.Now().Before(row.until) {
 		return row.val
 	}
-	val, err := fetch()
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), fetchFor)
+	defer stop()
+	val, err := fetch(ctx)
 	if err != nil {
 		val, ttl = nil, min(ttl, failRetry)
 	}
