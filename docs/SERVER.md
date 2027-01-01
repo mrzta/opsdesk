@@ -66,9 +66,10 @@ curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/docker/insta
 - *No certificate?* The installer and the page say what is wrong, mostly the record or the port. The server tries again by itself, and the old address goes on working meanwhile.
 - With *Only from inside the VPN* on, your own page stays at `https://10.8.0.1:8090`, with the server's own certificate. The invitations have the name.
 - A renewal that fails for weeks is in the mails about *This server*, if you have those on. The VPN does not depend on it.
-- **A reverse proxy on the same server**, like nginx, Caddy or Traefik, has port 443 already. The installer sees that and puts the page behind it: the proxy keeps its certificate, and the installer
-  prints the few lines to add to it. It writes `OPSDESK_VPN_CANONICAL_URL` and `OPSDESK_TRUSTED_PROXY` into `.env` by itself. For a proxy in a container or on another machine, put that one's address in
-  `OPSDESK_TRUSTED_PROXY` yourself. The VPN never goes through a proxy: its UDP port stays open on the server's own address.
+- **A reverse proxy**, like nginx, Caddy, Traefik or Cloudflare, has its own page: [OpsDesk VPN behind a reverse proxy](REVERSE-PROXY.md). On the same server the installer sees it and puts the page
+  behind it. The VPN never goes through a proxy.
+- **Before it starts**, a first install looks whether the server is ready: WireGuard in its Linux, the two ports free, room on the disk. What is wrong is said at once, and nothing is started. With a
+  name it also says where the name leads, and who has port 443.
 - A first install asks for the name when you run it by hand and gave none.
 - After a restart of the machine whoever starts first has port 443, and when that is another program OpsDesk does not start. Then run the line of step 2 again.
 - To stop with it, run the line with nothing after `OPSDESK_VPN_DOMAIN=`. Sign in with your password then: a passkey belongs to the name. Devices that joined with an invitation to the name stay connected; when

@@ -165,6 +165,50 @@ fi
 use_name "$name"
 [ -n "$name" ] || [ -z "$named" ] || behind_proxy "" # the line took the name away, so also from behind a proxy
 
+# Before anything is started: what the VPN needs from this server. What is wrong is said all at once, and nothing is started then.
+# What is only worth knowing, about the name, is said and the install goes on.
+wrong="" notes=""
+miss() { wrong="$wrong
+- $1"; }
+note() { notes="$notes
+- $1"; }
+listens() { ss -H -l -n "-$1" "sport = :$2" 2>/dev/null | grep -q .; } # u or t, and a port
+holds() { ss -H -l -n -p "-$1" "sport = :$2" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -n1; }
+if [ "$file" = compose.yaml ] && [ -z "$(docker ps -aq -f name='^opsdesk$')" ]; then
+  # WireGuard is part of Linux since version 5.6. A server that is itself a container of the hosting company often has none.
+  if ip link add opsdesk-check type wireguard 2>/dev/null; then
+    ip link delete opsdesk-check 2>/dev/null || true
+  else
+    miss "This server's Linux has no WireGuard (version $(uname -r)). Take a server with Ubuntu 24.04 that is a real virtual machine (KVM), not a container (OpenVZ, LXC)."
+  fi
+  check=$(setting VPN_PORT)
+  check=${check:-51820}
+  ! listens u "$check" || miss "UDP port $check, for the VPN, is in use by another program$(holds u "$check" | sed 's/^./: &/'). Is that another WireGuard? Stop it, or take another port: echo VPN_PORT=51821 >> $DIR/.env"
+  check=$(setting OPSDESK_VPN_PORT)
+  check=${check:-8090}
+  ! listens t "$check" || miss "TCP port $check, for the page, is in use by another program$(holds t "$check" | sed 's/^./: &/'). Take another port: echo OPSDESK_VPN_PORT=8091 >> $DIR/.env"
+  free=$(df -Pk "$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /)" 2>/dev/null | awk 'NR==2 {print $4}')
+  [ -z "$free" ] || [ "$free" -ge 1048576 ] || miss "The disk has less than 1 GB free. Make room, or take a bigger server."
+fi
+if [ -n "$name" ] && [ -n "$named" ]; then
+  mine=$(setting HOST_IP)
+  is_public "$mine" || mine=$(curl -4 -fsS -m 5 https://checkip.amazonaws.com 2>/dev/null | tr -cd '0-9.') || mine=""
+  leads=$(getent ahosts "$name" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | sed 's/ $//') || leads=""
+  holder=$(holds t 443)
+  if [ -z "$leads" ]; then
+    note "The name $name is not known yet. Make an A record for it${mine:+ with $mine}, at the company where you have the domain. The certificate comes once that is there."
+  elif [ -n "$mine" ] && ! printf ' %s ' "$leads" | grep -qF " $mine "; then
+    note "The name $name leads to $leads, and this server is $mine. That is right when a reverse proxy or Cloudflare is in front: the page then comes through it.
+  The VPN never does: devices connect to $mine itself. Without anything in front, change the A record to $mine."
+  fi
+  [ -z "$holder" ] || [ -n "$(docker ps -q -f name='^opsdesk$' -f publish=443)" ] ||
+    note "Port 443 on this server belongs to another program: $holder. The page goes behind it, and the end of this says what to add to it."
+fi
+[ -z "$wrong" ] || die "This server is not ready for the VPN yet:$wrong
+
+Nothing was started. Put that right and run the same line again."
+[ -z "$notes" ] || printf 'Before it starts:%s\n\n' "$notes"
+
 wait_healthy() {
   for _ in $(seq 60); do
     status=$(docker inspect -f '{{.State.Status}}' opsdesk 2>/dev/null || true)
@@ -384,7 +428,7 @@ Caddy, in the Caddyfile:
 END
     fi
   done
-  echo "A proxy in a container, or on another machine? Put its address in OPSDESK_TRUSTED_PROXY in $DIR/.env, and run the same line again."
+  echo "A proxy in a container, or on another machine, and everything else about it: https://github.com/mrzta/opsdesk-vpn/blob/main/docs/REVERSE-PROXY.md"
   echo "The VPN itself never goes through the proxy: UDP port $udp stays open to the internet, on this server's own address."
   echo "Was it not a reverse proxy? Stop that program and run the same line again, with the name: OpsDesk then gets the certificate itself."
   echo
