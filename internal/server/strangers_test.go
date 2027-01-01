@@ -388,3 +388,26 @@ func TestAStrangerBehindAProxyIsNoDevice(t *testing.T) {
 		t.Errorf("through the owner's proxy: %d", got)
 	}
 }
+
+// Only so many wait for their passkey. One stranger who asks again and again must not push the others out.
+func TestAStrangerBeginsFewPasskeys(t *testing.T) {
+	s := serverWith(t, quiet{}, 8, 1, `,"passkeys":[{"id":"a","name":"key"}]`)
+	ask := func(from string) int {
+		r, w, cookie := httptest.NewRequest(http.MethodPost, "/login/passkey/options", nil), httptest.NewRecorder(), httptest.NewRecorder()
+		s.CookieCodec.WriteCookie(cookie, auth.SessionData{CSRF: "c"})
+		r.RemoteAddr = from
+		r.Header = http.Header{"X-Csrf-Token": {"c"}, "Cookie": {cookie.Header().Get("Set-Cookie")}}
+		s.Handler().ServeHTTP(w, r)
+		return w.Code
+	}
+	asked := ask("203.0.113.7:1")
+	for range 300 {
+		ask("203.0.113.7:1")
+	}
+	if got := ask("203.0.113.7:1"); got != http.StatusTooManyRequests {
+		t.Errorf("after 300: %d", got)
+	}
+	if got := ask("203.0.113.8:1"); got != asked {
+		t.Errorf("somebody else: %d, not %d", got, asked)
+	}
+}

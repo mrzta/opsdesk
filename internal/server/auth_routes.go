@@ -262,6 +262,10 @@ func (s *Server) handlePasskeyOptions(w http.ResponseWriter, r *http.Request) {
 		passkeyWait(w, wait)
 		return
 	}
+	if !s.passkeys.Allow(op.CallerIP) { // there is room for only so many, and a new one pushes out the oldest
+		passkeyWait(w, 600)
+		return
+	}
 	key, options := core.PasskeyLoginOptions(r.Context(), op)
 	if options == nil {
 		writeV1Error(w, http.StatusNotFound, "unavailable", "Passkey sign-in is not available here.")

@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"path/filepath"
 	"regexp"
@@ -300,8 +301,8 @@ func (s *Store) Begin(name, nonce, bound string) (Hello, error) {
 			delete(s.begun, id)
 		}
 	}
-	if len(s.begun) >= waiting {
-		return Hello{}, errors.New("too many")
+	if len(s.begun) >= waiting { // the one that waits longest: to refuse the new one would let a stranger keep everybody out
+		delete(s.begun, slices.MinFunc(slices.Collect(maps.Keys(s.begun)), func(a, b string) int { return s.begun[a].until.Compare(s.begun[b].until) }))
 	}
 	s.begun[h.ID] = &attempt{person: &p, exists: exists, message: message(name, nonce, h, bound), until: now.Add(patient)}
 	return h, nil

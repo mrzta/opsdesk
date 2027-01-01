@@ -67,10 +67,11 @@ type Server struct {
 
 	joins, opens *auth.RequestLimiter
 	hellos       *auth.RequestLimiter
-	guesses      auth.Tally // wrong passwords of the admin
-	codes        auth.Tally // wrong second factors, after the right password
-	passwordOnly bool       // only for tests: what is behind the gate, without a second factor
-	gzipped      sync.Map   // static files, compressed
+	passkeys     *auth.RequestLimiter // that somebody begins to use
+	guesses      auth.Tally           // wrong passwords of the admin
+	codes        auth.Tally           // wrong second factors, after the right password
+	passwordOnly bool                 // only for tests: what is behind the gate, without a second factor
+	gzipped      sync.Map             // static files, compressed
 
 	streamMu sync.Mutex
 	streams  []*stream
@@ -81,8 +82,9 @@ func New(cfg config.Config, hc helper.Caller) *Server {
 	s := &Server{
 		OpContext: core.NewOpContext(cfg, hc), Registry: core.NewRegistry(), CookieCodec: auth.NewCookieCodec(cfg.State),
 		joins: auth.NewRequestLimiter(30, 10*time.Minute), opens: auth.NewRequestLimiter(30, 10*time.Minute),
-		hellos:  auth.NewRequestLimiter(30, 10*time.Minute),
-		guesses: auth.Tally{Most: 20}, codes: auth.Tally{Most: 5},
+		hellos:   auth.NewRequestLimiter(30, 10*time.Minute),
+		passkeys: auth.NewRequestLimiter(30, 10*time.Minute),
+		guesses:  auth.Tally{Most: 20}, codes: auth.Tally{Most: 5},
 	}
 	return s
 }
