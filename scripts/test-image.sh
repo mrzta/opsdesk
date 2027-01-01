@@ -263,6 +263,7 @@ written || fail "behind the proxy is not written down: $(cat "$OPSDESK_DIR/.env"
 own || fail "the VPN server is gone because port 443 was taken"
 # As the proxy on this server asks: the page knows its name, and who really asked.
 gate=$(sed -n 's/^OPSDESK_TRUSTED_PROXY=\([0-9.]*\).*/\1/p' "$OPSDESK_DIR/.env")
+# shellcheck disable=SC2016  # the container's own variables
 [ "$(inside sh -c 'echo $OPSDESK_VPN_CANONICAL_URL $OPSDESK_TRUSTED_PROXY')" = "https://$name $gate" ] || fail "the container does not know that it is behind a proxy"
 to=$(curl -sS -o /dev/null -m 10 --cacert "$OPSDESK_DIR/cert.pem" -w '%{redirect_url}' "https://$ip:8090/login")
 [ "$to" = "https://$name/login" ] || fail "a visit by the address is not sent to the name: $to"
@@ -321,12 +322,13 @@ iptables -S OPSDESK-FWD | grep -q -- "-i wg0 -o .* -j ACCEPT" || fail "the firew
 ! iptables -S FORWARD | grep -q -- "-i wg0 -j DROP" || fail "everything is still held back"
 
 step "taken off again"
-gone() { [ -z "$(docker ps -aq -f name='^opsdesk$')" ] && ! ip link show wg0 >/dev/null 2>&1 && ! iptables -S OPSDESK-FWD >/dev/null 2>&1; }
 kept() { [ -f /etc/opsdesk-vpn/server.conf ] && [ -f "$OPSDESK_DIR/.env" ] && docker volume inspect opsdesk-state >/dev/null 2>&1; }
 clean() { [ ! -e /etc/opsdesk-vpn ] && [ ! -e /etc/wireguard ] && [ ! -e "$OPSDESK_DIR" ] && [ -z "$(docker images -q "$OPSDESK_IMAGE")" ]; }
 if sh docker/uninstall.sh < /dev/null >/dev/null 2>&1; then fail "removed without a yes"; fi
 OPSDESK_UNINSTALL=yes OPSDESK_KEEP_DATA=1 sh docker/uninstall.sh >/dev/null || fail "uninstall, keeping the data"
-gone || fail "the container, the tunnel or its rules are still on the host"
+[ -z "$(docker ps -aq -f name='^opsdesk$')" ] || fail "the container is still there"
+if ip link show wg0 >/dev/null 2>&1; then fail "the tunnel is still on the host: $(ip -d link show wg0)"; fi
+if left=$(iptables-save 2>/dev/null | grep OPSDESK-) || left=$(ip6tables-save 2>/dev/null | grep OPSDESK-); then fail "its rules are still on the host: $left"; fi
 kept || fail "the data was to be kept"
 OPSDESK_UNINSTALL=yes sh docker/uninstall.sh >/dev/null || fail "uninstall"
 clean || fail "something of OpsDesk is still on the server"

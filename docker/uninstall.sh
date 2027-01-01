@@ -42,21 +42,27 @@ if command -v docker >/dev/null 2>&1; then
   fi
   docker rm -f opsdesk >/dev/null 2>&1 || true
   [ -n "$keep" ] || docker volume rm "$state" "$logs" >/dev/null 2>&1 || true
-  docker images -q "$IMAGE" 2>/dev/null | sort -u | while read -r id; do docker rmi -f "$id" >/dev/null 2>&1 || true; done
+  docker images --format '{{.Repository}}:{{.Tag}}' "$IMAGE" 2>/dev/null | grep -v '<none>' | while read -r tag; do docker rmi "$tag" >/dev/null 2>&1 || true; done
 fi
 
 # In the host's network the tunnel, the links to other devices and the rules are the host's own, and stay when the container goes.
 for link in $(ip -o link show 2>/dev/null | sed -n 's/^[0-9]*: \(opsx[0-9]*\)[:@].*/\1/p') ${hostnet:+${ours:+$card}}; do
   ip link show "$link" >/dev/null 2>&1 && ip -d link show "$link" | grep -q wireguard && ip link delete "$link" 2>/dev/null || true
 done
-if command -v iptables >/dev/null 2>&1; then
-  for rule in "filter FORWARD OPSDESK-FWD" "nat POSTROUTING OPSDESK-NAT" "nat PREROUTING OPSDESK-DNS"; do
-    # shellcheck disable=SC2086  # three words
-    set -- $rule
-    while iptables -w -t "$1" -D "$2" -j "$3" 2>/dev/null; do :; done
-    iptables -w -t "$1" -F "$3" 2>/dev/null && iptables -w -t "$1" -X "$3" 2>/dev/null || true
+# Its chains all begin with OPSDESK-, for IPv4 and IPv6. First every rule that leads to one, then the chains themselves.
+for cmd in iptables ip6tables; do
+  command -v $cmd >/dev/null 2>&1 || continue
+  for table in filter nat mangle raw; do
+    rules=$($cmd -w -t $table -S 2>/dev/null) || continue
+    printf '%s\n' "$rules" | grep -e '-j OPSDESK-' | grep -v '^-A OPSDESK-' | sed 's/^-A /-D /' | while read -r rule; do
+      # shellcheck disable=SC2086  # the words of one rule, as iptables printed them
+      $cmd -w -t $table $rule 2>/dev/null || true
+    done
+    chains=$(printf '%s\n' "$rules" | sed -n 's/^-N \(OPSDESK-[A-Za-z0-9_-]*\)$/\1/p')
+    for chain in $chains; do $cmd -w -t $table -F "$chain" 2>/dev/null || true; done
+    for chain in $chains; do $cmd -w -t $table -X "$chain" 2>/dev/null || true; done
   done
-fi
+done
 if [ -f /etc/sysctl.d/99-opsdesk.conf ]; then
   rm -f /etc/sysctl.d/99-opsdesk.conf
   sysctl --system >/dev/null 2>&1 || true
