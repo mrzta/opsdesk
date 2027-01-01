@@ -48,7 +48,13 @@ jobs:
       - name: Build it, and try it
         run: |
           set -euo pipefail
-          docker build -q -f ddns/Dockerfile --build-arg VERSION="${GITHUB_SHA::12}" -t ddns:test .
+          # For both processors, with the builder that publishes: what goes out below is what was tried and scanned here.
+          # Go builds for the other processor by itself, so nothing is emulated.
+          docker buildx create --use >/dev/null
+          for arch in amd64 arm64; do
+            docker buildx build -q -f ddns/Dockerfile --platform "linux/$arch" --build-arg VERSION="${GITHUB_SHA::12}" -t "ddns:$arch" --load .
+          done
+          docker tag ddns:amd64 ddns:test
           [ "$(docker run --rm ddns:test --version)" = "${GITHUB_SHA::12}" ]
           # Without a name it does nothing and says why.
           code=0; said=$(docker run --rm ddns:test --once 2>&1) || code=$?
@@ -74,11 +80,39 @@ jobs:
           echo "$said"
           [ "$code" = 1 ]
           case $said in *not-a-real-token*) exit 1 ;; *"was not changed"*) ;; *) exit 1 ;; esac
+      - name: Install it, and an update that does not run
+        run: |
+          set -euo pipefail
+          docker run -d --rm -p 127.0.0.1:5000:5000 --name registry registry:2 >/dev/null
+          image=localhost:5000/cloudflare-ddns:test dir=/opt/cloudflare-ddns
+          put() { docker tag "$1" "$image"; for _ in 1 2 3 4 5; do ! docker push -q "$image" || return 0; sleep 1; done; exit 1; }
+          install() { sudo env DDNS_IMAGE="$image" DDNS_ASK=0 "$@" sh ddns/install.sh 2>&1; }
+          runs() { docker inspect -f '{{.State.Running}} {{.Image}}' cloudflare-ddns; }
+          put ddns:test
+          # A name that Cloudflare refuses is not on the list, and its token is in no line. With one on the list it starts.
+          echo not-a-real-token-0123456789abcdef > token
+          if said=$(install DDNS_NAME=home.example.com CLOUDFLARE_API_TOKEN_FILE="$PWD/token"); then exit 1; fi
+          rm token
+          echo "$said"
+          case $said in *not-a-real-token*) exit 1 ;; *"is not on the list"*) ;; *) exit 1 ;; esac
+          sealed=$(echo not-a-real-token-0123456789abcdef | sudo docker run --rm -i --user 0:0 -e DDNS_KEY_FILE=/run/ddns/key -v /etc/cloudflare-ddns/key:/run/ddns/key:ro ddns:test seal)
+          echo "home.example.com $sealed" | sudo tee "$dir/domains" >/dev/null
+          install
+          good=$(runs)
+          case $good in "true sha256:"*) ;; *) exit 1 ;; esac
+          printf 'FROM ddns:test\nENTRYPOINT ["/cloudflare-ddns", "--no-such-thing"]\n' | docker buildx build -q --builder default -t ddns:broken - >/dev/null
+          put ddns:broken
+          if said=$(install); then echo "$said"; exit 1; fi
+          echo "$said"
+          case $said in *"What ran before runs again"*) ;; *) exit 1 ;; esac
+          [ "$(runs)" = "$good" ]
+          [ "$(docker ps -aq -f name=cloudflare-ddns | wc -l)" = 1 ]
+          docker rm -f cloudflare-ddns registry >/dev/null
       - name: Scan it
         run: |
           set -euo pipefail
-          docker run --rm -e TRIVY_DB_REPOSITORY="ghcr.io/aquasecurity/trivy-db,public.ecr.aws/aquasecurity/trivy-db" -e TRIVY_NO_PROGRESS=true \
-            -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image --scanners vuln,secret --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 ddns:test
+          for arch in amd64 arm64; do docker run --rm -e TRIVY_DB_REPOSITORY="ghcr.io/aquasecurity/trivy-db,public.ecr.aws/aquasecurity/trivy-db" -e TRIVY_NO_PROGRESS=true \
+            -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image --scanners vuln,secret --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 "ddns:$arch"; done
       - name: Publish
         if: vars.RELEASE_HERE == 'yes' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
@@ -86,7 +120,5 @@ jobs:
         run: |
           set -euo pipefail
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx create --use >/dev/null
-          # Go builds for the other processor by itself, so nothing is emulated.
           docker buildx build -f ddns/Dockerfile --platform linux/amd64,linux/arm64 --build-arg VERSION="${GITHUB_SHA::12}" \
             -t "$NAME:latest" -t "$NAME:${GITHUB_SHA::12}" --push .

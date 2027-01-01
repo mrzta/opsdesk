@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libadwaita-1-0 shellcheck >/dev/null
           shellcheck packaging/snap.sh packaging/snap-store.sh snap/hooks/* desktop/internal/vpn/linux/leaks.sh \
-            packaging/deb.sh packaging/deb/preinst packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm
+            packaging/deb.sh packaging/deb/preinst packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm packaging/deb/try.sh
           shellcheck -s bash packaging/deb/completion
           cd desktop && go vet ./gtk/... ./cmd/linuxservice ./cmd/cli ./internal/ui ./internal/vpn/linux
           go test ./gtk/... ./internal/window ./internal/desk/... ./internal/ui ./internal/core ./internal/vpn/...
@@ -66,6 +66,7 @@ jobs:
           left=$(sudo nft list tables)
           case $left in *opsdesk*) echo "the rules stay behind: $left"; exit 1 ;; esac # the hook opens this PC
       # The same service without the snap around it, with the command line in place of the window.
+      # A line that begins with "!" does not end the step when it is wrong, so those have "|| exit 1".
       - name: The package for a PC without a screen
         run: |
           sh packaging/deb.sh amd64
@@ -73,12 +74,22 @@ jobs:
           sudo apt-get install -y -qq "./dist/OpsDesk-VPN-$(cat .github/version)-amd64.deb"
           systemctl is-active opsdesk-vpn.service opsdesk-vpn-follow.service
           [ "$(opsdesk-vpn version)" = "OpsDesk VPN $(cat .github/version)" ]
+          # An update that breaks off: dpkg stopped the services for it, and the version that stays starts them again.
+          dpkg-deb -R "./dist/OpsDesk-VPN-$(cat .github/version)-amd64.deb" /tmp/broken
+          sed -i 's/^Version: .*/&.1/' /tmp/broken/DEBIAN/control
+          printf '#!/bin/sh\nexit 1\n' > /tmp/broken/DEBIAN/preinst
+          dpkg-deb --root-owner-group -b /tmp/broken /tmp/broken.deb
+          if sudo dpkg -i /tmp/broken.deb; then exit 1; fi
+          systemctl is-active opsdesk-vpn.service opsdesk-vpn-follow.service
+          [ "$(opsdesk-vpn version)" = "OpsDesk VPN $(cat .github/version)" ]
+          sudo sh packaging/deb/try.sh # the service does its work with the protections of its unit
           # It looks for a new version by itself, until somebody says no. Nothing is asked of GitHub here.
-          systemctl is-enabled opsdesk-vpn-update.timer && systemctl is-active opsdesk-vpn-update.timer
+          systemctl is-enabled opsdesk-vpn-update.timer
+          systemctl is-active opsdesk-vpn-update.timer
           sudo opsdesk-vpn update off
-          ! systemctl is-enabled --quiet opsdesk-vpn-update.timer
+          ! systemctl is-enabled --quiet opsdesk-vpn-update.timer || exit 1
           sudo apt-get install -y -qq --reinstall "./dist/OpsDesk-VPN-$(cat .github/version)-amd64.deb" # an update keeps the no
-          ! systemctl is-enabled --quiet opsdesk-vpn-update.timer
+          ! systemctl is-enabled --quiet opsdesk-vpn-update.timer || exit 1
           sudo opsdesk-vpn update on
           systemctl is-active opsdesk-vpn-update.timer
           code=0; sudo opsdesk-vpn status || code=$?
@@ -98,7 +109,7 @@ jobs:
           sudo opsdesk-vpn update off
           sudo apt-get remove -y -qq opsdesk-vpn
           sudo apt-get install -y -qq "./dist/OpsDesk-VPN-$(cat .github/version)-amd64.deb"
-          ! systemctl is-enabled --quiet opsdesk-vpn-update.timer
+          ! systemctl is-enabled --quiet opsdesk-vpn-update.timer || exit 1
           sudo apt-get purge -y -qq opsdesk-vpn
           [ ! -e /var/lib/opsdesk-vpn-client ]
       # The window without the snap around it: the same service, and the update of the package.
@@ -116,9 +127,10 @@ jobs:
           sudo apt-get install -y -qq "$deb"
           systemctl is-active opsdesk-vpn.service
           systemctl is-enabled opsdesk-vpn-update.timer
-          ! systemctl cat opsdesk-vpn-follow.service >/dev/null 2>&1 # the window does that work
+          ! systemctl cat opsdesk-vpn-follow.service >/dev/null 2>&1 || exit 1 # the window does that work
           [ "$(/usr/lib/opsdesk-vpn/opsdesk-vpn version)" = "OpsDesk VPN $(cat .github/version)" ]
-          [ -x /usr/bin/opsdesk-vpn-desktop ] && [ ! -e /usr/bin/opsdesk-vpn ]
+          [ -x /usr/bin/opsdesk-vpn-desktop ]
+          [ ! -e /usr/bin/opsdesk-vpn ]
           grep -q '^Exec=opsdesk-vpn-desktop %u$' /usr/share/applications/uk.devops.opsdesk.desktop
           sudo apt-get purge -y -qq opsdesk-vpn-desktop
           [ ! -e /var/lib/opsdesk-vpn-client ]

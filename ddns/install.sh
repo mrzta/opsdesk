@@ -8,8 +8,11 @@
 # The list is $DIR/domains, with the tokens sealed in it. The key for them is in another place, $KEY, so that the folder alone, in a backup
 # or on a screen, gives no token away. Who is root on this machine can read both: nothing keeps a token from root.
 #
-# Without a terminal it asks nothing and only updates. To add a name then: DDNS_NAME=home.example.com CLOUDFLARE_API_TOKEN=... before sh.
+# Without a terminal it asks nothing and only updates. To add a name then, with its token in a file that only you can read:
+#   ... | sudo DDNS_NAME=home.example.com CLOUDFLARE_API_TOKEN_FILE=/root/cloudflare.token sh
+# CLOUDFLARE_API_TOKEN=... works too, but every user of the machine can see the words of a command, and sudo writes them in its log.
 # To remove all of it: docker rm -f cloudflare-ddns, and delete $DIR and the folder of $KEY.
+# All of it is in functions, and only the last line starts them: of a download that is cut off nothing runs.
 set -eu
 umask 077
 IMAGE=${DDNS_IMAGE:-ghcr.io/mrzta/cloudflare-ddns:latest}
@@ -24,21 +27,7 @@ die() {
   exit 1
 }
 say() { if [ -n "$tty" ]; then printf '%s\n' "$*" > /dev/tty; else printf '%s\n' "$*"; fi; }
-[ "$(id -u)" -eq 0 ] || die "You are signed in as $(id -un), not as root. Run the same line again, but with  | sudo sh  at the end."
-docker version >/dev/null 2>&1 || die "Docker is missing or does not run. Install it with this line, and then run the same line again:
-  curl -fsSL https://get.docker.com | sh"
-tty=""
-! (: < /dev/tty) 2>/dev/null || tty=1
-mkdir -p "$DIR" "$(dirname "$KEY")"
-chmod 700 "$DIR" "$(dirname "$KEY")"
-[ -f "$LIST" ] || : > "$LIST"
-[ -s "$KEY" ] || head -c 32 /dev/urandom | base64 > "$KEY"
-chmod 600 "$LIST" "$KEY"
-[ -f "$DIR/settings" ] || : > "$DIR/settings"
 setting() { sed -n "s/^$1=//p" "$DIR/settings" | tail -n1; }
-
-echo "Getting cloudflare-ddns ..."
-docker pull -q "$IMAGE" >/dev/null || die "The image $IMAGE could not be fetched. Is this machine on the internet? $again"
 
 # Root in name only, so that it can read the list and the key: it has none of root's rights, and can write nothing.
 box="--read-only --cap-drop ALL --security-opt no-new-privileges:true --user 0:0 --pids-limit 32 --memory 32m -e DDNS_LIST=/run/ddns/domains -e DDNS_KEY_FILE=/run/ddns/key"
@@ -70,17 +59,50 @@ add() { # name, token
     say "So $name is not on the list. Is it a name of the domain that the token is for, and may the token edit its DNS?"
     return 1
   fi
-  awk -v n="$name" '$1 != n' "$LIST" > "$LIST.new"
-  printf '%s %s\n' "$name" "$token" >> "$LIST.new"
-  mv "$LIST.new" "$LIST"
-  say "$name is on the list."
+  # With "&&": who calls this looks at how it ends, and then a shell goes on after an error. On a full disk half a list would take the place of the whole.
+  if awk -v n="$name" '$1 != n' "$LIST" > "$LIST.new" && printf '%s %s\n' "$name" "$token" >> "$LIST.new" && mv "$LIST.new" "$LIST"; then
+    say "$name is on the list."
+  else
+    rm -f "$LIST.new"
+    say "The list could not be written, so it is as it was."
+    return 1
+  fi
 }
+
+back() { # why
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
+  if docker rename "$before" "$NAME" 2>/dev/null && docker start "$NAME" >/dev/null; then die "$1
+What ran before runs again."; fi
+  die "$1"
+}
+
+main() {
+[ "$(id -u)" -eq 0 ] || die "You are signed in as $(id -un), not as root. Run the same line again, but with  | sudo sh  at the end."
+docker version >/dev/null 2>&1 || die "Docker is missing or does not run. Install it with this line, and then run the same line again:
+  curl -fsSL https://get.docker.com | sh"
+tty=""
+! (: < /dev/tty) 2>/dev/null || tty=1
+mkdir -p "$DIR" "$(dirname "$KEY")"
+chmod 700 "$DIR" "$(dirname "$KEY")"
+[ -f "$LIST" ] || : > "$LIST"
+if [ ! -s "$KEY" ]; then # never half a key, so that one is not taken for a whole one later
+  head -c 32 /dev/urandom | base64 > "$KEY.new"
+  mv "$KEY.new" "$KEY"
+fi
+chmod 600 "$LIST" "$KEY"
+[ -f "$DIR/settings" ] || : > "$DIR/settings"
+
+echo "Getting cloudflare-ddns ..."
+docker pull -q "$IMAGE" >/dev/null || die "The image $IMAGE could not be fetched. Is this machine on the internet? $again"
 
 # From the line: for a script, or a first time without a terminal.
 if [ -n "${DDNS_NAME:-}" ]; then
   given=${CLOUDFLARE_API_TOKEN:-}
   unset CLOUDFLARE_API_TOKEN
-  [ -n "$given" ] || [ -n "$(names)" ] || die "There is no token for $DDNS_NAME: give it with CLOUDFLARE_API_TOKEN=... before sh, or run the line in a terminal."
+  if [ -n "${CLOUDFLARE_API_TOKEN_FILE:-}" ]; then
+    given=$(tr -d '[:space:]' < "$CLOUDFLARE_API_TOKEN_FILE") && [ -n "$given" ] || die "There is no token in $CLOUDFLARE_API_TOKEN_FILE."
+  fi
+  [ -n "$given" ] || [ -n "$(names)" ] || die "There is no token for $DDNS_NAME: put it in a file, give that with CLOUDFLARE_API_TOKEN_FILE=... before sh, or run the line in a terminal."
   for one in $(printf %s "$DDNS_NAME" | tr ',' ' '); do
     add "$one" "$given" || die "$again"
   done
@@ -137,8 +159,8 @@ elif [ -n "$tty" ] && [ "${DDNS_ASK:-1}" != 0 ]; then
 fi
 
 if [ -z "$(names)" ]; then
-  docker rm -f "$NAME" >/dev/null 2>&1 || true
-  [ -n "$tty" ] || die "There is no name on the list yet. Run the line in a terminal, or with DDNS_NAME=home.example.com CLOUDFLARE_API_TOKEN=... before sh."
+  docker rm -f "$NAME" "$NAME-before" >/dev/null 2>&1 || true
+  [ -n "$tty" ] || die "There is no name on the list yet. Run the line in a terminal, or with DDNS_NAME=home.example.com CLOUDFLARE_API_TOKEN_FILE=... before sh."
   echo "There is no name on the list, so nothing runs. Run the same line again to add one."
   exit 0
 fi
@@ -148,15 +170,26 @@ fi
 } > "$DIR/settings.new"
 mv "$DIR/settings.new" "$DIR/settings"
 
-docker rm -f "$NAME" >/dev/null 2>&1 || true
+# What ran until now waits under another name, and comes back when the new one does not run: a timer can do this while nobody looks.
+before=$NAME-before
+if docker inspect "$NAME" >/dev/null 2>&1; then
+  docker rm -f "$before" >/dev/null 2>&1 || true
+  docker rename "$NAME" "$before"
+fi
+docker stop "$before" >/dev/null 2>&1 || true
 # shellcheck disable=SC2086  # a list
 docker run -d --name "$NAME" --restart always --log-opt max-size=1m --log-opt max-file=2 $box \
   -e DDNS_IPV6="$(setting DDNS_IPV6)" -e DDNS_EVERY="$(setting DDNS_EVERY)" \
-  -v "$LIST:/run/ddns/domains:ro" -v "$KEY:/run/ddns/key:ro" "$IMAGE" >/dev/null || die "The container did not start (see above). $again"
+  -v "$LIST:/run/ddns/domains:ro" -v "$KEY:/run/ddns/key:ro" "$IMAGE" >/dev/null || back "The container did not start (see above). $again"
 sleep 2
-[ "$(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = true ] || { docker logs --tail 20 "$NAME" >&2 || true; die "The container stopped again (see above). $again"; }
+# One that ends and is started again counts as running too, so the number of times counts as well.
+[ "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$NAME" 2>/dev/null)" = "true 0" ] || { docker logs --tail 20 "$NAME" >&2 || true; back "The container stopped again (see above). $again"; }
+docker rm -f "$before" >/dev/null 2>&1 || true
 echo
 echo "These names follow this machine, also when its address changes:"
 names | sed 's/^/  /'
 echo "It starts by itself, also after a restart of this machine. What it does: docker logs $NAME"
 echo "To change the list or to update, run the same line again. Its files: $DIR"
+}
+
+main

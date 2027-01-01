@@ -1,7 +1,11 @@
 #!/bin/sh
 # Both services start now and with the PC. After an update the VPN and its rules were left on (prerm), and the new service takes them over.
+# dpkg also calls it when an update or a removal broke off: prerm stopped the services already, so they start again here too.
 set -e
-if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+case $1 in configure | abort-upgrade | abort-remove | abort-deconfigure) ;; *) exit 0 ;; esac
+new=""
+[ "$1" != configure ] || [ -n "$2" ] || new=1 # with an update, $2 is the version from before
+if [ -d /run/systemd/system ]; then
   systemctl daemon-reload
   # The VPN sets the DNS server through systemd-resolved, over D-Bus. When that came with this package it runs already, but it started
   # before D-Bus knew that it may have its name, and it does not ask again: it runs, and nobody can talk to it. So D-Bus reads its rules
@@ -20,14 +24,14 @@ if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
   systemctl restart $units || echo "OpsDesk VPN did not start. Why: journalctl -u opsdesk-vpn" >&2
   # It keeps itself up to date from now on. Who switched that off keeps it off: only a new installation switches it on, the first
   # version that can do it, and an installation after the app was removed while it was on (prerm).
-  if [ -z "$2" ] || dpkg --compare-versions "$2" lt 4.21.0 || [ -e /var/lib/opsdesk-vpn-client/updates-on ]; then
+  if [ -n "$new" ] || { [ "$1" = configure ] && dpkg --compare-versions "$2" lt 4.21.0; } || [ -e /var/lib/opsdesk-vpn-client/updates-on ]; then
     systemctl enable --quiet --now opsdesk-vpn-update.timer || true
   elif systemctl is-enabled --quiet opsdesk-vpn-update.timer 2>/dev/null; then
     systemctl start opsdesk-vpn-update.timer || true
   fi
   rm -f /var/lib/opsdesk-vpn-client/updates-on
 fi
-if [ "$1" = configure ] && [ -z "$2" ]; then
+if [ -n "$new" ]; then
   if [ -e /usr/lib/opsdesk-vpn/opsdesk-window ]; then
     echo "OpsDesk VPN is installed, and keeps itself up to date. Open it from the apps of this PC."
   else

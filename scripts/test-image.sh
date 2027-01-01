@@ -11,6 +11,10 @@ step() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAILED: $*" >&2; docker logs --tail 60 opsdesk >&2 || true; exit 1; }
 inside() { docker exec opsdesk "$@"; }
 healthy() { (cd "$OPSDESK_DIR" && docker compose up -d --wait --wait-timeout 90) || fail "not healthy"; }
+cut_off() { # SCRIPT: what "curl | sh" runs when the download breaks off. The last one misses only the end of its last line.
+  size=$(wc -c < "$1")
+  for part in $((size / 10)) $((size / 4)) $((size / 2)) $((size * 3 / 4)) $((size * 9 / 10)) $((size - 3)); do head -c "$part" "$1" | sh >/dev/null 2>&1 || true; done
+}
 page() { "$@" curl -fsS -o /dev/null -m 10 --retry 3 --retry-all-errors --cacert "$OPSDESK_DIR/cert.pem" "$url"; }
 
 step "build"
@@ -21,6 +25,17 @@ BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker build -q --build-arg VERSION="$(cat .git
   --build-arg APP_FEED=https://github.com/mrzta/opsdesk-vpn -t "$OPSDESK_IMAGE" .
 echo "size: $(docker image inspect -f '{{.Size}}' "$OPSDESK_IMAGE" | numfmt --to=si)"
 sh packaging/scan-image.sh "$OPSDESK_IMAGE"
+# The scan finds what it has to find, and an image that it cannot look at is not a clean one.
+printf 'FROM opsdesk:test\nRUN printf "ghp%%s%%030d" _ 7 > /root/notes\n' | docker build -q -t opsdesk:bad - >/dev/null
+if sh packaging/scan-image.sh opsdesk:bad >/dev/null 2>&1; then fail "the scan did not see a token"; fi
+printf 'FROM opsdesk:test\nRUN rm /usr/bin/opsdesk\n' | docker build -q -t opsdesk:bad - >/dev/null
+if sh packaging/scan-image.sh opsdesk:bad >/dev/null 2>&1; then fail "the scan says that an image without OpsDesk is clean"; fi
+if sh packaging/scan-image.sh opsdesk:none >/dev/null 2>&1; then fail "the scan says that an image that is not there is clean"; fi
+docker rmi opsdesk:bad >/dev/null
+
+step "a download that is cut off"
+cut_off docker/install.sh
+[ ! -e "$OPSDESK_DIR" ] && [ ! -e /etc/modules-load.d/opsdesk.conf ] && [ -z "$(docker ps -aq -f name='^opsdesk$')" ] || fail "half an installer did something"
 
 step "install"
 sh docker/install.sh || fail "the installer"
@@ -42,6 +57,7 @@ for want in "Uid: 10001 10001 10001 10001" "Gid: 10001 10001 10001 10001" "Group
   echo "$status" | grep -qx "$want" || fail "the web interface has not: $want"
 done
 [ "$(inside stat -c '%a %u:%g' /run/opsdesk /run/opsdesk/helper.sock | xargs)" = "750 0:10001 660 0:10001" ] || fail "the helper's socket"
+[ "$(stat -c %a "$OPSDESK_DIR/.env" "$OPSDESK_DIR/master.key" | xargs)" = "600 600" ] || fail "others can read the settings or the key"
 for tool in cat cp cut readlink rm sort stat stty sysctl tail test touch; do # for wg-quick, the installer and the manual
   inside which $tool >/dev/null || fail "$tool is not in the image"
 done
@@ -294,6 +310,57 @@ OPSDESK_IMAGE=opsdesk:before OPSDESK_RAW="file://$PWD" sh docker/install.sh >/de
 [ "$(docker inspect -f "{{.Config.Image}}" opsdesk)" = opsdesk:before ] || fail "it does not run the older image"
 healthy
 
+step "an update that does not start"
+# The next version: it ends at once. The name "opsdesk:next" is for this test what ":latest" is on a server.
+# The server takes it from .env, like one of the owner's own.
+echo "OPSDESK_IMAGE=opsdesk:next" >> "$OPSDESK_DIR/.env"
+docker tag opsdesk:test opsdesk:next
+next() { OPSDESK_IMAGE=opsdesk:next OPSDESK_RAW="file://$PWD" sh docker/install.sh; }
+runs() { docker inspect -f '{{.Image}}' opsdesk; }
+by_hand() { (unset OPSDESK_IMAGE; healthy); } # "docker compose up" by the owner, with only what .env says
+next >/dev/null || fail "the update"
+good=$(runs) settings=$(md5sum "$OPSDESK_DIR/.env" "$OPSDESK_DIR/compose.yaml")
+copies() { find /var/backups -maxdepth 1 -name 'opsdesk-before-update-*' "$@"; }
+[ -n "$(copies -perm 600)" ] && [ -z "$(copies ! -perm 600)" ] || fail "no copy from before the update, or one that everybody can read"
+newest=$(copies | sort | tail -n1)
+[ "$(tar -tzf "$newest" | grep -c 'etc/wireguard/wg0.conf$\|_data/admin.json$')" = 2 ] || fail "the keys or the account are not in the copy"
+! tar -tzf "$newest" | grep -q 'master.key\|history.db' || fail "the copy has what does not belong in it"
+printf 'FROM opsdesk:test\nENTRYPOINT ["/bin/sh", "-c", "exit 1"]\n' | docker build -q -t opsdesk:next - >/dev/null
+if said=$(next 2>&1); then fail "an update that does not start was taken for a good one"; fi
+echo "$said" | grep -q "The version from before runs again" || fail "the installer said: $said"
+[ "$(runs)" = "$good" ] || fail "the version from before does not run"
+by_hand
+[ "$(runs)" = "$good" ] || fail "the version that did not start came back with the next docker compose up"
+[ -z "$(find "$OPSDESK_DIR" -name '*.before')" ] || fail "files of the installer were left behind"
+
+step "the installer is stopped halfway"
+printf 'FROM opsdesk:test\nENTRYPOINT ["/bin/sh", "-c", "sleep 600"]\n' | docker build -q -t opsdesk:next - >/dev/null
+OPSDESK_IMAGE=opsdesk:next OPSDESK_RAW="file://$PWD" sh docker/install.sh >/dev/null 2>&1 & # not with next(): the shell around it would get the signal
+installer=$!
+for _ in $(seq 60); do [ "$(runs)" = "$good" ] || break; sleep 1; done
+[ "$(runs)" != "$good" ] || fail "the update did not begin"
+kill -HUP $installer # the connection of the person who runs it is gone: it goes on
+sleep 3
+kill -0 $installer 2>/dev/null || fail "the installer ended with the connection"
+kill -TERM $installer
+wait $installer && fail "the installer was stopped, and says that all is well"
+[ "$(runs)" = "$good" ] || fail "the version from before does not run"
+by_hand
+[ "$(runs)" = "$good" ] || fail "the version that was stopped came back"
+
+step "a wrong answer changes nothing"
+before=$(md5sum "$OPSDESK_DIR/.env" "$OPSDESK_DIR/compose.yaml")
+if OPSDESK_VPN_RESTORE_URL='ftp://192.0.2.1/x' OPSDESK_RAW="file://$PWD" sh docker/install.sh >/dev/null 2>&1; then fail "a link that is none was taken"; fi
+[ "$(md5sum "$OPSDESK_DIR/.env" "$OPSDESK_DIR/compose.yaml")" = "$before" ] && [ -z "$(find "$OPSDESK_DIR" -name '*.before')" ] || fail "the folder is not as it was"
+
+step "the next version works again"
+docker tag opsdesk:test opsdesk:next
+next >/dev/null || fail "the update after one that did not start"
+by_hand
+! grep -q 'by the installer$' "$OPSDESK_DIR/.env" || fail "the server still stays on the version from before"
+[ "$(md5sum "$OPSDESK_DIR/.env" "$OPSDESK_DIR/compose.yaml")" = "$settings" ] || fail "the settings are not the ones from before"
+sed -i '/^OPSDESK_IMAGE=opsdesk:next$/d' "$OPSDESK_DIR/.env"
+
 step "going live"
 for port in 5001 5002; do docker run -d --rm -p "127.0.0.1:$port:5000" --name "registry$port" registry:2 >/dev/null; done
 sleep 2
@@ -325,8 +392,10 @@ iptables -S OPSDESK-FWD | grep -q -- "-i wg0 -o .* -j ACCEPT" || fail "the firew
 step "taken off again"
 docker tag "$OPSDESK_IMAGE" opsdesk:kept # a release publishes the image that was tested here, so it has to be there afterwards
 kept() { [ -f /etc/opsdesk-vpn/server.conf ] && [ -f "$OPSDESK_DIR/.env" ] && docker volume inspect opsdesk-state >/dev/null 2>&1; }
-clean() { [ ! -e /etc/modules-load.d/opsdesk.conf ] && [ ! -e /etc/opsdesk-vpn ] && [ ! -e /etc/wireguard ] && [ ! -e "$OPSDESK_DIR" ] && [ -z "$(docker images -q "$OPSDESK_IMAGE")" ]; }
+clean() { [ ! -e /etc/modules-load.d/opsdesk.conf ] && [ ! -e /etc/opsdesk-vpn ] && [ ! -e /etc/wireguard ] && [ ! -e "$OPSDESK_DIR" ] && [ -z "$(docker images -q "$OPSDESK_IMAGE")" ] && [ -z "$(copies)" ]; }
 if sh docker/uninstall.sh < /dev/null >/dev/null 2>&1; then fail "removed without a yes"; fi
+(export OPSDESK_UNINSTALL=yes; cut_off docker/uninstall.sh)
+kept && [ -n "$(docker ps -q -f name='^opsdesk$')" ] || fail "half an uninstaller removed something"
 OPSDESK_UNINSTALL=yes OPSDESK_KEEP_DATA=1 sh docker/uninstall.sh >/dev/null || fail "uninstall, keeping the data"
 [ -z "$(docker ps -aq -f name='^opsdesk$')" ] || fail "the container is still there"
 if ip link show wg0 >/dev/null 2>&1; then fail "the tunnel is still on the host: $(ip -d link show wg0)"; fi
