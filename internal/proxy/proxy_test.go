@@ -41,3 +41,17 @@ func TestStripPortAndTrustedProxy(t *testing.T) {
 		t.Fatalf("trusted XFH = %q, want vpn.example.com", got)
 	}
 }
+
+// Some proxies leave the line of the visitor as it is and add one of their own.
+func TestAProxyThatAddsALine(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = "127.0.0.1:9999"
+	r.Header = http.Header{"X-Forwarded-For": {"10.8.0.9", "203.0.113.7"}, "X-Forwarded-Host": {"evil.example", "vpn.example.com"}}
+	trusted := ParseNetworks("127.0.0.1")
+	if got := ClientIP(r, trusted); got != "203.0.113.7" {
+		t.Errorf("the visitor says who they are: %q", got)
+	}
+	if got := ClientHost(r, trusted); got != "vpn.example.com" {
+		t.Errorf("the visitor says where they are: %q", got)
+	}
+}

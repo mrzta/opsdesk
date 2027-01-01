@@ -25,6 +25,7 @@ import (
 	"github.com/mrzta/opsdesk/internal/auth"
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/helper"
+	"github.com/mrzta/opsdesk/internal/proxy"
 )
 
 // What somebody can do to the server without signing in.
@@ -359,5 +360,31 @@ func TestADevicesFileAsksWhoIsThere(t *testing.T) {
 	}
 	if w := link(); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "token") {
 		t.Errorf("a link after that: %d %s", w.Code, w.Body)
+	}
+}
+
+// Behind a proxy a stranger is no device of the VPN, whatever lines they send before those of the proxy.
+func TestAStrangerBehindAProxyIsNoDevice(t *testing.T) {
+	b := &box{online: map[string]bool{}, devices: []map[string]any{{"name": "pc", "pubkey": "P", "ip": "10.8.0.9", "enabled": true}}}
+	s := serverWith(t, b, 8, 1, "")
+	ask := func(from string, forwarded ...string) int {
+		r, w := httptest.NewRequest(http.MethodGet, "/api/v1/device", nil), httptest.NewRecorder()
+		r.RemoteAddr = from
+		r.Header.Set(deviceHeader, "1")
+		if forwarded != nil {
+			r.Header["X-Forwarded-For"] = forwarded
+		}
+		s.Handler().ServeHTTP(w, r)
+		return w.Code
+	}
+	if got := ask("10.8.0.9:5000"); got != http.StatusOK {
+		t.Fatalf("the device itself: %d", got)
+	}
+	if got := ask("10.8.0.9:5000", "", "203.0.113.7"); got != http.StatusForbidden {
+		t.Errorf("through an unknown proxy on the VPN: %d", got)
+	}
+	s.Config.TrustedProxies = proxy.ParseNetworks("192.0.2.1")
+	if got := ask("192.0.2.1:5000", "10.8.0.9", "203.0.113.7"); got != http.StatusForbidden {
+		t.Errorf("through the owner's proxy: %d", got)
 	}
 }

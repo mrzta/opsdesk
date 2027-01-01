@@ -40,10 +40,14 @@ func IsTrusted(address string, trusted []netip.Prefix) bool {
 	return err == nil && slices.ContainsFunc(trusted, func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
+// said is all lines of a header as one. A proxy may add a line of its own after the one that the visitor sent, and only
+// what comes last is from the proxy.
+func said(r *http.Request, header string) string { return strings.Join(r.Header.Values(header), ",") }
+
 // ClientIP is the address of who asks: the last one in X-Forwarded-For that is not a trusted proxy.
 func ClientIP(r *http.Request, trusted []netip.Prefix) string {
 	ip := StripPort(r.RemoteAddr)
-	hops := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	hops := strings.Split(said(r, "X-Forwarded-For"), ",")
 	for _, hop := range slices.Backward(hops) {
 		claimed, err := netip.ParseAddr(strings.TrimSpace(hop))
 		if err != nil || !IsTrusted(ip, trusted) {
@@ -56,7 +60,7 @@ func ClientIP(r *http.Request, trusted []netip.Prefix) string {
 
 // ClientHost is the name in the address bar.
 func ClientHost(r *http.Request, trusted []netip.Prefix) string {
-	named := r.Header.Get("X-Forwarded-Host")
+	named := said(r, "X-Forwarded-Host")
 	named = strings.TrimSpace(named[strings.LastIndex(named, ",")+1:])
 	if IsTrusted(StripPort(r.RemoteAddr), trusted) && hostRe.MatchString(named) {
 		return named
