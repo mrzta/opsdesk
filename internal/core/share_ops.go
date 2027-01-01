@@ -55,6 +55,8 @@ func (o OpContext) keepOffer(device string, f *offer) error {
 	})
 }
 
+var errManyChanges = fail("rate_limited", "Too many changes. Try again in a minute.", 429)
+
 // OfferLAN is the PC's side: this network, with this key, and whether it is an exit node too; without both it shares nothing any more.
 func OfferLAN(ctx context.Context, op OpContext, network, key string, exit bool) (map[string]any, error) {
 	device := op.AppToken.Device
@@ -63,14 +65,18 @@ func OfferLAN(ctx context.Context, op OpContext, network, key string, exit bool)
 	}
 	was, there := offerOf(op.Meta.Load()[device])
 	if network == "" && !exit {
-		if there && (was.State == "on" || was.Exit == "on") {
+		if !there {
+			return op.sharing(ctx, device), nil
+		}
+		if !op.AppTokens.TakeChange("lan", op.AppToken.ID) {
+			return nil, errManyChanges
+		}
+		if was.State == "on" || was.Exit == "on" {
 			if err := op.link(ctx, device, offer{}); err != nil {
 				return nil, err
 			}
 		}
-		if there {
-			op.logFor("share_lan", device, "ended", field{Key: "net", Value: was.Net}, field{Key: "exit", Value: was.Exit})
-		}
+		op.logFor("share_lan", device, "ended", field{Key: "net", Value: was.Net}, field{Key: "exit", Value: was.Exit})
 		if err := op.keepOffer(device, nil); err != nil {
 			return nil, err
 		}
@@ -90,6 +96,9 @@ func OfferLAN(ctx context.Context, op OpContext, network, key string, exit bool)
 	}
 	if there && was.Net == network && was.Key == key && (was.Exit != "") == exit {
 		return op.sharing(ctx, device), nil
+	}
+	if !op.AppTokens.TakeChange("lan", op.AppToken.ID) {
+		return nil, errManyChanges
 	}
 	// Another network, or the app was installed again and this may be another place: that is a new question. What has not changed stays
 	// as the admin answered it.
