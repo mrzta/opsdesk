@@ -2,6 +2,7 @@
 # release, so one that is out for a while falls behind. This looks at the published image: is there a newer WireGuard, and is there a
 # vulnerability with a fix that was not known when it was built. When this fails GitHub writes to the maintainer. The answer to both is to
 # publish again: Actions, release, Run workflow, on main. The apps have their WireGuard watched in .github/dependabot.yml.
+# The image of cloudflare-ddns is looked at too. It is published again with Actions, cloudflare-ddns, Run workflow, on main.
 name: wireguard
 on:
   schedule:
@@ -26,3 +27,15 @@ jobs:
       - name: Is there a vulnerability with a fix?
         if: always()
         run: sh packaging/trivy-scan.sh "$IMAGE"
+  ddns:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      IMAGE: ghcr.io/mrzta/cloudflare-ddns:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: docker pull -q "$IMAGE"
+      - run: sh packaging/trivy-scan.sh "$IMAGE"
