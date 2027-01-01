@@ -5,14 +5,14 @@
 //   PLAYWRIGHT=/folder/with/node_modules/ node test/preview.mjs ../static /tmp/pictures [only]
 //
 // PLAYWRIGHT is where `playwright` is installed (the slash at the end counts); without it the folder of this file is tried.
-// `only` is a regular expression for the names of the pictures, like "devices.*phone" or "keyboard".
+// `only` is what has to be in the name of a picture, like "devices,phone" or "keyboard".
 import fs from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
 import path from "node:path";
 
 const { chromium } = createRequire(process.env.PLAYWRIGHT || import.meta.url)("playwright");
-const [dir, out, only = "."] = process.argv.slice(2);
+const [dir, out, only = ""] = process.argv.slice(2);
 if (!dir || !out) throw new Error("Give the folder of the built files and the folder for the pictures.");
 fs.mkdirSync(out, { recursive: true });
 
@@ -259,11 +259,11 @@ async function keyboard(name, size) {
   await end();
 }
 
-const want = new RegExp(only);
+const want = (name) => only.split(",").every((part) => name.includes(part));
 const jobs = [];
 for (const size of Object.keys(SIZES)) {
-  for (const scheme of ["light", "dark"]) for (const s of SCENES) { const name = `${s[0]}-${size}-${scheme}`; if (want.test(name)) jobs.push(() => picture(name, s, size, scheme)); }
-  if (want.test(`keyboard-${size}`)) jobs.push(() => keyboard(`keyboard-${size}`, size));
+  for (const scheme of ["light", "dark"]) for (const s of SCENES) { const name = `${s[0]}-${size}-${scheme}`; if (want(name)) jobs.push(() => picture(name, s, size, scheme)); }
+  if (want(`keyboard-${size}`)) jobs.push(() => keyboard(`keyboard-${size}`, size));
 }
 await Promise.all(Array.from({ length: 6 }, async () => { for (let job; (job = jobs.shift());) await job(); }));
 await browser.close();
