@@ -73,6 +73,14 @@ jobs:
           sudo apt-get install -y -qq "./dist/OpsDesk-VPN-$(cat .github/version)-amd64.deb"
           systemctl is-active opsdesk-vpn.service opsdesk-vpn-follow.service
           [ "$(opsdesk-vpn version)" = "OpsDesk VPN $(cat .github/version)" ]
+          # An update that breaks off: dpkg stopped the services for it, and the version that stays starts them again.
+          dpkg-deb -R "./dist/OpsDesk-VPN-$(cat .github/version)-amd64.deb" /tmp/broken
+          sed -i 's/^Version: .*/&.1/' /tmp/broken/DEBIAN/control
+          printf '#!/bin/sh\nexit 1\n' > /tmp/broken/DEBIAN/preinst
+          dpkg-deb --root-owner-group -b /tmp/broken /tmp/broken.deb
+          if sudo dpkg -i /tmp/broken.deb; then exit 1; fi
+          systemctl is-active opsdesk-vpn.service opsdesk-vpn-follow.service
+          [ "$(opsdesk-vpn version)" = "OpsDesk VPN $(cat .github/version)" ]
           # It looks for a new version by itself, until somebody says no. Nothing is asked of GitHub here.
           systemctl is-enabled opsdesk-vpn-update.timer && systemctl is-active opsdesk-vpn-update.timer
           sudo opsdesk-vpn update off
