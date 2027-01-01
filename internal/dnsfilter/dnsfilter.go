@@ -6,10 +6,12 @@ package dnsfilter
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"log"
 	"net"
 	"net/netip"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -144,10 +146,10 @@ func (f *Filter) udp(l net.PacketConn, slot int) {
 	for {
 		n, from, err := l.ReadFrom(buf)
 		if err != nil {
-			if ne, ok := err.(net.Error); ok && ne.Timeout() {
-				continue
+			if closed(err) {
+				return
 			}
-			return
+			continue
 		}
 		who := sender(from)
 		if !f.take(who, each) {
@@ -156,6 +158,7 @@ func (f *Filter) udp(l net.PacketConn, slot int) {
 		question := append([]byte{}, buf[:n]...)
 		go func() {
 			defer f.leave(who)
+			defer onlyThis()
 			if answer := f.answer(who, question, slot, "udp"); answer != nil {
 				_, _ = l.WriteTo(answer, from)
 			}
@@ -167,7 +170,10 @@ func (f *Filter) tcp(l net.Listener, slot int) {
 	for {
 		c, err := l.Accept()
 		if err != nil {
-			return
+			if closed(err) {
+				return
+			}
+			continue
 		}
 		who := sender(c.RemoteAddr())
 		if !f.take(who, eachTCP) {
@@ -176,6 +182,7 @@ func (f *Filter) tcp(l net.Listener, slot int) {
 		}
 		go func() {
 			defer func() { _ = c.Close(); f.leave(who) }()
+			defer onlyThis()
 			for {
 				_ = c.SetDeadline(time.Now().Add(idle))
 				question, err := receive(c)
@@ -188,6 +195,23 @@ func (f *Filter) tcp(l net.Listener, slot int) {
 				}
 			}
 		}()
+	}
+}
+
+// closed is whether a socket is done. Any other error passes, like too many open files: without this the devices with a rule would
+// have no names from then on, until the next start.
+func closed(err error) bool {
+	if errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	time.Sleep(50 * time.Millisecond)
+	return false
+}
+
+// onlyThis ends one question that breaks something here, and not the whole container with it: anybody in the VPN can ask anything.
+func onlyThis() {
+	if p := recover(); p != nil {
+		log.Printf("ERROR names: %v\n%s", p, debug.Stack())
 	}
 }
 

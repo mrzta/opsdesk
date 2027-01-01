@@ -35,7 +35,7 @@ func (s *Server) RunJobs(ctx context.Context) {
 	for _, old := range []string{"spool", "logs.db", "logs.db-wal", "logs.db-shm"} { // of versions up to 4.3
 		_ = os.RemoveAll(s.Config.Path(old))
 	}
-	core.FollowNames(ctx, s.OpContext) // what each device may reach: at once, not only with the first minute
+	safely(func() { core.FollowNames(ctx, s.OpContext) }) // what each device may reach: at once, not only with the first minute
 	next := time.NewTimer(firstRun)
 	defer next.Stop()
 	for {
@@ -44,16 +44,19 @@ func (s *Server) RunJobs(ctx context.Context) {
 			return
 		case <-next.C:
 		}
-		func() {
-			defer func() {
-				if p := recover(); p != nil { // one bad minute must not end all the next ones
-					log.Printf("ERROR jobs: %v\n%s", p, debug.Stack())
-				}
-			}()
-			s.Collect(context.WithoutCancel(ctx))
-		}()
+		safely(func() { s.Collect(context.WithoutCancel(ctx)) })
 		next.Reset(runEvery)
 	}
+}
+
+// safely: one bad minute must not end all the next ones, nor the VPN with them.
+func safely(do func()) {
+	defer func() {
+		if p := recover(); p != nil {
+			log.Printf("ERROR jobs: %v\n%s", p, debug.Stack())
+		}
+	}()
+	do()
 }
 
 // The backup file: a download, and an upload that is only checked. Restoring it is `backups.restore`.
