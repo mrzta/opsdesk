@@ -10,6 +10,31 @@ ExecStart=/usr/lib/opsdesk-vpn/opsdesk-service
 Restart=always
 RestartSec=2
 TimeoutStopSec=30
+# It is root, and has only the rights of root that it uses: the tunnel, the routes and the rules; the marks on its packets; and for what shares a
+# network, to make it somebody else (share_linux.go) and to end it. The kernel loads the modules for WireGuard and the rules by itself.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_KILL
+NoNewPrivileges=yes
+# It writes its own folder and /etc/hosts. Not only that one file is open to it, but /etc: other programs put a new file there in the place of the
+# old one, and the service would go on with the file that is gone.
+ProtectSystem=strict
+StateDirectory=opsdesk-vpn-client
+ReadWritePaths=/etc
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# Left out: SystemCallFilter, because its lists differ from one systemd to the next, and one call that is missing would end the VPN.
 
 [Install]
 WantedBy=multi-user.target

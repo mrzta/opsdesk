@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libadwaita-1-0 shellcheck >/dev/null
           shellcheck packaging/snap.sh packaging/snap-store.sh snap/hooks/* desktop/internal/vpn/linux/leaks.sh \
-            packaging/deb.sh packaging/deb/preinst packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm
+            packaging/deb.sh packaging/deb/preinst packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm packaging/deb/try.sh
           shellcheck -s bash packaging/deb/completion
           cd desktop && go vet ./gtk/... ./cmd/linuxservice ./cmd/cli ./internal/ui ./internal/vpn/linux
           go test ./gtk/... ./internal/window ./internal/desk/... ./internal/ui ./internal/core ./internal/vpn/...
@@ -82,6 +82,7 @@ jobs:
           if sudo dpkg -i /tmp/broken.deb; then exit 1; fi
           systemctl is-active opsdesk-vpn.service opsdesk-vpn-follow.service
           [ "$(opsdesk-vpn version)" = "OpsDesk VPN $(cat .github/version)" ]
+          sudo sh packaging/deb/try.sh # the service does its work with the protections of its unit
           # It looks for a new version by itself, until somebody says no. Nothing is asked of GitHub here.
           systemctl is-enabled opsdesk-vpn-update.timer
           systemctl is-active opsdesk-vpn-update.timer

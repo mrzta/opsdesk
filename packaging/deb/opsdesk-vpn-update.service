@@ -11,3 +11,9 @@ Type=oneshot
 ExecStart=/usr/bin/opsdesk-vpn update
 TimeoutStartSec=20min
 Nice=10
+# A PC that is switched off meanwhile waits for apt: one that is ended halfway leaves packages that are half installed, and then nothing more can be
+# installed until a person repairs it. So it is not told to stop, and has two minutes.
+KillSignal=SIGCONT
+TimeoutStopSec=2min
+# No protections as the other two have: apt runs the scripts of packages as root, and those may change anything. What protects this PC here is that
+# only a file with the signature of this project is installed.
