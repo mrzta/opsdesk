@@ -204,6 +204,10 @@ func confirm2FA(_ context.Context, op OpContext, in codeInput) (any, error) {
 		return nil, fail("invalid_code", "That code is not right. Check the clock on your phone and try the next one.", 400)
 	}
 	op.Auth.Limiter.Reset(key)
+	// Who signed in before gave the password alone. Somebody who stole it would be in from now on.
+	if err := op.Sessions.EndOthers(op.SessionID); err != nil {
+		log.Printf("ERROR the other browsers are still signed in: %v", err)
+	}
 	op.Log("2fa_enable", "")
 	return map[string]any{"codes": codes}, nil
 }
