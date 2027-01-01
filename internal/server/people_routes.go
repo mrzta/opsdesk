@@ -52,7 +52,7 @@ func (s *Server) handlePersonJoin(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&in) // what is none has no token, and is not found
 	found, err := core.Join(r.Context(), s.opCtx(r), in.Token, in.Device, logs.Cut(in.Machine, 100), in.Key, r.UserAgent())
 	if err != nil {
-		refuse(w, err)
+		refuseStranger(w, r, err)
 		return
 	}
 	s.Fresh()
@@ -83,7 +83,7 @@ func (s *Server) handlePersonLogin(w http.ResponseWriter, r *http.Request) {
 	found, err := core.PersonDevice(r.Context(), op, p, in.Device, logs.Cut(in.Machine, 100), in.Key)
 	if err != nil {
 		log.Printf("no device for %s: %v", p.Name, err)
-		refuse(w, err)
+		refuseStranger(w, r, err)
 		return
 	}
 	found["proof"] = base64.StdEncoding.EncodeToString(own)

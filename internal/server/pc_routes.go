@@ -32,7 +32,7 @@ func (s *Server) handlePCJoin(w http.ResponseWriter, r *http.Request) {
 	key, _ := body["public_key"].(string)
 	found, err := core.PCJoin(r.Context(), s.opCtx(r), code, key)
 	if err != nil {
-		refuse(w, err)
+		refuseStranger(w, r, err)
 		return
 	}
 	s.Fresh()
