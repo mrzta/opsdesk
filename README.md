@@ -21,7 +21,7 @@ Never rented a server before? [Every step, with what you see](docs/SETUP.md).
 2. **Make your account.** Open the link. The browser warns once, because your server made its own certificate: its SHA-256 fingerprint has to be
    the check code that the installer showed. Choose a long password and add an authenticator app.
 3. **Let two ports in,** at your hosting company or in your router: **TCP 8090** and **UDP 51820**.
-4. **Add people.** Press **Add person** for yourself and for everybody else. Each gets an invitation that works once, by mail or as a link, and up
+4. **Add people.** On the page *People*, press **Invite person** for yourself and for everybody else. Each gets an invitation that works once, by mail or as a link, and up
    to ten devices.
 5. **Connect your devices** with that invitation:
 
@@ -31,10 +31,10 @@ Never rented a server before? [Every step, with what you see](docs/SETUP.md).
    | Android | the file that ends in `.apk`, same page | press **Scan the code** |
    | Ubuntu 26.04 or newer | [opsdesk-vpn-desktop-amd64.deb](https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-desktop-amd64.deb), then `sudo apt install ./opsdesk-vpn-desktop-amd64.deb` | open **OpsDesk VPN**, paste the link, press **Next** |
    | Debian or Ubuntu without a screen | [`opsdesk-vpn-amd64.deb`](https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-amd64.deb), or [`arm64`](https://github.com/mrzta/opsdesk-vpn/releases/latest/download/opsdesk-vpn-arm64.deb) for a Raspberry Pi: the three lines below | `sudo opsdesk-vpn join`, paste the link |
-   | iPhone, Mac, router, anything else | the free WireGuard app | on the web page: the three dots beside **Add person**, then **iPhone, router or other device without our app** |
+   | iPhone, Mac, router, anything else | the free WireGuard app | on the web page: *Devices*, **Add device**, **WireGuard app** |
 
-6. **Hide it from your own server too,** if you want: on the web page press **Add** next to *Exit Nodes*, fill in your
-   [Private Internet Access](https://www.privateinternetaccess.com) account, and press **Route all here**.
+6. **Hide it from your own server too,** if you want: on the page *Exit nodes* press **Add exit node**, fill in your
+   [Private Internet Access](https://www.privateinternetaccess.com) account, and choose its devices: the three dots at it, then **Choose devices for it**.
 
 Without a screen, that is three lines. The last one asks for the link of your invitation:
 

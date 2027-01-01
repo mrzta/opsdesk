@@ -39,7 +39,7 @@ click in the bar at the top, press Ctrl+V and Enter.
   certificate: its *SHA-256 fingerprint* has to be the same. Then *Advanced* and *Continue*. Is it another one? Stop: somebody is in between.
 - Take a long password that you use nowhere else, and write it down: anyone on the internet can reach this page.
 - Then it asks for an **authenticator app** on your phone, like Google Authenticator. Scan the picture with it and type the 6 digits. Keep the recovery codes.
-- Now press **Add person** at the top, and type your own first name and mail address. The page offers to set up mail for invitations: skip that for now if you like. You get a **code** for a phone, and under *Type it by hand* three things for a PC: a **server**, a **name** and a **password**. Leave that page open.
+- Now open *People*, press **Invite person**, and type your own first name and mail address. The page offers to set up mail for invitations: skip that for now if you like. You get a **code** for a phone, and under *Type it by hand* three things for a PC: a **server**, a **name** and a **password**. Leave that page open.
 
 *Does the page not open?* On the website of your hosting company, look for *Firewall*, *Security group* or *Network*. Let two things in, from everywhere:
 **TCP 8090** and **UDP 51820**. Leave all other rules as they are, above all the one for port 22: that is your own way in. *(Is the server at home? Forward
@@ -69,7 +69,7 @@ newer ([more](../desktop/gtk/README.md#without-a-screen)).
 
 *You see:* **Protected**. *Does it say that the server did not answer?* Open UDP 51820 too, as in step 3.
 
-**5. Somebody else?** Press **Add person** again, and type their name and mail address: the invitation goes there by itself, once your server has a mail account. It works once, and the page that it
+**5. Somebody else?** Press **Invite person** again, and type their name and mail address: the invitation goes there by itself, once your server has a mail account. It works once, and the page that it
 opens says what to do on a phone and on a PC. Everybody has up to ten devices. They can connect and choose the exit, and nothing else. A new invitation later? Press the three dots at the person, then
 **Invite by mail or link**.
 
@@ -77,7 +77,7 @@ opens says what to do on a phone and on a PC. Everybody has up to ten devices. T
 
 - Android asks whether your browser may install apps, and warns, because the app is not in the Play Store. On a Galaxy phone, turn Auto Blocker off for this, **and
   on again afterwards**.
-- Open the app, press **Scan the code** and point the phone at the code of step 3. *Is that page closed?* Press **Device** beside your name, then **Show the code**. *Does the camera not
+- Open the app, press **Scan the code** and point the phone at the code of step 3. *Is that page closed?* On the page *People*, press the three dots at your name, then **Add a device**. *Does the camera not
   work?* Press **Enter it by hand** and type the server, the name and the password.
 - Android asks if the app may set up a VPN. Every VPN app gets this question. Choose OK.
 
@@ -88,12 +88,12 @@ connections without VPN**.
 visit. With an account of [Private Internet Access](https://www.privateinternetaccess.com) your devices go straight there instead.
 
 - Open the web page of your server again: in the app under *Settings*, **Manage the server on its web page**.
-- Press **Add** next to *Exit Nodes*. Fill in the name (like `p1234567`), the password and a country.
-- Then press **Route all here** at it, or choose it on each device: **Going out through**, and the name that starts with *PIA*.
+- On the page *Exit nodes*, press **Add exit node**. Fill in the name (like `p1234567`), the password and a country.
+- Then press the three dots at it and **Choose devices for it**, or choose it on each device: **Going out through**, and the name that starts with *PIA*.
 
 *You see:* "Going out through PIA-…". If it stops working you have no internet until it is back, or until you press Disconnect. **After Disconnect nothing is protected.**
 
-**Without our app** (iPhone, iPad, Mac, another Linux, or a PC that refuses it; a Debian or Ubuntu PC without a screen has our app, see step 4): on the web page press the three dots beside **Add person**, then **iPhone, router or other device without our app**, and use the code or the file in the free
+**Without our app** (iPhone, iPad, Mac, another Linux, or a PC that refuses it; a Debian or Ubuntu PC without a screen has our app, see step 4): on the web page open *Devices*, press **Add device**, then **WireGuard app**, and use the code or the file in the free
 WireGuard app. That app can't go straight to
 Private Internet Access, so your server then still sees where you go.
 
