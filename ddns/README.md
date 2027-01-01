@@ -30,7 +30,10 @@ Run the same line again whenever you like. It shows the list, and you type anoth
 - **Every name has its own token,** so the names can be in zones of several Cloudflare accounts. For a name of a domain that is on the list
   already, press Enter at the token: it then takes the same one as the name above it.
 - **To update it,** run the same line again and press Enter. Without a terminal, as from a timer, it asks nothing and only updates.
-- **For a script of your own:** `sudo DDNS_NAME=home.example.com CLOUDFLARE_API_TOKEN=… sh` at the end adds that name, without questions.
+  When the new version does not run, the one from before goes on.
+- **For a script of your own:** put the token in a file that only root can read, and end the line with
+  `sudo DDNS_NAME=home.example.com CLOUDFLARE_API_TOKEN_FILE=/root/cloudflare.token sh`. That adds the name without questions, and the file can go
+  afterwards. Do not write the token itself in the line: every user of the machine can see it there, and `sudo` writes it in its log.
 - **To remove all of it:** `docker rm -f cloudflare-ddns`, and delete `/opt/cloudflare-ddns` and `/etc/cloudflare-ddns`. The records at Cloudflare stay.
 
 ### Where the tokens are
