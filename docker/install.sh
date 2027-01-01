@@ -7,6 +7,7 @@
 # not start.
 # A new server gets its own network and published ports (compose.yaml). A server that is moved in
 # stays in the host's network (compose.host.yaml), so everything on its VPN address keeps answering.
+# All of it is in functions, and only the last line starts them: of a download that is cut off nothing runs.
 set -eu
 RAW=${OPSDESK_RAW:-https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main}
 DIR=${OPSDESK_DIR:-/opt/opsdesk}
@@ -48,6 +49,9 @@ is_public() { # an address on the internet, not one of a home, office or provide
     "" | 10.* | 127.* | 169.254.* | 192.168.* | 172.1[6-9].* | 172.2?.* | 172.3[01].* | 100.6[4-9].* | 100.[7-9]?.* | 100.1[01]?.* | 100.12[0-7].*) return 1 ;;
   esac
 }
+
+# main is the work itself. Its lines stand at the left, because some of them are texts that go over more than one line.
+main() {
 [ "$(id -u)" -eq 0 ] || die "You are signed in as $(id -un), not as root. Run the same line again, but with  | sudo ${OPSDESK_VPN_DOMAIN:+OPSDESK_VPN_DOMAIN=$OPSDESK_VPN_DOMAIN }sh  at the end."
 case $(uname -m) in x86_64 | amd64) ;; *) die "OpsDesk needs a server with an Intel or AMD processor (x86), and this one is $(uname -m). Order another one, not ARM." ;; esac
 command -v curl >/dev/null || die "curl is missing: apt install curl"
@@ -445,3 +449,6 @@ fi
 [ -z "$cert" ] || [ -n "$trusted" ] || { echo "Check code of this server. The certificate that your browser shows has the same one, as SHA-256; if not, somebody is in between:"; echo "$cert" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//'; }
 echo
 echo "To update OpsDesk later, run the same line again. Settings: $DIR/.env"
+}
+
+main
