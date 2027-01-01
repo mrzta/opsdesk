@@ -3,6 +3,7 @@
 ## 4.25.1 (2027-01-01)
 
 - **The installer looks first whether the server is ready.** Before a first install starts anything it checks that the server's Linux has WireGuard, that the port of the VPN and the port of the page are free, and that the disk has room. What is wrong is said all at once, with what to do, and nothing is started. With a name it also says where the name leads, and which program has port 443.
+- 4.25.0 did not come out: the new test of the uninstall script removed the image that the release was about to publish. This version has all of 4.25.0.
 - **A page of its own for a reverse proxy:** `docs/REVERSE-PROXY.md`, with what goes through the proxy and what never does, nginx, Caddy and Traefik, a proxy on another machine, how to see that it works, and what the usual faults look like.
 
 ## 4.25.0 (2027-01-01)

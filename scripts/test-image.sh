@@ -322,6 +322,7 @@ iptables -S OPSDESK-FWD | grep -q -- "-i wg0 -o .* -j ACCEPT" || fail "the firew
 ! iptables -S FORWARD | grep -q -- "-i wg0 -j DROP" || fail "everything is still held back"
 
 step "taken off again"
+docker tag "$OPSDESK_IMAGE" opsdesk:kept # a release publishes the image that was tested here, so it has to be there afterwards
 kept() { [ -f /etc/opsdesk-vpn/server.conf ] && [ -f "$OPSDESK_DIR/.env" ] && docker volume inspect opsdesk-state >/dev/null 2>&1; }
 clean() { [ ! -e /etc/opsdesk-vpn ] && [ ! -e /etc/wireguard ] && [ ! -e "$OPSDESK_DIR" ] && [ -z "$(docker images -q "$OPSDESK_IMAGE")" ]; }
 if sh docker/uninstall.sh < /dev/null >/dev/null 2>&1; then fail "removed without a yes"; fi
@@ -344,4 +345,6 @@ echo "$said" | grep -q "Nothing was started" || fail "it does not say that nothi
 [ -z "$(docker ps -aq -f name='^opsdesk$')" ] || fail "started on a server that was not ready"
 ip link delete blocker
 OPSDESK_UNINSTALL=yes sh docker/uninstall.sh >/dev/null || fail "uninstall, after an install that did not begin"
+docker tag opsdesk:kept "$OPSDESK_IMAGE" && docker rmi opsdesk:kept >/dev/null
+docker image inspect "$OPSDESK_IMAGE" >/dev/null || fail "the image that was tested is gone"
 echo "the image works"
