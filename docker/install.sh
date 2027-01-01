@@ -14,7 +14,8 @@ DIR=${OPSDESK_DIR:-/opt/opsdesk}
 OLD_STATE=/var/lib/opsdesk-vpn
 UNITS="opsdesk-vpn.service opsdesk-vpn-dns.service opsdesk-vpn-firewall.service opsdesk-vpn-history.timer
   opsdesk-vpn-patch.timer opsdesk-vpn-cert-renew.timer opsdesk-vpn-dns-lists.timer"
-die() { printf '\n%s\n' "$*" >&2; exit 1; }
+told=""
+die() { told=1; printf '\n%s\n' "$*" >&2; exit 1; }
 again="Run the same line again; nothing is lost."
 # get takes a file out of the image that is installed, so that the two always fit. An older image has none: then the newest.
 get() {
@@ -43,6 +44,93 @@ behind_proxy() {
   [ -z "$(tail -c1 .env)" ] || echo >> .env
   sed -i '/^OPSDESK_VPN_CANONICAL_URL=.*# by the installer$/d; /^OPSDESK_TRUSTED_PROXY=.*# by the installer$/d' .env
   [ -z "$1" ] || [ -n "$(setting OPSDESK_VPN_CANONICAL_URL)" ] || echo "OPSDESK_VPN_CANONICAL_URL=https://$1 # by the installer" >> .env
+}
+wait_healthy() {
+  for _ in $(seq 60); do
+    status=$(docker inspect -f '{{.State.Status}}' opsdesk 2>/dev/null || true)
+    state=$(docker inspect -f '{{.State.Health.Status}}' opsdesk 2>/dev/null || true)
+    [ "$state" != healthy ] || break
+    [ "$status" != exited ] && [ "$status" != dead ] || break
+    # Docker starts one that ends again, after a pause that doubles each time: the eighth is half a minute later.
+    [ "$(docker inspect -f '{{.RestartCount}}' opsdesk 2>/dev/null || echo 0)" -lt 8 ] || break
+    sleep 2
+  done
+}
+id_of() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || true; }
+number_of() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$1" 2>/dev/null | grep -Ex '[0-9]+([.][0-9]+)+' || true; }
+# What an install can change stays beside it until the new version works: these files, and which version the name of the image leads to here.
+kept="" tag="" stage=""
+undo() {
+  for f in $kept; do mv -f "$f.before" "$f" || true; done
+  kept=""
+  [ -z "$tag" ] || docker tag "$tag" "$IMAGE" >/dev/null 2>&1 || true
+  tag=""
+}
+# broke_off is for an end that nobody planned: Ctrl-C, a full disk, a connection to this server that is gone.
+broke_off() {
+  case $stage in
+    files)
+      undo
+      [ -n "$told" ] || printf '\n%s\n' "The installer stopped before it was done. Nothing was started, and what was there is as it was. $again" >&2
+      ;;
+    started) go_back "The installer was stopped before OpsDesk worked. Run the same line again." ;;
+  esac
+}
+# save_copy keeps what a new version could change, for root only: the keys, the settings and the accounts. Without the history of the traffic, which
+# is a database in use, and without the key for saved passwords, which belongs in no copy. The last three stay.
+save_copy() {
+  place=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/opsdesk-vpn"}}{{.Source}}{{end}}{{end}}' opsdesk) || place=""
+  [ -d "$place" ] || die "$no_copy"
+  mkdir -p /var/backups
+  number=$(number_of "$before")
+  copy=/var/backups/opsdesk-before-update-$(date +%Y%m%d-%H%M%S)${number:+-from-$number}.tar.gz
+  set --
+  for p in /etc/wireguard /etc/opsdesk-vpn "$PWD" "$place"; do [ ! -e "$p" ] || set -- "$@" "${p#/}"; done
+  (umask 077; tar -C / --exclude='*history.db*' --exclude=master.key --exclude='*.before' -czf "$copy" "$@" 2>/dev/null || [ $? -eq 1 ]) || { rm -f "$copy"; die "$no_copy"; }
+  printf '%s\n' /var/backups/opsdesk-before-update-*.tar.gz | sort -r | tail -n +4 | while read -r old; do rm -f "$old"; done
+  echo "Saved the keys, the settings and the accounts as they are now to $copy"
+}
+first="" moving="" before="" copy=""
+no_copy="A copy of the keys and the settings could not be made in /var/backups, so nothing was changed. Is the disk full? Look with: df -h. Then run the same line again."
+go_back() { # why
+  stage=""
+  trap '' INT TERM HUP
+  if [ -z "$first" ]; then
+    new=$(id_of "$IMAGE")
+    undo # the files that fit what ran before
+    docker_image=$IMAGE
+    if [ -n "$before" ] && [ "$before" != "$new" ]; then docker_image=$(stay); fi
+    OPSDESK_IMAGE=$docker_image docker compose --progress quiet up -d >/dev/null 2>&1 || true
+    wait_healthy
+    [ "$state" = healthy ] || die "$1
+What ran before does not start either.${copy:+ The keys, the settings and the accounts from before are in $copy}"
+    [ "$before" != "$new" ] || die "$1
+It runs again with the settings from before. Nothing was lost."
+    die "$1
+The version from before runs again, and stays until you run the same line again. Nothing was lost."
+  fi
+  docker compose --progress quiet down >/dev/null 2>&1 || true # so that the next run moves the data again
+  undo
+  [ -n "$moving" ] || die "$1"
+  # shellcheck disable=SC2086  # a list
+  systemctl enable --now $UNITS >/dev/null 2>&1 || true
+  die "$1
+The installed package is running again. Nothing was lost."
+}
+# stay writes the version from before into .env, so that Docker does not take the one that did not start again, also not after a "pull".
+# The next run of this installer takes the line out. The version goes by its number, which is always the same one; without a number by its id.
+stay() {
+  name_of=${IMAGE%@*}
+  case ${name_of##*/} in *:*) name_of=${name_of%:*} ;; esac
+  number=$(number_of "$before")
+  stays=$name_of:$number
+  [ -n "$number" ] && docker tag "$before" "$stays" >/dev/null 2>&1 || stays=$before
+  { # it has to run again, also when the disk is full
+    sed -i '/^OPSDESK_IMAGE=.* # by the installer$/d' .env
+    [ -z "$(tail -c1 .env)" ] || echo >> .env
+    echo "OPSDESK_IMAGE=$stays # by the installer" >> .env
+  } 2>/dev/null || true
+  echo "$stays"
 }
 is_public() { # an address on the internet, not one of a home, office or provider network
   case "$1" in
@@ -74,25 +162,39 @@ fi
 
 mkdir -p "$DIR"
 cd "$DIR"
+before=$(docker inspect -f '{{.Image}}' opsdesk 2>/dev/null) || before="" # the version that runs now
+trap broke_off EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+# An update changes these. They are kept until it has worked, so that a failed one leaves this folder as it was.
+stage=files
+if [ -f .env ]; then
+  chmod 600 .env # the link of a backup can be in it for a while
+  for f in compose.yaml compose.domain.yaml .env; do
+    [ ! -f "$f" ] || { cp -p "$f" "$f.before"; kept="$kept $f"; }
+  done
+fi
+# After an update that did not start the version from before stayed. Now the newest gets another try.
+stayed=$(sed -n 's/^OPSDESK_IMAGE=\(.*\) # by the installer$/\1/p' .env 2>/dev/null | tail -n1)
+[ -z "$stayed" ] || { sed -i '/^OPSDESK_IMAGE=.* # by the installer$/d' .env; echo "An update did not start here before, so this server stayed on $stayed. The newest version gets another try."; }
 # The one that Docker will take too: from this line, from .env, or the newest.
 IMAGE=${OPSDESK_IMAGE:-$(setting OPSDESK_IMAGE)}
 IMAGE=${IMAGE:-ghcr.io/mrzta/opsdesk:latest}
+[ -n "${OPSDESK_IMAGE:-}" ] || [ -z "$(setting OPSDESK_IMAGE)" ] ||
+  echo "This server stays on $IMAGE, because $DIR/.env says OPSDESK_IMAGE. For the newest version take that line out, and run the same line again."
 if [ -z "${OPSDESK_IMAGE:-}" ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   echo "Downloading OpsDesk. This can take a few minutes ..."
-  docker pull -q "$IMAGE" >/dev/null || die "The download failed. $again"
+  # Versions that no container uses go first, or each update fills the disk a little more. The one that runs now stays, also after this update.
+  docker image prune -f --filter "label=org.opencontainers.image.title=OpsDesk VPN" >/dev/null 2>&1 || true
+  tag=$(id_of "$IMAGE")
+  docker pull -q "$IMAGE" >/dev/null || die "The download failed. Is the disk full? Look with: df -h. $again"
 fi
+[ -z "$before" ] || [ "$before" = "$(id_of "$IMAGE")" ] || save_copy
 file=compose.yaml
 if [ -f compose.yaml ]; then
   ! grep -q '^ *network_mode: host' compose.yaml || file=compose.host.yaml
 elif ls /etc/wireguard/*.conf >/dev/null 2>&1; then
   file=compose.host.yaml
-fi
-# An update changes these. They are kept until it has worked, so that a failed one leaves this folder as it was.
-kept=""
-if [ -f .env ]; then
-  for f in compose.yaml compose.domain.yaml .env; do
-    [ ! -f "$f" ] || { cp -p "$f" "$f.before"; kept="$kept $f"; }
-  done
 fi
 get "$file" compose.yaml
 if [ ! -f .env ]; then
@@ -105,6 +207,7 @@ if [ ! -f .env ]; then
     [ -s master.key ] || (umask 077; head -c 32 /dev/urandom > master.key.new && mv master.key.new master.key)
     echo "COMPOSE_FILE=compose.yaml:compose.secrets.yaml" >> .env.new
   fi
+  chmod 600 .env.new
   mv .env.new .env
 fi
 # The host's network mode cannot change the host's sysctl (the container has no privileges): do it here.
@@ -222,34 +325,8 @@ fi
 Nothing was started. Put that right and run the same line again."
 [ -z "$notes" ] || printf 'Before it starts:%s\n\n' "$notes"
 
-wait_healthy() {
-  for _ in $(seq 60); do
-    status=$(docker inspect -f '{{.State.Status}}' opsdesk 2>/dev/null || true)
-    state=$(docker inspect -f '{{.State.Health.Status}}' opsdesk 2>/dev/null || true)
-    [ "$state" != healthy ] || break
-    [ "$status" != exited ] && [ "$status" != dead ] || break
-    sleep 2
-  done
-}
-first="" moving=""
-before=$(docker inspect -f '{{.Image}}' opsdesk 2>/dev/null) || before="" # the version that runs now
-go_back() { # why
-  if [ -z "$first" ] && [ -n "$before" ] && [ "$before" != "$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null)" ]; then
-    for f in $kept; do mv -f "$f.before" "$f"; done # the files that fit the version from before
-    kept=""
-    OPSDESK_IMAGE=$before docker compose --progress quiet up -d >/dev/null 2>&1 || true
-    wait_healthy
-    [ "$state" != healthy ] || die "$1
-The version from before runs again. Nothing was lost."
-  fi
-  [ -z "$first" ] || docker compose --progress quiet down >/dev/null 2>&1 || true # so that the next run moves the data again
-  [ -n "$moving" ] || die "$1"
-  # shellcheck disable=SC2086  # a list
-  systemctl enable --now $UNITS >/dev/null 2>&1 || true
-  die "$1
-The installed package is running again. Nothing was lost."
-}
-
+# From here on a run that ends before OpsDesk works goes back to what was there. It goes on when the connection to this server breaks off:
+# that can be one through the VPN, which starts again now.
 if [ -z "$(docker ps -aq -f name='^opsdesk$')" ]; then
   first=1
   if [ -d "$OLD_STATE" ] || ls /etc/wireguard/*.conf >/dev/null 2>&1; then
@@ -257,8 +334,13 @@ if [ -z "$(docker ps -aq -f name='^opsdesk$')" ]; then
     mkdir -p /var/backups
     set --
     for p in etc/wireguard etc/opsdesk-vpn etc/default/opsdesk-vpn var/lib/opsdesk-vpn; do [ ! -e "/$p" ] || set -- "$@" "$p"; done
-    [ $# -eq 0 ] || { (umask 077; tar -C / -czf "$saved" "$@" 2>/dev/null || [ $? -eq 1 ]); echo "Saved the current setup to $saved"; }
+    if [ $# -gt 0 ]; then
+      (umask 077; tar -C / -czf "$saved" "$@" 2>/dev/null || [ $? -eq 1 ]) || { rm -f "$saved"; die "$no_copy"; }
+      echo "Saved the current setup to $saved"
+    fi
   fi
+  stage=started
+  trap '' HUP
   if systemctl cat opsdesk-vpn.service >/dev/null 2>&1; then
     moving=1
     echo "Moving OpsDesk into the container (WireGuard keeps running) ..."
@@ -271,7 +353,7 @@ if [ -z "$(docker ps -aq -f name='^opsdesk$')" ]; then
     done
   fi
   # Data of the previous host install and its key for saved credentials.
-  docker compose --progress quiet up --no-start
+  docker compose --progress quiet up --no-start || go_back "The container could not be made (see above). Is the disk full? Put that right and run the same line again."
   set -- --volumes-from opsdesk
   [ ! -d "$OLD_STATE" ] || set -- "$@" -v "$OLD_STATE:/old:ro"
   docker run --rm --network none --entrypoint sh "$@" "$IMAGE" -ec '
@@ -286,6 +368,8 @@ fi
 
 echo "Starting ..."
 no_name="" started=1 behind=""
+stage=started
+trap '' HUP
 docker compose --progress quiet up -d || started=""
 if [ -n "$started" ] && [ -n "$name" ] && grep -q '# by the installer$' .env; then
   behind_proxy "" # the name has port 443 for itself now
@@ -313,9 +397,13 @@ fi
   echo VPN_PORT=51821 >> $DIR/.env"
 wait_healthy
 if [ "$state" != healthy ]; then
-  docker compose logs --tail 30 opsdesk >&2
+  docker compose logs --tail 30 opsdesk >&2 || true
   go_back "OpsDesk did not start (see above). Run the same line again. Still not? Report it at https://github.com/mrzta/opsdesk-vpn/issues, without the link if you see one."
 fi
+# It works, so this is what stays.
+stage=""
+for f in $kept; do rm -f "$f.before"; done
+kept=""
 docker exec opsdesk rm -f /var/lib/opsdesk-vpn/.moving
 [ "$restore_env" = 0 ] || sed -i '/^OPSDESK_VPN_RESTORE_URL=/d' .env
 # The container starts WireGuard from now on.
@@ -340,7 +428,7 @@ if ! docker exec opsdesk test -f $STATE/admin.json; then
       docker exec opsdesk opsdesk make-vpn "$host" || true
       docker restart opsdesk >/dev/null # with the new network, and a certificate for its addresses
       wait_healthy
-      [ "$state" = healthy ] || { docker compose logs --tail 30 opsdesk >&2; go_back "OpsDesk did not start again. Run the same line again."; }
+      [ "$state" = healthy ] || { docker compose logs --tail 30 opsdesk >&2 || true; go_back "OpsDesk did not start again. Run the same line again."; }
     fi
   fi
   token=$(docker exec opsdesk cat $STATE/setup-token 2>/dev/null) || token=""
@@ -400,7 +488,6 @@ else
   fi
   echo
 fi
-for f in $kept; do rm -f "$f.before"; done
 [ -z "$moving" ] || echo "The old package is off but still installed, in case you want to go back."
 [ -z "$no_name" ] || { echo "$no_name"; echo; }
 if [ -n "$behind" ]; then
@@ -448,6 +535,8 @@ END
 fi
 [ -z "$cert" ] || [ -n "$trusted" ] || { echo "Check code of this server. The certificate that your browser shows has the same one, as SHA-256; if not, somebody is in between:"; echo "$cert" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//'; }
 echo
+[ -z "$copy" ] || echo "Something wrong with this version? What was there before is in $copy, and the way back to it is here:
+https://github.com/mrzta/opsdesk-vpn/blob/main/docs/SERVER.md#go-back-to-the-version-from-before"
 echo "To update OpsDesk later, run the same line again. Settings: $DIR/.env"
 }
 

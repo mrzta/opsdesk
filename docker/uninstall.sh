@@ -5,7 +5,7 @@
 #   curl -fsSL .../docker/uninstall.sh | OPSDESK_UNINSTALL=yes sh
 # OPSDESK_KEEP_DATA=1 keeps the keys, the devices and the admin account: the next install is the same VPN again.
 # Docker itself stays, and so does what is not from here: another WireGuard tunnel, the package of an older OpsDesk,
-# its copy in /var/backups, and cloudflare-ddns.
+# its copy in /var/backups, and cloudflare-ddns. The copies that updates made go with the rest: the keys are in them.
 # All of it is in functions, and only the last line starts them: of a download that is cut off nothing runs.
 set -eu
 DIR=${OPSDESK_DIR:-/opt/opsdesk}
@@ -74,7 +74,7 @@ fi
 
 left=""
 if [ -z "$keep" ]; then
-  rm -rf /etc/opsdesk-vpn "$DIR"
+  rm -rf /etc/opsdesk-vpn "$DIR" /var/backups/opsdesk-before-update-*
   # /etc/wireguard can hold a tunnel that is not from here. Only when ours is the one tunnel in it, all of it goes.
   others=$(find /etc/wireguard -maxdepth 1 -name '*.conf' ! -name "${card:-wg0}.conf" 2>/dev/null | head -n1)
   if [ -z "$ours" ]; then
