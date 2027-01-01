@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/mrzta/opsdesk/internal/config"
 	"github.com/mrzta/opsdesk/internal/helper"
+	"github.com/mrzta/opsdesk/internal/invites"
 	"github.com/mrzta/opsdesk/internal/jsonstate"
 )
 
@@ -136,4 +138,35 @@ func TestACodeIsNotUsedUpForNothing(t *testing.T) {
 			t.Error("a code works after its time")
 		}
 	})
+}
+
+// Whoever has something of a device that was removed gets no other device of that name with it.
+func TestNothingOfARemovedDeviceIsLeft(t *testing.T) {
+	dir := t.TempDir()
+	op := NewOpContext(config.Config{State: dir, ActionLog: filepath.Join(dir, "actions.log")}, &slowPC{namesHelper: namesHelper{own: map[string]string{}}})
+	code, _, err1 := op.PCs.NewCode("pc")
+	others, _, err2 := op.PCs.NewCode("tv")
+	token, _, err3 := op.AppTokens.Create("PC pc", "manage", "pc", 0)
+	_, _, err4 := op.Invites.Create("pc", "", "24h", "admin")
+	// The links can not be saved: that keeps nothing else. There the path of a new file beside them is too long.
+	deep := dir
+	for len(deep) < 4080 {
+		deep = filepath.Join(deep, strings.Repeat("d", min(200, 4080-len(deep))))
+	}
+	if err := errors.Join(err1, err2, err3, err4, os.MkdirAll(deep, 0o700), os.Link(op.Config.Path("invites.json"), filepath.Join(deep, "i"))); err != nil {
+		t.Fatal(err)
+	}
+	op.Invites = invites.NewStore(filepath.Join(deep, "i"))
+	if said := op.endAccess("pc"); len(said) != 1 {
+		t.Errorf("the admin is told %v", said)
+	}
+	if op.AppTokens.Verify(token, "10.8.0.2") != nil {
+		t.Error("its app goes on")
+	}
+	if d, _, _ := op.PCs.UseCode(code); d != "" {
+		t.Error("its code works")
+	}
+	if d, _, _ := op.PCs.UseCode(others); d != "tv" {
+		t.Error("the code of another device is gone")
+	}
 }

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -306,13 +307,11 @@ func disableClient(ctx context.Context, op OpContext, in nameInput) (any, error)
 	return done(in.Name, "disable", 0), nil
 }
 
-// endAccess ends the links and app tokens of a removed device; a warning when that could not be saved.
+// endAccess ends the links, the code and the app tokens of a removed device; a warning when that could not be saved.
 func (o OpContext) endAccess(name string) []string {
-	_, err := o.Invites.RevokeClient(name)
-	if err == nil {
-		_, err = o.AppTokens.Revoke(func(t apptokens.Token) bool { return t.Device == name })
-	}
-	if err != nil {
+	_, err1 := o.Invites.RevokeClient(name)
+	_, err2 := o.AppTokens.Revoke(func(t apptokens.Token) bool { return t.Device == name })
+	if err := errors.Join(err1, err2, o.PCs.Forget(name)); err != nil {
 		o.logFor("remove", name, "error: links or app tokens stayed: "+err.Error())
 		return []string{"The invite link or connected app of " + name + " could not be turned off."}
 	}

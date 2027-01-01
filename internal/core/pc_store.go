@@ -115,6 +115,18 @@ func (s *PCStore) UseCode(code string) (device string, giveBack func() error, er
 	return row.Device, giveBack, jsonstate.WriteJSON(s.path, f)
 }
 
+// Forget ends the codes of a device that is gone. The next one of that name is another device.
+func (s *PCStore) Forget(device string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.read()
+	had := len(f.Codes)
+	if maps.DeleteFunc(f.Codes, func(_ string, r pcCodeRow) bool { return r.Device == device }); len(f.Codes) == had {
+		return nil
+	}
+	return jsonstate.WriteJSON(s.path, f)
+}
+
 // Next is where the server moves to, or nil.
 func (s *PCStore) Next() *Place {
 	s.mu.Lock()
