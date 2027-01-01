@@ -1,5 +1,6 @@
-# Every Monday: is there a newer WireGuard for the Windows app? Then a pull request waits for a yes, and the checks test the
-# app with it. Merging it is a push to main, so it publishes a new version.
+# Every Monday: is there a newer WireGuard for the apps? Then a pull request waits for a yes, and the checks test the
+# app with it. Merging it is a push to main, so it publishes a new version. The desktop apps: the Go libraries, which also say which
+# driver the Windows app gets. The server's image is looked at in workflows/wireguard.yml.
 version: 2
 updates:
   - package-ecosystem: gomod
@@ -11,6 +12,14 @@ updates:
     groups:
       wireguard:
         patterns: ["golang.zx2c4.com/*"]
+  # The Android app: WireGuard's own library. Its checksums are in android/gradle/verification-metadata.xml: a pull request for it
+  # needs the new ones there too, or the app does not build.
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: "com.wireguard.android:*"
   # The actions are pinned to one exact version: whoever takes over one of them can not change a release here. Once a month: are there newer ones?
   - package-ecosystem: github-actions
     directory: /

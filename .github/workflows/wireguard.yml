@@ -1,0 +1,28 @@
+# Every Monday: is the server that people run still good? The image gets the newest WireGuard when it is built, and is only built for a
+# release, so one that is out for a while falls behind. This looks at the published image: is there a newer WireGuard, and is there a
+# vulnerability with a fix that was not known when it was built. When this fails GitHub writes to the maintainer. The answer to both is to
+# publish again: Actions, release, Run workflow, on main. The apps have their WireGuard watched in .github/dependabot.yml.
+name: wireguard
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  published:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      IMAGE: ghcr.io/mrzta/opsdesk:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: docker pull -q "$IMAGE"
+      - name: Is there a newer WireGuard?
+        run: sh packaging/wireguard-check.sh "$IMAGE"
+      - name: Is there a vulnerability with a fix?
+        if: always()
+        run: sh packaging/trivy-scan.sh "$IMAGE"

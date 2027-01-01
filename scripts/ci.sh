@@ -13,7 +13,7 @@ if want lint; then
   sh frontend/build.sh
   step "shellcheck"
   shellcheck frontend/build.sh scripts/ci.sh scripts/test-image.sh scripts/authors.sh scripts/scan.sh .githooks/* docker/install.sh docker/uninstall.sh \
-    packaging/scan-image.sh packaging/trivy-scan.sh packaging/go-live.sh packaging/next-version.sh
+    packaging/scan-image.sh packaging/trivy-scan.sh packaging/wireguard-check.sh packaging/go-live.sh packaging/next-version.sh
 fi
 if want go; then
   step "the server: format, vet, tests"

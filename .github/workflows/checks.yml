@@ -37,6 +37,9 @@ jobs:
       # change here, and not only the release.
       - if: matrix.part == 'image'
         run: sudo sh packaging/scan-image.sh opsdesk:test && sudo sh packaging/trivy-scan.sh opsdesk:test
+      # An image that was built just now has the newest WireGuard. This is here to prove that the check of every Monday (wireguard.yml) works.
+      - if: matrix.part == 'image'
+        run: sudo sh packaging/wireguard-check.sh opsdesk:test
       # What was tested, to try on a server before it is released.
       - if: matrix.part == 'image'
         shell: bash # with pipefail: an image that is not there must stop this, and not save an empty file
