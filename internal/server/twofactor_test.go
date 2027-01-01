@@ -70,6 +70,10 @@ func TestTheAdminNeedsTwoFactor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	other, err := s.Sessions.Create("who stole the password", "203.0.113.7")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if status, out := do("POST", "/api/v1/ops/security.confirm_2fa", map[string]string{"code": code}); status != http.StatusOK || out["codes"] == nil {
 		t.Fatalf("%d %v", status, out)
 	}
@@ -77,4 +81,7 @@ func TestTheAdminNeedsTwoFactor(t *testing.T) {
 		t.Errorf("the page is not told: %v", out)
 	}
 	closed("with it", false)
+	if s.Sessions.CheckAndTouch(other, "203.0.113.7") {
+		t.Error("who signed in with the password alone is in now")
+	}
 }
