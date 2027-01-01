@@ -143,6 +143,9 @@ func aboutMe(ctx context.Context, op OpContext) map[string]any {
 		me["names"], me["ending"], me["host"] = names, str(op.netStatus(ctx)["ending"]), self // host: what the others call this device
 	}
 	me["peers"], me["peer_to_peer"] = op.peersFor(ctx, tok.Device)
+	said := op.Meta.Load()[tok.Device]
+	_, me["peer_to_peer_said"] = said["peer_to_peer"]
+	me["peer_local"] = str(said["peer_local"])
 	me["ways"] = op.serverWays(ctx)
 	me["can_set_exit"] = tok.Scope == "exit" || op.Accounts.TOTPEnabled()
 	return me

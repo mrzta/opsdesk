@@ -129,3 +129,49 @@ func tendShare(state *appState) {
 		})
 	}()
 }
+
+// tendPeers reaches the other devices without the server in between where that works: the server hears that this PC wants it, and the
+// service which devices those are (share.go).
+func tendPeers(state *appState) {
+	step := nextPeersStep(state.status, state.update.Link == core.Live, state.vpn.status)
+	if step == (peersStep{}) || state.peersBusy || time.Now().Before(state.peersNext) {
+		return
+	}
+	state.peersBusy, state.peersNext = true, time.Now().Add(10*time.Second)
+	settings, local, peers := state.settings, state.vpn.status.Local, state.status.Me.Peers
+	go func() {
+		defer safe.Catch(appLog, "other devices", afterFault(state, func(error) { state.peersBusy = false }))
+		var out wire.Response
+		var err error
+		if step.Say {
+			err = sayPeers(settings, local)
+		}
+		if step.Tell && err == nil {
+			out, err = ask(wire.Request{Op: wire.OpPeers, Peers: peers})
+		}
+		post(state, func() {
+			state.peersBusy = false
+			if err != nil {
+				state.peersNext = time.Now().Add(time.Minute)
+				appLog("other devices without the server: %v", err)
+			} else if step.Say && state.status != nil {
+				state.status = saidPeers(state.status, true, local)
+			}
+			if out.Status != nil {
+				state.vpn.status = out.Status
+			}
+		})
+	}()
+}
+
+// sayPeers tells the server that this PC wants to reach its other devices by itself, and where it is on its own network.
+func sayPeers(settings core.Settings, local string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	client, err := deviceClient(ctx, settings)
+	if err != nil {
+		return err
+	}
+	defer client.CloseIdleConnections()
+	return client.WantDirect(ctx, true, local)
+}

@@ -29,7 +29,8 @@ type peer struct {
 	DNSName string `json:"dns_name"`        // with the ending
 	Owner   string `json:"owner,omitempty"` // "": the server did not say
 	Online  *bool  `json:"online,omitempty"`
-	Direct  bool   `json:"direct,omitempty"` // reached without the server in between, now
+	Direct  bool   `json:"direct,omitempty"`  // reached without the server in between, now
+	Relayed bool   `json:"relayed,omitempty"` // this PC tries that, and it goes through the server now
 	Self    bool   `json:"self,omitempty"`
 }
 
@@ -39,6 +40,8 @@ func (m peer) row() []string {
 	case m.Self:
 	case m.Direct:
 		state = "online, direct"
+	case m.Relayed && m.Online != nil && *m.Online:
+		state = "online, through the server"
 	case m.Online != nil && *m.Online:
 		state = "online"
 	case m.Online != nil:
@@ -91,6 +94,7 @@ func (c *cli) machines(known *core.Status, st *wire.Status) []peer {
 	}
 	for i := range others {
 		others[i].Direct = slices.Contains(st.Direct, others[i].Address)
+		others[i].Relayed = !others[i].Direct && slices.ContainsFunc(st.Peers, func(p wire.Peer) bool { return p.Address == others[i].Address })
 	}
 	slices.SortFunc(others, func(a, b peer) int {
 		x, _ := netip.ParseAddr(a.Address)

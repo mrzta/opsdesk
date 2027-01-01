@@ -25,6 +25,7 @@ sh packaging/scan-image.sh "$OPSDESK_IMAGE"
 step "install"
 sh docker/install.sh || fail "the installer"
 healthy
+[ "$(cat /etc/modules-load.d/opsdesk.conf)" = wireguard ] || fail "WireGuard is not loaded when this server starts again"
 for file in compose.yaml compose.secrets.yaml; do cmp "$file" "$OPSDESK_DIR/$file" || fail "$file is not the one of this version"; done
 inside cat $STATE/tls/cert.pem > "$OPSDESK_DIR/cert.pem"
 url=$(docker logs opsdesk 2>&1 | grep -o "https://$ip:8090/setup?token=[0-9a-f]\{48\}") || fail "no setup link"
@@ -324,7 +325,7 @@ iptables -S OPSDESK-FWD | grep -q -- "-i wg0 -o .* -j ACCEPT" || fail "the firew
 step "taken off again"
 docker tag "$OPSDESK_IMAGE" opsdesk:kept # a release publishes the image that was tested here, so it has to be there afterwards
 kept() { [ -f /etc/opsdesk-vpn/server.conf ] && [ -f "$OPSDESK_DIR/.env" ] && docker volume inspect opsdesk-state >/dev/null 2>&1; }
-clean() { [ ! -e /etc/opsdesk-vpn ] && [ ! -e /etc/wireguard ] && [ ! -e "$OPSDESK_DIR" ] && [ -z "$(docker images -q "$OPSDESK_IMAGE")" ]; }
+clean() { [ ! -e /etc/modules-load.d/opsdesk.conf ] && [ ! -e /etc/opsdesk-vpn ] && [ ! -e /etc/wireguard ] && [ ! -e "$OPSDESK_DIR" ] && [ -z "$(docker images -q "$OPSDESK_IMAGE")" ]; }
 if sh docker/uninstall.sh < /dev/null >/dev/null 2>&1; then fail "removed without a yes"; fi
 OPSDESK_UNINSTALL=yes OPSDESK_KEEP_DATA=1 sh docker/uninstall.sh >/dev/null || fail "uninstall, keeping the data"
 [ -z "$(docker ps -aq -f name='^opsdesk$')" ] || fail "the container is still there"

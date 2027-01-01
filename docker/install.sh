@@ -174,6 +174,15 @@ note() { notes="$notes
 - $1"; }
 listens() { ss -H -l -n "-$1" "sport = :$2" 2>/dev/null | grep -q .; } # u or t, and a port
 holds() { ss -H -l -n -p "-$1" "sport = :$2" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -n1; }
+# WireGuard itself is part of this server's Linux, not of the image: a container has no Linux of its own. It is loaded now, and each time
+# the server starts. Where it is built in there is nothing to load.
+if modprobe wireguard 2>/dev/null && [ -d /etc/modules-load.d ]; then echo wireguard > /etc/modules-load.d/opsdesk.conf; fi
+# So it is also this server's own updates that keep it new.
+[ ! -f /var/run/reboot-required ] ||
+  note "This server has an update that waits for a restart. When that is a new Linux, the WireGuard in it is not in use yet. Once it suits you: reboot"
+if command -v apt-get >/dev/null 2>&1 && ! dpkg -s unattended-upgrades >/dev/null 2>&1; then
+  note "This server does not update itself, so its Linux, with WireGuard in it, grows old. To change that: apt-get install -y unattended-upgrades"
+fi
 if [ "$file" = compose.yaml ] && [ -z "$(docker ps -aq -f name='^opsdesk$')" ]; then
   # WireGuard is part of Linux since version 5.6. A server that is itself a container of the hosting company often has none.
   if ip link add opsdesk-check type wireguard 2>/dev/null; then

@@ -138,7 +138,7 @@ func (a *answers) ShareLAN(_ context.Context, network, key string, exit bool) (*
 	return lan, nil
 }
 
-func (a *answers) WantDirect(_ context.Context, on bool) error {
+func (a *answers) WantDirect(_ context.Context, on bool, _ string) error {
 	a.asked = append(a.asked, fmt.Sprintf("direct %v", on))
 	a.me.PeerToPeer = on
 	return a.err
@@ -603,7 +603,7 @@ func TestShareTheNetwork(t *testing.T) {
 // Other devices without the server in between: the server is asked, and what follows it brings the devices to the service.
 func TestDirectToOtherDevices(t *testing.T) {
 	s := newScreen(t, "")
-	s.service.st = wire.Status{Phase: "active", Want: true, Connected: true, Handshake: 1, Here: "10.8.0.1"}
+	s.service.st = wire.Status{Phase: "active", Want: true, Connected: true, Handshake: 1, Here: "10.8.0.1", Reaches: true}
 	_ = core.SaveSettings(core.Settings{Address: "https://vpn.example.com:8090"})
 	if code := s.run([]string{"set", "--direct"}); code != cliDone || strings.Join(s.server.asked, ",") != "direct true" {
 		t.Fatalf("%d %v %s", code, s.server.asked, s.errs)
@@ -625,6 +625,9 @@ func TestDirectToOtherDevices(t *testing.T) {
 	}
 	if told != 1 {
 		t.Fatalf("told %d times: %+v", told, s.service.got)
+	}
+	if code := s.run([]string{"status"}); code != cliDone || !strings.Contains(s.out.String(), "online, through the server") {
+		t.Errorf("%d %s %s", code, s.out, s.errs)
 	}
 	s.service.st.Direct = []string{"10.8.0.9"}
 	s.out.Reset()

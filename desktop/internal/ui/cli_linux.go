@@ -66,8 +66,8 @@ FLAGS
   --exit-node=NAME   with up or set: where the internet goes out; empty for your server
   --advertise-routes with up or set: your other devices reach the network this PC is on (its LAN), once the
                      owner of the server allowed it on the server's page; =false ends it
-  --direct           with up or set: reach your other devices without the server in between where the routers on
-                     both sides allow it, and through the server where not. The other device needs it too; =false ends it
+  --direct=false     with up or set: reach your other devices through the server only. Without this they are reached
+                     without the server in between where the routers on both sides allow it
   --advertise-exit-node  with up or set: the internet of your other devices can leave from this PC, once the
                      owner of the server allowed it; =false ends it
   --json             with status
@@ -81,7 +81,7 @@ type deviceServer interface {
 	exitServer
 	SetExit(ctx context.Context, exit string) (newConfig bool, address string, err error)
 	ShareLAN(ctx context.Context, network, publicKey string, exit bool) (*core.LAN, error)
-	WantDirect(ctx context.Context, on bool) error
+	WantDirect(ctx context.Context, on bool, local string) error
 }
 
 type cli struct {
@@ -652,7 +652,11 @@ func (c *cli) direct(on bool) error {
 		return err
 	}
 	defer server.CloseIdleConnections()
-	if err := server.WantDirect(ctx, on); err != nil {
+	local := ""
+	if out, err := c.ask(wire.Request{Op: wire.OpStatus}); err == nil && out.Status != nil {
+		local = out.Status.Local
+	}
+	if err := server.WantDirect(ctx, on, local); err != nil {
 		return err
 	}
 	if !on {
@@ -660,7 +664,7 @@ func (c *cli) direct(on bool) error {
 		c.say("This PC reaches your other devices through your server only")
 		return nil
 	}
-	c.say("This PC reaches your other devices without the server in between where that works. Switch it on, on the other device too. %s status says which ones", cliName)
+	c.say("This PC reaches your other devices without the server in between where that works. %s status says which ones", cliName)
 	return nil
 }
 

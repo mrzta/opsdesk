@@ -1,7 +1,9 @@
 # Changelog
 
-## 4.25.3 (2027-01-01)
+## 4.26.0 (2027-01-01)
 
+- **Your PCs reach each other directly, by themselves.** Until now that had to be switched on with a command on both, and only the program for a terminal could do it: everything else went through the server. Now the apps for Windows and Ubuntu and the program for a terminal do it without being asked. Two PCs behind the same router find each other on the network there. Where the routers do not let it work, the server carries it as before. `opsdesk-vpn status` says *direct* or *through the server* for each. `sudo opsdesk-vpn set --direct=false` ends it for one PC. It needs this version on the server and on both PCs, and phones are not part of it yet. A device that may reach yours then knows the address of your internet connection.
+- **WireGuard in the server's own Linux.** It is not in the image: a container uses the Linux of the server. The installer loads it now, also for the next start, and says when the server does not update itself or waits for a restart.
 - **WireGuard is kept up to date.** Every Monday the published image of the server is looked at: is there a newer WireGuard, or a vulnerability with a fix that was not known when it was built. Then the maintainer gets a message, and publishing again takes it. The WireGuard library of the Android app is watched now too, as that of the desktop apps was.
 
 ## 4.25.2 (2027-01-01)

@@ -19,6 +19,7 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"wintray/internal/vpn/machine"
+	"wintray/internal/vpn/mesh"
 	"wintray/internal/vpn/wire"
 )
 
@@ -54,8 +55,7 @@ type Engine struct {
 	home  home
 	share *sharer
 
-	peers map[wgtypes.Key]bool // the other devices that the tunnel to the server has as peers of its own (peers_linux.go)
-	heard map[wgtypes.Key]heard
+	peers mesh.Plan // the other devices that the tunnel to the server has as peers of its own (peers_linux.go)
 }
 
 // Up starts the tunnel, replacing the one that runs. A name that cannot be found yet is no failure: Lookup finds it later.

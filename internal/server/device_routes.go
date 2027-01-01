@@ -136,13 +136,14 @@ func (s *Server) handleDeviceDirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		On bool `json:"on"`
+		On    bool   `json:"on"`
+		Local string `json:"local"` // where the device is on its own network
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, defaultFormLimit)).Decode(&body) != nil {
 		writeV1Error(w, http.StatusBadRequest, "invalid_input", "Say on or off.")
 		return
 	}
-	out, err := core.WantDirect(r.Context(), op, body.On)
+	out, err := core.WantDirect(r.Context(), op, body.On, body.Local)
 	if err != nil {
 		refuse(w, err)
 		return

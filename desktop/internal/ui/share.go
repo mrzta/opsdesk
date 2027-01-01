@@ -89,3 +89,29 @@ func shareLeft(settings core.Settings, st *wire.Status) (core.Settings, string, 
 	}
 	return settings, "", "", false
 }
+
+// peersStep is what there is to do for reaching the other devices without the server in between.
+type peersStep struct {
+	Say  bool // tell the server that this PC wants it, and where it is on its own network
+	Tell bool // bring the devices that the server named to the service
+}
+
+// nextPeersStep switches it on by itself: nobody has to know that it exists. Only who said no keeps it off. A server that does not
+// answer changes nothing: the ways that work go on.
+func nextPeersStep(s *core.Status, live bool, vpn *wire.Status) (step peersStep) {
+	if !live || s == nil || vpn == nil || vpn.Phase != "active" || !vpn.Reaches {
+		return step
+	}
+	step.Tell = !slices.Equal(s.Me.Peers, vpn.Peers)
+	if said := s.Me.PeerToPeerSaid; said != nil {
+		step.Say = !*said || s.Me.PeerToPeer && vpn.Local != "" && vpn.Local != s.Me.PeerLocal
+	}
+	return step
+}
+
+// saidPeers is the server's status after this PC said that, until the server says it itself.
+func saidPeers(s *core.Status, on bool, local string) *core.Status {
+	now, yes := *s, true
+	now.Me.PeerToPeer, now.Me.PeerToPeerSaid, now.Me.PeerLocal = on, &yes, local
+	return &now
+}

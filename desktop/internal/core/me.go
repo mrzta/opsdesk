@@ -20,6 +20,10 @@ type Me struct {
 	// The other devices that this one may reach without the server in between, when it asked for that (PeerToPeer).
 	Peers      []wire.Peer `json:"peers"`
 	PeerToPeer bool        `json:"peer_to_peer"`
+	// Whether this device ever said that it wants that, or not: an app that can do it says yes by itself when it never did. nil: a
+	// server from before 4.26.0.
+	PeerToPeerSaid *bool  `json:"peer_to_peer_said"`
+	PeerLocal      string `json:"peer_local"` // where this PC is on its own network, as it said last
 	// Ways are the server's own addresses with the port of its tunnel, for when its name is not found.
 	Ways []string `json:"ways"`
 	Host string   `json:"host"` // what the other devices call this one, like lenovo.home.example; "": no ending, or a server before 4.20

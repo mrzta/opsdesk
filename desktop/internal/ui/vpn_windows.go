@@ -165,6 +165,7 @@ func runVPN(state *appState) {
 				seenVPN(state)
 				tendExit(state)
 				tendShare(state)
+				tendPeers(state)
 				if sync {
 					syncVPN(state)
 				}
