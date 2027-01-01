@@ -39,7 +39,24 @@ func (c *container) masterKey() error {
 	if exists(own) {
 		return nil
 	}
-	return errors.Join(os.WriteFile(own, random(secretbox.KeyLen), 0o600), chown(own, webID, webID))
+	return keep(own, random(secretbox.KeyLen), 0o600)
+}
+
+// keep writes a file of the web interface: all of it or nothing, also when the disk is full or the power goes. Never through a link: the folder is the web
+// interface's.
+func keep(path string, data []byte, mode fs.FileMode) error {
+	tmp := path + ".new"
+	_ = os.Remove(tmp)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp) // there is none when all went well
+	_, err = f.Write(data)
+	if err := errors.Join(err, f.Sync(), f.Close(), chown(tmp, webID, webID)); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func random(n int) []byte {
@@ -80,12 +97,10 @@ func (c *container) certificate() error {
 	if err != nil {
 		return err
 	}
-	write := func(path, kind string, der []byte, mode fs.FileMode) error {
-		tmp := path + ".new"
-		_ = os.Remove(tmp) // never through a link: the folder is the web interface's
-		return errors.Join(os.WriteFile(tmp, pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}), mode), chown(tmp, webID, webID), os.Rename(tmp, path))
+	if err := keep(c.state("tls/key.pem"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0o600); err != nil {
+		return err
 	}
-	return errors.Join(write(c.state("tls/key.pem"), "PRIVATE KEY", private, 0o600), write(path, "CERTIFICATE", cert, 0o644))
+	return keep(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert}), 0o644)
 }
 
 // setupLink prints the link that makes the admin account, while there is none.
@@ -97,7 +112,7 @@ func (c *container) setupLink(addresses []string) error {
 	token := strings.TrimSpace(readText(path))
 	if token == "" {
 		token = hex.EncodeToString(random(24))
-		if err := os.WriteFile(path, []byte(token+"\n"), 0o600); err != nil {
+		if err := keep(path, []byte(token+"\n"), 0o600); err != nil {
 			return err
 		}
 	}

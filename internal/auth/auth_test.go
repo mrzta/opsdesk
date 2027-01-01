@@ -213,6 +213,25 @@ func TestSessions(t *testing.T) {
 	})
 }
 
+// A key of which the power left a part is replaced as a whole: what was there is not written over.
+func TestHalfAKeyForTheCookies(t *testing.T) {
+	dir := t.TempDir()
+	path, same := filepath.Join(dir, "secret_key"), filepath.Join(dir, "same")
+	if err := os.WriteFile(path, []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(path, same); err != nil {
+		t.Skip("no links here:", err)
+	}
+	value := NewCookieCodec(dir).encode(SessionData{SID: "abc"})
+	if got := NewCookieCodec(dir).Decode(value); got.SID != "abc" {
+		t.Errorf("after a restart: %+v", got)
+	}
+	if left, _ := os.ReadFile(same); string(left) != "half" {
+		t.Errorf("written in place: %q", left)
+	}
+}
+
 func TestCookie(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
