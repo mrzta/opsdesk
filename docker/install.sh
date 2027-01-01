@@ -37,6 +37,12 @@ use_name() {
   fi
   [ "$files" = "$had" ] || { sed -i '/^COMPOSE_FILE=/d' .env; [ -z "$files" ] || echo "COMPOSE_FILE=$files" >> .env; }
 }
+# behind_proxy writes down that the page is at this name behind a reverse proxy, or takes away what this installer wrote for it.
+behind_proxy() {
+  [ -z "$(tail -c1 .env)" ] || echo >> .env
+  sed -i '/^OPSDESK_VPN_CANONICAL_URL=.*# by the installer$/d; /^OPSDESK_TRUSTED_PROXY=.*# by the installer$/d' .env
+  [ -z "$1" ] || [ -n "$(setting OPSDESK_VPN_CANONICAL_URL)" ] || echo "OPSDESK_VPN_CANONICAL_URL=https://$1 # by the installer" >> .env
+}
 is_public() { # an address on the internet, not one of a home, office or provider network
   case "$1" in
     "" | 10.* | 127.* | 169.254.* | 192.168.* | 172.1[6-9].* | 172.2?.* | 172.3[01].* | 100.6[4-9].* | 100.[7-9]?.* | 100.1[01]?.* | 100.12[0-7].*) return 1 ;;
@@ -131,9 +137,18 @@ if [ "$file" = compose.yaml ] && grep -q '^WEB_IP=127.0.0.1$' .env &&
     echo "The page now opens on this server's own address, so you can create your account."
   fi
 fi
+# A first install asks for the name, when somebody is there to answer and the line gave none.
+if [ -z "${OPSDESK_VPN_DOMAIN+set}" ] && [ "$file" = compose.yaml ] && [ -z "$(docker ps -aq -f name='^opsdesk$')" ] &&
+  [ -z "$(setting OPSDESK_VPN_DOMAIN)$(setting OPSDESK_VPN_CANONICAL_URL)" ] && (: < /dev/tty) 2>/dev/null; then
+  printf 'Does this server have a name of its own, like vpn.example.com, that leads to it?\nThen the page gets a certificate that every browser trusts: its own, or the one of a reverse proxy that is on this server already.\nType the name, or press Enter to go without one: ' > /dev/tty
+  read -r OPSDESK_VPN_DOMAIN < /dev/tty || OPSDESK_VPN_DOMAIN=""
+  [ -n "$OPSDESK_VPN_DOMAIN" ] || unset OPSDESK_VPN_DOMAIN
+fi
 # The name of this server, from this line or from before. An empty one on this line takes it away.
 name=$(setting OPSDESK_VPN_DOMAIN)
+named=""
 if [ -n "${OPSDESK_VPN_DOMAIN+set}" ]; then
+  named=1
   name=$(printf %s "$OPSDESK_VPN_DOMAIN" | tr '[:upper:]' '[:lower:]' | sed 's|^https://||; s|[/.]*$||')
   [ -z "$name" ] || printf %s "$name" | grep -Eqx '([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]' ||
     die "OPSDESK_VPN_DOMAIN has to be a name like vpn.example.com, and not: $OPSDESK_VPN_DOMAIN"
@@ -148,6 +163,7 @@ if [ -n "${OPSDESK_VPN_DOMAIN+set}" ]; then
 fi
 [ -z "$name" ] || [ "$file" != compose.yaml ] || get compose.domain.yaml compose.domain.yaml
 use_name "$name"
+[ -n "$name" ] || [ -z "$named" ] || behind_proxy "" # the line took the name away, so also from behind a proxy
 
 wait_healthy() {
   for _ in $(seq 60); do
@@ -212,16 +228,26 @@ if [ -z "$(docker ps -aq -f name='^opsdesk$')" ]; then
 fi
 
 echo "Starting ..."
-no_name="" started=1
+no_name="" started=1 behind=""
 docker compose --progress quiet up -d || started=""
-if [ -z "$started" ] && [ -n "$name" ]; then # the VPN comes first
+if [ -n "$started" ] && [ -n "$name" ] && grep -q '# by the installer$' .env; then
+  behind_proxy "" # the name has port 443 for itself now
+  docker compose --progress quiet up -d || true
+elif [ -z "$started" ] && [ -n "$name" ]; then # the VPN comes first
+  # Another program has port 443: mostly a reverse proxy, like nginx, Caddy or Traefik. The page goes behind it, with the proxy's certificate.
   use_name ""
+  behind_proxy "$name"
   if docker compose --progress quiet up -d; then
-    started=1
-    no_name="Another program on this server has port 443, often a web server like nginx, Apache or Caddy. So OpsDesk goes on without the name $name.
-Stop that program, or let it pass the page on (README, under Settings). Then run the same line again, with the name."
-    name=""
+    started=1 behind=$name name=""
+    holder=$(ss -ltnpH 'sport = :443' 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -n1)
+    # What comes from this server itself, so also from a proxy on it, reaches the container from the first address of its network.
+    gate=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}' opsdesk 2>/dev/null | cut -d' ' -f1)
+    if [ -n "$gate" ] && [ -z "$(setting OPSDESK_TRUSTED_PROXY)" ]; then
+      echo "OPSDESK_TRUSTED_PROXY=$gate # by the installer" >> .env
+      docker compose --progress quiet up -d || true
+    fi
   else
+    behind_proxy ""
     use_name "$name"
   fi
 fi
@@ -320,6 +346,49 @@ fi
 for f in $kept; do rm -f "$f.before"; done
 [ -z "$moving" ] || echo "The old package is off but still installed, in case you want to go back."
 [ -z "$no_name" ] || { echo "$no_name"; echo; }
+if [ -n "$behind" ]; then
+  echo "Another program on this server has port 443${holder:+: $holder}. OpsDesk takes it for your reverse proxy: the page is at https://$behind/"
+  echo "as soon as that program passes it on, with its own certificate. It has to send the page to https://$web:$port, which has a"
+  echo "certificate of its own that the proxy does not know. The link above works meanwhile."
+  echo
+  case $holder in
+    nginx*) snippets=nginx ;; caddy*) snippets=caddy ;; *) snippets="nginx caddy" ;;
+  esac
+  for kind in $snippets; do
+    if [ "$kind" = nginx ]; then
+      cat <<END
+nginx, in the server block of $behind:
+    location / {
+        proxy_pass https://$web:$port;
+        proxy_ssl_verify off;
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-Host \$host;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+
+END
+    else
+      cat <<END
+Caddy, in the Caddyfile:
+    $behind {
+        reverse_proxy https://$web:$port {
+            transport http {
+                tls_insecure_skip_verify
+            }
+        }
+    }
+
+END
+    fi
+  done
+  echo "A proxy in a container, or on another machine? Put its address in OPSDESK_TRUSTED_PROXY in $DIR/.env, and run the same line again."
+  echo "The VPN itself never goes through the proxy: UDP port $udp stays open to the internet, on this server's own address."
+  echo "Was it not a reverse proxy? Stop that program and run the same line again, with the name: OpsDesk then gets the certificate itself."
+  echo
+fi
 [ -z "$cert" ] || [ -n "$trusted" ] || { echo "Check code of this server. The certificate that your browser shows has the same one, as SHA-256; if not, somebody is in between:"; echo "$cert" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//'; }
 echo
 echo "To update OpsDesk later, run the same line again. Settings: $DIR/.env"

@@ -3,6 +3,7 @@
 ## 4.25.0 (2027-01-01)
 
 - **The VPN no longer hangs on a name.** A server that devices find by a name, like `vpn.example.com`, now also tells the apps its addresses themselves. When the name is not found, or one address does not answer, the tunnel goes on at another one after 15 seconds, and back when that one stops. WireGuard knows the server by its key, so nothing else changes. For the apps on Windows and Ubuntu and the package for a terminal; not yet on Android, and not for a WireGuard profile without the app.
+- **One installer, with or without a reverse proxy.** A first install asks for the server's name. With port 443 free the server gets its own certificate, as before. When another program has port 443, mostly nginx, Caddy or Traefik, the installer no longer drops the name: it puts the page behind that proxy, writes the two settings for it, and prints the lines to add to the proxy. The VPN itself never goes through a proxy.
 - **A script that takes the server off again:** `docker/uninstall.sh` removes the program, the data, the keys and what a server in the host's network left behind. It asks first; `OPSDESK_UNINSTALL=yes` asks nothing, for trying the installer again and again, and `OPSDESK_KEEP_DATA=1` keeps the VPN for the next install. See `docs/SERVER.md`.
 - The addresses are what the name gives, IPv4 first and IPv6 after it. `OPSDESK_VPN_ADDRESSES` in `.env` names them by hand, for an address that the name does not give. The server does not yet find its own IPv6 address, and the installer does not ask for it.
 
