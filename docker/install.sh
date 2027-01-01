@@ -22,6 +22,8 @@ get() {
   { { docker run --rm --network none --entrypoint cat "$IMAGE" "/usr/lib/opsdesk-vpn/install/${1##*/}" > "$2.new" 2>/dev/null ||
     curl -fsSL "$RAW/$1" -o "$2.new"; } && mv "$2.new" "$2"; } || die "The download failed. $again"
 }
+# private makes an empty file that only root can read, before anything is in it. umask is not enough: a folder with an access list of its own ignores it.
+private() { rm -f "$1" && true > "$1" && chmod 600 "$1"; }
 setting() { sed -n "s/^$1=//p" .env 2>/dev/null | tail -n1 | sed "s/[[:space:]]#.*//; s/[\"'[:space:]]//g"; } # what .env says
 # use_name puts the name of this server into .env, or takes it away. Docker then opens port 443 as well, or not; in the host's network that takes no file.
 use_name() {
@@ -86,7 +88,7 @@ save_copy() {
   copy=/var/backups/opsdesk-before-update-$(date +%Y%m%d-%H%M%S)${number:+-from-$number}.tar.gz
   set --
   for p in /etc/wireguard /etc/opsdesk-vpn "$PWD" "$place"; do [ ! -e "$p" ] || set -- "$@" "${p#/}"; done
-  (umask 077; tar -C / --exclude='*history.db*' --exclude=master.key --exclude='*.before' -czf "$copy" "$@" 2>/dev/null || [ $? -eq 1 ]) || { rm -f "$copy"; die "$no_copy"; }
+  { private "$copy" && { tar -C / --exclude='*history.db*' --exclude=master.key --exclude='*.before' -czf "$copy" "$@" 2>/dev/null || [ $? -eq 1 ]; }; } || { rm -f "$copy"; die "$no_copy"; }
   printf '%s\n' /var/backups/opsdesk-before-update-*.tar.gz | sort -r | tail -n +4 | while read -r old; do rm -f "$old"; done
   echo "Saved the keys, the settings and the accounts as they are now to $copy"
 }
@@ -170,6 +172,7 @@ trap 'exit 143' TERM HUP
 stage=files
 if [ -f .env ]; then
   chmod 600 .env # the link of a backup can be in it for a while
+  [ ! -f master.key ] || chmod 600 master.key
   for f in compose.yaml compose.domain.yaml .env; do
     [ ! -f "$f" ] || { cp -p "$f" "$f.before"; kept="$kept $f"; }
   done
@@ -204,7 +207,8 @@ if [ ! -f .env ]; then
   if [ ! -d "$OLD_STATE" ] && ! ls /etc/wireguard/*.conf >/dev/null 2>&1; then
     get compose.secrets.yaml compose.secrets.yaml
     # A key that is already there is from an install that was cut off: keep it.
-    [ -s master.key ] || (umask 077; head -c 32 /dev/urandom > master.key.new && mv master.key.new master.key)
+    [ -s master.key ] || { private master.key.new && head -c 32 /dev/urandom > master.key.new && mv master.key.new master.key; } ||
+      die "The key for saved passwords could not be written. Is the disk full? $again"
     echo "COMPOSE_FILE=compose.yaml:compose.secrets.yaml" >> .env.new
   fi
   chmod 600 .env.new
@@ -335,7 +339,7 @@ if [ -z "$(docker ps -aq -f name='^opsdesk$')" ]; then
     set --
     for p in etc/wireguard etc/opsdesk-vpn etc/default/opsdesk-vpn var/lib/opsdesk-vpn; do [ ! -e "/$p" ] || set -- "$@" "$p"; done
     if [ $# -gt 0 ]; then
-      (umask 077; tar -C / -czf "$saved" "$@" 2>/dev/null || [ $? -eq 1 ]) || { rm -f "$saved"; die "$no_copy"; }
+      { private "$saved" && { tar -C / -czf "$saved" "$@" 2>/dev/null || [ $? -eq 1 ]; }; } || { rm -f "$saved"; die "$no_copy"; }
       echo "Saved the current setup to $saved"
     fi
   fi

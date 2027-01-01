@@ -57,7 +57,9 @@ for want in "Uid: 10001 10001 10001 10001" "Gid: 10001 10001 10001 10001" "Group
   echo "$status" | grep -qx "$want" || fail "the web interface has not: $want"
 done
 [ "$(inside stat -c '%a %u:%g' /run/opsdesk /run/opsdesk/helper.sock | xargs)" = "750 0:10001 660 0:10001" ] || fail "the helper's socket"
-[ "$(stat -c %a "$OPSDESK_DIR/.env" "$OPSDESK_DIR/master.key" | xargs)" = "600 600" ] || fail "others can read the settings or the key"
+echo "the folder: $(getfacl -cp "$OPSDESK_DIR" 2>&1 | xargs)" # one with an access list of its own ignores the umask
+rights=$(stat -c '%a %n' "$OPSDESK_DIR/.env" "$OPSDESK_DIR/master.key" 2>&1 | xargs)
+[ "$rights" = "600 $OPSDESK_DIR/.env 600 $OPSDESK_DIR/master.key" ] || fail "others can read the settings or the key: $rights"
 for tool in cat cp cut readlink rm sort stat stty sysctl tail test touch; do # for wg-quick, the installer and the manual
   inside which $tool >/dev/null || fail "$tool is not in the image"
 done
