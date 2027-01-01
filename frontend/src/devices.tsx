@@ -1,377 +1,277 @@
-// One row for each device, and the windows that open from it.
-import { Download, Laptop, QrCode, Router, Server, Smartphone, Tablet, Tv } from "lucide-preact";
+// The devices: one line for each, and the details of one beside them.
+import { ArrowDown, ArrowUp, Globe, Laptop, MonitorSmartphone, Network, Pencil, Plus, Router, Search, Server, Smartphone, Tablet, TriangleAlert, Tv } from "lucide-preact";
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { CopyButton, Said, Switch, useAct } from "./act";
-import { ApiFailure, call, fetchRaw, read, save } from "./api";
-import { confirmed } from "./confirm-you";
-import { type Device, type Links, rate, readPeople, useRead } from "./data";
-import { failText } from "./crash";
-import { openInvite } from "./invite";
+import { Said, Switch, useAct } from "./act";
+import { call, read } from "./api";
+import { count, type Device, ends, type Links, type Person, rate, seen, spell } from "./data";
+import { openAddDevice, openEdit, openExitNode, openQr, openRemove, openSetup, openShare, openTurnOff } from "./device-windows";
 import { Menu } from "./menu";
-import { ask } from "./modal";
-import { openReach, reachText } from "./reach";
+import { Window } from "./modal";
+import { Badge, Copy, Empty, Fact, Group, Notice, quick, Waiting } from "./parts";
+import { openReach, ReachFact } from "./reach";
+import { closeItem, linkTo, type Route } from "./route";
 
 type Reload = () => Promise<unknown>;
 const ICONS: Record<string, typeof Laptop> = { phone: Smartphone, tablet: Tablet, laptop: Laptop, desktop: Laptop, server: Server, router: Router, tv: Tv };
 
-export function DeviceRow({ d, links, reload }: { d: Device; links: Links | null; reload: Reload }) {
-  const act = useAct(reload);
-  const Icon = ICONS[d.type] ?? (d.type === "other" ? Smartphone : Laptop);
-  const node = links?.nodes.find((n) => n.name === d.name);
-  const at = links?.exits[d.name] ?? "";
-  const nodes = links?.nodes.filter((n) => n.exit) ?? [];
-  const lost = nodes.find((n) => n.name === at)?.lost;
-  const chooses = !!links?.devices.some((x) => x.name === d.name) && !node?.exit;
-  const dns = links?.dns[d.name];
+/** What it is, and a dot for whether it is there. */
+export function Face({ d, big }: { d: { type: string; state: Device["state"] }; big?: boolean }) {
+  const Icon = ICONS[d.type] ?? MonitorSmartphone;
+  return <span class={`face ${d.state}${big ? " big" : ""}`}><Icon size={big ? 22 : 18} aria-hidden="true" /><i /></span>;
+}
 
-  async function setExit(to: string) {
+/** Where the internet traffic of a device leaves, in words. */
+function exitOf(d: Device, links: Links | null): { text: string; bad?: boolean; why?: string } {
+  if (!links) return { text: "…" };
+  if (links.nodes.some((n) => n.exit && n.name === d.name)) return { text: "–", why: "It is an exit node itself" };
+  const at = links.exits[d.name] ?? "";
+  if (at) {
+    const node = links.nodes.find((n) => n.name === at);
+    const lost = (!node || node.lost > 0) && !links.dns[d.name]?.direct;
+    return lost ? { text: at, bad: true, why: node ? "Not answering" : "Removed" } : { text: at };
+  }
+  const full = links.devices.find((x) => x.name === d.name)?.full !== false;
+  return full ? { text: "This server" } : { text: "Not used", why: "Its internet traffic does not go through the VPN" };
+}
+
+/** What is different about it, the most urgent first: a phone only has room for one. In its details the questions stand below, so there they are no badge. */
+function Badges({ d, links, asks = d.share?.state === "asked" || d.share?.exit === "asked" }: { d: Device; links: Links | null; asks?: boolean }) {
+  const node = links?.nodes.find((n) => n.name === d.name);
+  return (
+    <>
+      {asks && <Badge tone="warn">Needs an answer</Badge>}
+      {ends(d) && <Badge tone="warn">{ends(d)}</Badge>}
+      {d.this_device && <Badge tone="accent">This device</Badge>}
+      {(node?.exit || d.share?.exit === "on") && <Badge>Exit node</Badge>}
+      {d.share?.state === "on" && <Badge title={d.share.net}>Shares a network</Badge>}
+    </>
+  );
+}
+
+type Sort = { by: "name" | "ip" | "exit" | "seen"; down: boolean };
+const byNumber = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+export function Devices({ devices, people, links, reload, at }: { devices: Device[] | null; people: Person[] | null; links: Links | null; reload: Reload; at: Route }) {
+  const [find, setFind] = useState("");
+  const [sort, setSort] = useState<Sort>({ by: "name", down: false });
+  const only = new URLSearchParams(at.query).get("person"); // null: everybody; "": those without an owner
+  const words = find.trim().toLowerCase();
+  const all = devices ?? [];
+  const shown = all.filter((d) => (only === null || d.person === only) && (!words || [d.display, d.ip, d.host, d.person].some((w) => w.toLowerCase().includes(words))));
+  const value = (d: Device) => (sort.by === "name" ? d.display : sort.by === "ip" ? d.ip : sort.by === "exit" ? exitOf(d, links).text : d.online ? "0" : d.last_seen ? String(1e11 - d.last_seen) : "9e99");
+  shown.sort((a, b) => (sort.down ? -1 : 1) * byNumber.compare(value(a), value(b)) || byNumber.compare(a.display, b.display));
+  const head = (by: Sort["by"], name: string) => (
+    <th scope="col" aria-sort={sort.by === by ? (sort.down ? "descending" : "ascending") : undefined}>
+      <button type="button" onClick={() => setSort({ by, down: sort.by === by && !sort.down })}>{name}{sort.by === by && (sort.down ? <ArrowDown size={14} aria-hidden="true" /> : <ArrowUp size={14} aria-hidden="true" />)}</button>
+    </th>
+  );
+  const owners = [...new Set([...(people ?? []).map((p) => p.name), ...all.map((d) => d.person).filter(Boolean)])];
+  const choose = (v: string) => location.replace(linkTo("devices", "", v === "*" ? "" : new URLSearchParams({ person: v }).toString()));
+  const open = at.item ? all.find((d) => d.name === at.item) : undefined;
+  useEffect(() => {
+    if (devices && at.item && !open) closeItem(at); // it was removed, or the link is an old one
+  }, [!!devices, at.item, !open]);
+  return (
+    <>
+      <header class="head">
+        <h1 tabIndex={-1}>Devices</h1>
+        {!!all.length && <p class="muted">{count(all.length, "device")}, {all.filter((d) => d.online).length} online</p>}
+        <button type="button" class="btn" onClick={() => openAddDevice(people ?? [], reload)}><Plus size={16} aria-hidden="true" />Add device</button>
+      </header>
+      {!!all.length && (
+        <div class="tools">
+          <label class="search"><Search size={16} aria-hidden="true" /><input type="search" placeholder="Search devices" aria-label="Search the devices" value={find} onInput={(e) => setFind(e.currentTarget.value)} /></label>
+          <select aria-label="Show the devices of" value={only ?? "*"} onChange={(e) => choose(e.currentTarget.value)}>
+            <option value="*">All people</option>
+            {owners.map((p) => <option key={p} value={p}>{p}</option>)}
+            {(only === "" || all.some((d) => !d.person)) && <option value="">No owner</option>}
+          </select>
+        </div>
+      )}
+      <div class="card">
+        {!devices ? <Waiting rows={6} /> : !all.length ? (
+          <Empty icon={<MonitorSmartphone size={28} aria-hidden="true" />} title="No devices yet">
+            <p>A device appears here when somebody connects with the OpsDesk app, or when you add one.</p>
+          </Empty>
+        ) : !shown.length ? (
+          <Empty icon={<Search size={28} aria-hidden="true" />} title="No device matches">
+            <button type="button" class="btn secondary" onClick={() => (setFind(""), only !== null && choose("*"))}>Show all devices</button>
+          </Empty>
+        ) : (
+          <table class="table devices">
+            <thead><tr>{head("name", "Device")}{head("ip", "Address")}{head("exit", "Exit node")}{head("seen", "Last seen")}<th class="menu-col"><span class="unseen">Actions</span></th></tr></thead>
+            <tbody>{shown.map((d) => <DeviceRow key={d.name} d={d} links={links} reload={reload} query={at.query} />)}</tbody>
+          </table>
+        )}
+      </div>
+      {open && <Panel d={open} links={links} people={people ?? []} reload={reload} finish={() => closeItem(at)} />}
+    </>
+  );
+}
+
+/** A click anywhere on a row opens it, except on what does something itself, or while text is being selected. */
+export const rowClick = (to: string) => (e: MouseEvent) => {
+  if ((e.target as Element).closest("a, button, input, select, [popover]") || getSelection()?.toString()) return;
+  location.hash = to;
+};
+
+function turnOn(d: Device, reload: Reload) {
+  if (d.expiry.state === "expired") return openEdit(d, reload);
+  void quick(() => call("clients.enable", { name: d.name }), `${d.display} is on.`, reload);
+}
+
+function DeviceRow({ d, links, reload, query }: { d: Device; links: Links | null; reload: Reload; query: string }) {
+  const exit = exitOf(d, links);
+  const to = linkTo("devices", d.name, query);
+  return (
+    <tr class={d.enabled ? "" : "off"} onClick={rowClick(to)}>
+      <td>
+        <div class="cell">
+          <Face d={d} />
+          <div class="who">
+            <span class="name"><a href={to} title={d.display}>{d.display}</a><Badges d={d} links={links} /></span>
+            <small class="only-wide">{d.person || "No owner"}</small>
+            <small class="only-narrow"><span class={d.online ? "ok" : ""}>{seen(d)}</span> · {d.person || "No owner"} · {d.ip}</small>
+          </div>
+        </div>
+      </td>
+      <td class="only-wide"><div class="stack"><Copy text={d.ip} what="the address" />{d.host && <Copy text={d.host} what="the name" />}</div></td>
+      <td class="only-wide"><div class="stack" title={exit.why}><span class="cut">{exit.text}</span>{exit.bad && <small class="bad">{exit.why}</small>}</div></td>
+      <td class="only-wide"><span class={d.online ? "ok" : "muted"}>{seen(d)}</span></td>
+      <td class="menu-col">
+        <Menu label={`Actions for ${d.display}`} items={[
+          { text: "Details", run: () => void (location.hash = to) },
+          { text: "Name and end of access", run: () => openEdit(d, reload) },
+          { text: "What it may reach", run: () => openReach({ device: d }, reload) },
+          { text: "Set up again", run: () => openSetup(d) },
+          d.enabled ? { text: "Turn off", run: () => openTurnOff(d, reload) } : { text: "Turn on", run: () => turnOn(d, reload) },
+          { text: "Remove", danger: true, run: () => openRemove(d, reload) },
+        ]} />
+      </td>
+    </tr>
+  );
+}
+
+// ---- the details of one
+
+type Lan = { lan_access: boolean | null; lan_global: boolean };
+
+function Panel({ d, links, people, reload, finish }: { d: Device; links: Links | null; people: Person[]; reload: Reload; finish: () => void }) {
+  const act = useAct(reload);
+  const node = links?.nodes.find((n) => n.name === d.name);
+  const [lan, setLan] = useState<Lan | null>(null);
+  useEffect(() => {
+    read<Lan>("clients.sheet_live", { name: d.name }).then(setLan, () => {}); // only one line of this window
+  }, []);
+  const share = d.share;
+  const away = node?.alive ? "" : " It is not connected now.";
+  const button = (text: string, run: () => void, label?: string) => <button type="button" class="btn secondary small" aria-label={label} onClick={run}>{text}</button>;
+  return (
+    <Window title={`Details of ${d.display}`} look="side" finish={finish} head={
+      <div class="cell">
+        <Face d={d} big />
+        <div class="who">
+          <span class="name"><h2 tabIndex={-1} autofocus>{d.display}</h2><button type="button" class="icon small" aria-label="Change the name" title="Change the name" onClick={() => openEdit(d, reload)}><Pencil size={15} aria-hidden="true" /></button></span>
+          <small class={d.online ? "ok" : ""}>{d.online ? (d.online_since ? `Online for ${spell(Date.now() / 1000 - d.online_since)}` : "Online") : d.state === "offline" ? `Last seen ${seen(d)}` : seen(d)}</small>
+        </div>
+      </div>
+    }>
+      <div class="badges"><Badges d={d} links={links} asks={false} /></div>
+      <Said act={act} />
+      {(share?.state === "asked" || share?.exit === "asked") && <div class="asks">
+        {share.state === "asked" && <Notice tone="accent" icon={<Network size={18} aria-hidden="true" />} title="Wants to share its network" act={button("Answer", () => openShare(d, reload), "Answer about the network")}>{share.net}</Notice>}
+        {share.exit === "asked" && <Notice tone="accent" icon={<Globe size={18} aria-hidden="true" />} title="Offers to be an exit node" act={button("Answer", () => openExitNode(d, reload), "Answer about the exit node")}>Other devices could then use its internet connection.</Notice>}
+      </div>}
+
+      <Group title="Connection">
+        <Fact name="Address"><Copy text={d.ip} what="the address" /></Fact>
+        <Fact name="Name">{d.host ? <Copy text={d.host} what="the name" /> : <a href={linkTo("settings", "names")}>Choose what the names end in</a>}</Fact>
+        {d.from_display && <Fact name={d.online ? "Connects from" : "Last connected from"}>{d.from_display}</Fact>}
+        <Fact name="Traffic" note="Only what goes through this server">
+          {d.online && <span class="rates">↓ {rate(d.rate_down)}  ↑ {rate(d.rate_up)}</span>}
+          <span>{d.today_h} today, {d.month_h} this month</span>
+        </Fact>
+      </Group>
+
+      <ExitChoice d={d} links={links} reload={reload} />
+
+      <Group title="Access">
+        <Fact name="Owner" act={!d.by_app && button("Change", () => openReach({ device: d }, reload), "Change the owner")}>{d.person ? <a href={linkTo("people", d.person)}>{d.person}</a> : "Nobody"}</Fact>
+        <ReachFact of={{ device: d }} people={people} reload={reload} />
+        <Fact name="Access ends" act={button("Change", () => openEdit(d, reload), "Change when the access ends")}>{ends(d).replace(/^Ends /, "") || "Never"}</Fact>
+        {lan?.lan_global && lan.lan_access !== null && (
+          <Fact name="Server's network" act={
+            <Switch on={!!lan.lan_access} label="May reach the server's network" busy={act.busy} onChange={async (enabled) => {
+              const r = await act.run(() => call<{ lan_access: boolean }>("clients.set_lan_access", { name: d.name, enabled }), () => "Saved. Load the new settings on the device once: Set up again.");
+              if (r) setLan({ ...lan, lan_access: r.lan_access });
+            }} />
+          }>{lan.lan_access ? "May reach it" : "May not reach it"}</Fact>
+        )}
+      </Group>
+
+      {(!!share?.net || !!share?.exit) && (
+        <Group title="Sharing">
+          {!!share.net && (
+            <Fact name="Network" act={button(share.state === "on" ? "Change" : "Answer", () => openShare(d, reload), `${share.state === "on" ? "Change" : "Answer"}: the network it shares`)} note={share.state === "on" ? `Shared with ${share.all ? "everybody" : d.person ? `the devices of ${d.person}` : "devices without an owner"}.${away}` : share.state === "asked" ? "Needs an answer" : "Not shared: you did not allow it"}>{share.net}</Fact>
+          )}
+          {!!share.exit && (
+            <Fact name="Exit node" act={button(share.exit === "on" ? "Change" : "Answer", () => openExitNode(d, reload), `${share.exit === "on" ? "Change" : "Answer"}: whether it is an exit node`)} note={share.exit === "on" ? `Other devices can send their internet traffic out here.${away}` : share.exit === "asked" ? "Needs an answer" : "You did not allow it"}>{share.exit === "on" ? "On" : "Off"}</Fact>
+          )}
+        </Group>
+      )}
+
+      <Group title="Device">
+        <Fact name="May connect" note={d.enabled ? "" : "The server refuses it until you turn it on."} act={<Switch on={d.enabled} label={d.enabled ? `Turn off ${d.display}` : `Turn on ${d.display}`} busy={act.busy} onChange={(on) => (on && d.expiry.state !== "expired" ? void act.run(() => call("clients.enable", { name: d.name }), () => "") : on ? openEdit(d, reload) : openTurnOff(d, reload))} />}>{d.enabled ? "Yes" : "No, it is turned off"}</Fact>
+        <Fact name="Setup" act={button("Set up again", () => openSetup(d))}>Code, file or link</Fact>
+      </Group>
+      <div class="btn-row"><button type="button" class="btn danger-quiet" onClick={() => openRemove(d, reload)}>Remove this device</button></div>
+    </Window>
+  );
+}
+
+/** Where the internet traffic of a device leaves, and choosing another place. */
+function ExitChoice({ d, links, reload }: { d: Device; links: Links | null; reload: Reload }) {
+  const act = useAct(reload);
+  if (!links) return <Group title="Exit node"><Waiting rows={1} /></Group>;
+  const at = links.exits[d.name] ?? "";
+  const nodes = links.nodes.filter((n) => n.exit);
+  const lost = nodes.find((n) => n.name === at)?.lost;
+  const dns = links.dns[d.name];
+  const mine = links.devices.find((x) => x.name === d.name);
+  const wrap = (children: ComponentChildren) => <Group title="Exit node">{children}</Group>;
+  if (nodes.some((n) => n.name === d.name)) return wrap(<p class="muted">It is an exit node itself, so it can not use another one.</p>);
+  if (!mine) return null;
+  async function choose(to: string) {
     const r = await act.run(
       () => call<{ new_config: boolean; by_itself: boolean }>("links.set_exit", { device: d.name, node: to }),
       (r) => !to
-        ? "Goes out through this server now, which can see the sites it visits."
+        ? "Saved. Its internet traffic now leaves from this server."
         : r.by_itself
-          ? `The app on it connects straight to ${to} within a minute. Until then it has no internet.`
-          : `Goes out through ${to} now, by way of this server, which can see the sites it visits. ${nodes.find((n) => n.name === to)?.provider === "pia" ? "The OpsDesk app on it would go there straight." : ""}`,
+          ? `Saved. Its app connects to ${to} within a minute. Until then it has no internet.`
+          : `Saved. Its internet traffic now leaves from ${to}.`,
     );
-    if (r?.new_config) openQr(d, "This device only sent VPN traffic until now. Load its new settings on it once: scan this code or use the file.");
+    if (r?.new_config) openQr(d, "Until now only the traffic between your devices went through the VPN on this device. Load its new settings on it once: scan this code or open the file.");
   }
-  const turn = (on: boolean) => void (on && d.expiry.state === "expired"
-    ? openDetails(d, reload)
-    : on
-      ? act.run(() => call("clients.enable", { name: d.name }), () => "On.")
-      : openTurnOff(d, reload));
-
-  return (
-    <li class={`row${d.enabled ? "" : " off"}`}>
-      <span class={`face ${d.state}`}><Icon size={18} aria-hidden="true" /><i /></span>
-      <div class="who">
-        <span class="name"><strong>{d.display}</strong>{d.host && <span class="chip mono">{d.host}</span>}<span class="chip mono">{d.ip}</span></span>
-        {(d.this_device || node?.exit || d.expiry.state === "active" || d.expiry.state === "expired") && (
-          <span class="name">
-            {d.this_device && <span class="chip">This device</span>}
-            {node?.exit && <span class="chip">Exit node</span>}
-            {(d.expiry.state === "active" || d.expiry.state === "expired") && <span class="chip warn">{d.expiry.label || "Ended"}</span>}
-          </span>
-        )}
-        <small class={d.online ? "ok" : ""}>{d.state_text}</small>
-        {d.online && <small class="rates">↓ {rate(d.rate_down)} ↑ {rate(d.rate_up)}</small>}
-        <small>{d.month_h} this month</small>
-        {at && dns?.direct && <small>Goes straight to {at}, not through this server.</small>}
-        {at && !!lost && !dns?.direct && <small class="warn">{at} is not answering{links?.home.includes(d.name) ? ", so it goes out through this server meanwhile" : ", so it has no internet"}.</small>}
-        {at && !lost && dns && !dns.ok && <small class="warn">{dns.text}.</small>}
-        {d.share?.state === "on" && <small class={node?.alive ? "ok" : ""}>Shares its network {d.share.net} with {d.share.all ? "everybody" : "its own person's devices"}{node?.alive ? "" : ", not connected now"}</small>}
-        {d.share?.exit === "on" && <small class={node?.alive ? "ok" : ""}>Is an exit node: the internet of other devices can leave from it{node?.alive ? "" : ", not connected now"}</small>}
-        {d.reach.from === "device" && <small>Reaches {reachText(d.reach, false, d.person)}</small>}
-        {act.error && <small class="error" role="alert">{act.error}</small>}
-        {act.note && <small class="ok" role="status">{act.note}</small>}
-      </div>
-      {chooses && (
-        <select class="exit" value={at} disabled={act.busy} aria-label={`Exit node of ${d.display}`} title="Where its internet goes out" onChange={(e) => void setExit(e.currentTarget.value)}>
-          <option value="">This server (direct)</option>
-          {at && !nodes.some((n) => n.name === at) && <option value={at}>{at} (gone)</option>}
-          {nodes.map((n) => <option key={n.name} value={n.name}>{n.name}{n.lost && n.name !== at ? " (not answering)" : ""}</option>)}
-        </select>
+  return wrap(
+    <>
+      <select value={at} disabled={act.busy} aria-label={`Exit node of ${d.display}`} onChange={(e) => void choose(e.currentTarget.value)}>
+        <option value="">{mine.full || at ? "This server" : "Not used"}</option>
+        {at && !nodes.some((n) => n.name === at) && <option value={at}>{at} (removed)</option>}
+        {nodes.map((n) => <option key={n.name} value={n.name}>{n.name}{n.lost && n.name !== at ? " (not answering)" : ""}</option>)}
+      </select>
+      <Said act={act} />
+      {at && !!lost && !dns?.direct && (
+        <p class="warn"><TriangleAlert size={16} aria-hidden="true" /> {at} does not answer, {links.home.includes(d.name) ? "so its internet traffic leaves from this server meanwhile." : "so this device has no internet now."}</p>
       )}
-      <span class="onoff"><Switch on={d.enabled} label={d.enabled ? `Turn off ${d.display}` : `Turn on ${d.display}`} busy={act.busy} onChange={turn} />{d.enabled ? "On" : "Off"}</span>
-      <button type="button" class="btn secondary" aria-label={`Set up ${d.display}`} onClick={() => openQr(d)}><QrCode size={16} aria-hidden="true" />Setup</button>
-      <Menu label={`More for ${d.display}`} items={[
-        { text: "Name and access", run: () => openDetails(d, reload) },
-        { text: "What it may reach", run: () => openReach({ device: d }, reload) },
-        { text: "Code or link that works once", run: () => openLink(d) },
-        { text: "Code for the Windows app", run: () => openPcCode(d) },
-        !!d.share?.net && { text: d.share.state === "on" ? "Shared network" : "Share its network", run: () => openShare(d, reload) },
-        !!d.share?.exit && { text: d.share.exit === "on" ? "Exit node" : "Use as an exit node", run: () => openExitNode(d, reload) },
-        { text: "Remove", danger: true, run: () => openRemove(d, reload) },
-      ]} />
-    </li>
+      {at && !lost && dns && !dns.ok && <p class="warn">{dns.text}.</p>}
+      <p class="muted">{at
+        ? dns?.direct
+          ? `Its app connects to ${at} by itself. This server sees none of its internet traffic.`
+          : `Its traffic goes to ${at} by way of this server, which can see the sites it visits.${nodes.find((n) => n.name === at)?.provider === "pia" ? " With the OpsDesk app on it, it would connect there by itself." : ""}`
+        : mine.full
+          ? "Its internet traffic leaves from this server. The server, and the company you rent it from, can see the sites it visits."
+          : "Only the traffic between your devices goes through the VPN. Its internet stays as it is."}</p>
+    </>,
   );
 }
-
-/** The PC asks in its app; who may reach its network is decided here. */
-function Share({ d, reload, close }: { d: Device; reload: Reload; close: () => void }) {
-  const act = useAct(reload);
-  const share = d.share!;
-  const [all, setAll] = useState(share.all);
-  const [taken, setTaken] = useState(false); // another device shares a network with the same addresses
-  const answer = async (on: boolean, how: "" | "instead" | "both" = "") => (await act.run(async () => {
-    try {
-      return await call("clients.share_lan", { name: d.name, net: share.net, on, all: on && all, instead: how === "instead", both: how === "both" });
-    } catch (e) {
-      setTaken(e instanceof ApiFailure && e.error.code === "same_network");
-      throw e;
-    }
-  }, () => "")) && close();
-  return (
-    <div class="flow">
-      <p>{d.display} offers the network it is on, <strong>{share.net}</strong>. Then other devices reach what is there, like a printer or a disk, also from far away.</p>
-      <Said act={act} />
-      <fieldset class="choices">
-        <legend>Who may reach it?</legend>
-        <label><input type="radio" name="who" checked={!all} onChange={() => setAll(false)} /><span><strong>Only the same person's devices</strong><small>Nobody else on this VPN.</small></span></label>
-        <label><input type="radio" name="who" checked={all} onChange={() => setAll(true)} /><span><strong>Everybody</strong><small>All people and devices on this VPN.</small></span></label>
-      </fieldset>
-      <div class="btn-row">
-        <button type="button" class="btn" disabled={act.busy} onClick={() => void answer(true)}>{act.busy ? "Changing…" : share.state === "on" ? "Save" : "Allow"}</button>
-        {taken && <button type="button" class="btn" disabled={act.busy} onClick={() => void answer(true, "both")}>Both, in the same place</button>}
-        {taken && <button type="button" class="btn secondary" disabled={act.busy} onClick={() => void answer(true, "instead")}>Only this one</button>}
-        <button type="button" class={share.state === "on" ? "btn danger" : "btn secondary"} disabled={act.busy} onClick={() => void answer(false)}>{share.state === "on" ? "Stop sharing" : "Do not allow"}</button>
-      </div>
-    </div>
-  );
-}
-export const openShare = (d: Device, reload: Reload) => void ask<void>(`Share the network of ${d.display}?`, (close) => <Share d={d} reload={reload} close={() => close()} />);
-
-const fileOf = (name: string) => `/api/v1/files/clients/${encodeURIComponent(name)}`;
-type Named = { name: string; display: string };
-
-function Qr({ d, why }: { d: Named; why?: string }) {
-  const act = useAct();
-  const [svg, setSvg] = useState("");
-  const [error, setError] = useState("");
-  // Both hold the device's key, so the server asks who is there when that was not shown for ten minutes.
-  useEffect(() => {
-    confirmed(() => fetchRaw(`${fileOf(d.name)}/qr.svg`, {}, (r) => r.text())).then(setSvg, (e) => setError(failText(e)));
-  }, [d.name]);
-  const download = () => act.run(() => confirmed(() => fetchRaw(`${fileOf(d.name)}/config`, {}, (r) => r.blob())), (file) => (save(file, `${d.name}.conf`), ""));
-  if (error) return <p class="error" role="alert">{error}</p>;
-  return (
-    <div class="flow center">
-      <p class="muted">{why ?? "For an Android phone or a Windows PC, add a person instead and use the OpsDesk app: it can go straight to an exit node, so this server never sees its traffic. For anything else, install the WireGuard app, tap +, and scan this code or open the file."}</p>
-      {svg ? <img class="qr" src={`data:image/svg+xml,${encodeURIComponent(svg)}`} alt={`QR code of ${d.display}`} /> : <div class="qr wait" role="status" aria-label="Loading" />}
-      <Said act={act} />
-      <button type="button" class="btn" disabled={act.busy} onClick={() => void download()}><Download size={16} aria-hidden="true" />Download the file</button>
-      <p class="muted">Whoever has this code or file can use your VPN as this device.</p>
-    </div>
-  );
-}
-export const openQr = (d: Named, why?: string) => void ask<void>(d.display, () => <Qr d={d} why={why} />);
-
-const openLink = (d: Named) => openInvite({ name: d.name, display: d.display });
-
-/** Off here means the server refuses the device, which is not the same as disconnecting it. */
-function TurnOff({ d, reload, close }: { d: Device; reload: Reload; close: () => void }) {
-  const act = useAct(reload);
-  if (d.this_device)
-    return (
-      <div class="flow">
-        <p>You are using {d.display} right now. Turned off here, it would lose the VPN and could not turn itself on again.</p>
-        <p>To stop using the VPN, disconnect in the app on this device.</p>
-        <div class="btn-row">
-          <button type="button" class="btn secondary" onClick={close}>Cancel</button>
-        </div>
-      </div>
-    );
-  return (
-    <div class="flow">
-      <p>The server refuses this device until you turn it on again here. If all its internet goes through the VPN, it has none until someone disconnects on the device itself.</p>
-      <Said act={act} />
-      <div class="btn-row">
-        <button type="button" class="btn danger" disabled={act.busy} onClick={async () => (await act.run(() => call("clients.disable", { name: d.name }), () => "")) && close()}>{act.busy ? "Turning off…" : "Turn off"}</button>
-        <button type="button" class="btn secondary" disabled={act.busy} onClick={close}>Cancel</button>
-      </div>
-    </div>
-  );
-}
-const openTurnOff = (d: Device, reload: Reload) => void ask<void>(d.this_device ? "This is the device you are using" : `Turn off ${d.display}?`, (close) => <TurnOff d={d} reload={reload} close={() => close()} />);
-
-function Remove({ d, reload, close }: { d: Named & { this_device?: boolean }; reload: Reload; close: () => void }) {
-  const act = useAct(reload);
-  const [left, setLeft] = useState<string[]>([]);
-  async function remove() {
-    const r = await act.run(() => call<{ warnings: string[] }>("clients.remove", { name: d.name, confirm: d.name }), () => "");
-    if (!r) return;
-    if (r.warnings?.length) setLeft(r.warnings);
-    else close();
-  }
-  if (left.length)
-    return <div class="flow"><p>{d.display} is removed. Please note:</p>{left.map((x) => <p key={x}>{x}</p>)}<div class="btn-row"><button type="button" class="btn" onClick={close}>OK</button></div></div>;
-  return (
-    <div class="flow">
-      {d.this_device && <p class="warn">You are using this device right now. It loses the VPN at once, and this page with it. Disconnect the VPN on it afterwards, or it has no internet.</p>}
-      <p>Its key stops working right away and can't be brought back. To use the device again, add it as a new one.</p>
-      <Said act={act} />
-      <div class="btn-row">
-        <button type="button" class="btn danger" disabled={act.busy} onClick={() => void remove()}>{act.busy ? "Removing…" : "Remove"}</button>
-        <button type="button" class="btn secondary" disabled={act.busy} onClick={close}>Cancel</button>
-      </div>
-    </div>
-  );
-}
-const openRemove = (d: Named & { this_device?: boolean }, reload: Reload) => void ask<void>(`Remove ${d.display}?`, (close) => <Remove d={d} reload={reload} close={() => close()} />);
-
-function Details({ d, reload, close }: { d: Device; reload: Reload; close: () => void }) {
-  const act = useAct(reload);
-  const [name, setName] = useState(d.display);
-  const [ends, setEnds] = useState(d.expiry.state === "active" ? "keep" : "never");
-  const [date, setDate] = useState("");
-  const [lan, setLan] = useState<{ lan_access: boolean | null; lan_global: boolean } | null>(null);
-  useEffect(() => {
-    read<{ lan_access: boolean | null; lan_global: boolean }>("clients.sheet_live", { name: d.name }).then(setLan, () => {}); // only one line of this window
-  }, []);
-  async function save(e: Event) {
-    e.preventDefault();
-    const r = await act.run(async () => {
-      if (name.trim() !== d.display) await call("clients.rename", { name: d.name, display_name: name.trim() === d.name ? "" : name.trim() });
-      if (ends === "keep") return true;
-      const end = ends === "at" ? { expiry: "at", at: `${date}T23:59` } : { expiry: ends };
-      if (d.expiry.state === "expired") await call("clients.enable", { name: d.name, ...end }); // turning it on asks for a new end
-      else if (ends !== "never" || d.expiry.state === "active") await call("clients.set_expiry", { name: d.name, ...end });
-      return true;
-    });
-    if (r) close();
-  }
-  return (
-    <form class="form" onSubmit={save}>
-      <Said act={act} />
-      <label class="field"><span>Name</span><input value={name} maxLength={40} required onInput={(e) => setName(e.currentTarget.value)} /></label>
-      <label class="field">
-        <span>Access ends</span>
-        <select value={ends} onChange={(e) => setEnds(e.currentTarget.value)}>
-          {d.expiry.state === "active" && <option value="keep">{d.expiry.label}</option>}
-          <option value="never">Never</option>
-          <option value="1d">In a day</option>
-          <option value="7d">In a week</option>
-          <option value="30d">In 30 days</option>
-          <option value="at">On a date…</option>
-        </select>
-      </label>
-      {ends === "at" && <label class="field"><span>Last day</span><input type="date" required value={date} onInput={(e) => setDate(e.currentTarget.value)} /></label>}
-      {lan?.lan_global && lan.lan_access !== null && (
-        <div class="line">
-          <span>May reach your home network</span>
-          <Switch on={!!lan.lan_access} label="May reach your home network" busy={act.busy} onChange={async (enabled) => {
-            const r = await act.run(() => call<{ lan_access: boolean }>("clients.set_lan_access", { name: d.name, enabled }), () => "Saved. Load the device's new settings on it once.");
-            if (r) setLan({ ...lan, lan_access: r.lan_access });
-          }} />
-        </div>
-      )}
-      <p class="muted">{d.ip} · today {d.today_h} · this month {d.month_h}</p>
-      <div class="btn-row">
-        <button class="btn" disabled={act.busy || !name.trim()}>{act.busy ? "Saving…" : "Save"}</button>
-      </div>
-    </form>
-  );
-}
-const openDetails = (d: Device, reload: Reload) => void ask<void>(d.display, (close) => <Details d={d} reload={reload} close={() => close()} />);
-
-/** A code for the Windows app, used once within 15 minutes. */
-function PcCode({ d, close }: { d: Named; close: () => void }) {
-  const act = useAct();
-  const [totp, setTotp] = useState(true);
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const [made, setMade] = useState<{ pc_code: string; address: string } | null>(null);
-  useEffect(() => {
-    read<{ totp_enabled: boolean }>("security.view").then((r) => setTotp(r.totp_enabled), () => {}); // the server checks it anyway
-  }, []);
-  if (!totp) return <p>Turn on two-factor sign-in under Settings first.</p>;
-  if (made)
-    return (
-      <div class="flow">
-        <p class="muted">Type these in the app on the PC. The code works once, for 15 minutes.</p>
-        <p>Server address</p><p class="mono box">{made.address}</p>
-        <p>One-time code</p><p class="mono box">{made.pc_code}</p>
-        <div class="btn-row"><CopyButton text={made.pc_code} label="Copy the code" primary /><button type="button" class="btn secondary" onClick={close}>Done</button></div>
-      </div>
-    );
-  return (
-    <form class="form" onSubmit={async (e) => {
-      e.preventDefault();
-      const r = await act.run(() => call<{ pc_code: string; address: string }>("clients.pc_code", { name: d.name, password, code }), () => "");
-      if (r) setMade(r);
-    }}>
-      <p class="muted">The app makes a key of its own, which never leaves the PC. The device's old key stops working once the new one does.</p>
-      <Said act={act} />
-      <label class="field"><span>Your password</span><input type="password" autoComplete="current-password" required value={password} onInput={(e) => setPassword(e.currentTarget.value)} /></label>
-      <label class="field"><span>Two-factor code</span><input autoComplete="one-time-code" maxLength={19} required value={code} onInput={(e) => setCode(e.currentTarget.value)} /></label>
-      <div class="btn-row"><button class="btn" disabled={act.busy}>Make a code</button></div>
-    </form>
-  );
-}
-const openPcCode = (d: Named) => void ask<void>(`Windows app on ${d.display}`, (close) => <PcCode d={d} close={() => close()} />);
-
-/** The server's own short name for a device: up to 15 letters, digits, dots and dashes. */
-export const shortName = (typed: string) =>
-  typed.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[^A-Za-z0-9]+|-+$/g, "").slice(0, 15).replace(/-+$/, "");
-
-function Add({ reload, close }: { reload: Reload; close: () => void }) {
-  const act = useAct(reload);
-  const [typed, setTyped] = useState("");
-  const [profile, setProfile] = useState("full");
-  const [expiry, setExpiry] = useState("never");
-  const [person, setPerson] = useState("");
-  const [reach, setReach] = useState("");
-  const people = useRead(readPeople).data ?? [];
-  async function add(e: Event) {
-    e.preventDefault();
-    const name = shortName(typed);
-    const display = typed.trim();
-    const r = await act.run(async () => {
-      if (!name) throw new Error("Use at least one letter or digit in the name.");
-      const made = await call<{ name: string }>("clients.add", { name, profile, expiry, person, reach });
-      if (display !== made.name) await call("clients.rename", { name: made.name, display_name: display });
-      return made;
-    }, () => "");
-    if (!r) return;
-    close();
-    openQr({ name: r.name, display });
-  }
-  return (
-    <form class="form" onSubmit={add}>
-      <p class="muted">Only for what the OpsDesk VPN app does not run on: an iPhone, a Mac, a router. It gets a code and a file for the WireGuard app. For an Android phone or a PC, add a person instead.</p>
-      <Said act={act} />
-      <label class="field"><span>Name</span><input autoFocus required maxLength={40} placeholder="Anna's iPhone" autoComplete="off" value={typed} onInput={(e) => setTyped(e.currentTarget.value)} /></label>
-      <fieldset class="choices">
-        <legend>What goes through the VPN?</legend>
-        <label><input type="radio" name="profile" checked={profile === "full"} onChange={() => setProfile("full")} /><span><strong>Everything</strong><small>All its internet traffic. Needed to use an exit node.</small></span></label>
-        <label><input type="radio" name="profile" checked={profile === "split"} onChange={() => setProfile("split")} /><span><strong>Only the VPN</strong><small>Reaches your other devices; its internet stays as it is.</small></span></label>
-      </fieldset>
-      <label class="field">
-        <span>Access ends</span>
-        <select value={expiry} onChange={(e) => setExpiry(e.currentTarget.value)}>
-          <option value="never">Never</option><option value="1d">In a day</option><option value="7d">In a week</option><option value="30d">In 30 days</option>
-        </select>
-      </label>
-      {!!people.length && (
-        <label class="field">
-          <span>Whose is it?</span>
-          <select value={person} onChange={(e) => (setPerson(e.currentTarget.value), reach === "own" && setReach(""))}>
-            <option value="">Nobody's, like a guest's</option>
-            {people.filter((p) => p.on).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
-          </select>
-        </label>
-      )}
-      <label class="field">
-        <span>What may it reach here?</span>
-        <select value={reach} onChange={(e) => setReach(e.currentTarget.value)}>
-          <option value="">No rule: as the switches in Settings say</option>
-          <option value="none">Nothing else: only the internet and the exit nodes</option>
-          {person && <option value="own">Only the devices of {person}</option>}
-          <option value="all">Everything</option>
-        </select>
-        <small>You can change it at any time, also to single devices.</small>
-      </label>
-      <div class="btn-row"><button class="btn" disabled={act.busy || !typed.trim()}>{act.busy ? "Adding…" : "Add"}</button></div>
-    </form>
-  );
-}
-export const openAdd = (reload: Reload) => void ask<void>("Add a device without our app", (close) => <Add reload={reload} close={() => close()} />);
-
-/** The PC offers it in its app; whether the internet of other devices may leave from it is decided here. */
-function ExitNode({ d, reload, close }: { d: Device; reload: Reload; close: () => void }) {
-  const act = useAct(reload);
-  const on = d.share?.exit === "on";
-  const answer = async (yes: boolean) => (await act.run(() => call("clients.exit_node", { name: d.name, on: yes }), () => "")) && close();
-  return (
-    <div class="flow">
-      <p>{d.display} offers to be an exit node. Then you can send the internet of other devices out through the connection that {d.display} is on, under Exit Nodes. Websites see the address of that place.</p>
-      <p><small>It carries ordinary internet traffic, not the network that it is on. It has to stay on and connected.</small></p>
-      <Said act={act} />
-      <div class="btn-row">
-        {!on && <button type="button" class="btn" disabled={act.busy} onClick={() => void answer(true)}>{act.busy ? "Changing…" : "Allow"}</button>}
-        <button type="button" class={on ? "btn danger" : "btn secondary"} disabled={act.busy} onClick={() => void answer(false)}>{on ? "Stop it" : "Do not allow"}</button>
-      </div>
-    </div>
-  );
-}
-export const openExitNode = (d: Device, reload: Reload) => void ask<void>(`${d.display} as an exit node?`, (close) => <ExitNode d={d} reload={reload} close={() => close()} />);

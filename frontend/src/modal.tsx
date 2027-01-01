@@ -1,5 +1,4 @@
-// Questions asked in a window over the page, answered through a promise, so an action that carries on
-// after a page change can still ask.
+// Windows over the page. Most are questions, answered through a promise, so an action that carries on after a page change can still ask.
 import { X } from "lucide-preact";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -40,25 +39,20 @@ function isWorking(window: HTMLElement): boolean {
 function focusPage(opener: HTMLElement | null) {
   if (opener && opener !== document.body && opener.isConnected) return;
   if ((document.activeElement && document.activeElement !== document.body) || document.querySelector("dialog[open]")) return;
-  // The first one on screen: the Windows app keeps hidden pages beside the shown one.
   const to = [...document.querySelectorAll<HTMLElement>("main h1"), ...document.querySelectorAll<HTMLElement>("main")].find((e) => e.getClientRects().length);
   if (!to) return;
   if (!to.hasAttribute("tabindex")) to.tabIndex = -1;
   to.focus({ preventScroll: true });
 }
 
-function Modal({ m }: { m: Open }) {
+type WindowProps = { title: string; look?: "wide" | "side"; locked?: boolean; head?: ComponentChildren; finish: () => void; children: ComponentChildren };
+
+/** One window: a question in the middle, or with look="side" the details of something, beside the page. */
+export function Window({ title, look, locked = false, head, finish, children }: WindowProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  const back = useRef(document.activeElement as HTMLElement | null);
+  const back = useRef<HTMLElement | null>(null); // what had the focus before
   const backdropDown = useRef(false);
-  const [locked, setLocked] = useState(false);
-  const finish = (v?: unknown) => {
-    open = open.filter((o) => o !== m);
-    emit();
-    m.done(v);
-    back.current?.focus?.({ preventScroll: true });
-    requestAnimationFrame(() => focusPage(back.current)); // the page may still be redrawing
-  };
+  const gone = useRef(false);
   const [working, setWorking] = useState(false);
   const busy = () => !!ref.current && isWorking(ref.current);
   const dismiss = () => {
@@ -67,18 +61,29 @@ function Modal({ m }: { m: Open }) {
   useEffect(() => {
     const dlg = ref.current;
     if (!dlg) return;
+    back.current = document.activeElement as HTMLElement | null;
     if (!dlg.open) dlg.showModal();
     const look = new MutationObserver(() => ref.current && setWorking(isWorking(ref.current)));
     look.observe(dlg, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["disabled"] });
-    return () => look.disconnect();
+    return () => {
+      look.disconnect();
+      gone.current = true;
+      dlg.close(); // what is under an open window can't have the focus
+      back.current?.focus?.({ preventScroll: true });
+      requestAnimationFrame(() => focusPage(back.current)); // the page may still be redrawing
+    };
   }, []);
   // A second Escape closes a dialog whatever onCancel says: a busy window is put straight back.
-  const closed = () => (locked || busy() ? ref.current?.showModal() : finish());
+  const closed = () => {
+    if (gone.current) return;
+    if (locked || busy()) ref.current?.showModal();
+    else finish();
+  };
   return (
     <dialog
       ref={ref}
-      class={`dlg${m.wide ? " wide" : ""}`}
-      aria-label={m.title}
+      class={look ? `dlg ${look}` : "dlg"}
+      aria-label={title}
       onClose={closed}
       onCancel={(e) => (e.preventDefault(), dismiss())}
       onPointerDown={(e) => { backdropDown.current = e.target === ref.current; }}
@@ -90,13 +95,27 @@ function Modal({ m }: { m: Open }) {
     >
       <div class="dlg-in">
         <header>
-          <h2>{m.title}</h2>
-          {!locked && !working && <button type="button" class="xbtn icon" aria-label="Close" onClick={dismiss}><X size={18} aria-hidden="true" /></button>}
+          {head ?? <h2>{title}</h2>}
+          {!locked && !working && <button type="button" class="icon" aria-label="Close" onClick={dismiss}><X size={18} aria-hidden="true" /></button>}
         </header>
-        {/* A window that fails while drawing can always be closed again. */}
-        <Boundary name="dialog" onError={() => setLocked(false)}><Body draw={() => m.body(finish, setLocked)} /></Boundary>
+        {children}
       </div>
     </dialog>
+  );
+}
+
+function Modal({ m }: { m: Open }) {
+  const [locked, setLocked] = useState(false);
+  const finish = (v?: unknown) => {
+    open = open.filter((o) => o !== m);
+    emit();
+    m.done(v);
+  };
+  return (
+    <Window title={m.title} look={m.wide ? "wide" : undefined} locked={locked} finish={finish}>
+      {/* A window that fails while drawing can always be closed again. */}
+      <Boundary name="dialog" onError={() => setLocked(false)}><Body draw={() => m.body(finish, setLocked)} /></Boundary>
+    </Window>
   );
 }
 

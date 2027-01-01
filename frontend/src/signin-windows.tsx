@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Act, useAct } from "./act";
 import { call as op, holdSignOut, read, signedOut, signOut } from "./api";
+import { Mark } from "./parts";
 import { createPasskey, passkeyError, prefillPasskeyName } from "./passkey";
 
 /** A window is drawn apart from its page, so it keeps its own busy state and error; once it has worked,
@@ -25,8 +26,8 @@ function RecoveryCodes({ codes, close }: { codes: string[]; close: Close }) {
     <>
       <strong>Your recovery codes</strong>
       <p class="muted">
-        Keep these somewhere safe, such as a password manager. <strong>They are shown only once</strong> and OpsDesk
-        keeps only a scrambled copy. Each one works a single time if you lose your authenticator app.
+        Keep them somewhere safe, like a password manager. <strong>They are shown only now.</strong> Each one signs you in once,
+        for when you lose the phone with your authenticator app.
       </p>
       <ul class="code-list mono box" aria-label="Recovery codes">
         {codes.map((c) => (
@@ -67,7 +68,7 @@ export function NewRecoveryCodesWindow({ act: page, close, setLocked }: { act: A
   if (codes) return <RecoveryCodes codes={codes} close={close} />;
   return (
     <form class="form" onSubmit={submit}>
-      <p class="muted">Make 8 new one-time recovery codes. The old codes stop working right away.</p>
+      <p class="muted">You get 8 new recovery codes. The old codes stop working right away.</p>
       {act.error && <p class="error" role="alert">{act.error}</p>}
       <label class="field">
         <span>Password</span>
@@ -106,7 +107,7 @@ export function WebOffWindow({ act: page, web, close }: { act: Act; web: { needs
   }
   return (
     <form class="form" onSubmit={submit}>
-      <p class="muted">Browsers get no page and no sign-in form any more, and this page closes too. Everybody stays connected, and can still sign in to the apps. One-time links for new devices still open.</p>
+      <p class="muted">Browsers get no page and no sign-in any more, and this page closes too. Everybody stays connected, and can still sign in to the apps. Invitations and links for new devices still open.</p>
       <p class="muted">To turn it on again, run this on the server:</p>
       <p class="mono box">{web.command}</p>
       {act.error && <p class="error" role="alert">{act.error}</p>}
@@ -160,7 +161,7 @@ export function Disable2faWindow({ act: page, close }: { act: Act; close: Close 
       </label>
       <div class="btn-row">
         <button class="btn" type="submit" disabled={act.busy || !pw || !code.trim()}>
-          Go on
+          Continue
         </button>
         <button type="button" class="btn secondary" disabled={act.busy} onClick={() => close()}>
           Cancel
@@ -190,7 +191,7 @@ export function TwoFactorFirst() {
   const error = act.error && <p class="error" role="alert">{act.error}</p>;
   return (
     <main class="main setup alone">
-      <p class="brand">OpsDesk VPN</p>
+      <p class="brand"><Mark />OpsDesk VPN</p>
       <section class="card pad flow">
         <h1>{codes ? "Keep these recovery codes" : "Protect your account"}</h1>
         {codes ? <RecoveryCodes codes={codes} close={() => location.reload()} /> : !setup ? (
@@ -212,7 +213,7 @@ export function TwoFactorFirst() {
           </form>
         )}
       </section>
-      {!codes && <button type="button" class="btn-link" onClick={() => void signOut()}>Sign out</button>}
+      {!codes && <button type="button" class="link" onClick={() => void signOut()}>Sign out</button>}
     </main>
   );
 }
@@ -415,7 +416,7 @@ export function ChangePasswordForm({ totpEnabled }: { totpEnabled: boolean }) {
     if (!r) return holdSignOut(false);
     changed.current = true;
     if (gone.current) return leave();
-    setDone(r.revoked_apps ? `Password changed and ${r.revoked_apps} connected app${r.revoked_apps === 1 ? "" : "s"} revoked.` : "Password changed.");
+    setDone(r.revoked_apps ? `Password changed, and ${r.revoked_apps} connected app${r.revoked_apps === 1 ? " is" : "s are"} disconnected.` : "Password changed.");
   }
 
   if (done)
@@ -476,13 +477,13 @@ export function ChangePasswordForm({ totpEnabled }: { totpEnabled: boolean }) {
             />
           </label>
         )}
-        <label class="check">
+        <label class="tick">
           <input
             type="checkbox"
             checked={revokeApps}
             onChange={(e) => setRevokeApps(e.currentTarget.checked)}
           />
-          <span>Revoke all connected apps too</span>
+          <span>Disconnect all connected apps too</span>
         </label>
         <div class="btn-row">
           <button
