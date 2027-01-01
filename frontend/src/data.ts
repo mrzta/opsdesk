@@ -16,13 +16,21 @@ export type Device = {
   online: boolean;
   state: "online" | "offline" | "never" | "disabled";
   state_text: string;
+  /** How long ago it was heard, like "5 m ago", and when. */
+  seen_ago?: string;
+  last_seen?: number;
+  online_since?: number;
+  /** Where it connects from now, or did last: a place, or the address. */
+  from_display?: string;
+  created_ts?: number;
   type: string;
+  type_label?: string;
   tunnel: string;
   rate_up: number;
   rate_down: number;
   today_h: string;
   month_h: string;
-  expiry: { state: string; label: string };
+  expiry: { state: string; label: string; when?: number; left_secs?: number };
   /** The network that this PC offers to the other devices. */
   share?: { net: string; state: "" | "asked" | "on" | "refused"; all: boolean; exit?: "" | "asked" | "on" | "refused" };
   /** Whose it is; "": nobody's. */
@@ -43,6 +51,13 @@ export type Links = {
   fallback: string[];
   home: string[];
   devices: { name: string; full: boolean }[];
+};
+
+/** How a part of the server is, in the server's own words. */
+export type PartState = { key: string; label: string; tone: "ok" | "warn" | "bad" | "idle"; since: number; detail: string };
+export type Summary = {
+  vpn: { state: PartState; port: number | null; up_since: number };
+  dns: { state: PartState; service: { installed: boolean }; blocking: { enabled: boolean; queries_today: number; blocked_pct_today: number } };
 };
 
 /** Read again every `secs` while the page can be seen. */
@@ -105,6 +120,14 @@ export type Person = {
 };
 export const readPeople = () => read<{ people: Person[] }>("people.list").then((r) => r.people);
 export const readLinks = () => read<Links>("links.list");
+export const readSummary = () => read<{ network: Summary }>("network.summary").then((r) => r.network);
+
+export const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+/** "a, b and c", or with more than `most` "a, b and 4 more". */
+export function names(all: string[], most = Infinity): string {
+  if (all.length > most) return `${all.slice(0, most - 1).join(", ")} and ${all.length - most + 1} more`;
+  return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}` : all[0] ?? "";
+}
 
 export function rate(perSecond: number): string {
   if (perSecond < 1) return "0 B/s";
@@ -113,6 +136,30 @@ export function rate(perSecond: number): string {
   const n = perSecond / 1000 ** i;
   return `${n < 10 && i ? n.toFixed(1) : Math.round(n)} ${units[i]}/s`;
 }
+/** A time span in one unit, as people say it: "3 hours". */
+export function spell(secs: number): string {
+  if (secs < 3600) return count(Math.max(1, Math.round(secs / 60)), "minute");
+  return secs < 86_400 ? count(Math.round(secs / 3600), "hour") : count(Math.round(secs / 86_400), "day");
+}
+const age = (ts: number) => Math.max(0, Date.now() / 1000 - ts);
+export const ago = (ts: number) => (age(ts) < 60 ? "just now" : age(ts) < 30 * 86_400 ? `${spell(age(ts))} ago` : day(ts));
+const date = (ts: number) => new Date(ts * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+
+/** In few words: is it there, and if not, since when. */
+export function seen(d: Device): string {
+  if (d.state === "disabled") return "Turned off";
+  if (d.state === "online") return "Online";
+  if (d.state === "never") return "Never connected";
+  return d.last_seen ? ago(d.last_seen) : d.state_text.replace(/^(last )?seen /i, "");
+}
+/** When the access of a device ends, or "" when it does not. */
+export function ends(d: Device): string {
+  const { state, when, left_secs, label } = d.expiry;
+  if (state === "expired") return "Access ended";
+  if (state !== "active") return "";
+  return !when ? label : (left_secs ?? Infinity) < 86_400 ? `Ends in ${spell(left_secs!)}` : `Ends ${date(when)}`;
+}
+
 /** With the time, for what somebody has to recognise. */
 export const moment = (ts: number) => new Date(ts * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const day = (ts: number) => new Date(ts * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });

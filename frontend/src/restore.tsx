@@ -45,7 +45,7 @@ export function Restore({ warn, onMoved }: { warn?: string; onMoved: (notes: str
           {warn && <p class="warn">{warn}</p>}
           <p class="muted">Turn the old server's VPN off first: two servers can't share one identity.</p>
           <div class="btn-row">
-            <button type="button" class="btn" disabled={!!busy} onClick={() => void run("restore", async () => onMoved((await confirmed(() => call<{ notes: string[] }>("backups.restore", { backup_id: backup.id, ack: true }))).notes))}>{busy === "restore" ? "Restoring…" : "Restore it here"}</button>
+            <button type="button" class="btn" disabled={!!busy} onClick={() => void run("restore", async () => onMoved((await confirmed(() => call<{ notes: string[] }>("backups.restore", { backup_id: backup.id, ack: true }))).notes))}>{busy === "restore" ? "Restoring…" : "Restore here"}</button>
             <button type="button" class="btn secondary" disabled={!!busy} onClick={() => setBackup(null)}>Cancel</button>
           </div>
         </>
@@ -53,13 +53,13 @@ export function Restore({ warn, onMoved }: { warn?: string; onMoved: (notes: str
         <form class="form" onSubmit={(e) => { e.preventDefault(); void read(locked, password); }}>
           <label class="field"><span>Password of this backup</span><input type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck={false} value={password} onInput={(e) => setPassword(e.currentTarget.value)} /></label>
           <div class="btn-row">
-            <button class="btn" disabled={!!busy}>{busy === "read" ? "Opening…" : "Open it"}</button>
+            <button class="btn" disabled={!!busy}>{busy === "read" ? "Opening…" : "Open"}</button>
             <button type="button" class="btn secondary" disabled={!!busy} onClick={() => { setLocked(null); setErr(""); }}>Cancel</button>
           </div>
         </form>
       ) : (
         <label class="btn secondary file-btn">
-          {busy === "read" ? "Reading…" : "Choose the backup…"}
+          {busy === "read" ? "Reading…" : "Choose the backup file"}
           <input type="file" accept=".gz,.tgz,.locked,application/gzip,application/octet-stream" disabled={!!busy} onChange={(e) => void choose(e.currentTarget)} />
         </label>
       )}
@@ -70,10 +70,10 @@ export function Restore({ warn, onMoved }: { warn?: string; onMoved: (notes: str
 export function Moved({ notes, href }: { notes: string[]; href: string }) {
   return (
     <div class="flow" aria-live="polite">
-      <p>Devices keep their profiles. If this server has another public address, point the old name at it, or change the address in Settings.</p>
+      <p>Devices keep their keys and settings. If this server has another public address, point the old name at it, or change the address under Settings, VPN server.</p>
       <p>Is this server at home? Forward the VPN's UDP port to it on your router.</p>
-      {notes.map((n) => <p class="muted">{n}</p>)}
-      <div class="btn-row"><a class="btn" href={href}>Sign in with the old server's account</a></div>
+      {notes.map((n) => <p class="muted" key={n}>{n}</p>)}
+      <div class="btn-row"><a class="btn" href={href}>Sign in with the account of the old server</a></div>
     </div>
   );
 }
