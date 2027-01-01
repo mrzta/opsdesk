@@ -45,7 +45,7 @@ func TestSigningIn(t *testing.T) {
 				_, _ = w.Write([]byte(answer))
 				return
 			}
-			_, want, _ := prove("anna", "ABCD", asked["nonce"], hello{"1", "AAECAwQFBgcICQoLDA0ODw==", 100_000, "n"}, asked["bound"])
+			_, want, _ := prove("anna", "ABCDEFGHJKMN", asked["nonce"], hello{"1", "AAECAwQFBgcICQoLDA0ODw==", 100_000, "n"}, asked["bound"])
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]string{"config": "[Interface]", "proof": base64.StdEncoding.EncodeToString(want)}})
 		}
 	}))
@@ -53,13 +53,14 @@ func TestSigningIn(t *testing.T) {
 	in := func() (string, Settings, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		return SignIn(ctx, s.URL, "Anna", "ab-cd", "PC", "guid")
+		return SignIn(ctx, s.URL, "Anna", "abcd-efgh-jkmn", "PC", "this-pc-guid")
 	}
 	conf, where, err := in()
 	if err != nil || !ownKeyIn(conf, key) || where.Address != s.URL || len(where.PinSHA256) != 64 || asked["bound"] != where.PinSHA256 {
 		t.Fatalf("%q %+v %v", conf, where, err)
 	}
-	if strings.Contains(strings.ToUpper(sent), "ABCD") || strings.Contains(sent, "guid") {
+	// Long ones: a key that was made for this run has four letters of a short password in it once in a while.
+	if strings.Contains(strings.ToUpper(sent), "ABCDEFGHJKMN") || strings.Contains(sent, "this-pc-guid") {
 		t.Errorf("the password or this PC's own number is sent:\n%s", sent)
 	}
 	for _, c := range []struct {
