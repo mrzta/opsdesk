@@ -2,13 +2,18 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/mrzta/opsdesk/internal/people"
 )
 
 // A person who is invited gets a password that nobody had before, once, and no other way.
@@ -81,6 +86,24 @@ func TestAPersonIsInvited(t *testing.T) {
 	}
 	if _, err := op("invites.get_config", `{"token":"`+token+`","granted_at":9999999999}`); err == nil {
 		t.Error("the link of a person gives a profile")
+	}
+
+	// A full disk: the link is not used up when there is no password to show.
+	must("people.add", `{"name":"eve"}`)
+	hers, _ := must("people.invite", `{"name":"eve"}`)["token"].(string)
+	full, whole := s.Config.State, s.People
+	for len(full) < 4080 { // the file has room in there, and a new one next to it has not: its path would be too long
+		full = filepath.Join(full, strings.Repeat("d", min(200, 4080-len(full))))
+	}
+	if err := errors.Join(os.MkdirAll(full, 0o700), os.Link(s.Config.Path("people.json"), filepath.Join(full, "p"))); err != nil {
+		t.Fatal(err)
+	}
+	s.People = people.New(filepath.Join(full, "p"))
+	if _, answer := visit(hers); word.MatchString(answer) {
+		t.Fatalf("it could be written: %s", answer)
+	}
+	if s.People = whole; s.Invites.Lookup(hers).State() != "active" {
+		t.Error("the link is used up, and nobody saw a password")
 	}
 
 	for what, end := range map[string][2]string{

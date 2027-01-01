@@ -285,8 +285,8 @@ func openInvite(_ context.Context, op OpContext, in openInput) (any, error) {
 	out["state"] = "used"
 	if opened {
 		if rec.Person != "" {
-			if out["password"], err = op.People.NewPassword(rec.Person); err != nil {
-				return nil, personFailed(err)
+			if out["password"], err = op.People.NewPassword(rec.Person); err != nil { // the link is not used up for nothing
+				return nil, errors.Join(personFailed(err), op.Invites.GiveBack(rec.ID))
 			}
 		}
 		op.logFor("invite_open", cmp.Or(rec.Client, rec.Person), "", field{Key: "invite", Value: rec.ID})

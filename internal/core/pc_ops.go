@@ -24,7 +24,10 @@ var (
 	portRe   = regexp.MustCompile(`^[0-9]+$`)
 )
 
-var errBadKey = fail("invalid_input", "That is not a WireGuard public key.", 400)
+var (
+	errBadKey   = fail("invalid_input", "That is not a WireGuard public key.", 400)
+	errManyApps = fail("limit_reached", "Too many connected apps. Revoke one in OpsDesk first.", 409)
+)
 
 // RegisterPCs registers connecting a PC with the app.
 func RegisterPCs(r *Registry) {
@@ -123,23 +126,29 @@ func PCJoin(ctx context.Context, op OpContext, code, key string) (map[string]any
 	}
 	if op.AppTokens.EnsureRoom() != nil { // said before the code is used up
 		op.logFor("pc_join", "", "refused: too many connected apps")
-		return nil, fail("limit_reached", "Too many connected apps. Revoke one in OpsDesk first.", 409)
+		return nil, errManyApps
 	}
-	device, err := op.PCs.UseCode(code)
+	if !op.Accounts.TOTPEnabled() {
+		code = "" // it waits for the second factor
+	}
+	device, giveBack, err := op.PCs.UseCode(code)
 	if err != nil {
 		return nil, err
 	}
-	if device == "" || !op.Accounts.TOTPEnabled() {
+	if device == "" {
 		op.logFor("pc_join", "", "refused")
 		return nil, fail("invalid_code", "That code is wrong, used or older than 15 minutes.", 403)
 	}
 	found, err := PCPrepare(ctx, op, device, key)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, giveBack()) // the code is not used up for nothing
 	}
 	token, _, err := op.AppTokens.Create("PC "+device, "manage", device, 600)
 	if err != nil {
-		return nil, fail("limit_reached", err.Error(), 409)
+		if op.AppTokens.EnsureRoom() != nil {
+			err = errManyApps
+		}
+		return nil, errors.Join(err, giveBack())
 	}
 	op.logFor("pc_join", device, "")
 	base := op.vpnBase(ctx)
