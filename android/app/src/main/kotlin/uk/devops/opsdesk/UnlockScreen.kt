@@ -33,7 +33,7 @@ class UnlockHost(val on: StateFlow<Boolean>, val toggle: () -> Unit)
 
 /** All there is to see while the app is locked. */
 @Composable
-fun UnlockScreen(said: String, onUnlock: () -> Unit, onPassword: () -> Unit) {
+fun UnlockScreen(said: String, passwordToo: Boolean, onUnlock: () -> Unit, onPassword: () -> Unit) {
     var sure by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize().semantics { paneTitle = "OpsDesk VPN is locked" }) {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.Center) {
@@ -47,11 +47,11 @@ fun UnlockScreen(said: String, onUnlock: () -> Unit, onPassword: () -> Unit) {
                 Quiet("This phone's VPN keeps working.")
                 if (said.isNotEmpty()) Notice(Tone.BAD, "Not unlocked", said)
                 Press("Unlock", onUnlock, Modifier.fillMaxWidth(), PressKind.MAIN)
-                Press("Sign in with password instead", { sure = true }, Modifier.fillMaxWidth())
+                if (passwordToo) Press("Sign in with password instead", { sure = true }, Modifier.fillMaxWidth())
             }
         }
     }
-    if (sure) {
+    if (sure && passwordToo) {
         Ask(
             title = "Sign in with your password?",
             text = "This signs you out on this phone: the VPN is switched off, and its connection is deleted. To connect again you need the server, your name and your password.",

@@ -78,7 +78,19 @@ class UnlockTest {
         assertEquals(UnlockRules.TOO_MANY, UnlockRules.said(7))
         assertEquals(UnlockRules.TOO_MANY, UnlockRules.said(9))
         assertEquals(UnlockRules.NO_LOCK, UnlockRules.said(14))
-        for (code in (1..20) - setOf(5, 10)) assertTrue("$code", UnlockRules.said(code).contains("password"))
+        for (code in (1..20) - setOf(5, 10)) {
+            val said = UnlockRules.said(code)
+            assertTrue("$code", said.contains("ry again") || said.contains("password"))
+            assertEquals("$code", said.contains("password"), UnlockRules.passwordToo(screenLock = true, said))
+        }
+    }
+
+    @Test
+    fun `the password takes the phone off its VPN only when Android cannot ask who it is`() {
+        assertFalse(UnlockRules.passwordToo(screenLock = true, "")) // closed, or not asked yet
+        for (code in listOf(3, 5, 7, 9, 10)) assertFalse("$code", UnlockRules.passwordToo(screenLock = true, UnlockRules.said(code)))
+        for (code in listOf(1, 11, 12, 14, 15)) assertTrue("$code", UnlockRules.passwordToo(screenLock = true, UnlockRules.said(code)))
+        assertTrue(UnlockRules.passwordToo(screenLock = false, ""))
     }
 
     @Test
