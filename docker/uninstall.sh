@@ -1,0 +1,89 @@
+#!/bin/sh
+# Take OpsDesk VPN off this server again, with everything the installer and the server made. Run as root:
+#   curl -fsSL https://raw.githubusercontent.com/mrzta/opsdesk-vpn/main/docker/uninstall.sh | sh
+# It asks first. Without a question, for a server that is set up and taken down again and again:
+#   curl -fsSL .../docker/uninstall.sh | OPSDESK_UNINSTALL=yes sh
+# OPSDESK_KEEP_DATA=1 keeps the keys, the devices and the admin account: the next install is the same VPN again.
+# Docker itself stays, and so does what is not from here: another WireGuard tunnel, the package of an older OpsDesk,
+# its copy in /var/backups, and cloudflare-ddns.
+set -eu
+DIR=${OPSDESK_DIR:-/opt/opsdesk}
+IMAGE=${OPSDESK_IMAGE:-ghcr.io/mrzta/opsdesk}
+die() { printf '\n%s\n' "$*" >&2; exit 1; }
+setting() { sed -n "s/^$1=//p" "$DIR/.env" 2>/dev/null | tail -n1 | sed "s/[[:space:]]#.*//; s/[\"'[:space:]]//g"; }
+[ "$(id -u)" -eq 0 ] || die "You are signed in as $(id -un), not as root. Run the same line again, but with  | sudo sh  at the end."
+case $DIR in /*/*) ;; *) die "OPSDESK_DIR has to be a folder like /opt/opsdesk, and not: $DIR" ;; esac
+keep=${OPSDESK_KEEP_DATA:-}
+state=$(setting OPSDESK_STATE_VOLUME) logs=$(setting OPSDESK_LOGS_VOLUME)
+state=${state:-opsdesk-state} logs=${logs:-opsdesk-logs}
+card=$(sed -n 's/^INTERFACE=//p' /etc/opsdesk-vpn/server.conf 2>/dev/null | tr -d '"' | head -n1)
+ours="" hostnet=""
+[ ! -f /etc/opsdesk-vpn/server.conf ] || ours=1 # else /etc/wireguard is not known to be from here
+# Only in the host's network the tunnel is the host's own. With a network of its own, a wg0 on this server is somebody else's.
+! grep -qs 'network_mode: *host' "$DIR/compose.yaml" || hostnet=1
+
+if [ "${OPSDESK_UNINSTALL:-}" != yes ]; then
+  (: < /dev/tty) 2>/dev/null || die "Nobody is there to ask. To remove it without a question, put OPSDESK_UNINSTALL=yes before sh."
+  if [ -n "$keep" ]; then
+    echo "This stops OpsDesk VPN and removes its program. The keys, the devices and the admin account stay for the next install." > /dev/tty
+  else
+    echo "This removes OpsDesk VPN from this server for good: the admin account, every device and every key.
+Each device then needs a new invitation. Press Disconnect on the devices first, or they wait for a server that is gone." > /dev/tty
+  fi
+  printf 'Type yes to go on: ' > /dev/tty
+  read -r answer < /dev/tty || answer=""
+  [ "$answer" = yes ] || die "Nothing was removed."
+fi
+
+# The container first: it takes its own tunnel and firewall rules with it.
+if command -v docker >/dev/null 2>&1; then
+  if [ -f "$DIR/compose.yaml" ]; then
+    (cd "$DIR" && docker compose --progress quiet down --remove-orphans >/dev/null 2>&1) || true
+  fi
+  docker rm -f opsdesk >/dev/null 2>&1 || true
+  [ -n "$keep" ] || docker volume rm "$state" "$logs" >/dev/null 2>&1 || true
+  docker images -q "$IMAGE" 2>/dev/null | sort -u | while read -r id; do docker rmi -f "$id" >/dev/null 2>&1 || true; done
+fi
+
+# In the host's network the tunnel, the links to other devices and the rules are the host's own, and stay when the container goes.
+for link in $(ip -o link show 2>/dev/null | sed -n 's/^[0-9]*: \(opsx[0-9]*\)[:@].*/\1/p') ${hostnet:+${ours:+$card}}; do
+  ip link show "$link" >/dev/null 2>&1 && ip -d link show "$link" | grep -q wireguard && ip link delete "$link" 2>/dev/null || true
+done
+if command -v iptables >/dev/null 2>&1; then
+  for rule in "filter FORWARD OPSDESK-FWD" "nat POSTROUTING OPSDESK-NAT" "nat PREROUTING OPSDESK-DNS"; do
+    # shellcheck disable=SC2086  # three words
+    set -- $rule
+    while iptables -w -t "$1" -D "$2" -j "$3" 2>/dev/null; do :; done
+    iptables -w -t "$1" -F "$3" 2>/dev/null && iptables -w -t "$1" -X "$3" 2>/dev/null || true
+  done
+fi
+if [ -f /etc/sysctl.d/99-opsdesk.conf ]; then
+  rm -f /etc/sysctl.d/99-opsdesk.conf
+  sysctl --system >/dev/null 2>&1 || true
+fi
+
+left=""
+if [ -z "$keep" ]; then
+  rm -rf /etc/opsdesk-vpn "$DIR"
+  # /etc/wireguard can hold a tunnel that is not from here. Only when ours is the one tunnel in it, all of it goes.
+  others=$(find /etc/wireguard -maxdepth 1 -name '*.conf' ! -name "${card:-wg0}.conf" 2>/dev/null | head -n1)
+  if [ -z "$ours" ]; then
+    : # no server of ours was set up here: the folder is not touched
+  elif [ -z "$others" ]; then
+    rm -rf /etc/wireguard
+  elif [ -d /etc/wireguard ]; then
+    rm -rf "/etc/wireguard/$card.conf" /etc/wireguard/configs
+    left="/etc/wireguard has another tunnel, $others, so that folder stays. Files of OpsDesk can still be in it."
+  fi
+else
+  # The program's files go; .env and the key of the secrets stay next to the data.
+  find "$DIR" -maxdepth 1 -type f ! -name .env ! -name master.key -delete 2>/dev/null || true
+fi
+
+if [ -n "$keep" ]; then
+  echo "OpsDesk VPN is stopped and its program is removed. Its data is kept: the installer brings the same VPN back."
+else
+  echo "OpsDesk VPN is removed from this server."
+fi
+[ -z "$left" ] || echo "$left"
+ls /var/backups/opsdesk-before-docker-* >/dev/null 2>&1 && echo "The copies of an older install in /var/backups are still there." || true

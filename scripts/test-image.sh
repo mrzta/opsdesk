@@ -310,4 +310,17 @@ healthy
 dig +time=5 "@$(inside cut -d' ' -f2 /run/opsdesk.bind)" opsdesk-dns-check >/dev/null || fail "DNS"
 iptables -S OPSDESK-FWD | grep -q -- "-i wg0 -o .* -j ACCEPT" || fail "the firewall rules"
 ! iptables -S FORWARD | grep -q -- "-i wg0 -j DROP" || fail "everything is still held back"
+
+step "taken off again"
+gone() { [ -z "$(docker ps -aq -f name='^opsdesk$')" ] && ! ip link show wg0 >/dev/null 2>&1 && ! iptables -S OPSDESK-FWD >/dev/null 2>&1; }
+kept() { [ -f /etc/opsdesk-vpn/server.conf ] && [ -f "$OPSDESK_DIR/.env" ] && docker volume inspect opsdesk-state >/dev/null 2>&1; }
+clean() { [ ! -e /etc/opsdesk-vpn ] && [ ! -e /etc/wireguard ] && [ ! -e "$OPSDESK_DIR" ] && [ -z "$(docker images -q "$OPSDESK_IMAGE")" ]; }
+if sh docker/uninstall.sh < /dev/null >/dev/null 2>&1; then fail "removed without a yes"; fi
+OPSDESK_UNINSTALL=yes OPSDESK_KEEP_DATA=1 sh docker/uninstall.sh >/dev/null || fail "uninstall, keeping the data"
+gone || fail "the container, the tunnel or its rules are still on the host"
+kept || fail "the data was to be kept"
+OPSDESK_UNINSTALL=yes sh docker/uninstall.sh >/dev/null || fail "uninstall"
+clean || fail "something of OpsDesk is still on the server"
+if docker volume inspect opsdesk-state >/dev/null 2>&1; then fail "the data is still there"; fi
+OPSDESK_UNINSTALL=yes sh docker/uninstall.sh >/dev/null || fail "uninstall, with nothing there"
 echo "the image works"
