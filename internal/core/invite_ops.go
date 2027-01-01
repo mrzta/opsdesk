@@ -4,11 +4,17 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net"
+	"net/netip"
 	"net/url"
+	"os"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mrzta/opsdesk/internal/invites"
 	"github.com/mrzta/opsdesk/internal/people"
+	"github.com/mrzta/opsdesk/internal/proxy"
 )
 
 // RegisterInvites registers the one-time links that let a device fetch its own profile, or a person a login for the apps. The password of
@@ -107,6 +113,52 @@ func (o OpContext) LinkOf(address, token string) (string, error) {
 		link += "#cert=" + cert
 	}
 	return link, nil
+}
+
+// PageAt is where this server's page is, for a link: where the visitor asked, when that is an address of this server, or else the one that it is known by.
+// A request can name any host, so what it says goes into no link unchecked. It is "" when the server knows no address of its own.
+func (o OpContext) PageAt(ctx context.Context, asked string) string {
+	host, port, err := net.SplitHostPort(asked)
+	if _, bad := strconv.ParseUint(port, 10, 16); err != nil || bad != nil {
+		host, port = strings.Trim(asked, "[]"), "443" // it stands in no address
+	}
+	info, _ := o.helperJSON(ctx, "info")
+	public := proxy.StripPort(str(info["full_endpoint"]))
+	own := slices.Concat([]string{public, proxy.StripPort(str(info["split_endpoint"])), o.Config.Domain, hostOf(o.Config.CanonicalURL), hostOf(o.vpnBase(ctx))},
+		strings.Fields(os.Getenv("OPSDESK_VPN_ADDRESSES")), o.Config.BindAddresses, machineAddresses())
+	if !slices.ContainsFunc(own, func(a string) bool { return sameHost(a, host) }) {
+		if at := o.PublicURL(); at != "" || public == "" {
+			return at
+		}
+		if host = public; port == "443" {
+			port = strconv.Itoa(o.Config.AppPort)
+		}
+	}
+	return "https://" + strings.TrimSuffix(net.JoinHostPort(strings.ToLower(host), port), ":443")
+}
+
+func hostOf(address string) string {
+	if u, err := url.Parse(address); err == nil {
+		return u.Hostname()
+	}
+	return ""
+}
+
+func sameHost(a, b string) bool {
+	x, err1 := netip.ParseAddr(a)
+	y, err2 := netip.ParseAddr(b)
+	return a != "" && strings.EqualFold(a, b) || err1 == nil && err2 == nil && x.Unmap() == y.Unmap()
+}
+
+// machineAddresses are those of the network cards here: the page answers at them too.
+func machineAddresses() (all []string) {
+	cards, _ := net.InterfaceAddrs()
+	for _, c := range cards {
+		if n, ok := c.(*net.IPNet); ok && !n.IP.IsLoopback() {
+			all = append(all, n.IP.String())
+		}
+	}
+	return all
 }
 
 // activeInvite is the link of a token that still works.

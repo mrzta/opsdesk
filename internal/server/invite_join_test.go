@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,6 +133,17 @@ func TestAnAppJoinsWithTheLink(t *testing.T) {
 		s.Handler().ServeHTTP(w, r)
 		if page := w.Body.String(); w.Code != http.StatusOK || agent[13] == 'L' && !strings.Contains(page, want) || strings.Contains(page, "ZgotmplZ") {
 			t.Errorf("%s: %s", agent, page)
+		}
+	}
+	// The link in it goes to this server, wherever the request says that it is.
+	s.OpContext.Config.AppPort = 8090
+	for asked, want := range map[string]string{"evil.example:8090": "203.0.113.5:8090", "evil.example": "203.0.113.5:8090", "10.8.0.1:8090": "10.8.0.1:8090", "192.168.1.5:9443": "192.168.1.5:9443"} {
+		r, w := httptest.NewRequest(http.MethodGet, "/i/"+hers, nil), httptest.NewRecorder()
+		r.Host = asked
+		r.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 16) Chrome")
+		s.Handler().ServeHTTP(w, r)
+		if page := w.Body.String(); !strings.Contains(page, "link=https%3A%2F%2F"+url.QueryEscape(want)+"%2Fi%2F") || strings.Contains(page, "evil") {
+			t.Errorf("asked at %s the link is not to %s: %s", asked, want, page)
 		}
 	}
 	if s.OpContext.Invites.Lookup(hers).State() != "active" {

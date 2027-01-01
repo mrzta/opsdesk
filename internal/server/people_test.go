@@ -92,6 +92,8 @@ func (b *box) Call(_ context.Context, argv []string, _ []byte) ([]byte, error) {
 		if i := at(argv[1]); i >= 0 {
 			b.devices = slices.Delete(b.devices, i, i+1)
 		}
+	case "info":
+		return []byte(`{"full_endpoint":"203.0.113.5:51820","split_endpoint":"192.168.1.5:51820","vpn_subnet":"10.8.0.0/24"}`), nil
 	default:
 		return []byte("{}"), nil
 	}

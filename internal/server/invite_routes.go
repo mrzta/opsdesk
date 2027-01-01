@@ -14,6 +14,7 @@ import (
 	"github.com/mrzta/opsdesk/internal/core"
 	"github.com/mrzta/opsdesk/internal/invites"
 	"github.com/mrzta/opsdesk/internal/jsonstate"
+	"github.com/mrzta/opsdesk/internal/proxy"
 )
 
 // The public pages of a one-time link. Chat apps open links to show a preview, so GET /i/<token> gives nothing
@@ -54,7 +55,12 @@ func (s *Server) link(w http.ResponseWriter, r *http.Request, id string, input m
 func (s *Server) invitePage(w http.ResponseWriter, r *http.Request, sd auth.SessionData, found map[string]any, granted bool) {
 	data := pageData{
 		Token: r.PathValue("token"), Client: jsonstate.Text(found["client"]), Granted: granted,
-		Person: jsonstate.Text(found["person"]), Password: jsonstate.Text(found["password"]), Server: strings.TrimSuffix(r.Host, ":8090"), // as the apps take it
+		Person: jsonstate.Text(found["person"]), Password: jsonstate.Text(found["password"]),
+	}
+	at := ""
+	if data.Person != "" {
+		at = s.opCtx(r).PageAt(r.Context(), proxy.ClientHost(r, s.Config.TrustedProxies))
+		_, data.Server, _ = strings.Cut(strings.TrimSuffix(at, ":8090"), "://") // as the apps take it
 	}
 	if granted && data.Person != "" { // never the password: other programs can see such a link (desktop/internal/desk/invitation reads it)
 		data.Join = template.URL("opsdesk://join?" + url.Values{"server": {data.Server}, "name": {data.Person}}.Encode()) //nolint:gosec // all of it is escaped
@@ -68,14 +74,14 @@ func (s *Server) invitePage(w http.ResponseWriter, r *http.Request, sd auth.Sess
 	}
 	if !granted && data.Message == "" {
 		data.CSRF = s.withCSRF(w, sd)
-		s.forApps(r, &data)
+		s.forApps(r, at, &data)
 	}
 	s.renderTemplate(w, "invite.html", http.StatusOK, data)
 }
 
 // forApps is the way of this link into the app of a person: on the phone that shows the page, or as a code for another one.
-func (s *Server) forApps(r *http.Request, data *pageData) {
-	link, err := s.opCtx(r).LinkOf("https://"+r.Host, data.Token)
+func (s *Server) forApps(r *http.Request, at string, data *pageData) {
+	link, err := s.opCtx(r).LinkOf(at, data.Token)
 	if err != nil || data.Person == "" {
 		return
 	}
