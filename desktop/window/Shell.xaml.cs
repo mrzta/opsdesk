@@ -443,6 +443,9 @@ public sealed partial class Shell : UserControl
         Turn(StartupSwitch, s.Startup, true);
         Turn(UpdateSwitch, s.AutoUpdate, true);
         AutoUpdate.Visibility = Seen(s.UpdaterOff == "");
+        Turn(DirectSwitch, s.Direct, true);
+        DirectNote.Text = s.DirectNote;
+        DirectPart.Visibility = Seen(s.CanDirect);
         ServerFacts.Text = s.Address == "" ? "Not connected" : s.Address + "\n" + (s.ServerName != "" ? $"{s.ServerName} {s.ServerVersion}" : v.Server.Label);
         WebPage.Visibility = Any(s.Address);
         NewToken.Visibility = Seen(s.CanNewToken);

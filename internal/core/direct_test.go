@@ -71,6 +71,9 @@ func TestDevicesAreToldOfEachOther(t *testing.T) {
 	if back, _ := op.peersFor(ctx, "nas"); len(back) != 1 || back[0]["public_key"] != "A" {
 		t.Errorf("the other way: %v", back)
 	}
+	if back, _ := op.peersFor(ctx, "near"); len(back) != 0 {
+		t.Errorf("the one at the server's own router is told of others, and they are not told of it: %v", back)
+	}
 	if _, err := WantDirect(ctx, as("nas", "10.8.0.3"), false, ""); err != nil {
 		t.Fatal(err)
 	}

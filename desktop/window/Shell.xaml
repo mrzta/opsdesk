@@ -178,6 +178,10 @@
             <ToggleSwitch x:Name="UpdateSwitch" Header="Install updates by itself" Toggled="SwitchTurned" Tag="set_auto_update" />
             <TextBlock Style="{StaticResource Under}" Text="A new version installs when this PC has known it for a day and is idle." />
           </StackPanel>
+          <StackPanel x:Name="DirectPart" Spacing="12">
+            <ToggleSwitch x:Name="DirectSwitch" Header="Connect to your other devices directly" Toggled="SwitchTurned" Tag="set_direct" />
+            <TextBlock x:Name="DirectNote" Style="{StaticResource Under}" />
+          </StackPanel>
         </StackPanel>
         <TextBlock Style="{StaticResource Head}" Text="Server" />
         <StackPanel Style="{StaticResource Card}">

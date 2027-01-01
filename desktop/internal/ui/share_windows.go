@@ -144,7 +144,7 @@ func tendPeers(state *appState) {
 		var out wire.Response
 		var err error
 		if step.Say {
-			err = sayPeers(settings, local)
+			err = sayPeers(settings, step.On, local)
 		}
 		if step.Tell && err == nil {
 			out, err = ask(wire.Request{Op: wire.OpPeers, Peers: peers})
@@ -155,7 +155,7 @@ func tendPeers(state *appState) {
 				state.peersNext = time.Now().Add(time.Minute)
 				appLog("other devices without the server: %v", err)
 			} else if step.Say && state.status != nil {
-				state.status = saidPeers(state.status, true, local)
+				state.status = saidPeers(state.status, step.On, local)
 			}
 			if out.Status != nil {
 				state.vpn.status = out.Status
@@ -164,8 +164,40 @@ func tendPeers(state *appState) {
 	}()
 }
 
-// sayPeers tells the server that this PC wants to reach its other devices by itself, and where it is on its own network.
-func sayPeers(settings core.Settings, local string) error {
+// setDirect is the switch for that in the settings. The service keeps the choice. The server hears a no from tendPeers, and a yes here:
+// it may have an older no.
+func setDirect(state *appState, on bool) {
+	if state.vpn.status == nil {
+		return
+	}
+	settings, local := state.settings, state.vpn.status.Local
+	go func() {
+		defer safe.Catch(appLog, "other devices, the switch", afterFault(state, func(error) {}))
+		var out wire.Response
+		var err error
+		if on {
+			err = sayPeers(settings, true, local)
+		}
+		if err == nil {
+			out, err = ask(wire.Request{Op: wire.OpDirect, On: on})
+		}
+		post(state, func() {
+			if err != nil {
+				showBalloon(state, "Nothing has changed", err.Error())
+			} else if on && state.status != nil {
+				state.status = saidPeers(state.status, true, local)
+			}
+			if out.Status != nil {
+				state.vpn.status = out.Status
+			}
+			state.peersNext = time.Time{}
+			pushWindow(state)
+		})
+	}()
+}
+
+// sayPeers tells the server whether this PC wants to reach its other devices by itself, and where it is on its own network.
+func sayPeers(settings core.Settings, on bool, local string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	client, err := deviceClient(ctx, settings)
@@ -173,5 +205,5 @@ func sayPeers(settings core.Settings, local string) error {
 		return err
 	}
 	defer client.CloseIdleConnections()
-	return client.WantDirect(ctx, true, local)
+	return client.WantDirect(ctx, on, local)
 }

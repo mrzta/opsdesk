@@ -226,8 +226,8 @@ func (f *follower) tendPeers(now time.Time, vpn *wire.Status) {
 	if step.Say {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err = f.server.WantDirect(ctx, true, vpn.Local); err == nil {
-			f.status = saidPeers(f.status, true, vpn.Local)
+		if err = f.server.WantDirect(ctx, step.On, vpn.Local); err == nil {
+			f.status = saidPeers(f.status, step.On, vpn.Local)
 		}
 	}
 	if step.Tell && err == nil {

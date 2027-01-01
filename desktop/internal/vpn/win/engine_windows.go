@@ -117,8 +117,8 @@ func (e *Engine) Up(p machine.Profile) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	shut(&e.adapter)
-	e.profile = p
-	_ = lookupErr // the machine looks again and logs it then
+	e.profile, e.peers = p, mesh.Plan{} // a new tunnel knows nobody but the server
+	_ = lookupErr                       // the machine looks again and logs it then
 	return start(&e.adapter, brand.This.Adapter, "adapter", c)
 }
 

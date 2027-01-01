@@ -15,8 +15,9 @@ import (
 // An app that can do it says so by itself, and with it where the device is on its own network. That is told only to a device behind the
 // same router: two PCs in one house find each other there.
 
-// directSeen is how long ago a device may have been heard and still be at the same address.
-const directSeen = 3 * time.Minute
+// directSeen is how long ago a device may have been heard and still be tried at the same address. WireGuard proves who a device is every
+// two minutes at most while it says something, so this is well over that: a device that is left out for a moment loses its way to others.
+const directSeen = 10 * time.Minute
 
 // WantDirect is the device's side: it wants such a way, or no longer. A no is kept too: an app says yes only while nobody said anything.
 func WantDirect(ctx context.Context, op OpContext, on bool, local string) (map[string]any, error) {
@@ -76,6 +77,9 @@ func (o OpContext) peersFor(ctx context.Context, device string) (peers []map[str
 			mine, _ = netip.ParseAddrPort(at[str(c["pubkey"])])
 		}
 	}
+	if !onInternet(mine.Addr()) {
+		return peers, true // the others are not told of this one either, and one side alone cannot find the other
+	}
 	for _, c := range clients {
 		name, key := str(c["name"]), str(c["pubkey"])
 		if name == device || !truthy(c["enabled"]) || !truthy(meta[name]["peer_to_peer"]) || !r.may(device, name) || !r.may(name, device) {
@@ -83,7 +87,7 @@ func (o OpContext) peersFor(ctx context.Context, device string) (peers []map[str
 		}
 		ip, err := netip.ParseAddr(str(c["ip"]))
 		where, err2 := netip.ParseAddrPort(at[key])
-		if err != nil || err2 != nil || !ip.Is4() || slices.ContainsFunc(notGlobal, func(n netip.Prefix) bool { return n.Contains(where.Addr()) }) {
+		if err != nil || err2 != nil || !ip.Is4() || !onInternet(where.Addr()) {
 			continue // not there now, or behind the same router as this server: there the way through this server is the short one
 		}
 		p := map[string]any{"address": ip.String(), "public_key": key, "endpoint": where.String()}
@@ -93,6 +97,11 @@ func (o OpContext) peersFor(ctx context.Context, device string) (peers []map[str
 		peers = append(peers, p)
 	}
 	return peers, true
+}
+
+// onInternet is whether an address is one of the internet.
+func onInternet(a netip.Addr) bool {
+	return a.IsValid() && !slices.ContainsFunc(notGlobal, func(n netip.Prefix) bool { return n.Contains(a) })
 }
 
 // sameRouter is whether two devices are heard from the same place: one address, or with IPv6 one network of a house.

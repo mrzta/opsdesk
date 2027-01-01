@@ -126,7 +126,7 @@ func (s *shell) connect(kept string) {
 	for _, name := range []string{"power", "login", "escape"} {
 		add(name, gio.NewSimpleAction(name, nil))
 	}
-	for _, name := range []string{"set_dns", "set_kill", "set_share", "set_startup", "set_auto_update"} {
+	for _, name := range []string{"set_dns", "set_kill", "set_share", "set_direct", "set_startup", "set_auto_update"} {
 		s.state(name, nil, glib.NewVariantBoolean(false))
 	}
 	s.state("choose_exit", glib.NewVariantType("s"), glib.NewVariantString(noExit))

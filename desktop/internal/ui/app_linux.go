@@ -259,6 +259,8 @@ func (a *app) act(act window.Action) {
 		}
 	case "set_share":
 		a.setShare(act.On)
+	case "set_direct":
+		a.setDirect(act.On)
 	case "check_leaks":
 		a.checkLeaks()
 	case "check_app_updates":
@@ -839,7 +841,7 @@ func (a *app) tendPeers() {
 	settings, local, peers := a.settings, a.vpn.Local, a.status.Me.Peers
 	work(a, "other devices", func() (out wire.Response, err error) {
 		if step.Say {
-			err = sayPeers(settings, local)
+			err = sayPeers(settings, step.On, local)
 		}
 		if step.Tell && err == nil {
 			out, err = askService(wire.Request{Op: wire.OpPeers, Peers: peers})
@@ -851,7 +853,7 @@ func (a *app) tendPeers() {
 			a.peerNext = time.Now().Add(time.Minute)
 			logApp("[warn] other devices without the server: %v", err)
 		} else if step.Say && a.status != nil {
-			a.status = saidPeers(a.status, true, local)
+			a.status = saidPeers(a.status, step.On, local)
 		}
 		if out.Status != nil {
 			a.heard(out.Status)
@@ -859,8 +861,35 @@ func (a *app) tendPeers() {
 	})
 }
 
-// sayPeers tells the server that this PC wants to reach its other devices by itself, and where it is on its own network.
-func sayPeers(settings core.Settings, local string) error {
+// setDirect is the switch for that in the settings. The service keeps the choice. The server hears a no from tendPeers, and a yes here:
+// it may have an older no.
+func (a *app) setDirect(on bool) {
+	if a.vpn == nil {
+		return
+	}
+	settings, local := a.settings, a.vpn.Local
+	work(a, "other devices, the switch", func() (out wire.Response, err error) {
+		if on {
+			if err = sayPeers(settings, true, local); err != nil {
+				return out, err
+			}
+		}
+		return askService(wire.Request{Op: wire.OpDirect, On: on})
+	}, func(out wire.Response, err error) {
+		if err != nil {
+			a.tell("Nothing has changed", err.Error())
+		} else if on && a.status != nil {
+			a.status = saidPeers(a.status, true, local)
+		}
+		if out.Status != nil {
+			a.heard(out.Status)
+		}
+		a.peerNext = time.Time{}
+	})
+}
+
+// sayPeers tells the server whether this PC wants to reach its other devices by itself, and where it is on its own network.
+func sayPeers(settings core.Settings, on bool, local string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	client, err := device(ctx, settings)
@@ -868,7 +897,7 @@ func sayPeers(settings core.Settings, local string) error {
 		return err
 	}
 	defer client.CloseIdleConnections()
-	return client.WantDirect(ctx, true, local)
+	return client.WantDirect(ctx, on, local)
 }
 
 // tellLAN tells the server which network this PC offers, "" for none any more.

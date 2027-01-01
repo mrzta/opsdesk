@@ -65,23 +65,30 @@ func TestNewNetworks(t *testing.T) {
 // It is switched on by itself, once, and said again only when this PC is somewhere else. Who said no keeps it off.
 func TestOtherDevicesByThemselves(t *testing.T) {
 	no, yes := false, true
-	nas := []wire.Peer{{Address: "10.8.0.3"}}
+	nas := []wire.Peer{{Address: "10.8.0.3", PublicKey: "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Endpoint: "198.51.101.9:51820"}}
 	vpn := func(local string, peers []wire.Peer) *wire.Status {
 		return &wire.Status{Phase: "active", Reaches: true, Local: local, Peers: peers}
 	}
+	old, off := vpn("192.168.1.5:4", nas), vpn("192.168.1.5:4", nil)
+	old.PeersOld, off.DirectOff = true, true
 	for _, c := range []struct {
 		what string
 		me   core.Me
 		vpn  *wire.Status
 		want peersStep
 	}{
-		{"nobody said anything", core.Me{PeerToPeerSaid: &no}, vpn("192.168.1.5:4", nil), peersStep{Say: true}},
+		{"nobody said anything", core.Me{PeerToPeerSaid: &no}, vpn("192.168.1.5:4", nil), peersStep{Say: true, On: true}},
 		{"said, and the server names one", core.Me{PeerToPeerSaid: &yes, PeerToPeer: true, PeerLocal: "192.168.1.5:4", Peers: nas}, vpn("192.168.1.5:4", nil), peersStep{Tell: true}},
 		{"all is done", core.Me{PeerToPeerSaid: &yes, PeerToPeer: true, PeerLocal: "192.168.1.5:4", Peers: nas}, vpn("192.168.1.5:4", nas), peersStep{}},
-		{"on another network", core.Me{PeerToPeerSaid: &yes, PeerToPeer: true, PeerLocal: "192.168.1.5:4"}, vpn("10.0.0.5:4", nil), peersStep{Say: true}},
+		{"on another network", core.Me{PeerToPeerSaid: &yes, PeerToPeer: true, PeerLocal: "192.168.1.5:4"}, vpn("10.0.0.5:4", nil), peersStep{Say: true, On: true}},
 		{"on no network for a moment", core.Me{PeerToPeerSaid: &yes, PeerToPeer: true, PeerLocal: "192.168.1.5:4"}, vpn("", nil), peersStep{}},
 		{"switched off", core.Me{PeerToPeerSaid: &yes, PeerLocal: ""}, vpn("192.168.1.5:4", nil), peersStep{}},
 		{"switched off while it had some", core.Me{PeerToPeerSaid: &yes}, vpn("192.168.1.5:4", nas), peersStep{Tell: true}},
+		{"told a minute ago", core.Me{PeerToPeerSaid: &yes, PeerToPeer: true, PeerLocal: "192.168.1.5:4", Peers: nas}, old, peersStep{Tell: true}},
+		{"one that cannot be tried", core.Me{PeerToPeerSaid: &yes, PeerToPeer: true, PeerLocal: "192.168.1.5:4", Peers: append([]wire.Peer{{Address: "nonsense"}}, nas...)}, vpn("192.168.1.5:4", nas), peersStep{}},
+		{"switched off on this PC", core.Me{PeerToPeerSaid: &yes, PeerToPeer: true, Peers: nas}, off, peersStep{Say: true}},
+		{"and the server knows it", core.Me{PeerToPeerSaid: &yes, Peers: nas}, off, peersStep{}},
+		{"switched off before anything was said", core.Me{PeerToPeerSaid: &no}, off, peersStep{}},
 		{"a server from before", core.Me{}, vpn("192.168.1.5:4", nil), peersStep{}},
 		{"a service that cannot", core.Me{PeerToPeerSaid: &no}, &wire.Status{Phase: "active"}, peersStep{}},
 	} {
@@ -96,5 +103,9 @@ func TestOtherDevicesByThemselves(t *testing.T) {
 	s := &core.Status{Me: core.Me{PeerToPeerSaid: &no}}
 	if now := saidPeers(s, true, "192.168.1.5:4"); nextPeersStep(now, true, vpn("192.168.1.5:4", nil)) != (peersStep{}) || *s.Me.PeerToPeerSaid {
 		t.Errorf("said, and it would be said again: %+v", now.Me)
+	}
+	s.Me.PeerToPeer, s.Me.PeerToPeerSaid, s.Me.Peers = true, &yes, nas
+	if now := saidPeers(s, false, ""); nextPeersStep(now, true, vpn("192.168.1.5:4", nil)) != (peersStep{}) {
+		t.Errorf("a no, and the devices from before would be handed back: %+v", now.Me)
 	}
 }
