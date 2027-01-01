@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mrzta/opsdesk/internal/auth"
 	"github.com/mrzta/opsdesk/internal/people"
 )
 
@@ -98,6 +99,47 @@ func (b *box) Call(_ context.Context, argv []string, _ []byte) ([]byte, error) {
 		return []byte("{}"), nil
 	}
 	return []byte(`{"ok":true}`), nil
+}
+
+// hangsUp is a browser that goes away as soon as the device is there.
+type hangsUp struct {
+	*box
+	gone context.CancelFunc
+	lost []string
+}
+
+func (h *hangsUp) Call(ctx context.Context, argv []string, stdin []byte) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		h.lost = append(h.lost, argv[0])
+		return nil, err
+	}
+	if argv[0] == "add" {
+		defer h.gone()
+	}
+	return h.box.Call(ctx, argv, stdin)
+}
+
+// A change goes on when whoever asked for it is gone: a device that was added gets its rules too.
+func TestAChangeIsNotLeftHalfDone(t *testing.T) {
+	ctx, gone := context.WithCancel(t.Context())
+	h := &hangsUp{box: &box{online: map[string]bool{}}, gone: gone}
+	s := serverWith(t, h, 8, 1, "")
+	s.passwordOnly = true
+	if _, err := s.People.Add("anna"); err != nil {
+		t.Fatal(err)
+	}
+	admin, _ := s.Accounts.Load()
+	sid, err := s.Sessions.Create("a browser", "192.0.2.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, w, cookie := httptest.NewRequest(http.MethodPost, "/api/v1/ops/clients.add", strings.NewReader(`{"name":"tv","profile":"full","expiry":"never","person":"anna"}`)), httptest.NewRecorder(), httptest.NewRecorder()
+	s.CookieCodec.WriteCookie(cookie, auth.SessionData{SID: sid, User: "admin", FP: auth.Fingerprint(admin), CSRF: "c"})
+	r.Header = http.Header{"Cookie": {cookie.Header().Get("Set-Cookie")}, "X-Csrf-Token": {"c"}, "Content-Type": {"application/json"}}
+	s.Handler().ServeHTTP(w, r.WithContext(ctx))
+	if ctx.Err() == nil || w.Code != http.StatusOK || len(h.lost) > 0 || !slices.Equal(h.names(), []string{"tv"}) {
+		t.Errorf("%d %s: %v was not done", w.Code, w.Body, h.lost)
+	}
 }
 
 func (b *box) names() (all []string) {
