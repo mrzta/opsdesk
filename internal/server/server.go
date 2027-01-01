@@ -143,7 +143,11 @@ func (s *Server) Handler() http.Handler {
 		id := make([]byte, 8)
 		_, _ = rand.Read(id)
 		w.Header().Set("X-Request-Id", hex.EncodeToString(id))
-		ctx := context.WithValue(r.Context(), ctxRequestID, hex.EncodeToString(id))
+		ctx := r.Context()
+		if r.Method == http.MethodPost { // a change is not left half done when whoever asked for it hangs up
+			ctx = context.WithoutCancel(ctx)
+		}
+		ctx = context.WithValue(ctx, ctxRequestID, hex.EncodeToString(id))
 		r = r.WithContext(context.WithValue(ctx, ctxClientIP, proxy.ClientIP(r, s.Config.TrustedProxies)))
 		out := &answer{ResponseWriter: w, started: time.Now()}
 		s.securityHeaders(w, r)
