@@ -27,7 +27,7 @@ type appStatusInput struct {
 // AppStatus is shared by all callers for four seconds; only "me" is about the one who asks. With newest it asks
 // for the newest Windows app now, at most twice a minute.
 func AppStatus(ctx context.Context, op OpContext, newest bool) map[string]any {
-	shared := op.Cache.Get("app_status", 4*time.Second, func() (map[string]any, error) { return sharedStatus(ctx, op), nil })
+	shared := op.Cache.Get(ctx, "app_status", 4*time.Second, func(ctx context.Context) (map[string]any, error) { return sharedStatus(ctx, op), nil })
 	out := maps.Clone(shared)
 	if op.AppToken != nil {
 		op.onlyReached(ctx, op.AppToken.Device, out)

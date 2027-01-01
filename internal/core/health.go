@@ -16,8 +16,8 @@ type none struct{}
 
 // HealthStatus asks the root helper, at most once in four seconds for everybody together: anyone may ask this.
 func HealthStatus(ctx context.Context, op OpContext) Health {
-	return op.Cache.Get("health", 4*time.Second, func() (map[string]any, error) {
-		ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second) // it is not only for who asked first
+	return op.Cache.Get(ctx, "health", 4*time.Second, func(ctx context.Context) (map[string]any, error) {
+		ctx, stop := context.WithTimeout(ctx, 10*time.Second)
 		defer stop()
 		return map[string]any{"": healthNow(ctx, op)}, nil
 	})[""].(Health)

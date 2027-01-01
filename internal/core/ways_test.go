@@ -55,6 +55,26 @@ func TestTheAddressesOfTheServer(t *testing.T) {
 	if asked != 1 {
 		t.Errorf("asked %d times in five minutes", asked)
 	}
+	// Who hangs up does not end it for the others, and a name that is not found at first is asked for again soon.
+	LookHost = func(ctx context.Context, _ string) ([]netip.Addr, error) {
+		if err := errors.Join(fails, ctx.Err()); err != nil {
+			return nil, err
+		}
+		return gives, nil
+	}
+	gone, hangUp := context.WithCancel(ctx)
+	hangUp()
+	ways.of = ""
+	if got := op.serverWays(gone); len(got) != 2 {
+		t.Errorf("after somebody hung up: %v", got)
+	}
+	ways.of, fails = "", errors.New("no such host")
+	is("not found yet")
+	if again := time.Until(ways.at.Add(waysFresh)); again > time.Minute {
+		t.Errorf("nobody asks again for %s", again)
+	}
+	ways.of, fails = "", nil
+	is("found", "203.0.113.7:443", "[2001:db8::7]:443")
 	// The name is not found any more: the devices keep what they had.
 	ways.at, fails = time.Now().Add(-time.Hour), errors.New("no such host")
 	is("no answer", "203.0.113.7:443", "[2001:db8::7]:443")

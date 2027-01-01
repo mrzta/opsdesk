@@ -1,6 +1,7 @@
 package updates
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,6 +46,11 @@ func TestOwnSource(t *testing.T) {
 	}
 	if seen["/api/v1/repos/o/r/releases"] != "token secret" {
 		t.Error("the token was not sent:", seen)
+	}
+	gone, hangUp := context.WithCancel(t.Context())
+	hangUp()
+	if app, said := s.RefreshApp(gone, 0); said != "" || object(app)["version"] != "2.0.0" {
+		t.Error("who hangs up ends it for everybody:", app, said)
 	}
 	feed.Close()
 	if app, said := s.RefreshApp(t.Context(), 0); said != noFeed || object(app)["version"] != "2.0.0" {

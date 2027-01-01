@@ -474,7 +474,7 @@ func sheetLive(ctx context.Context, op OpContext, in nameInput) (any, error) {
 	if err := checkName(in.Name); err != nil {
 		return nil, err
 	}
-	base := op.Cache.Get("client:"+in.Name, 5*time.Second, func() (map[string]any, error) { return sheet(ctx, op, in.Name) })
+	base := op.Cache.Get(ctx, "client:"+in.Name, 5*time.Second, func(ctx context.Context) (map[string]any, error) { return sheet(ctx, op, in.Name) })
 	if base == nil {
 		return nil, fail("unavailable", "Client status unavailable", 502)
 	}
