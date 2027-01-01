@@ -168,13 +168,17 @@ func (f *follower) tendNames(now time.Time, vpn *wire.Status) {
 	if !other && networks == nil || now.Before(f.tellNext) {
 		return
 	}
+	var ways []string
+	if other {
+		ways = newWays(f.status, vpn)
+	}
 	f.tellNext = now.Add(10 * time.Second)
 	var err error
 	if networks != nil {
 		_, err = f.c.ask(wire.Request{Op: wire.OpNetworks, Networks: networks})
 	}
 	if other && err == nil {
-		_, err = f.c.ask(wire.Request{Op: wire.OpNames, Names: names, Ending: ending})
+		_, err = f.c.ask(wire.Request{Op: wire.OpNames, Names: names, Ending: ending, Ways: ways})
 	}
 	if err != nil {
 		f.tellNext = now.Add(time.Minute)

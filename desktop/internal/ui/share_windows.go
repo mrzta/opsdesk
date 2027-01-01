@@ -84,6 +84,10 @@ func tendShare(state *appState) {
 	if step == (shareStep{}) && networks == nil && !other {
 		return
 	}
+	var ways []string
+	if other {
+		ways = newWays(state.status, state.vpn.status)
+	}
 	state.shareBusy, state.shareNext = true, time.Now().Add(10*time.Second)
 	settings := state.settings
 	go func() {
@@ -100,7 +104,7 @@ func tendShare(state *appState) {
 			out, err = ask(wire.Request{Op: wire.OpNetworks, Networks: networks})
 		}
 		if other {
-			told, no := ask(wire.Request{Op: wire.OpNames, Names: names, Ending: ending})
+			told, no := ask(wire.Request{Op: wire.OpNames, Names: names, Ending: ending, Ways: ways})
 			if told.Status != nil {
 				out = told
 			}

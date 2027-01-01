@@ -39,6 +39,7 @@ type world struct {
 	gap        bool // the tunnel stopped while no rule held
 	guarded    bool // look for such a gap
 	lookups    int
+	noName     bool // the server's name is not found
 	m          *Machine
 	exit       *ExitProfile
 	exitDead   bool
@@ -145,7 +146,12 @@ func (w *world) Stats() (time.Time, uint64, uint64) {
 	}
 	return time.Time{}, 0, 0
 }
-func (w *world) Lookup() error { w.lookups++; return nil }
+func (w *world) Lookup() error {
+	if w.lookups++; w.noName {
+		return errors.New("no answer from DNS")
+	}
+	return nil
+}
 func (w *world) Answers(from, to string) bool {
 	if w.oldRuns && w.up == nil {
 		return !w.silent && !w.confirmed && from == ownAddr

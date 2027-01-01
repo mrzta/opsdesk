@@ -3,6 +3,7 @@ package machine
 import (
 	"errors"
 	"maps"
+	"slices"
 	"time"
 )
 
@@ -17,12 +18,15 @@ type namesState struct {
 // setNames takes the names of the person's other devices from the server. They were checked: each is one word and the ending that the
 // owner of the server chose, so no other name can come this way. Nobody is asked, also not for an ending that is a domain of the
 // internet: who joins a server gets its names, as its DNS answers them already.
-func (m *Machine) setNames(names map[string]string) error {
+func (m *Machine) setNames(names map[string]string, ways []string) error {
 	next := m.s
-	if maps.Equal(names, m.s.Names) {
+	if len(ways) == 0 {
+		ways = m.s.Ways // a server that says none, or an older app: those it has are kept
+	}
+	if maps.Equal(names, m.s.Names) && slices.Equal(ways, m.s.Ways) {
 		return nil
 	}
-	next.Names = maps.Clone(names)
+	next.Names, next.Ways = maps.Clone(names), slices.Clone(ways)
 	if err := m.Store.Save(next); err != nil {
 		m.Log("the state could not be saved: %v", err)
 		return errors.New("The names could not be saved.")

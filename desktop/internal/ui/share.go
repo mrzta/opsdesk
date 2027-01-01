@@ -46,8 +46,11 @@ func nextShareStep(lan *core.LAN, vpn *wire.Status) (s shareStep) {
 
 // newNames are the names that the service does not have yet, and whether there are other ones than it has.
 func newNames(s *core.Status, live bool, vpn *wire.Status) (names map[string]string, ending string, other bool) {
-	if !live || s == nil || s.Me.Names == nil || vpn == nil || vpn.Phase != "active" {
+	if !live || s == nil || vpn == nil || vpn.Phase != "active" {
 		return nil, "", false
+	}
+	if s.Me.Names == nil { // no names from this server: only its addresses can be new
+		return vpn.Names, namesEnd(s), newWays(s, vpn) != nil
 	}
 	names, ending = map[string]string{}, namesEnd(s)
 	for _, n := range s.Me.Names {
@@ -55,7 +58,16 @@ func newNames(s *core.Status, live bool, vpn *wire.Status) (names map[string]str
 			names[n.Name] = n.Address
 		}
 	}
-	return names, ending, !maps.Equal(names, vpn.Names)
+	return names, ending, !maps.Equal(names, vpn.Names) || newWays(s, vpn) != nil
+}
+
+// newWays are the server's own addresses, when the service has other ones; nil: nothing to tell. A server that gives none, or one
+// that this app does not know, changes nothing.
+func newWays(s *core.Status, vpn *wire.Status) []string {
+	if len(s.Me.Ways) == 0 || wire.GoodWays(s.Me.Ways) != nil || slices.Equal(s.Me.Ways, vpn.Ways) {
+		return nil
+	}
+	return s.Me.Ways
 }
 
 // namesEnd is what the names end in. A server of version 4.8.0 had one ending and did not say it.

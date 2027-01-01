@@ -68,6 +68,7 @@ type State struct {
 	OldDone  bool              `json:"old_done,omitempty"`
 	Exit     *ExitProfile      `json:"exit,omitempty"`   // nil: the internet leaves through the server, because that was chosen
 	Names    map[string]string `json:"names,omitempty"`  // of the person's other devices, and their addresses
+	Ways     []string          `json:"ways,omitempty"`   // the server's own addresses, for when its name is not found or one does not answer
 	Share    *ShareProfile     `json:"share,omitempty"`  // nil: this PC shares no network
 	First    bool              `json:"first,omitempty"`  // the person's file has not worked yet
 	Before   *State            `json:"before,omitempty"` // so what it replaced is kept until it does
@@ -455,6 +456,11 @@ func (m *Machine) places() []wire.Place {
 	if m.s.Back != nil && !slices.Contains(list, *m.s.Back) {
 		list = append(list, *m.s.Back)
 	}
+	for _, way := range m.s.Ways { // the same server, found without its name or at its other address
+		if !slices.ContainsFunc(list, func(p wire.Place) bool { return p.Endpoint == way }) {
+			list = append(list, wire.Place{Endpoint: way, PublicKey: s.Server.PublicKey})
+		}
+	}
 	return list
 }
 
@@ -543,16 +549,23 @@ func (m *Machine) active() {
 			m.say("%s", text)
 		}
 	}
-	// A new tunnel gets a moment for its first handshake.
-	if now.Sub(m.lookup) < LookupEvery || (at.IsZero() && now.Sub(m.since) < LookupEvery) {
+	// A new tunnel gets a moment for its first handshake. Shorter when the server has other addresses to go on with.
+	wait, tries := LookupEvery, triesAPlace
+	if len(m.s.Ways) > 0 {
+		wait, tries = AnswerTime, 1
+	}
+	if now.Sub(m.lookup) < wait || (at.IsZero() && now.Sub(m.since) < wait) {
 		return
 	}
 	m.lookup = now
-	if m.lookups++; m.lookups <= triesAPlace {
-		if err := m.Engine.Lookup(); err != nil {
+	if m.lookups++; m.lookups <= tries {
+		err := m.Engine.Lookup()
+		if err != nil {
 			m.Log("[warn] the server's name was not found: %v", err)
 		}
-		return
+		if err == nil || len(m.s.Ways) == 0 {
+			return
+		}
 	}
 	places := m.places()
 	if len(places) < 2 {
@@ -792,7 +805,10 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 		if err := wire.GoodNames(r.Names, r.Ending); err != nil {
 			return fail(err)
 		}
-		if err := m.setNames(r.Names); err != nil {
+		if err := wire.GoodWays(r.Ways); err != nil {
+			return fail(err)
+		}
+		if err := m.setNames(r.Names, r.Ways); err != nil {
 			return fail(err)
 		}
 	case wire.OpNetworks:
@@ -874,7 +890,7 @@ func (m *Machine) status() *wire.Status {
 	st.LAN, _ = m.Engine.Home()
 	st.Share = m.shareStatus()
 	st.Names, st.NamesProblem = m.s.Names, m.names.problem
-	st.Peers, st.Direct = m.peers.want, m.peers.direct
+	st.Peers, st.Direct, st.Ways = m.peers.want, m.peers.direct, m.s.Ways
 	if e := m.goes(); e != nil {
 		st.Networks = e.Exit.Networks
 		st.Exit, st.Waiting, st.ExitLost = e.Exit.Name, e.Exit.Name == "", m.exit.lost || e.Exit.Name != "" && e.Private == ""

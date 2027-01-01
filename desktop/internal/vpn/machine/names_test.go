@@ -98,3 +98,48 @@ func TestNamesInAPublicDomain(t *testing.T) {
 	w.must(wire.OpNames, func(r *wire.Request) { r.Names = map[string]string{} })
 	is("no names any more", "")
 }
+
+// The server's own addresses: the tunnel goes on at one of them when its name is not found, or when one does not answer.
+func TestTheServerWithoutItsName(t *testing.T) {
+	w := connected(t)
+	four, six := "203.0.113.5:51820", "[2001:db8::5]:51820"
+	tell := func(ways ...string) wire.Response {
+		return w.do(wire.OpNames, func(r *wire.Request) { r.Ending, r.Ways = "internal", ways })
+	}
+	for _, bad := range [][]string{{"vpn.example.com:51820"}, {"203.0.113.5"}, {"203.0.113.5:0"}, {"127.0.0.1:51820"}, {four, four}, {"[fe80::1%eth0]:51820"},
+		{four, six, "203.0.113.6:1", "203.0.113.7:1", "203.0.113.8:1"}} {
+		if r := tell(bad...); r.Error == "" || len(r.Status.Ways) != 0 {
+			t.Errorf("took %q", bad)
+		}
+	}
+	up := w.up
+	if r := tell(four, six); r.Error != "" || len(r.Status.Ways) != 2 || w.up != up {
+		t.Fatalf("%q %v, and the tunnel started again: %v", r.Error, r.Status.Ways, w.up != up)
+	}
+	if r := tell(); r.Error != "" || len(r.Status.Ways) != 2 {
+		t.Fatalf("a server that says none takes them away: %v", r.Status.Ways)
+	}
+	at := func(when, want string, within time.Duration) {
+		t.Helper()
+		for range int(within / time.Second) {
+			w.run(time.Second)
+			if s := w.must(wire.OpStatus, nil); s.Connected && w.up != nil && w.up.Settings.Server.Endpoint == want {
+				return
+			}
+		}
+		t.Fatalf("%s: not at %s after %v: %+v", when, want, within, w.up)
+	}
+	w.dead, w.noName = "vpn.example.com:51820", true
+	at("the name is not found", four, time.Minute)
+	if key := w.up.Settings.Server.PublicKey; key != up.Settings.Server.PublicKey {
+		t.Errorf("another server: %s", key)
+	}
+	w.dead = four
+	at("IPv4 does not answer", six, 2*time.Minute)
+	w.dead, w.noName = six, false
+	at("the name is back", "vpn.example.com:51820", 2*time.Minute)
+	// What is saved is the address of the profile: the others are only tried.
+	if s := w.must(wire.OpStatus, nil); s.Server != "vpn.example.com:51820" {
+		t.Errorf("%+v", s)
+	}
+}
