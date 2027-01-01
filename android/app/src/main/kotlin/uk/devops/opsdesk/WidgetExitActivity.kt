@@ -85,7 +85,7 @@ class WidgetExitActivity : ComponentActivity() {
                 when {
                     locked -> WidgetMessageDialog(
                         title = "OpsDesk VPN is locked",
-                        text = said.ifEmpty { "Unlock it to choose an exit node, or open the app to sign in with your password instead." },
+                        text = said.ifEmpty { "Unlock it to choose an exit node." },
                         primaryLabel = "Unlock",
                         onPrimary = ::askToUnlock,
                         onClose = ::finish,

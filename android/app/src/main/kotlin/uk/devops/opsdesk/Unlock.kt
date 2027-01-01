@@ -78,17 +78,21 @@ object UnlockRules {
         phone.client == null || (if (phone.on) lockOn else needsPermission)
 
     const val NO_LOCK = "This phone has no screen lock any more, so it can't ask who you are. Use your password."
-    const val TOO_MANY = "Too many tries. Wait half a minute, or lock and unlock the phone, then try again. Your password always works."
+    const val TOO_MANY = "Too many tries. Wait half a minute, or lock and unlock the phone, then try again."
     private const val NO_FINGER = "No fingerprint or face is set up on this phone. Use your password."
-    private const val OTHER = "Android could not ask for your fingerprint or face. Try again, or use your password."
+    private const val CANT_ASK = "Android can't ask for your fingerprint or face now. Try again, or use your password."
+    private const val OTHER = "Android stopped asking before it knew who you are. Try again."
 
     // The numbers of BiometricPrompt.BIOMETRIC_ERROR_*.
+    private const val NO_ANSWER = 1
     private const val CANCELED = 5
     private const val LOCKOUT = 7
     private const val LOCKOUT_PERMANENT = 9
     private const val USER_CANCELED = 10
     private const val NO_BIOMETRICS = 11
+    private const val NO_READER = 12
     private const val NO_DEVICE_CREDENTIAL = 14
+    private const val NEEDS_UPDATE = 15
 
     /** The window was closed, by the person or because something came over it. */
     fun closed(code: Int): Boolean = code == CANCELED || code == USER_CANCELED
@@ -99,6 +103,13 @@ object UnlockRules {
         code == LOCKOUT || code == LOCKOUT_PERMANENT -> TOO_MANY
         code == NO_BIOMETRICS -> NO_FINGER
         code == NO_DEVICE_CREDENTIAL -> NO_LOCK
+        code == NO_ANSWER || code == NO_READER || code == NEEDS_UPDATE -> CANT_ASK
         else -> OTHER
     }
+
+    /**
+     * Whether the locked app offers the password. That signs the phone out and takes it off the VPN without knowing who asks, so it is only there
+     * when Android has nothing to ask with. Waiting, closing the window and wrong tries don't open that way.
+     */
+    fun passwordToo(screenLock: Boolean, said: String): Boolean = !screenLock || said == NO_LOCK || said == NO_FINGER || said == CANT_ASK
 }

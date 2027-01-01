@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             ParityTheme {
-                if (locked) UnlockScreen(said, ::askToUnlock, ::usePassword) else App(ui, phone, host, model) { moveTaskToBack(true) }
+                if (locked) UnlockScreen(said, passwordToo(), ::askToUnlock, ::usePassword) else App(ui, phone, host, model) { moveTaskToBack(true) }
             }
         }
     }
@@ -109,8 +109,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** The other way in, also without a screen lock: the connection here goes, and with it all there was to see. */
+    private fun passwordToo() = UnlockRules.passwordToo(UnlockPhone.hasScreenLock(this), said)
+
+    /** The way in when Android can't ask who it is: the connection here goes, and with it all there was to see. */
     private fun usePassword() {
+        if (!passwordToo()) return
         wantsExit = false
         model.signOut {
             said = ""
