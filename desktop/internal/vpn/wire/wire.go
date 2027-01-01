@@ -102,12 +102,14 @@ func (e *Exit) Validate() error {
 
 // Peer is another device of the same VPN, as the server knows it: this PC may talk to it without the server in between.
 type Peer struct {
-	Address   string `json:"address"`    // in the VPN
-	PublicKey string `json:"public_key"` // of its tunnel to the server
-	Endpoint  string `json:"endpoint"`   // where the server hears it from, on the internet
+	Address   string `json:"address"`         // in the VPN
+	PublicKey string `json:"public_key"`      // of its tunnel to the server
+	Endpoint  string `json:"endpoint"`        // where the server hears it from, on the internet
+	Local     string `json:"local,omitempty"` // where it is on its own network, when it is behind the same router as this PC
 }
 
-// GoodPeers says what is wrong with them, or nil. An address on the internet only: a private one could be anybody's.
+// GoodPeers says what is wrong with them, or nil. An address on the internet only: a private one could be anybody's, so Local is used
+// only on the network that this PC is on (machine).
 func GoodPeers(peers []Peer) error {
 	if len(peers) > 64 {
 		return errors.New("too many devices")
@@ -119,6 +121,9 @@ func GoodPeers(peers []Peer) error {
 		key, err3 := base64.StdEncoding.DecodeString(p.PublicKey)
 		if err != nil || err2 != nil || err3 != nil || len(key) != 32 || !ip.Is4() || !ip.IsPrivate() || at.Port() == 0 || !at.Addr().IsGlobalUnicast() ||
 			at.Addr().IsPrivate() || seen[p.Address] || seen[p.PublicKey] {
+			return errors.New("the server named a device in a way that this app does not know")
+		}
+		if local, err := netip.ParseAddrPort(p.Local); p.Local != "" && (err != nil || local.Port() == 0 || !local.Addr().Is4() || !local.Addr().IsPrivate()) {
 			return errors.New("the server named a device in a way that this app does not know")
 		}
 		seen[p.Address], seen[p.PublicKey] = true, true
@@ -275,6 +280,8 @@ type Status struct {
 	NamesProblem string            `json:"names_problem,omitempty"` // why Windows does not know them
 	Peers        []Peer            `json:"peers,omitempty"`         // the other devices that it tries to reach by itself, as the service was told
 	Direct       []string          `json:"direct,omitempty"`        // the addresses of those that it reaches so now
+	Reaches      bool              `json:"reaches,omitempty"`       // whether this service can do that at all
+	Local        string            `json:"local,omitempty"`         // where another device on the same network finds this PC's tunnel, like 192.168.1.5:40000
 	Here         string            `json:"here,omitempty"`          // the server's own address inside the VPN; only the service on Linux says it
 	LAN          string            `json:"lan,omitempty"`           // the network this PC is on, like 192.168.1.0/24
 	Share        *ShareStatus      `json:"share,omitempty"`         // nil: it shares none

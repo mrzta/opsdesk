@@ -891,6 +891,8 @@ func (m *Machine) status() *wire.Status {
 	st.Share = m.shareStatus()
 	st.Names, st.NamesProblem = m.s.Names, m.names.problem
 	st.Peers, st.Direct, st.Ways = m.peers.want, m.peers.direct, m.s.Ways
+	_, st.Reaches = m.Engine.(Direct)
+	st.Local = m.peers.here
 	if e := m.goes(); e != nil {
 		st.Networks = e.Exit.Networks
 		st.Exit, st.Waiting, st.ExitLost = e.Exit.Name, e.Exit.Name == "", m.exit.lost || e.Exit.Name != "" && e.Private == ""

@@ -82,6 +82,8 @@ type appState struct {
 	win       *webwindow.Controller
 	shareBusy bool // the shared network is being changed
 	shareNext time.Time
+	peersBusy bool // it is being said that the other devices are reached without the server, and which ones
+	peersNext time.Time
 	shareSaid string // why it could not be
 	boxes     []*box // messages and questions over the page, the newest last
 	winFail   string // why the window could not be opened the last time

@@ -5,7 +5,6 @@ package ui
 import (
 	"context"
 	"os/signal"
-	"slices"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -216,14 +215,25 @@ func (f *follower) tendShare(now time.Time, vpn *wire.Status) {
 	}
 }
 
-// tendPeers tells the service which other devices it may try to reach without the server in between, when they are other ones than
-// it has. A server that does not answer changes nothing: the ways that work go on.
+// tendPeers is the window's: this PC reaches its other devices without the server in between where that works (share.go).
 func (f *follower) tendPeers(now time.Time, vpn *wire.Status) {
-	if !f.live || f.status == nil || vpn.Phase != "active" || now.Before(f.peersNext) || slices.Equal(f.status.Me.Peers, vpn.Peers) {
+	step := nextPeersStep(f.status, f.live, vpn)
+	if step == (peersStep{}) || f.server == nil || now.Before(f.peersNext) {
 		return
 	}
 	f.peersNext = now.Add(10 * time.Second)
-	if _, err := f.c.ask(wire.Request{Op: wire.OpPeers, Peers: f.status.Me.Peers}); err != nil {
+	var err error
+	if step.Say {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err = f.server.WantDirect(ctx, true, vpn.Local); err == nil {
+			f.status = saidPeers(f.status, true, vpn.Local)
+		}
+	}
+	if step.Tell && err == nil {
+		_, err = f.c.ask(wire.Request{Op: wire.OpPeers, Peers: f.status.Me.Peers})
+	}
+	if err != nil {
 		f.peersNext = now.Add(time.Minute)
 		logApp("[warn] other devices without the server: %v", err)
 	}

@@ -107,11 +107,13 @@ to delete this PC's connection too.
 - The server's own addresses (`ways` in what the server says, `internal/core/ways.go` there): the service keeps them next to the profile
   and tries them as more places of the same server (`places` in `internal/vpn/machine/machine.go`), 15 seconds each, when the name in
   the profile is not found or an address does not answer. What is saved stays the profile's address.
-- `sudo opsdesk-vpn set --direct` lets this PC reach the other devices without the server in between (`internal/vpn/linux/peers_linux.go`).
-  The server names two devices to each other when both asked for it and both may reach the other. Each adds the other to its tunnel,
-  at the address that the server hears it from, and sends nothing that way before the other answered there. A device that is quiet
-  for 70 seconds is reached through the server again. Routers that give every connection another port never let it work: then
-  nothing changes. For now only between PCs with this package.
+- This PC reaches the other devices without the server in between, where that works (`internal/vpn/mesh`, the same on Windows). Nobody
+  switches it on: the app tells the server that it can, and `sudo opsdesk-vpn set --direct=false` ends it for this PC. The server names
+  two devices to each other when both can and both may reach the other. Each adds the other to its tunnel, at the address that the
+  server hears it from, and for two behind the same router also at the one on the network there. It sends nothing that way before the
+  other answered. A device that is quiet for 70 seconds is reached through the server again. Two routers that give every connection
+  another port never let it work: then nothing changes. `opsdesk-vpn status` says *direct* or *through the server* for each. Not for
+  phones yet.
 - `sudo opsdesk-vpn set --advertise-routes` offers the network this PC is on to the other devices, and `--advertise-exit-node` offers
   this PC as an exit node: the internet of other devices then leaves from its connection. The owner of the server allows each on the
   server's page, and it then works by itself. `=false` ends it. An exit node carries only addresses on the internet, IPv4, in a

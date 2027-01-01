@@ -22,6 +22,7 @@ import (
 	"wintray/brand"
 	"wintray/internal/vpn/firewall"
 	"wintray/internal/vpn/machine"
+	"wintray/internal/vpn/mesh"
 	"wintray/internal/vpn/wire"
 )
 
@@ -37,6 +38,7 @@ type Engine struct {
 	dns     bool // the rules hold DNS back
 	exit    *driver.Adapter
 	share   *sharer
+	peers   mesh.Plan // the other devices that the tunnel to the server has as peers of its own (peers_windows.go)
 }
 
 // adapterGUID is fixed per brand, so Windows keeps one network profile and two brands never
@@ -169,7 +171,7 @@ func (e *Engine) ExitDown() {
 func (e *Engine) ExitStats() (at time.Time, rx, tx uint64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return stats(e.exit)
+	return stats(e.exit, "")
 }
 
 // configure sets routes, addresses, metric, MTU and DNS, like the official app does.
@@ -262,10 +264,11 @@ func (e *Engine) Down() error {
 func (e *Engine) Stats() (at time.Time, rx, tx uint64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return stats(e.adapter)
+	return stats(e.adapter, e.profile.Settings.Server.PublicKey)
 }
 
-func stats(a *driver.Adapter) (at time.Time, rx, tx uint64) {
+// stats are those of the server of a tunnel: the one with this key, when the tunnel has other devices as peers too.
+func stats(a *driver.Adapter, server string) (at time.Time, rx, tx uint64) {
 	if a == nil {
 		return
 	}
@@ -274,11 +277,14 @@ func stats(a *driver.Adapter) (at time.Time, rx, tx uint64) {
 		return
 	}
 	p := c.FirstPeer()
-	if p.LastHandshake != 0 { // 100 ns since 1601
-		ft := windows.Filetime{LowDateTime: uint32(p.LastHandshake), HighDateTime: uint32(p.LastHandshake >> 32)}
-		at = time.Unix(0, ft.Nanoseconds())
+	if key, ok := mesh.ParseKey(server); ok {
+		for left := c.PeerCount; mesh.Key(p.PublicKey) != key; p = p.NextPeer() {
+			if left--; left == 0 {
+				return
+			}
+		}
 	}
-	return at, p.RxBytes, p.TxBytes
+	return handshake(p), p.RxBytes, p.TxBytes
 }
 
 // Lookup looks the server's name up again and points the running tunnel at the answer.

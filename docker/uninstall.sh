@@ -63,6 +63,7 @@ for cmd in iptables ip6tables; do
     for chain in $chains; do $cmd -w -t $table -X "$chain" 2>/dev/null || true; done
   done
 done
+rm -f /etc/modules-load.d/opsdesk.conf
 if [ -f /etc/sysctl.d/99-opsdesk.conf ]; then
   rm -f /etc/sysctl.d/99-opsdesk.conf
   sysctl --system >/dev/null 2>&1 || true

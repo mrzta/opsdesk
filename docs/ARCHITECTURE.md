@@ -82,6 +82,17 @@ phone straight at an exit node only lists the addresses.
 
 The firewall lets the devices of one person reach each other, and those of different people only when *All devices reach each other* is on.
 
+## Devices without the server in between
+
+PCs with Windows or Ubuntu reach each other directly where their routers let them, and through the server where not
+(`desktop/internal/vpn/mesh`, `internal/core/direct_ops.go`). An app that can do it says so by itself; a no of the person stays. The server
+only introduces two devices: the other's public key, where it hears it from, and for two behind the same router where it is on that
+network. It does so only when each may reach the other, because what goes directly does not pass the firewall here. So a device that you
+let reach yours also learns the address of your internet connection. Phones go through the server.
+
+WireGuard itself is part of the Linux of the server, and of a PC with Ubuntu. The image has only the tools for it. The installer loads it, also for
+the next start, and says when the server does not update itself. What is in the image is looked at every Monday (`.github/workflows/wireguard.yml`).
+
 ## Shared networks
 
 A Windows or Ubuntu PC can offer the network it is on. The server keeps the offer with the device and does nothing else until its owner allows it, for the same

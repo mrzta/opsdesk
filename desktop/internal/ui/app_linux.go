@@ -60,6 +60,8 @@ type app struct {
 	exits     map[string]string
 
 	tellNext time.Time
+	peering  bool // it is being said that the other devices are reached without the server, and which ones
+	peerNext time.Time
 	telling  bool
 	checking bool
 
@@ -331,6 +333,7 @@ func (a *app) watch() {
 			a.tendExit()
 			a.tendNames()
 			a.tendShare()
+			a.tendPeers()
 		})
 		if st := out.Status; st != nil && st.Want && !st.Connected {
 			time.Sleep(time.Second)
@@ -823,6 +826,49 @@ func (a *app) tendNames() {
 			a.heard(out.Status)
 		}
 	})
+}
+
+// tendPeers reaches the other devices without the server in between where that works: the server hears that this PC wants it, and the
+// service which devices those are (share.go).
+func (a *app) tendPeers() {
+	step := nextPeersStep(a.status, a.update.Link == core.Live, a.vpn)
+	if step == (peersStep{}) || a.peering || time.Now().Before(a.peerNext) {
+		return
+	}
+	a.peering, a.peerNext = true, time.Now().Add(10*time.Second)
+	settings, local, peers := a.settings, a.vpn.Local, a.status.Me.Peers
+	work(a, "other devices", func() (out wire.Response, err error) {
+		if step.Say {
+			err = sayPeers(settings, local)
+		}
+		if step.Tell && err == nil {
+			out, err = askService(wire.Request{Op: wire.OpPeers, Peers: peers})
+		}
+		return out, err
+	}, func(out wire.Response, err error) {
+		a.peering = false
+		if err != nil {
+			a.peerNext = time.Now().Add(time.Minute)
+			logApp("[warn] other devices without the server: %v", err)
+		} else if step.Say && a.status != nil {
+			a.status = saidPeers(a.status, true, local)
+		}
+		if out.Status != nil {
+			a.heard(out.Status)
+		}
+	})
+}
+
+// sayPeers tells the server that this PC wants to reach its other devices by itself, and where it is on its own network.
+func sayPeers(settings core.Settings, local string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	client, err := device(ctx, settings)
+	if err != nil {
+		return err
+	}
+	defer client.CloseIdleConnections()
+	return client.WantDirect(ctx, true, local)
 }
 
 // tellLAN tells the server which network this PC offers, "" for none any more.
