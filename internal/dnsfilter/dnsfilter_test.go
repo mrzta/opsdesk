@@ -2,10 +2,12 @@ package dnsfilter
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -239,4 +241,74 @@ func TestOneDeviceDoesNotStopTheOthers(t *testing.T) {
 	if len(f.busy) != 0 || f.all != 0 {
 		t.Error("places are lost:", f.busy, f.all)
 	}
+}
+
+// full is a socket that first has no file left for the next one.
+type full struct {
+	net.Listener
+	net.PacketConn
+	times int
+}
+
+func (f *full) fails() bool { f.times++; return f.times < 3 }
+
+func (f *full) Accept() (net.Conn, error) {
+	if f.fails() {
+		return nil, syscall.EMFILE
+	}
+	return f.Listener.Accept()
+}
+
+func (f *full) ReadFrom(p []byte) (int, net.Addr, error) {
+	if f.fails() {
+		return 0, nil, syscall.ENOBUFS
+	}
+	return f.PacketConn.ReadFrom(p)
+}
+
+func (f *full) Close() error { return nil }
+
+// A bad moment passes, and a question that breaks something ends nothing but itself.
+func TestItGoesOn(t *testing.T) {
+	f, _, _, _ := start(t)
+	l, err1 := net.Listen("tcp", "127.0.0.1:0")
+	p, err2 := net.ListenPacket("udp", "127.0.0.1:0")
+	if err := errors.Join(err1, err2); err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	defer p.Close()
+	go f.tcp(&full{Listener: l}, 0)
+	go f.udp(&full{PacketConn: p}, 0)
+	for _, good := range []bool{false, true} {
+		if f.Set(rules(nas)); !good {
+			f.Set(&Rules{Names: map[string]netip.Addr{"nas": nas}, May: map[netip.Addr]func(netip.Addr) bool{guest: func(netip.Addr) bool { panic("a mistake in here") }}})
+		}
+		for _, at := range []net.Addr{l.Addr(), p.LocalAddr()} {
+			c, err := net.Dial(at.Network(), at.String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = c.SetDeadline(time.Now().Add(time.Second))
+			if text := question("nas.", dnsmessage.TypeA); at.Network() == "tcp" {
+				_ = send(c, text)
+			} else {
+				_, _ = c.Write(text)
+			}
+			if n, _ := c.Read(make([]byte, 512)); (n > 0) != good {
+				t.Errorf("%s: %d bytes, good: %v", at.Network(), n, good)
+			}
+			_ = c.Close()
+		}
+	}
+	for range 100 { // the last one is given back just after its answer
+		f.mu.Lock()
+		left := f.all
+		f.mu.Unlock()
+		if left == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Error("places are not given back")
 }
