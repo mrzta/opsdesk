@@ -27,7 +27,8 @@ func (s *Server) inside(r *http.Request) string {
 }
 
 func proxied(r *http.Request) bool {
-	return slices.ContainsFunc([]string{"X-Forwarded-For", "X-Real-IP", "Forwarded", "Via"}, func(h string) bool { return r.Header.Get(h) != "" })
+	// Also an empty one counts: a proxy may have added its own line after it.
+	return slices.ContainsFunc([]string{"X-Forwarded-For", "X-Real-Ip", "Forwarded", "Via"}, func(h string) bool { return len(r.Header[h]) > 0 })
 }
 
 // device is the context of the device that asks, or false once the refusal is written.
