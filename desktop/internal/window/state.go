@@ -267,6 +267,9 @@ type SettingsView struct {
 	CanNewToken   bool   `json:"can_new_token"`
 	CanCheckCert  bool   `json:"can_check_cert"`
 	UpdaterOff    string `json:"updater_off"`
+	CanDirect     bool   `json:"can_direct"` // this PC can reach other devices without the server in between
+	Direct        bool   `json:"direct"`     // and does where that works
+	DirectNote    string `json:"direct_note"`
 	Payload       bool   `json:"payload"`
 }
 
@@ -766,6 +769,11 @@ func buildSettings(in Input) SettingsView {
 		v.CanCheckCert = true
 	}
 	v.UpdaterOff = Clean(in.UpdaterOff, maxText)
+	if st := in.VPN; st.There() && st.Reaches {
+		said := in.Status != nil && in.Status.Me.PeerToPeerSaid != nil && *in.Status.Me.PeerToPeerSaid
+		v.CanDirect, v.Direct = true, !st.DirectOff && (!said || in.Status.Me.PeerToPeer)
+		v.DirectNote = "That is faster. Where it does not work, and when this is off, your server passes it on. It is encrypted both ways."
+	}
 	return v
 }
 

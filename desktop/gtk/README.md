@@ -108,10 +108,12 @@ to delete this PC's connection too.
   and tries them as more places of the same server (`places` in `internal/vpn/machine/machine.go`), 15 seconds each, when the name in
   the profile is not found or an address does not answer. What is saved stays the profile's address.
 - This PC reaches the other devices without the server in between, where that works (`internal/vpn/mesh`, the same on Windows). Nobody
-  switches it on: the app tells the server that it can, and `sudo opsdesk-vpn set --direct=false` ends it for this PC. The server names
+  switches it on: the app tells the server that it can. `sudo opsdesk-vpn set --direct=false`, or *Connect to your other devices
+  directly* in the settings of the window, ends it for this PC. The server names
   two devices to each other when both can and both may reach the other. Each adds the other to its tunnel, at the address that the
   server hears it from, and for two behind the same router also at the one on the network there. It sends nothing that way before the
-  other answered. A device that is quiet for 70 seconds is reached through the server again. Two routers that give every connection
+  other answered. A device that is quiet for 20 seconds is reached through the server again, and so is every device five minutes after the
+  app with a window was closed. Two routers that give every connection
   another port never let it work: then nothing changes. `opsdesk-vpn status` says *direct* or *through the server* for each. Not for
   phones yet.
 - `sudo opsdesk-vpn set --advertise-routes` offers the network this PC is on to the other devices, and `--advertise-exit-node` offers

@@ -929,6 +929,18 @@
                           </object>
                         </child>
                         <child>
+                          <object class="AdwPreferencesGroup" id="direct_group">
+                            <child>
+                              <object class="AdwSwitchRow" id="direct_switch">
+                                <property name="use-markup">False</property>
+                                <property name="title">Connect to your other devices directly</property>
+                                <property name="subtitle"/>
+                                <property name="action-name">win.set_direct</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
                           <object class="AdwPreferencesGroup">
                             <property name="title">Server</property>
                             <child>

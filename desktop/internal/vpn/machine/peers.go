@@ -15,12 +15,30 @@ type Direct interface {
 	Peers(want []wire.Peer) (direct []string, here netip.AddrPort, err error)
 }
 
+// toldFor is how long the devices hold that the service was told. Whoever follows the server says them again every minute. When nobody
+// does, as with the app closed or the server away, this PC goes back to the server: it could not hear that a device was removed there.
+const toldFor = 5 * time.Minute
+
 type peersState struct {
-	want   []wire.Peer // not kept: whoever follows the server says them again
+	want   []wire.Peer // not kept on disk
+	told   time.Time
 	direct []string
 	here   string // where another device on the same network finds this PC's tunnel; "": not known
 	next   time.Time
 	said   string
+}
+
+// setPeers takes the devices that the server named.
+func (m *Machine) setPeers(peers []wire.Peer) {
+	good := wire.GoodPeers(peers)
+	if n := len(peers) - len(good); n > 0 && !slices.Equal(good, m.peers.want) {
+		m.Log("%d devices are reached through the server only: there are too many, or the server named them in a way that this app does not know", n)
+	}
+	if m.s.DirectOff {
+		good = nil
+	}
+	m.peers.want, m.peers.told, m.peers.next = good, m.Now(), time.Time{}
+	m.tendPeers()
 }
 
 // tendPeers keeps those ways up to date while the VPN runs, every few seconds.
@@ -38,6 +56,9 @@ func (m *Machine) tendPeers() {
 		return
 	}
 	m.peers.next = now.Add(3 * time.Second)
+	if now.Sub(m.peers.told) > toldFor {
+		m.peers.want = nil
+	}
 	direct, here, err := d.Peers(m.near())
 	m.peers.here = ""
 	if here.Port() != 0 && here.Addr().Is4() && here.Addr().IsPrivate() {

@@ -112,7 +112,7 @@ func (s *side) look(want []wire.Peer, now time.Time) []string {
 		if c.Remove {
 			text += "remove=true\n"
 		}
-		if c.Add || c.Unroute || c.Route.IsValid() {
+		if c.Add || c.Route.IsValid() {
 			text += "replace_allowed_ips=true\n"
 		}
 		if c.Endpoint.IsValid() {
@@ -125,6 +125,11 @@ func (s *side) look(want []wire.Peer, now time.Time) []string {
 			text += "allowed_ip=" + c.Route.String() + "/32\n"
 		}
 		s.set(text)
+		if c.Say {
+			who := "public_key=" + hex.EncodeToString(c.Key[:]) + "\nupdate_only=true\npersistent_keepalive_interval="
+			s.set(who + "0\n")
+			s.set(who + "25\n")
+		}
 	}
 	return direct
 }
@@ -172,7 +177,7 @@ func TestTwoTunnelsFindEachOther(t *testing.T) {
 
 	pc.look(told(nas, "10.8.0.3"), time.Now().Add(ahead))
 	nas.dev.Close()
-	if left := pc.look(told(nas, "10.8.0.3"), time.Now().Add(ahead+quiet+5*time.Second)); len(left) != 0 || pc.have()[0].Routed {
+	if left := pc.look(told(nas, "10.8.0.3"), time.Now().Add(ahead+quiet+5*time.Second)); len(left) != 0 || len(pc.have()) != 0 {
 		t.Errorf("it is gone, and its address still goes there: %v %+v", left, pc.have())
 	}
 }

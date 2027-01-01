@@ -497,6 +497,9 @@ func (s *shell) drawSettings(v *window.View) {
 	s.drawSwitch("set_startup", set.Startup, true)
 	s.see("pc_group", false) // the service connects by itself when the PC starts, and new versions come with the snap
 	s.drawSwitch("set_auto_update", set.AutoUpdate, true)
+	s.see("direct_group", set.CanDirect)
+	s.drawSwitch("set_direct", set.Direct, true)
+	s.row("direct_switch").SetSubtitle(set.DirectNote)
 	s.see("update_switch", set.UpdaterOff == "")
 	title, under := set.Address, v.Server.Label
 	if title == "" {

@@ -30,7 +30,7 @@ public sealed record Exit(string Name, string Label, string Meta, bool Current);
 public sealed record AppInfo(string Version, string Newer, string Text, bool News, string Off, bool Checking, bool Busy);
 
 public sealed record Settings(bool Startup, string Address, string ServerName, string ServerVersion, bool AutoUpdate, bool CanNewToken,
-    bool CanCheckCert, string UpdaterOff);
+    bool CanCheckCert, string UpdaterOff, bool CanDirect, bool Direct, string DirectNote);
 
 public sealed record Notice(string Kind, string Title, string Text, string Action, string Button);
 

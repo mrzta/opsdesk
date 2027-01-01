@@ -55,7 +55,8 @@ type Engine struct {
 	home  home
 	share *sharer
 
-	peers mesh.Plan // the other devices that the tunnel to the server has as peers of its own (peers_linux.go)
+	peers   mesh.Plan // the other devices that the tunnel to the server has as peers of its own (peers_linux.go)
+	guarded bool      // they reach nothing but this PC's own address
 }
 
 // Up starts the tunnel, replacing the one that runs. A name that cannot be found yet is no failure: Lookup finds it later.
@@ -66,7 +67,7 @@ func (e *Engine) Up(p machine.Profile) error {
 	at, _ := lookup(p.Settings.Server.Endpoint)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.profile = p
+	e.profile, e.peers, e.guarded = p, mesh.Plan{}, false // a new tunnel knows nobody but the server
 	err := e.start(Adapter, p, at)
 	e.on = err == nil
 	return err
@@ -76,7 +77,11 @@ func (e *Engine) Down() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.on = false
-	return remove(Adapter)
+	err := remove(Adapter)
+	if e.guarded && err == nil {
+		e.guarded, err = false, unguard()
+	}
+	return err
 }
 
 // ExitUp starts the second tunnel, straight to an exit node. Its address is a number: nothing is looked up.
@@ -381,7 +386,7 @@ func (e *Engine) NewKey() (private, public string, err error) {
 func Clear() error {
 	err := errors.Join(remove(Adapter), remove(ExitAdapter))
 	unsteer()
-	return errors.Join(err, unprotect(), (&Engine{}).Names(nil))
+	return errors.Join(err, unprotect(), unguard(), (&Engine{}).Names(nil))
 }
 
 // uplinks are the DNS servers of this PC's own networks. A test has its own.

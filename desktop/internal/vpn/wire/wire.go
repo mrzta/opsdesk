@@ -108,12 +108,12 @@ type Peer struct {
 	Local     string `json:"local,omitempty"` // where it is on its own network, when it is behind the same router as this PC
 }
 
-// GoodPeers says what is wrong with them, or nil. An address on the internet only: a private one could be anybody's, so Local is used
-// only on the network that this PC is on (machine).
-func GoodPeers(peers []Peer) error {
-	if len(peers) > 64 {
-		return errors.New("too many devices")
-	}
+// maxPeers is how many other devices a PC tries to reach by itself. The others go through the server.
+const maxPeers = 64
+
+// GoodPeers are those that can be tried: one that is not as it should be is left out, and never keeps the others from being told. An
+// address on the internet only: a private one could be anybody's, so Local is used only on the network that this PC is on (machine).
+func GoodPeers(peers []Peer) (good []Peer) {
 	seen := map[string]bool{}
 	for _, p := range peers {
 		ip, err := netip.ParseAddr(p.Address)
@@ -121,14 +121,16 @@ func GoodPeers(peers []Peer) error {
 		key, err3 := base64.StdEncoding.DecodeString(p.PublicKey)
 		if err != nil || err2 != nil || err3 != nil || len(key) != 32 || !ip.Is4() || !ip.IsPrivate() || at.Port() == 0 || !at.Addr().IsGlobalUnicast() ||
 			at.Addr().IsPrivate() || seen[p.Address] || seen[p.PublicKey] {
-			return errors.New("the server named a device in a way that this app does not know")
+			continue
 		}
 		if local, err := netip.ParseAddrPort(p.Local); p.Local != "" && (err != nil || local.Port() == 0 || !local.Addr().Is4() || !local.Addr().IsPrivate()) {
-			return errors.New("the server named a device in a way that this app does not know")
+			p.Local = ""
 		}
-		seen[p.Address], seen[p.PublicKey] = true, true
+		if seen[p.Address], seen[p.PublicKey] = true, true; len(good) < maxPeers {
+			good = append(good, p)
+		}
 	}
-	return nil
+	return good
 }
 
 // GoodWays checks the addresses that the server gave for itself. They only say where its tunnel is looked for: the key says who it is.
@@ -190,7 +192,8 @@ const (
 	OpNames    = "names"     // the names of the person's other devices
 	OpShare    = "share"     // let other devices reach the network this PC is on, or no longer
 	OpExitNode = "exit_node" // let the internet of other devices leave from this PC, or no longer
-	OpPeers    = "peers"     // the other devices that this PC may try to reach without the server in between; none: no more of that
+	OpPeers    = "peers"     // the other devices that this PC may try to reach without the server in between. Said again every minute: the service forgets them
+	OpDirect   = "direct"    // whether it may do that at all: what the person chose for this PC
 	OpInstall  = "install_update"
 	OpTry      = "try_leaks" // try to get past the VPN; only the service on Linux does it
 	OpForget   = "forget"    // uninstall with "remove my data": the tunnel, key and settings
@@ -281,6 +284,8 @@ type Status struct {
 	Peers        []Peer            `json:"peers,omitempty"`         // the other devices that it tries to reach by itself, as the service was told
 	Direct       []string          `json:"direct,omitempty"`        // the addresses of those that it reaches so now
 	Reaches      bool              `json:"reaches,omitempty"`       // whether this service can do that at all
+	PeersOld     bool              `json:"peers_old,omitempty"`     // it was told a minute ago or longer: say them again
+	DirectOff    bool              `json:"direct_off,omitempty"`    // the person does not want it on this PC
 	Local        string            `json:"local,omitempty"`         // where another device on the same network finds this PC's tunnel, like 192.168.1.5:40000
 	Here         string            `json:"here,omitempty"`          // the server's own address inside the VPN; only the service on Linux says it
 	LAN          string            `json:"lan,omitempty"`           // the network this PC is on, like 192.168.1.0/24

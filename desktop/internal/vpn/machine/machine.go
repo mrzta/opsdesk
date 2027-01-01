@@ -55,6 +55,7 @@ type State struct {
 	Block bool   `json:"block"` // the kill switch
 	// The person switched DNS leak protection off. It is on for everybody else, also after an update.
 	LeaksAllowed bool `json:"leaks_allowed,omitempty"`
+	DirectOff    bool `json:"direct_off,omitempty"` // and does not want other devices reached without the server in between
 
 	Imported bool              `json:"imported,omitempty"`
 	Current  *Profile          `json:"current,omitempty"`
@@ -737,13 +738,14 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 			was := before
 			kept = &was
 		}
-		m.s = State{Phase: Active, Want: true, Imported: true, First: true, Exit: &ExitProfile{}, Block: before.Block, LeaksAllowed: before.LeaksAllowed,
+		m.s = State{Phase: Active, Want: true, Imported: true, First: true, Exit: &ExitProfile{}, Block: before.Block, LeaksAllowed: before.LeaksAllowed, DirectOff: before.DirectOff,
 			Current: &Profile{Private: r.PrivateKey, Settings: *r.Settings}, Agreed: &agreed, Old: before.Old, OldDone: before.OldDone, Before: kept}
 		if err := m.save(); err != nil {
 			m.s = before
 			return fail(errors.New("The VPN settings could not be saved."))
 		}
 		m.message, m.place, m.turns, m.trying, m.gaveUp = "", 0, 0, false, false
+		m.peers.want = nil // those are of the VPN before
 		m.Log("connecting with a new file or link, replacing: %v", replace)
 		m.start(*m.s.Current)
 		m.tendExit() // the one of the VPN before
@@ -796,11 +798,15 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 			return fail(err)
 		}
 	case wire.OpPeers:
-		if err := wire.GoodPeers(r.Peers); err != nil {
-			return fail(err)
+		m.setPeers(r.Peers)
+	case wire.OpDirect:
+		m.s.DirectOff = !r.On
+		if !r.On {
+			m.setPeers(nil) // at once. When it is on again, whoever follows the server names them
 		}
-		m.peers.want, m.peers.next = slices.Clone(r.Peers), time.Time{}
-		m.tendPeers()
+		if m.save() != nil {
+			return fail(errors.New("The choice could not be saved, so a restart forgets it."))
+		}
 	case wire.OpNames:
 		if err := wire.GoodNames(r.Names, r.Ending); err != nil {
 			return fail(err)
@@ -837,7 +843,7 @@ func (m *Machine) Handle(r wire.Request) wire.Response {
 			m.Log("the state could not be saved: %v", err)
 			return fail(errors.New("The saved VPN settings could not be removed."))
 		}
-		m.s, m.message = empty, ""
+		m.s, m.message, m.peers.want = empty, "", nil
 		m.down()
 		if old != nil {
 			if err := m.Official.Start(*old); err != nil {
@@ -892,6 +898,7 @@ func (m *Machine) status() *wire.Status {
 	st.Names, st.NamesProblem = m.s.Names, m.names.problem
 	st.Peers, st.Direct, st.Ways = m.peers.want, m.peers.direct, m.s.Ways
 	_, st.Reaches = m.Engine.(Direct)
+	st.DirectOff, st.PeersOld = m.s.DirectOff, len(m.peers.want) > 0 && m.Now().Sub(m.peers.told) >= time.Minute
 	st.Local = m.peers.here
 	if e := m.goes(); e != nil {
 		st.Networks = e.Exit.Networks

@@ -36,6 +36,7 @@ func TestEveryFixedActionParses(t *testing.T) {
 		"login":              `{"action":"login","person":"anna","password":"ABCD-EFGH"}`,
 		"login_back":         `{"action":"login_back"}`,
 		"set_share":          `{"action":"set_share","on":true}`,
+		"set_direct":         `{"action":"set_direct","on":true}`,
 		"box":                `{"action":"box","question":"3","on":true}`,
 		"answer":             `{"action":"answer","button":"main","question":"Replace the VPN on this PC?","address":"","code":""}`,
 	}

@@ -92,19 +92,25 @@ func shareLeft(settings core.Settings, st *wire.Status) (core.Settings, string, 
 
 // peersStep is what there is to do for reaching the other devices without the server in between.
 type peersStep struct {
-	Say  bool // tell the server that this PC wants it, and where it is on its own network
+	Say  bool // tell the server whether this PC wants it, and where it is on its own network
+	On   bool // what is said
 	Tell bool // bring the devices that the server named to the service
 }
 
-// nextPeersStep switches it on by itself: nobody has to know that it exists. Only who said no keeps it off. A server that does not
-// answer changes nothing: the ways that work go on.
+// nextPeersStep switches it on by itself: nobody has to know that it exists. Only who said no keeps it off: this PC's own service
+// remembers that, and the server hears it. While the server does not answer nothing is said, and the service forgets the devices after
+// some minutes: it cannot hear then that one was removed.
 func nextPeersStep(s *core.Status, live bool, vpn *wire.Status) (step peersStep) {
 	if !live || s == nil || vpn == nil || vpn.Phase != "active" || !vpn.Reaches {
 		return step
 	}
-	step.Tell = !slices.Equal(s.Me.Peers, vpn.Peers)
+	if vpn.DirectOff {
+		return peersStep{Say: s.Me.PeerToPeer}
+	}
+	step.Tell = vpn.PeersOld || !slices.Equal(wire.GoodPeers(s.Me.Peers), vpn.Peers)
 	if said := s.Me.PeerToPeerSaid; said != nil {
 		step.Say = !*said || s.Me.PeerToPeer && vpn.Local != "" && vpn.Local != s.Me.PeerLocal
+		step.On = step.Say
 	}
 	return step
 }
@@ -113,5 +119,8 @@ func nextPeersStep(s *core.Status, live bool, vpn *wire.Status) (step peersStep)
 func saidPeers(s *core.Status, on bool, local string) *core.Status {
 	now, yes := *s, true
 	now.Me.PeerToPeer, now.Me.PeerToPeerSaid, now.Me.PeerLocal = on, &yes, local
+	if !on {
+		now.Me.Peers = nil
+	}
 	return &now
 }

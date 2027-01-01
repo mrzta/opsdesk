@@ -81,7 +81,13 @@ func (s *service) ask(r wire.Request) (wire.Response, error) {
 			s.st.Share = nil
 		}
 	case wire.OpPeers:
-		s.st.Peers = r.Peers
+		if s.st.Peers = wire.GoodPeers(r.Peers); s.st.DirectOff {
+			s.st.Peers = nil
+		}
+	case wire.OpDirect:
+		if s.st.DirectOff = !r.On; !r.On {
+			s.st.Peers = nil
+		}
 	case wire.OpForget:
 		s.st = wire.Status{Phase: "idle"}
 	}
@@ -608,7 +614,7 @@ func TestDirectToOtherDevices(t *testing.T) {
 	if code := s.run([]string{"set", "--direct"}); code != cliDone || strings.Join(s.server.asked, ",") != "direct true" {
 		t.Fatalf("%d %v %s", code, s.server.asked, s.errs)
 	}
-	nas := wire.Peer{Address: "10.8.0.9", PublicKey: "k", Endpoint: "198.51.101.9:51820"}
+	nas := wire.Peer{Address: "10.8.0.9", PublicKey: "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Endpoint: "198.51.101.9:51820"}
 	s.server.me.Peers, s.server.me.Names = []wire.Peer{nas}, []core.Name{{Name: "", Address: "10.8.0.9", Device: "nas", Online: true}}
 	s.server.me.Address = "10.8.0.2"
 	f := &follower{c: s.cli}
@@ -636,6 +642,15 @@ func TestDirectToOtherDevices(t *testing.T) {
 	}
 	if code := s.run([]string{"set", "--direct=false"}); code != cliDone || s.server.me.PeerToPeer || len(s.service.st.Peers) != 0 {
 		t.Errorf("%d %+v", code, s.service.st.Peers)
+	}
+	// What follows the server still has the devices from before, and a yes. The person's no is the last word.
+	f.status.Me.PeerToPeer, f.status.Me.Peers = true, []wire.Peer{nas}
+	s.server.asked = nil
+	for i := range 4 {
+		f.step(now.Add(time.Duration(10+i) * time.Minute))
+	}
+	if len(s.service.st.Peers) != 0 || !s.service.st.DirectOff || strings.Contains(strings.Join(s.server.asked, ","), "direct true") {
+		t.Errorf("the no is overruled: %+v %v", s.service.st, s.server.asked)
 	}
 }
 

@@ -656,13 +656,19 @@ func (c *cli) direct(on bool) error {
 	if out, err := c.ask(wire.Request{Op: wire.OpStatus}); err == nil && out.Status != nil {
 		local = out.Status.Local
 	}
-	if err := server.WantDirect(ctx, on, local); err != nil {
+	if !on { // here at once. The server hears it too, or later from the part that follows it
+		if _, err := c.ask(wire.Request{Op: wire.OpDirect}); err != nil {
+			return err
+		}
+		c.say("This PC reaches your other devices through your server only")
+		_ = server.WantDirect(ctx, false, local)
+		return nil
+	}
+	if err := server.WantDirect(ctx, true, local); err != nil {
 		return err
 	}
-	if !on {
-		_, _ = c.ask(wire.Request{Op: wire.OpPeers}) // at once, not when the server is next asked
-		c.say("This PC reaches your other devices through your server only")
-		return nil
+	if _, err := c.ask(wire.Request{Op: wire.OpDirect, On: true}); err != nil {
+		return err
 	}
 	c.say("This PC reaches your other devices without the server in between where that works. %s status says which ones", cliName)
 	return nil

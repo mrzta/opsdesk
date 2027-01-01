@@ -30,12 +30,10 @@ func peerChange(c mesh.Change) (*driver.Peer, *driver.AllowedIP, error) {
 			return nil, nil, err
 		}
 	}
-	if c.Unroute || c.Route.IsValid() {
-		p.Flags |= driver.PeerReplaceAllowedIPs
-	}
 	if !c.Route.IsValid() {
 		return p, nil, nil
 	}
+	p.Flags |= driver.PeerReplaceAllowedIPs
 	p.AllowedIPsCount = 1
 	a := &driver.AllowedIP{AddressFamily: windows.AF_INET, Cidr: 32}
 	if c.Route.Is6() {
@@ -43,6 +41,12 @@ func peerChange(c mesh.Change) (*driver.Peer, *driver.AllowedIP, error) {
 	}
 	copy(a.Address[:], c.Route.AsSlice())
 	return p, a, nil
+}
+
+// word says a word to a device at once: WireGuard does that when this is switched on, so it is switched off before.
+func word(k mesh.Key) []*driver.Peer {
+	const flags = driver.PeerHasPublicKey | driver.PeerUpdateOnly | driver.PeerHasPersistentKeepalive
+	return []*driver.Peer{{Flags: flags, PublicKey: k}, {Flags: flags, PublicKey: k, PersistentKeepalive: uint16(mesh.Alive / time.Second)}}
 }
 
 // Peers is machine.Direct.
@@ -74,8 +78,14 @@ func (e *Engine) Peers(want []wire.Peer) (direct []string, here netip.AddrPort, 
 	if len(change) == 0 {
 		return direct, here, nil
 	}
+	count := len(change)
+	for _, c := range change {
+		if c.Say {
+			count += len(word(c.Key))
+		}
+	}
 	var b driver.ConfigBuilder
-	b.AppendInterface(&driver.Interface{PeerCount: uint32(len(change))}) //nolint:gosec // at most 128
+	b.AppendInterface(&driver.Interface{PeerCount: uint32(count)}) //nolint:gosec // at most 384
 	for _, c := range change {
 		p, a, err := peerChange(c)
 		if err != nil {
@@ -84,6 +94,11 @@ func (e *Engine) Peers(want []wire.Peer) (direct []string, here netip.AddrPort, 
 		b.AppendPeer(p)
 		if a != nil {
 			b.AppendAllowedIP(a)
+		}
+		if c.Say {
+			for _, p := range word(c.Key) {
+				b.AppendPeer(p)
+			}
 		}
 	}
 	return direct, here, e.adapter.SetConfiguration(b.Interface())

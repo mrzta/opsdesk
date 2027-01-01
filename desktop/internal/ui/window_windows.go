@@ -248,6 +248,8 @@ func dispatchWindowAction(state *appState, a webwindow.Action) {
 		setLeaks(state, a.On)
 	case "set_share":
 		setShare(state, a.On)
+	case "set_direct":
+		setDirect(state, a.On)
 	case "set_kill":
 		setKillSwitch(state, a.On)
 	case "check_leaks":

@@ -253,6 +253,8 @@ func (d *demo) act(a window.Action) {
 			if a.On {
 				in.VPN.Share, in.Status.Me.LAN = &wire.ShareStatus{Net: in.VPN.LAN}, &core.LAN{State: "asked", Net: in.VPN.LAN}
 			}
+		case "set_direct":
+			in.VPN.DirectOff = !a.On
 		case "set_startup":
 			in.StartupEnabled = a.On
 		case "set_auto_update":
