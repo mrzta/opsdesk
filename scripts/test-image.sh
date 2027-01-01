@@ -255,12 +255,21 @@ named() { curl -sS -o /dev/null -m 10 --resolve "$name:443:$ip" --cacert "$ca/ro
 own() { curl -fsS -o /dev/null -m 10 --retry 3 --retry-all-errors --cacert "$OPSDESK_DIR/cert.pem" "https://$ip:8090/login"; }
 docker run -d --rm -p "$ip:443:5000" --name taken registry:2 >/dev/null
 said=$(OPSDESK_VPN_DOMAIN=$name sh docker/install.sh 2>&1) || fail "the installer, while another program has port 443: $said"
-echo "$said" | grep -q "goes on without the name" || fail "it does not say that port 443 is taken: $said"
+echo "$said" | grep -q "takes it for your reverse proxy: the page is at https://$name/" || fail "it does not say that port 443 is taken: $said"
+echo "$said" | grep -q "proxy_pass https://$ip:8090;" || fail "it does not say what the proxy has to do: $said"
 ! grep -q "^OPSDESK_VPN_DOMAIN\|compose.domain" "$OPSDESK_DIR/.env" || fail "the name stays, so the next start fails"
+written() { grep -q "^OPSDESK_VPN_CANONICAL_URL=https://$name # by the installer$" "$OPSDESK_DIR/.env" && grep -q "^OPSDESK_TRUSTED_PROXY=[0-9.]* # by the installer$" "$OPSDESK_DIR/.env"; }
+written || fail "behind the proxy is not written down: $(cat "$OPSDESK_DIR/.env")"
 own || fail "the VPN server is gone because port 443 was taken"
+# As the proxy on this server asks: the page knows its name, and who really asked.
+gate=$(sed -n 's/^OPSDESK_TRUSTED_PROXY=\([0-9.]*\).*/\1/p' "$OPSDESK_DIR/.env")
+[ "$(inside sh -c 'echo $OPSDESK_VPN_CANONICAL_URL $OPSDESK_TRUSTED_PROXY')" = "https://$name $gate" ] || fail "the container does not know that it is behind a proxy"
+to=$(curl -sS -o /dev/null -m 10 --cacert "$OPSDESK_DIR/cert.pem" -w '%{redirect_url}' "https://$ip:8090/login")
+[ "$to" = "https://$name/login" ] || fail "a visit by the address is not sent to the name: $to"
 docker stop taken >/dev/null
 said=$(OPSDESK_VPN_DOMAIN=https://VPN.example.com/ sh docker/install.sh 2>&1) || fail "the installer with a name: $said"
 echo "$said" | grep -q "OpsDesk is running: https://$name/" || fail "no certificate: $said"
+! grep -q "by the installer" "$OPSDESK_DIR/.env" || fail "the server has port 443 itself, and is still behind a proxy"
 cmp compose.domain.yaml "$OPSDESK_DIR/compose.domain.yaml" || fail "compose.domain.yaml is not the one of this version"
 [ "$(named)" = 200 ] || fail "the page by its name, with the certificate"
 own || fail "the server's own certificate is gone, which the apps know"
