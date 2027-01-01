@@ -109,3 +109,20 @@ func TestNames(t *testing.T) {
 		t.Error("one round is enough")
 	}
 }
+
+// A stranger who begins as many as they can keeps nobody out.
+func TestManyWhoOnlyBegin(t *testing.T) {
+	s := New(filepath.Join(t.TempDir(), "people.json"))
+	password, err := s.Add("anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range waiting + 5 {
+		if _, err := s.Begin("x", nonce, "cert"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if in, _ := signIn(t, s, "anna", password, "cert", "cert"); !in || len(s.begun) >= waiting {
+		t.Errorf("signed in: %v, and %d wait", in, len(s.begun))
+	}
+}
