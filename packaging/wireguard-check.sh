@@ -5,12 +5,18 @@
 set -eu
 img=$1
 docker image inspect "$img" >/dev/null || { echo "no such image: $img"; exit 1; }
-# apk says for every package that is behind: name-version < newer version.
-behind=$(docker run --rm --user 0 --entrypoint sh "$img" -c 'apk update -q >/dev/null 2>&1 || exit 9; apk version -l "<"') ||
-  { echo "Wolfi's list of packages did not come: nothing is known"; exit 1; }
+# The image has no apk itself (Dockerfile). So its list of packages goes into a new container of the same system, and apk says there for every
+# package that is behind: name-version < newer version.
+list=$(docker run --rm --network none --entrypoint sh "$img" -c 'cat /usr/lib/apk/db/installed 2>/dev/null || cat /lib/apk/db/installed') ||
+  { echo "$img has no list of its packages: nothing is known"; exit 1; }
+has=$(printf '%s\n' "$list" | awk '$0 == "P:wireguard-tools" { it = 1 } it && /^V:/ { print "wireguard-tools-" substr($0, 3); exit }')
+[ -n "$has" ] || { echo "$img has no wireguard-tools"; exit 1; }
+behind=$(printf '%s\n\n' "$list" | docker run --rm -i --user 0 --entrypoint sh cgr.dev/chainguard/wolfi-base:latest -c '
+  db=/usr/lib/apk/db/installed
+  [ -f $db ] || db=/lib/apk/db/installed
+  [ -f $db ] && cat > $db && apk info -e wireguard-tools >/dev/null && apk update >&2 && apk version -l "<"') ||
+  { echo "The list of packages could not be compared with the one of Wolfi: nothing is known"; exit 1; }
 behind=$(printf '%s\n' "$behind" | grep ' < ' || true)
-has=$(docker run --rm --entrypoint sh "$img" -c 'apk info -v 2>/dev/null | grep "^wireguard-tools-"') ||
-  { echo "$img has no wireguard-tools"; exit 1; }
 echo "WireGuard in $img: $has"
 if [ -n "$behind" ]; then
   echo "Packages with a newer version:"
