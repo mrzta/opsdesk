@@ -10,6 +10,7 @@
 #
 # Without a terminal it asks nothing and only updates. To add a name then: DDNS_NAME=home.example.com CLOUDFLARE_API_TOKEN=... before sh.
 # To remove all of it: docker rm -f cloudflare-ddns, and delete $DIR and the folder of $KEY.
+# All of it is in functions, and only the last line starts them: of a download that is cut off nothing runs.
 set -eu
 umask 077
 IMAGE=${DDNS_IMAGE:-ghcr.io/mrzta/cloudflare-ddns:latest}
@@ -24,21 +25,7 @@ die() {
   exit 1
 }
 say() { if [ -n "$tty" ]; then printf '%s\n' "$*" > /dev/tty; else printf '%s\n' "$*"; fi; }
-[ "$(id -u)" -eq 0 ] || die "You are signed in as $(id -un), not as root. Run the same line again, but with  | sudo sh  at the end."
-docker version >/dev/null 2>&1 || die "Docker is missing or does not run. Install it with this line, and then run the same line again:
-  curl -fsSL https://get.docker.com | sh"
-tty=""
-! (: < /dev/tty) 2>/dev/null || tty=1
-mkdir -p "$DIR" "$(dirname "$KEY")"
-chmod 700 "$DIR" "$(dirname "$KEY")"
-[ -f "$LIST" ] || : > "$LIST"
-[ -s "$KEY" ] || head -c 32 /dev/urandom | base64 > "$KEY"
-chmod 600 "$LIST" "$KEY"
-[ -f "$DIR/settings" ] || : > "$DIR/settings"
 setting() { sed -n "s/^$1=//p" "$DIR/settings" | tail -n1; }
-
-echo "Getting cloudflare-ddns ..."
-docker pull -q "$IMAGE" >/dev/null || die "The image $IMAGE could not be fetched. Is this machine on the internet? $again"
 
 # Root in name only, so that it can read the list and the key: it has none of root's rights, and can write nothing.
 box="--read-only --cap-drop ALL --security-opt no-new-privileges:true --user 0:0 --pids-limit 32 --memory 32m -e DDNS_LIST=/run/ddns/domains -e DDNS_KEY_FILE=/run/ddns/key"
@@ -75,6 +62,22 @@ add() { # name, token
   mv "$LIST.new" "$LIST"
   say "$name is on the list."
 }
+
+main() {
+[ "$(id -u)" -eq 0 ] || die "You are signed in as $(id -un), not as root. Run the same line again, but with  | sudo sh  at the end."
+docker version >/dev/null 2>&1 || die "Docker is missing or does not run. Install it with this line, and then run the same line again:
+  curl -fsSL https://get.docker.com | sh"
+tty=""
+! (: < /dev/tty) 2>/dev/null || tty=1
+mkdir -p "$DIR" "$(dirname "$KEY")"
+chmod 700 "$DIR" "$(dirname "$KEY")"
+[ -f "$LIST" ] || : > "$LIST"
+[ -s "$KEY" ] || head -c 32 /dev/urandom | base64 > "$KEY"
+chmod 600 "$LIST" "$KEY"
+[ -f "$DIR/settings" ] || : > "$DIR/settings"
+
+echo "Getting cloudflare-ddns ..."
+docker pull -q "$IMAGE" >/dev/null || die "The image $IMAGE could not be fetched. Is this machine on the internet? $again"
 
 # From the line: for a script, or a first time without a terminal.
 if [ -n "${DDNS_NAME:-}" ]; then
@@ -160,3 +163,6 @@ echo "These names follow this machine, also when its address changes:"
 names | sed 's/^/  /'
 echo "It starts by itself, also after a restart of this machine. What it does: docker logs $NAME"
 echo "To change the list or to update, run the same line again. Its files: $DIR"
+}
+
+main

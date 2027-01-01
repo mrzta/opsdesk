@@ -11,6 +11,10 @@ step() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAILED: $*" >&2; docker logs --tail 60 opsdesk >&2 || true; exit 1; }
 inside() { docker exec opsdesk "$@"; }
 healthy() { (cd "$OPSDESK_DIR" && docker compose up -d --wait --wait-timeout 90) || fail "not healthy"; }
+cut_off() { # SCRIPT: what "curl | sh" runs when the download breaks off. The last one misses only the end of its last line.
+  size=$(wc -c < "$1")
+  for part in $((size / 10)) $((size / 4)) $((size / 2)) $((size * 3 / 4)) $((size * 9 / 10)) $((size - 3)); do head -c "$part" "$1" | sh >/dev/null 2>&1 || true; done
+}
 page() { "$@" curl -fsS -o /dev/null -m 10 --retry 3 --retry-all-errors --cacert "$OPSDESK_DIR/cert.pem" "$url"; }
 
 step "build"
@@ -21,6 +25,10 @@ BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker build -q --build-arg VERSION="$(cat .git
   --build-arg APP_FEED=https://github.com/mrzta/opsdesk-vpn -t "$OPSDESK_IMAGE" .
 echo "size: $(docker image inspect -f '{{.Size}}' "$OPSDESK_IMAGE" | numfmt --to=si)"
 sh packaging/scan-image.sh "$OPSDESK_IMAGE"
+
+step "a download that is cut off"
+cut_off docker/install.sh
+[ ! -e "$OPSDESK_DIR" ] && [ ! -e /etc/modules-load.d/opsdesk.conf ] && [ -z "$(docker ps -aq -f name='^opsdesk$')" ] || fail "half an installer did something"
 
 step "install"
 sh docker/install.sh || fail "the installer"
@@ -327,6 +335,8 @@ docker tag "$OPSDESK_IMAGE" opsdesk:kept # a release publishes the image that wa
 kept() { [ -f /etc/opsdesk-vpn/server.conf ] && [ -f "$OPSDESK_DIR/.env" ] && docker volume inspect opsdesk-state >/dev/null 2>&1; }
 clean() { [ ! -e /etc/modules-load.d/opsdesk.conf ] && [ ! -e /etc/opsdesk-vpn ] && [ ! -e /etc/wireguard ] && [ ! -e "$OPSDESK_DIR" ] && [ -z "$(docker images -q "$OPSDESK_IMAGE")" ]; }
 if sh docker/uninstall.sh < /dev/null >/dev/null 2>&1; then fail "removed without a yes"; fi
+(export OPSDESK_UNINSTALL=yes; cut_off docker/uninstall.sh)
+kept && [ -n "$(docker ps -q -f name='^opsdesk$')" ] || fail "half an uninstaller removed something"
 OPSDESK_UNINSTALL=yes OPSDESK_KEEP_DATA=1 sh docker/uninstall.sh >/dev/null || fail "uninstall, keeping the data"
 [ -z "$(docker ps -aq -f name='^opsdesk$')" ] || fail "the container is still there"
 if ip link show wg0 >/dev/null 2>&1; then fail "the tunnel is still on the host: $(ip -d link show wg0)"; fi

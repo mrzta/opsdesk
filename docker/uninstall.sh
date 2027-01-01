@@ -6,11 +6,14 @@
 # OPSDESK_KEEP_DATA=1 keeps the keys, the devices and the admin account: the next install is the same VPN again.
 # Docker itself stays, and so does what is not from here: another WireGuard tunnel, the package of an older OpsDesk,
 # its copy in /var/backups, and cloudflare-ddns.
+# All of it is in functions, and only the last line starts them: of a download that is cut off nothing runs.
 set -eu
 DIR=${OPSDESK_DIR:-/opt/opsdesk}
 IMAGE=${OPSDESK_IMAGE:-ghcr.io/mrzta/opsdesk}
 die() { printf '\n%s\n' "$*" >&2; exit 1; }
 setting() { sed -n "s/^$1=//p" "$DIR/.env" 2>/dev/null | tail -n1 | sed "s/[[:space:]]#.*//; s/[\"'[:space:]]//g"; }
+
+main() {
 [ "$(id -u)" -eq 0 ] || die "You are signed in as $(id -un), not as root. Run the same line again, but with  | sudo sh  at the end."
 case $DIR in /*/*) ;; *) die "OPSDESK_DIR has to be a folder like /opt/opsdesk, and not: $DIR" ;; esac
 keep=${OPSDESK_KEEP_DATA:-}
@@ -94,3 +97,6 @@ else
 fi
 [ -z "$left" ] || echo "$left"
 ls /var/backups/opsdesk-before-docker-* >/dev/null 2>&1 && echo "The copies of an older install in /var/backups are still there." || true
+}
+
+main
