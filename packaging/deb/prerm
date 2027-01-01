@@ -3,7 +3,7 @@
 # Removing the app opens this PC again, as the service leaves the tunnel and its rules for a person who wants to be connected.
 set -e
 case $1 in
-  upgrade)
+  upgrade | failed-upgrade) # failed-upgrade: this script of the version from before ended with an error
     mkdir -p /var/lib/opsdesk-vpn-client
     touch /var/lib/opsdesk-vpn-client/keep
     ;;
