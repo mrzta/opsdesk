@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.2 (2027-01-01)
+
+- The scan of the image (Trivy) runs for every change now, not only for a release: a critical or high vulnerability that has a fix stops a pull request.
+
 ## 4.25.1 (2027-01-01)
 
 - **The installer looks first whether the server is ready.** Before a first install starts anything it checks that the server's Linux has WireGuard, that the port of the VPN and the port of the page are free, and that the disk has room. What is wrong is said all at once, with what to do, and nothing is started. With a name it also says where the name leads, and which program has port 443.

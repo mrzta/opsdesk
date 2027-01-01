@@ -33,6 +33,10 @@ jobs:
       - run: sudo -H env "PATH=$PATH" "GITHUB_STEP_SUMMARY=${GITHUB_STEP_SUMMARY:-}" sh scripts/ci.sh "$PART"
         env:
           PART: ${{ matrix.part }}
+      # Trivy and the look for secrets, on the image that was just tested: a critical or high vulnerability that has a fix stops the
+      # change here, and not only the release.
+      - if: matrix.part == 'image'
+        run: sudo sh packaging/scan-image.sh opsdesk:test && sudo sh packaging/trivy-scan.sh opsdesk:test
       # What was tested, to try on a server before it is released.
       - if: matrix.part == 'image'
         shell: bash # with pipefail: an image that is not there must stop this, and not save an empty file
