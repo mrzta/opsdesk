@@ -110,7 +110,7 @@ clients.remove {"name":"phone","confirm":"phone"} && clients.get_config?name=pho
 GET /api/v1/files/clients/phone/qr.svg => 409 c0aab2c1
 # Traffic of the past days: totals, the small chart, reconnects, and a rate from the samples.
 === history
-! jobs => e5eef52e
+! jobs => 9691f110
 ! sql DELETE FROM samples; INSERT INTO samples VALUES (1798459020,'phone',100,200,1798459000,0),(1798459080,'phone',400,500,1798459060,1),(1798459140,'phone',60400,120500,1798459140,1),(1798400000,'nas',1,1,1798390000,0) => 61f6a531
 ! sql INSERT INTO hourly VALUES ('phone',1798459200,5000000,900000000),('phone',1798452000,1,1),('phone',1798100000,1000,3000),('nas',1798455600,2048,0) => 5cc8e67c
 ! sql INSERT INTO events (ts,type,client) VALUES (1798420000,'client_offline','phone'),(1798423600,'client_online','phone'),(1798459080,'client_online','phone') => 1193c61e
@@ -204,14 +204,14 @@ POST /api/v1/files/backup "--XX\r\nContent-Disposition: form-data; name=\"archiv
 # The check for new versions, and then the work of one minute.
 === updates
 ! file updates.json {"server_url":"https://git.example","repo":"me/other","own_source":true,"token":"feed-secret"} && updates.check {} => 200 06c5bb36
-! file updates.json {"server_url":"https://git.example/","repo":"me/vpn","own_source":true,"token":"feed-secret"} && updates.check {} => 200 c55312f0
-! file updates.json {"server_url":"https://git.example","repo":"me/vpn","own_source":true,"token":"feed-secret","include_prereleases":true} && updates.check {} => 200 0e0a863e
+! file updates.json {"server_url":"https://git.example/","repo":"me/vpn","own_source":true,"token":"feed-secret"} && updates.check {} => 200 7f83f48e
+! file updates.json {"server_url":"https://git.example","repo":"me/vpn","own_source":true,"token":"feed-secret","include_prereleases":true} && updates.check {} => 200 708edaf2
 app.status?newest_app=true => 200 cb4c8155
-! wait 61s && app.status?newest_app=true => 200 38108a92
-! file updates.json {"server_url":"https://git.example","repo":"me/vpn","own_source":false} && updates.check {} => 200 38dd4829
+! wait 61s && app.status?newest_app=true => 200 6780abdc
+! file updates.json {"server_url":"https://git.example","repo":"me/vpn","own_source":false} && updates.check {} => 200 d19452d9
 clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 8b50d53c
 ! jobs && ! wait 1m && ! run 90s && ! fail off status && clients.set_expiry {"name":"phone","expiry":"at","at":"2023-11-14T22:13"} => 200 c864136d
-! wait 24h && ! jobs && ! fail snapshot links-status && ! wait 1m && ! jobs => 30a8a084
+! wait 24h && ! jobs && ! fail snapshot links-status && ! wait 1m && ! jobs => b3568cf3
 === logs
 client.report_error {"where":" page\n","message":"broke token=abc /i/code","stack":"at x\n at y","version":"4.2.0"} => 200 7c214f3d
 client.report_error {"where":"","message":"","app":"app"} && client.report_error {"where":"x"} => 200 400 eef34431
