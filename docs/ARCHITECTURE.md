@@ -175,6 +175,10 @@ a backup of what is there, and puts that back when anything fails.
 `sh scripts/ci.sh` runs what GitHub runs: the screens' types and build, and the tests of the server. `scripts/test-image.sh` builds the image and really
 uses it: a new server's VPN, page, DNS, an exit, two attempts to leak, a restart, the host's network.
 
+`desktop/cmd/vmlab/run.sh` shows whether direct connections hold: two PCs and a server as small virtual machines, with the real tunnel of the
+Ubuntu app and Ubuntu's own WireGuard. It is not part of GitHub's checks. Run it, and `run.sh idle rare` too, after every change to
+`desktop/internal/vpn/mesh` or `desktop/internal/vpn/linux`: what is hardly used is what broke before, and only minutes later.
+
 `cloudflare-ddns` (`ddns/`, `cmd/cloudflare-ddns`, `internal/ddns`) is a program of its own with an image of its own, which only shares this
 repository: it keeps a name at Cloudflare pointing at a machine whose address changes, and `.github/workflows/ddns.yml` builds and publishes it.
 

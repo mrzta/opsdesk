@@ -13,7 +13,7 @@ if want lint; then
   sh frontend/build.sh
   step "shellcheck"
   shellcheck frontend/build.sh scripts/ci.sh scripts/test-image.sh scripts/authors.sh scripts/scan.sh .githooks/* docker/install.sh docker/uninstall.sh \
-    ddns/install.sh packaging/*.sh packaging/deb/preinst packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm packaging/deb/try.sh
+    ddns/install.sh desktop/cmd/vmlab/run.sh packaging/*.sh packaging/deb/preinst packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm packaging/deb/try.sh
 fi
 if want go; then
   step "the server: format, vet, tests"
